@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fivegraft"
+version = "0.1.0"
+description = "A small PNG-only desktop pixel art editor"
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+  "PySide6==6.8.3",
+  "Pillow==11.3.0",
+]
+
+[project.optional-dependencies]
+dev = ["PyInstaller==6.22.3", "pytest==8.4.2"]
+
+[project.scripts]
+fivegraft = "fivegraft.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

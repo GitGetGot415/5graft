@@ -1,0 +1,437 @@
+"""Pixel data and drawing operations, independent of the user interface."""
+
+from __future__ import annotations
+
+from collections import deque
+from collections.abc import Iterator
+from dataclasses import dataclass
+import math
+
+RGBA = tuple[int, int, int, int]
+DocumentState = tuple[int, int, bytes]
+TRANSPARENT: RGBA = (0, 0, 0, 0)
+MAX_SIZE = 4096
+DEFAULT_SIZE = 32
+HISTORY_LIMIT = 32
+
+
+@dataclass(frozen=True)
+class PixelBlock:
+    width: int
+    height: int
+    pixels: bytes
+
+    def flipped(self, horizontal: bool) -> "PixelBlock":
+        result = bytearray(len(self.pixels))
+        for y in range(self.height):
+            for x in range(self.width):
+                source = (y * self.width + x) * 4
+                target_x = self.width - 1 - x if horizontal else x
+                target_y = y if horizontal else self.height - 1 - y
+                target = (target_y * self.width + target_x) * 4
+                result[target:target + 4] = self.pixels[source:source + 4]
+        return PixelBlock(self.width, self.height, bytes(result))
+
+    def trim_transparent_edges(self) -> tuple["PixelBlock", int, int]:
+        """Return the visible bounds and their offset within this block."""
+        left, top = self.width, self.height
+        right = bottom = -1
+        for y in range(self.height):
+            for x in range(self.width):
+                if self.pixels[(y * self.width + x) * 4 + 3] != 0:
+                    left, top = min(left, x), min(top, y)
+                    right, bottom = max(right, x), max(bottom, y)
+        if right < 0 or (left, top, right, bottom) == (0, 0, self.width - 1, self.height - 1):
+            return self, 0, 0
+        width = right - left + 1
+        rows = []
+        for y in range(top, bottom + 1):
+            start = (y * self.width + left) * 4
+            rows.append(self.pixels[start:start + width * 4])
+        return PixelBlock(width, bottom - top + 1, b"".join(rows)), left, top
+
+    def resized(self, width: int, height: int) -> "PixelBlock":
+        """Scale with nearest-neighbor sampling and no color conversion."""
+        if width < 1 or height < 1:
+            raise ValueError("Block dimensions must be positive")
+        result = bytearray(width * height * 4)
+        for y in range(height):
+            source_y = y * self.height // height
+            for x in range(width):
+                source = (source_y * self.width + x * self.width // width) * 4
+                target = (y * width + x) * 4
+                result[target:target + 4] = self.pixels[source:source + 4]
+        return PixelBlock(width, height, bytes(result))
+
+    def rotated(self, clockwise: bool = True) -> "PixelBlock":
+        result = bytearray(len(self.pixels))
+        for y in range(self.height):
+            for x in range(self.width):
+                target_x, target_y = ((self.height - 1 - y, x) if clockwise
+                                      else (y, self.width - 1 - x))
+                source = (y * self.width + x) * 4
+                target = (target_y * self.height + target_x) * 4
+                result[target:target + 4] = self.pixels[source:source + 4]
+        return PixelBlock(self.height, self.width, bytes(result))
+
+    def rotated_degrees(self, degrees: float) -> "PixelBlock":
+        """Rotate clockwise around the block center using nearest neighbors."""
+        quarter_turns = round(degrees / 90)
+        if math.isclose(degrees, quarter_turns * 90, abs_tol=1e-6):
+            block = self
+            for _ in range(quarter_turns % 4):
+                block = block.rotated()
+            return block
+        radians = math.radians(degrees)
+        cosine, sine = math.cos(radians), math.sin(radians)
+        width = math.ceil(abs(self.width * cosine) + abs(self.height * sine) - 1e-9)
+        height = math.ceil(abs(self.width * sine) + abs(self.height * cosine) - 1e-9)
+        result = bytearray(width * height * 4)
+        for y in range(height):
+            relative_y = y + 0.5 - height / 2
+            for x in range(width):
+                relative_x = x + 0.5 - width / 2
+                source_x = math.floor(cosine * relative_x + sine * relative_y + self.width / 2)
+                source_y = math.floor(-sine * relative_x + cosine * relative_y + self.height / 2)
+                if 0 <= source_x < self.width and 0 <= source_y < self.height:
+                    source = (source_y * self.width + source_x) * 4
+                    target = (y * width + x) * 4
+                    result[target:target + 4] = self.pixels[source:source + 4]
+        return PixelBlock(width, height, bytes(result))
+
+
+def composite_over(source: RGBA, destination: RGBA) -> RGBA:
+    """Composite one straight-alpha RGBA pixel over another."""
+    source_alpha = source[3]
+    if source_alpha == 0:
+        return destination
+    if source_alpha == 255 or destination[3] == 0:
+        return source
+
+    inverse_alpha = 255 - source_alpha
+    alpha_numerator = source_alpha * 255 + destination[3] * inverse_alpha
+    output_alpha = (alpha_numerator + 127) // 255
+    channels = tuple(
+        (source[channel] * source_alpha * 255 +
+         destination[channel] * destination[3] * inverse_alpha + alpha_numerator // 2) // alpha_numerator
+        for channel in range(3)
+    )
+    return channels[0], channels[1], channels[2], output_alpha
+
+
+def line_points(x0: int, y0: int, x1: int, y1: int) -> Iterator[tuple[int, int]]:
+    """Yield both endpoints and every intervening integer pixel."""
+    dx = abs(x1 - x0)
+    dy = -abs(y1 - y0)
+    step_x = 1 if x0 < x1 else -1
+    step_y = 1 if y0 < y1 else -1
+    error = dx + dy
+    while True:
+        yield x0, y0
+        if x0 == x1 and y0 == y1:
+            return
+        twice = 2 * error
+        if twice >= dy:
+            error += dy
+            x0 += step_x
+        if twice <= dx:
+            error += dx
+            y0 += step_y
+
+
+def thick_line_points(start: tuple[int, int], end: tuple[int, int], size: int) -> Iterator[tuple[int, int]]:
+    if size < 1:
+        raise ValueError("Stroke size must be positive")
+    before = (size - 1) // 2
+    for center_x, center_y in line_points(*start, *end):
+        for y in range(center_y - before, center_y - before + size):
+            for x in range(center_x - before, center_x - before + size):
+                yield x, y
+
+
+def outlined_rectangle_points(start: tuple[int, int], end: tuple[int, int],
+                              size: int) -> Iterator[tuple[int, int]]:
+    if size < 1:
+        raise ValueError("Outline size must be positive")
+    left, right = sorted((start[0], end[0]))
+    top, bottom = sorted((start[1], end[1]))
+    for y in range(top, bottom + 1):
+        for x in range(left, right + 1):
+            if min(x - left, right - x, y - top, bottom - y) < size:
+                yield x, y
+
+
+def ellipse_points(start: tuple[int, int], end: tuple[int, int],
+                   outline_size: int = 0) -> Iterator[tuple[int, int]]:
+    """Yield pixel centers inside an ellipse, optionally excluding its interior."""
+    if outline_size < 0:
+        raise ValueError("Outline size cannot be negative")
+    left, right = sorted((start[0], end[0]))
+    top, bottom = sorted((start[1], end[1]))
+
+    def inside(x: int, y: int, x0: int, y0: int, x1: int, y1: int) -> bool:
+        if not (x0 <= x <= x1 and y0 <= y <= y1):
+            return False
+        if x1 - x0 < 2 or y1 - y0 < 2:
+            return True
+        center_x, center_y = (x0 + x1) / 2, (y0 + y1) / 2
+        radius_x = max(0.75, (x1 - x0 + 1) / 2 - 0.25)
+        radius_y = max(0.75, (y1 - y0 + 1) / 2 - 0.25)
+        return ((x - center_x) / radius_x) ** 2 + ((y - center_y) / radius_y) ** 2 <= 1
+
+    inner_left, inner_top = left + outline_size, top + outline_size
+    inner_right, inner_bottom = right - outline_size, bottom - outline_size
+    for y in range(top, bottom + 1):
+        for x in range(left, right + 1):
+            if inside(x, y, left, top, right, bottom) and (
+                outline_size == 0 or inner_left > inner_right or inner_top > inner_bottom or
+                not inside(x, y, inner_left, inner_top, inner_right, inner_bottom)
+            ):
+                yield x, y
+
+
+class PixelDocument:
+    def __init__(self, width: int = DEFAULT_SIZE, height: int = DEFAULT_SIZE, pixels: bytes | None = None):
+        self._validate_size(width, height)
+        if pixels is None:
+            pixels = bytes(width * height * 4)
+        if len(pixels) != width * height * 4:
+            raise ValueError("RGBA byte length does not match canvas dimensions")
+        self.width = width
+        self.height = height
+        self.pixels = bytearray(pixels)
+        self.saved_state = self._snapshot()
+        self.undo_stack: deque[DocumentState] = deque(maxlen=HISTORY_LIMIT)
+        self.redo_stack: deque[DocumentState] = deque(maxlen=HISTORY_LIMIT)
+        self._pending: DocumentState | None = None
+
+    @staticmethod
+    def _validate_size(width: int, height: int) -> None:
+        if not 1 <= width <= MAX_SIZE or not 1 <= height <= MAX_SIZE:
+            raise ValueError(f"Canvas dimensions must each be between 1 and {MAX_SIZE} pixels")
+
+    @property
+    def dirty(self) -> bool:
+        return self._snapshot() != self.saved_state
+
+    @property
+    def can_undo(self) -> bool:
+        return bool(self.undo_stack)
+
+    @property
+    def can_redo(self) -> bool:
+        return bool(self.redo_stack)
+
+    def mark_saved(self) -> None:
+        self.saved_state = self._snapshot()
+
+    def _snapshot(self) -> DocumentState:
+        return self.width, self.height, bytes(self.pixels)
+
+    def _restore(self, state: DocumentState) -> None:
+        self.width, self.height, pixels = state
+        self.pixels = bytearray(pixels)
+
+    def resize_canvas(self, width: int, height: int) -> bool:
+        """Resize without scaling, keeping the top-left pixels in place."""
+        self._validate_size(width, height)
+        if self._pending is not None:
+            raise RuntimeError("Cannot resize during an active edit action")
+        if (width, height) == (self.width, self.height):
+            return False
+
+        before = self._snapshot()
+        resized = bytearray(width * height * 4)
+        copy_width = min(self.width, width)
+        for y in range(min(self.height, height)):
+            old_start = y * self.width * 4
+            new_start = y * width * 4
+            resized[new_start:new_start + copy_width * 4] = self.pixels[old_start:old_start + copy_width * 4]
+        self.width = width
+        self.height = height
+        self.pixels = resized
+        self.undo_stack.append(before)
+        self.redo_stack.clear()
+        return True
+
+    def pixel(self, x: int, y: int) -> RGBA:
+        if not self.in_bounds(x, y):
+            raise IndexError("Pixel is outside the canvas")
+        index = (y * self.width + x) * 4
+        return tuple(self.pixels[index:index + 4])  # type: ignore[return-value]
+
+    def in_bounds(self, x: int, y: int) -> bool:
+        return 0 <= x < self.width and 0 <= y < self.height
+
+    def set_pixel(self, x: int, y: int, color: RGBA) -> None:
+        if not self.in_bounds(x, y):
+            return
+        if len(color) != 4 or any(not 0 <= channel <= 255 for channel in color):
+            raise ValueError("Color must be four 8-bit RGBA channels")
+        index = (y * self.width + x) * 4
+        self.pixels[index:index + 4] = bytes(color)
+
+    def begin_action(self) -> None:
+        if self._pending is not None:
+            raise RuntimeError("An edit action is already active")
+        self._pending = self._snapshot()
+
+    def commit_action(self) -> bool:
+        if self._pending is None:
+            return False
+        before = self._pending
+        self._pending = None
+        if before == self._snapshot():
+            return False
+        self.undo_stack.append(before)
+        self.redo_stack.clear()
+        return True
+
+    def cancel_action(self) -> None:
+        if self._pending is not None:
+            self._restore(self._pending)
+            self._pending = None
+
+    def undo(self) -> bool:
+        if self._pending is not None or not self.undo_stack:
+            return False
+        self.redo_stack.append(self._snapshot())
+        self._restore(self.undo_stack.pop())
+        return True
+
+    def redo(self) -> bool:
+        if self._pending is not None or not self.redo_stack:
+            return False
+        self.undo_stack.append(self._snapshot())
+        self._restore(self.redo_stack.pop())
+        return True
+
+    def draw_line(self, start: tuple[int, int], end: tuple[int, int], color: RGBA,
+                  size: int = 1) -> None:
+        for x, y in thick_line_points(start, end, size):
+            self.set_pixel(x, y, color)
+
+    def draw_rectangle(self, start: tuple[int, int], end: tuple[int, int], color: RGBA) -> None:
+        left, right = sorted((start[0], end[0]))
+        top, bottom = sorted((start[1], end[1]))
+        for y in range(max(0, top), min(self.height - 1, bottom) + 1):
+            for x in range(max(0, left), min(self.width - 1, right) + 1):
+                self.set_pixel(x, y, color)
+
+    def draw_outlined_rectangle(self, start: tuple[int, int], end: tuple[int, int],
+                                color: RGBA, size: int = 1) -> None:
+        for x, y in outlined_rectangle_points(start, end, size):
+            self.set_pixel(x, y, color)
+
+    def draw_ellipse(self, start: tuple[int, int], end: tuple[int, int],
+                     color: RGBA, outline_size: int = 0) -> None:
+        for x, y in ellipse_points(start, end, outline_size):
+            self.set_pixel(x, y, color)
+
+    def copy_region(self, left: int, top: int, right: int, bottom: int) -> PixelBlock:
+        if not (0 <= left <= right < self.width and 0 <= top <= bottom < self.height):
+            raise ValueError("Selection must be inside the canvas")
+        width = right - left + 1
+        rows = []
+        for y in range(top, bottom + 1):
+            start = (y * self.width + left) * 4
+            rows.append(bytes(self.pixels[start:start + width * 4]))
+        return PixelBlock(width, bottom - top + 1, b"".join(rows))
+
+    def delete_region(self, selection: tuple[int, int, int, int]) -> bool:
+        left, top, right, bottom = selection
+        self.copy_region(*selection)
+        self.begin_action()
+        row = bytes((right - left + 1) * 4)
+        for y in range(top, bottom + 1):
+            start = (y * self.width + left) * 4
+            self.pixels[start:start + len(row)] = row
+        return self.commit_action()
+
+    def flip_region(self, selection: tuple[int, int, int, int], horizontal: bool) -> bool:
+        left, top, _, _ = selection
+        block = self.copy_region(*selection).flipped(horizontal)
+        self.begin_action()
+        for y in range(block.height):
+            target = ((top + y) * self.width + left) * 4
+            source = y * block.width * 4
+            self.pixels[target:target + block.width * 4] = block.pixels[source:source + block.width * 4]
+        return self.commit_action()
+
+    def _place_block(self, block: PixelBlock, left: int, top: int) -> None:
+        for y in range(block.height):
+            for x in range(block.width):
+                start = (y * block.width + x) * 4
+                source: RGBA = tuple(block.pixels[start:start + 4])  # type: ignore[assignment]
+                target = self.pixel(left + x, top + y)
+                if source[3] == 0:
+                    if target[3] == 0:
+                        self.set_pixel(left + x, top + y, source)
+                else:
+                    self.set_pixel(left + x, top + y, composite_over(source, target))
+
+    def paste_region(self, block: PixelBlock, left: int, top: int) -> bool:
+        if not (0 <= left and 0 <= top and left + block.width <= self.width and
+                top + block.height <= self.height):
+            raise ValueError("Pasted block must fit inside the canvas")
+        self.begin_action()
+        self._place_block(block, left, top)
+        return self.commit_action()
+
+    def replace_region(self, selection: tuple[int, int, int, int], block: PixelBlock,
+                       left: int, top: int) -> bool:
+        old_left, old_top, old_right, old_bottom = selection
+        self.copy_region(*selection)  # validate the source before changing pixels
+        if not (0 <= left and 0 <= top and left + block.width <= self.width and
+                top + block.height <= self.height):
+            raise ValueError("Transformed block must fit inside the canvas")
+        self.begin_action()
+        for y in range(old_top, old_bottom + 1):
+            for x in range(old_left, old_right + 1):
+                self.set_pixel(x, y, TRANSPARENT)
+        self._place_block(block, left, top)
+        return self.commit_action()
+
+    def move_region(self, left: int, top: int, right: int, bottom: int, dx: int, dy: int) -> bool:
+        """Move an inclusive rectangular block, including its transparent pixels."""
+        if not (0 <= left <= right < self.width and 0 <= top <= bottom < self.height):
+            raise ValueError("Selection must be inside the canvas")
+        if not (0 <= left + dx and right + dx < self.width and
+                0 <= top + dy and bottom + dy < self.height):
+            raise ValueError("Moved selection must stay inside the canvas")
+        if dx == 0 and dy == 0:
+            return False
+
+        self.begin_action()
+        row_bytes = (right - left + 1) * 4
+        selected_rows = []
+        for y in range(top, bottom + 1):
+            start = (y * self.width + left) * 4
+            selected_rows.append(bytes(self.pixels[start:start + row_bytes]))
+            self.pixels[start:start + row_bytes] = bytes(row_bytes)
+        for row_index, y in enumerate(range(top + dy, bottom + dy + 1)):
+            row = selected_rows[row_index]
+            for column in range(right - left + 1):
+                start = column * 4
+                source: RGBA = (row[start], row[start + 1], row[start + 2], row[start + 3])
+                if source[3] == 0:
+                    continue
+                x = left + dx + column
+                self.set_pixel(x, y, composite_over(source, self.pixel(x, y)))
+        return self.commit_action()
+
+    def fill(self, x: int, y: int, color: RGBA) -> bool:
+        if not self.in_bounds(x, y):
+            return False
+        target = self.pixel(x, y)
+        if target == color:
+            return False
+        self.begin_action()
+        queue = deque([(x, y)])
+        while queue:
+            px, py = queue.popleft()
+            if not self.in_bounds(px, py) or self.pixel(px, py) != target:
+                continue
+            self.set_pixel(px, py, color)
+            queue.extend(((px - 1, py), (px + 1, py), (px, py - 1), (px, py + 1)))
+        return self.commit_action()

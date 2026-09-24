@@ -1,0 +1,43 @@
+from pathlib import Path
+import tempfile
+import unittest
+
+from fivegraft.settings import (DEFAULT_ROTATION_SNAP_RANGE, AppSettings, default_shortcuts,
+                                load_settings, save_settings, shortcut_conflict)
+
+
+class SettingsTests(unittest.TestCase):
+    def test_defaults_persist_and_restore(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "settings.json"
+            settings = AppSettings(appearance="Dark", accent="#112233", grid_enabled=False,
+                                   rotation_snap_enabled=False, rotation_snap_range=10.5,
+                                   recent_colors=["#ABCDEF80"])
+            save_settings(settings, path)
+            loaded = load_settings(path)
+            self.assertEqual(loaded.appearance, "Dark")
+            self.assertEqual(loaded.accent, "#112233")
+            self.assertFalse(loaded.grid_enabled)
+            self.assertFalse(loaded.rotation_snap_enabled)
+            self.assertEqual(loaded.rotation_snap_range, 10.5)
+            self.assertEqual(loaded.recent_colors, ["#ABCDEF80"])
+            self.assertEqual(loaded.shortcuts, default_shortcuts())
+
+    def test_rotation_snap_settings_reject_invalid_values(self):
+        for value in (-1, 23, True, "five"):
+            settings = AppSettings.from_json({"version": 1, "rotation_snap_range": value,
+                                              "rotation_snap_enabled": "off"})
+            self.assertTrue(settings.rotation_snap_enabled)
+            self.assertEqual(settings.rotation_snap_range, DEFAULT_ROTATION_SNAP_RANGE)
+
+    def test_duplicate_shortcut_rejected(self):
+        settings = AppSettings()
+        settings.shortcuts["eraser"] = settings.shortcuts["brush"]
+        self.assertEqual(shortcut_conflict(settings.shortcuts), ("brush", "eraser"))
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(ValueError, "Duplicate"):
+                save_settings(settings, Path(folder) / "settings.json")
+
+
+if __name__ == "__main__":
+    unittest.main()

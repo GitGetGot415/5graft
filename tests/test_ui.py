@@ -1,0 +1,736 @@
+import math
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QWheelEvent
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
+from PIL import Image
+
+from fivegraft.app import apply_app_font
+from fivegraft.color_picker import ColorPicker
+from fivegraft.main_window import CanvasResizeDialog, CanvasSizeDialog, MainWindow, SettingsDialog
+from fivegraft.model import DEFAULT_SIZE, MAX_SIZE, PixelDocument, TRANSPARENT
+from fivegraft.png_io import load_png
+
+
+class EditorSmokeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+        cls.app.setApplicationName("5graft-test")
+
+    def setUp(self):
+        with patch("fivegraft.main_window.load_settings") as load:
+            from fivegraft.settings import AppSettings
+            load.return_value = AppSettings()
+            self.window = MainWindow()
+        self.window.show()
+        self.app.processEvents()
+
+    def tearDown(self):
+        self.window.document.mark_saved()
+        self.window.close()
+
+    def test_canvas_size_dialogs_share_document_limits(self):
+        for dialog in (CanvasSizeDialog("New canvas", DEFAULT_SIZE, DEFAULT_SIZE, self.window),
+                       CanvasResizeDialog(self.window.document.width, self.window.document.height, self.window)):
+            self.assertEqual(dialog.width_input.maximum(), MAX_SIZE)
+            self.assertEqual(dialog.height_input.maximum(), MAX_SIZE)
+            self.assertEqual(dialog.width_input.minimum(), 1)
+            self.assertEqual(dialog.height_input.minimum(), 1)
+            dialog.close()
+
+    def test_canvas_stroke_and_save_always_asks_for_path(self):
+        canvas = self.window.canvas
+        rect = canvas._image_rect()
+        first = QPoint(int(rect.x() + canvas.zoom / 2), int(rect.y() + canvas.zoom / 2))
+        last = QPoint(int(rect.x() + canvas.zoom * 5.5), int(rect.y() + canvas.zoom / 2))
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=first)
+        QTest.mouseMove(canvas, last)
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=last)
+        for x in range(6):
+            self.assertEqual(self.window.document.pixel(x, 0), self.window.active_color)
+        self.assertTrue(self.window.document.dirty)
+        with tempfile.TemporaryDirectory() as folder:
+            first_path = str(Path(folder) / "first.png")
+            second_path = str(Path(folder) / "second.png")
+            with patch("fivegraft.main_window.QFileDialog.getSaveFileName",
+                       side_effect=[(first_path, ""), (second_path, "")]) as choose:
+                self.assertTrue(self.window.save_png_dialog())
+                self.assertTrue(self.window.save_png_dialog())
+                self.assertEqual(choose.call_count, 2)
+            self.assertFalse(self.window.document.dirty)
+            self.assertEqual(bytes(load_png(second_path).pixels), bytes(self.window.document.pixels))
+
+    def test_unsaved_cancel_keeps_image(self):
+        self.window.document.begin_action()
+        self.window.document.set_pixel(0, 0, (1, 2, 3, 4))
+        self.window.document.commit_action()
+        with patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Cancel):
+            # A canceled message box has no selected Save or Discard button.
+            self.assertFalse(self.window._confirm_unsaved())
+        self.assertTrue(self.window.document.dirty)
+
+    def test_declined_overwrite_does_not_replace_png(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "keep.png"
+            path.write_bytes(b"existing file")
+            with patch("fivegraft.main_window.QFileDialog.getSaveFileName", return_value=(str(path), "")), \
+                 patch("fivegraft.main_window.QMessageBox.question", return_value=QMessageBox.StandardButton.No):
+                self.assertFalse(self.window.save_png_dialog())
+            self.assertEqual(path.read_bytes(), b"existing file")
+
+    def test_deleted_recent_color_persists_when_picker_is_canceled(self):
+        self.window.settings.recent_colors = ["#AABBCCFF", "#11223380"]
+
+        def delete_then_cancel(picker):
+            picker.recent_colors.pop(0)
+            return QDialog.DialogCode.Rejected
+
+        with patch.object(ColorPicker, "exec", delete_then_cancel), \
+             patch("fivegraft.main_window.save_settings") as save:
+            self.window.choose_color()
+
+        self.assertEqual(self.window.settings.recent_colors, ["#11223380"])
+        save.assert_called_once_with(self.window.settings)
+
+    def test_theme_change_does_not_change_pixels(self):
+        self.window.document.begin_action()
+        self.window.document.set_pixel(1, 1, (8, 9, 10, 11))
+        self.window.document.commit_action()
+        before = bytes(self.window.document.pixels)
+        self.window.settings.appearance = "Dark"
+        self.window.settings.accent = "#00FF00"
+        self.window._apply_appearance()
+        self.assertEqual(bytes(self.window.document.pixels), before)
+        tool_image = self.window.tool_buttons["brush"].icon().pixmap(22, 22).toImage()
+        self.assertTrue(any(tool_image.pixelColor(x, y).name().upper() == "#00FF00"
+                            for y in range(tool_image.height()) for x in range(tool_image.width())))
+        for button in (self.window.zoom_out_button, self.window.fit_button,
+                       self.window.zoom_in_button, self.window.settings_button):
+            control_image = button.icon().pixmap(button.iconSize()).toImage()
+            self.assertTrue(any(control_image.pixelColor(x, y).name().upper() == "#00FF00"
+                                for y in range(control_image.height()) for x in range(control_image.width())))
+        app_image = self.window.windowIcon().pixmap(60, 60).toImage()
+        colors = {app_image.pixelColor(x, y).name().upper()
+                  for y in range(app_image.height()) for x in range(app_image.width())}
+        self.assertIn("#00FF00", colors)
+        self.assertIn("#424242", colors)
+
+    def test_zoom_and_settings_controls_use_square_icon_layout(self):
+        controls = (self.window.zoom_out_button, self.window.fit_button,
+                    self.window.zoom_in_button, self.window.settings_button)
+        for button in controls:
+            self.assertEqual(button.width(), button.height())
+            self.assertFalse(button.icon().isNull())
+            self.assertTrue(button.accessibleName())
+        self.assertLess(self.window.zoom_out_button.width(), self.window.settings_button.width())
+        self.assertLess(self.window.zoom_out_button.x(), self.window.fit_button.x())
+        self.assertLess(self.window.fit_button.x(), self.window.zoom_in_button.x())
+        self.assertEqual(self.window.zoom_out_button.geometry().right() + 1, self.window.fit_button.x())
+        self.assertEqual(self.window.fit_button.geometry().right() + 1, self.window.zoom_in_button.x())
+        self.assertGreaterEqual(self.window.zoom_label.y(), self.window.zoom_out_button.geometry().bottom())
+
+    def test_oversized_open_keeps_current_document(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "too-large.png"
+            Image.new("RGBA", (MAX_SIZE + 1, 1)).save(path)
+            before = self.window.document
+            with patch("fivegraft.main_window.QFileDialog.getOpenFileName", return_value=(str(path), "")), \
+                 patch("fivegraft.main_window.QMessageBox.warning"):
+                self.window.open_png()
+            self.assertIs(self.window.document, before)
+
+    def test_outlined_rectangle_tool_preview_and_icons(self):
+        self.assertEqual(self.window.canvas.tool, "brush")
+        self.assertEqual(list(self.window.tool_buttons)[-4:],
+                         ["rectangle", "outlined_rectangle", "filled_ellipse", "outlined_ellipse"])
+        for button in self.window.tool_buttons.values():
+            self.assertFalse(button.icon().isNull())
+            self.assertTrue(button.accessibleName())
+        self.window.select_tool("outlined_rectangle")
+        canvas = self.window.canvas
+        rect = canvas._image_rect()
+        first = QPoint(int(rect.x() + canvas.zoom * 1.5), int(rect.y() + canvas.zoom * 1.5))
+        last = QPoint(int(rect.x() + canvas.zoom * 4.5), int(rect.y() + canvas.zoom * 4.5))
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=first)
+        QTest.mouseMove(canvas, last)
+        self.assertEqual(self.window.document.pixel(1, 1), TRANSPARENT)
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=last)
+        self.assertEqual(self.window.document.pixel(1, 1), self.window.active_color)
+        self.assertEqual(self.window.document.pixel(4, 4), self.window.active_color)
+        self.assertEqual(self.window.document.pixel(2, 2), TRANSPARENT)
+        self.assertEqual(len(self.window.document.undo_stack), 1)
+
+    def test_select_tool_previews_then_moves_rectangular_pixels_once(self):
+        document = self.window.document
+        red = (255, 0, 0, 255)
+        blue = (0, 0, 255, 128)
+        document.set_pixel(1, 1, red)
+        document.set_pixel(2, 2, blue)
+        document.mark_saved()
+        self.window.select_tool("select")
+        canvas = self.window.canvas
+        rect = canvas._image_rect()
+
+        def point(x, y):
+            return QPoint(int(rect.x() + canvas.zoom * (x + 0.5)),
+                          int(rect.y() + canvas.zoom * (y + 0.5)))
+
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=point(1, 1))
+        QTest.mouseMove(canvas, point(2, 2))
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=point(2, 2))
+        self.assertEqual(canvas.selection, (1, 1, 2, 2))
+        self.assertEqual(len(document.undo_stack), 0)
+
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=point(1, 1))
+        QTest.mouseMove(canvas, point(4, 3))
+        self.assertEqual(document.pixel(1, 1), red)
+        self.assertEqual(document.pixel(4, 3), TRANSPARENT)
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=point(4, 3))
+
+        self.assertEqual(canvas.selection, (4, 3, 5, 4))
+        self.assertEqual(document.pixel(1, 1), TRANSPARENT)
+        self.assertEqual(document.pixel(4, 3), red)
+        self.assertEqual(document.pixel(5, 4), blue)
+        self.assertEqual(len(document.undo_stack), 1)
+        self.window.undo()
+        self.assertIsNone(canvas.selection)
+        self.assertEqual(document.pixel(1, 1), red)
+        self.assertEqual(document.pixel(2, 2), blue)
+        self.assertEqual(document.pixel(4, 3), TRANSPARENT)
+
+    def test_selection_edge_stretch_rotate_copy_and_paste(self):
+        document = self.window.document
+        red = (255, 0, 0, 255)
+        blue = (0, 0, 255, 255)
+        document.set_pixel(1, 1, red)
+        document.set_pixel(2, 1, blue)
+        document.mark_saved()
+        self.window.select_tool("select")
+        canvas = self.window.canvas
+        rect = canvas._image_rect()
+
+        def point(x, y):
+            return QPoint(int(rect.x() + canvas.zoom * (x + 0.5)),
+                          int(rect.y() + canvas.zoom * (y + 0.5)))
+
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=point(1, 1))
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=point(2, 1))
+        self.assertTrue(self.window.copy_selection_button.isEnabled())
+        self.assertEqual(canvas._selection_handle_placement, "right")
+        right_handle = QPoint(int(rect.x() + 3 * canvas.zoom),
+                              int(rect.y() + 1.5 * canvas.zoom))
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=right_handle)
+        QTest.mouseMove(canvas, point(4, 1))
+        self.assertEqual(document.pixel(3, 1), TRANSPARENT)
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=point(4, 1))
+        self.assertEqual(canvas.selection, (1, 1, 4, 1))
+        self.assertEqual([document.pixel(x, 1) for x in range(1, 5)], [red, red, blue, blue])
+        self.assertEqual(len(document.undo_stack), 1)
+
+        self.window.copy_selection()
+        canvas._selection_handle_placement = "bottom"
+        selection_rect = canvas._selection_screen_rect()
+        rotation_handle = canvas._rotation_handle_position(selection_rect)
+        center = selection_rect.center()
+        distance = rotation_handle.y() - center.y()
+        end_rotation = QPoint(round(center.x() - distance), round(center.y()))
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=rotation_handle.toPoint())
+        QTest.mouseMove(canvas, end_rotation)
+        self.assertEqual(document.pixel(1, 1), red)
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=end_rotation)
+        self.assertEqual(canvas.selection, (3, 0, 3, 3))
+        self.assertEqual([document.pixel(3, y) for y in range(4)], [red, red, blue, blue])
+        self.assertEqual(len(document.undo_stack), 2)
+        self.window.paste_selection()
+        self.assertEqual(canvas.selection, (4, 1, 7, 1))
+        self.assertTrue(canvas.has_floating_selection)
+        self.assertEqual(len(document.undo_stack), 2)
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=point(4, 1))
+        QTest.mouseMove(canvas, point(6, 3))
+        self.assertEqual(document.pixel(6, 3), TRANSPARENT)
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=point(6, 3))
+        self.assertEqual(canvas.selection, (6, 3, 9, 3))
+        self.assertEqual([document.pixel(x, 3) for x in range(6, 10)], [red, red, blue, blue])
+        self.assertEqual(len(document.undo_stack), 3)
+        self.window.undo()
+        self.assertIsNone(canvas.selection)
+        self.assertEqual(document.pixel(6, 3), TRANSPARENT)
+        self.assertTrue(self.window.paste_selection_button.isEnabled())
+
+    def test_selection_bottom_handle_stretches_at_canvas_edge(self):
+        document = self.window.document
+        color = (12, 34, 56, 78)
+        document.set_pixel(0, 0, color)
+        document.mark_saved()
+        self.window.select_tool("select")
+        canvas = self.window.canvas
+        rect = canvas._image_rect()
+        center = QPoint(int(rect.x() + canvas.zoom * 0.5),
+                        int(rect.y() + canvas.zoom * 0.5))
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=center)
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=center)
+        bottom_handle = QPoint(center.x(), int(rect.y() + canvas.zoom))
+        target = QPoint(center.x(), int(rect.y() + canvas.zoom * 3.5))
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=bottom_handle)
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=target)
+        self.assertEqual(canvas.selection, (0, 0, 0, 3))
+        self.assertEqual([document.pixel(0, y) for y in range(4)], [color] * 4)
+        self.assertEqual(len(document.undo_stack), 1)
+
+    def test_paste_floats_until_placed_and_preserves_pixels_underneath(self):
+        document = self.window.document
+        source = (255, 20, 30, 255)
+        underneath = (20, 255, 30, 255)
+        document.set_pixel(1, 1, source)
+        document.set_pixel(5, 4, underneath)
+        document.mark_saved()
+        before = bytes(document.pixels)
+        self.window.select_tool("select")
+        canvas = self.window.canvas
+        rect = canvas._image_rect()
+
+        def point(x, y):
+            return QPoint(int(rect.x() + canvas.zoom * (x + 0.5)),
+                          int(rect.y() + canvas.zoom * (y + 0.5)))
+
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=point(1, 1))
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=point(1, 1))
+        self.window.copy_selection()
+        self.window.paste_selection()
+        self.assertTrue(canvas.has_floating_selection)
+        self.assertEqual(bytes(document.pixels), before)
+        self.assertFalse(document.dirty)
+        self.assertEqual(len(document.undo_stack), 0)
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=point(2, 2))
+        QTest.mouseMove(canvas, point(5, 4))
+        self.assertEqual(bytes(document.pixels), before)
+        self.assertEqual(document.pixel(5, 4), underneath)
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=point(5, 4))
+        self.assertFalse(canvas.has_floating_selection)
+        self.assertEqual(document.pixel(5, 4), source)
+        self.assertEqual(document.pixel(1, 1), source)
+        self.assertEqual(len(document.undo_stack), 1)
+        self.window.undo()
+        self.assertEqual(bytes(document.pixels), before)
+
+    def test_floating_paste_can_be_canceled_or_confirmed(self):
+        document = self.window.document
+        color = (31, 41, 59, 128)
+        document.set_pixel(3, 3, color)
+        document.mark_saved()
+        self.window.select_tool("select")
+        canvas = self.window.canvas
+        rect = canvas._image_rect()
+        point = QPoint(int(rect.x() + canvas.zoom * 3.5),
+                       int(rect.y() + canvas.zoom * 3.5))
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=point)
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=point)
+        self.window.copy_selection()
+        self.window.paste_selection()
+        QTest.keyClick(canvas, Qt.Key.Key_Escape)
+        self.assertFalse(canvas.has_floating_selection)
+        self.assertEqual(len(document.undo_stack), 0)
+        self.window.select_tool("brush")
+        self.window.paste_selection()
+        self.assertEqual(canvas.tool, "select")
+        self.assertTrue(canvas.has_floating_selection)
+        QTest.keyClick(canvas, Qt.Key.Key_Return)
+        self.assertFalse(canvas.has_floating_selection)
+        self.assertEqual(document.pixel(0, 0), color)
+        self.assertEqual(len(document.undo_stack), 1)
+
+    def test_rotation_handle_previews_arbitrary_angle_then_commits(self):
+        document = self.window.document
+        for x in range(3):
+            document.set_pixel(5 + x, 5, (100 + x, 20, 30, 255))
+        document.mark_saved()
+        before = bytes(document.pixels)
+        self.window.select_tool("select")
+        canvas = self.window.canvas
+        rect = canvas._image_rect()
+        first = QPoint(int(rect.x() + canvas.zoom * 5.5),
+                       int(rect.y() + canvas.zoom * 5.5))
+        last = QPoint(int(rect.x() + canvas.zoom * 7.5), first.y())
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=first)
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=last)
+        selection_rect = canvas._selection_screen_rect()
+        handle = canvas._rotation_handle_position(selection_rect)
+        center = selection_rect.center()
+        distance = handle.y() - center.y()
+        target = QPoint(round(center.x() - distance * 0.7071),
+                        round(center.y() + distance * 0.7071))
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=handle.toPoint())
+        QTest.mouseMove(canvas, target)
+        self.assertEqual(bytes(document.pixels), before)
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=target)
+        self.assertNotEqual(bytes(document.pixels), before)
+        self.assertEqual(len(document.undo_stack), 1)
+        left, top, right, bottom = canvas.selection
+        self.assertEqual((right - left + 1, bottom - top + 1), (3, 3))
+        self.window.undo()
+        self.assertEqual(bytes(document.pixels), before)
+
+    def test_rotation_trims_transparent_padding_from_selection(self):
+        self.window.select_tool("select")
+        canvas = self.window.canvas
+        document = self.window.document
+        for y in range(8, 11):
+            for x in range(8, 11):
+                document.set_pixel(x, y, (x, y, 100, 255))
+        before = bytes(document.pixels)
+        canvas.selection = (8, 8, 10, 10)
+        rect = canvas._selection_screen_rect()
+        handle = canvas._rotation_handle_position(rect)
+        center = rect.center()
+        radius = handle.y() - center.y()
+        target = QPoint(round(center.x() - radius * 0.5),
+                        round(center.y() + radius * math.sqrt(3) / 2))
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=handle.toPoint())
+        QTest.mouseMove(canvas, target)
+        self.assertEqual(bytes(document.pixels), before)
+        self.assertEqual((canvas._rotation_preview_block.width,
+                          canvas._rotation_preview_block.height), (3, 3))
+        self.assertEqual(canvas._rotation_bounds, (8, 8, 10, 10))
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=target)
+        self.assertEqual(canvas.selection, (8, 8, 10, 10))
+        self.assertEqual(len(document.undo_stack), 1)
+
+    def test_rotation_handle_stays_near_release_side_until_new_selection(self):
+        self.window.select_tool("select")
+        canvas = self.window.canvas
+        document = self.window.document
+        document.set_pixel(8, 8, (255, 0, 0, 255))
+        document.set_pixel(9, 8, (0, 0, 255, 255))
+        canvas.selection = (8, 8, 9, 8)
+        rect = canvas._selection_screen_rect()
+        handle = canvas._rotation_handle_position(rect)
+        center = rect.center()
+        radius = handle.y() - center.y()
+        target = QPoint(round(center.x() + radius * math.cos(math.radians(-70))),
+                        round(center.y() + radius * math.sin(math.radians(-70))))
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=handle.toPoint())
+        QTest.mouseMove(canvas, target)
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=target)
+        self.assertEqual(canvas._selection_handle_placement, "top")
+        rect = canvas._selection_screen_rect()
+        self.assertLess(canvas._rotation_handle_position(rect).y(), rect.top())
+
+        document.set_pixel(20, 20, (0, 255, 0, 255))
+        image = canvas._image_rect()
+        point = QPoint(round(image.x() + canvas.zoom * 20.5),
+                       round(image.y() + canvas.zoom * 20.5))
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=point)
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=point)
+        self.assertEqual(canvas.selection, (20, 20, 20, 20))
+        self.assertEqual(canvas._selection_handle_placement, "bottom")
+        rect = canvas._selection_screen_rect()
+        self.assertGreater(canvas._rotation_handle_position(rect).y(), rect.bottom())
+
+    def test_save_places_floating_paste_in_png(self):
+        document = self.window.document
+        color = (11, 22, 33, 128)
+        document.set_pixel(1, 1, color)
+        document.mark_saved()
+        self.window.select_tool("select")
+        canvas = self.window.canvas
+        rect = canvas._image_rect()
+        point = QPoint(int(rect.x() + canvas.zoom * 1.5),
+                       int(rect.y() + canvas.zoom * 1.5))
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=point)
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=point)
+        self.window.copy_selection()
+        self.window.paste_selection()
+        self.assertEqual(document.pixel(2, 2), TRANSPARENT)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "floating.png"
+            with patch("fivegraft.main_window.QFileDialog.getSaveFileName", return_value=(str(path), "")):
+                self.assertTrue(self.window.save_png_dialog())
+            self.assertEqual(load_png(path).pixel(2, 2), color)
+        self.assertFalse(canvas.has_floating_selection)
+        self.assertEqual(len(document.undo_stack), 1)
+
+    def test_rotating_floating_paste_keeps_document_unchanged_until_confirmed(self):
+        document = self.window.document
+        red, blue, green = (255, 0, 0, 255), (0, 0, 255, 255), (0, 255, 0, 255)
+        document.set_pixel(1, 1, red)
+        document.set_pixel(2, 1, blue)
+        document.set_pixel(3, 2, green)
+        document.mark_saved()
+        before = bytes(document.pixels)
+        self.window.select_tool("select")
+        canvas = self.window.canvas
+        rect = canvas._image_rect()
+        first = QPoint(int(rect.x() + canvas.zoom * 1.5),
+                       int(rect.y() + canvas.zoom * 1.5))
+        last = QPoint(int(rect.x() + canvas.zoom * 2.5), first.y())
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=first)
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=last)
+        self.window.copy_selection()
+        self.window.paste_selection()
+        selection_rect = canvas._selection_screen_rect()
+        handle = canvas._rotation_handle_position(selection_rect)
+        center = selection_rect.center()
+        distance = handle.y() - center.y()
+        target = QPoint(round(center.x() - distance), round(center.y()))
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=handle.toPoint())
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=target)
+        self.assertTrue(canvas.has_floating_selection)
+        self.assertEqual(canvas.selection, (3, 2, 3, 3))
+        self.assertEqual(bytes(document.pixels), before)
+        self.assertEqual(document.pixel(3, 2), green)
+        QTest.keyClick(canvas, Qt.Key.Key_Return)
+        self.assertEqual(document.pixel(3, 2), red)
+        self.assertEqual(document.pixel(3, 3), blue)
+        self.assertEqual(len(document.undo_stack), 1)
+        self.window.undo()
+        self.assertEqual(bytes(document.pixels), before)
+
+    def test_rotation_that_cannot_fit_keeps_selection_and_pixels(self):
+        self.window.document = document = PixelDocument(4, 4)
+        self.window.canvas.set_document(document)
+        for y in range(4):
+            for x in range(4):
+                document.set_pixel(x, y, (255, 0, 0, 255))
+        document.mark_saved()
+        self.window.select_tool("select")
+        canvas = self.window.canvas
+        canvas.selection = (0, 0, 3, 3)
+        before = bytes(document.pixels)
+        selection_rect = canvas._selection_screen_rect()
+        handle = canvas._rotation_handle_position(selection_rect)
+        center = selection_rect.center()
+        distance = handle.y() - center.y()
+        target = QPoint(round(center.x() - distance * 0.5),
+                        round(center.y() + distance * math.sqrt(3) / 2))
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=handle.toPoint())
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=target)
+        self.assertEqual(canvas.selection, (0, 0, 3, 3))
+        self.assertEqual(bytes(document.pixels), before)
+        self.assertEqual(len(document.undo_stack), 0)
+
+    def test_rotation_trimming_allows_visible_pixels_to_fit_small_canvas(self):
+        self.window.document = document = PixelDocument(4, 4)
+        self.window.canvas.set_document(document)
+        for y in (1, 2):
+            for x in (1, 2):
+                document.set_pixel(x, y, (x * 40, y * 40, 100, 255))
+        self.window.select_tool("select")
+        canvas = self.window.canvas
+        canvas.selection = (0, 0, 3, 3)
+        rect = canvas._selection_screen_rect()
+        handle = canvas._rotation_handle_position(rect)
+        center = rect.center()
+        distance = handle.y() - center.y()
+        target = QPoint(round(center.x() - distance * 0.7071),
+                        round(center.y() + distance * 0.7071))
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=handle.toPoint())
+        QTest.mouseMove(canvas, target)
+        self.assertTrue(canvas._rotation_fits)
+        self.assertEqual((canvas._rotation_preview_block.width,
+                          canvas._rotation_preview_block.height), (2, 2))
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=target)
+        self.assertEqual(canvas.selection, (1, 1, 2, 2))
+
+    def test_rotation_snapping_range_and_settings_controls(self):
+        canvas = self.window.canvas
+        self.assertEqual(canvas._snapped_rotation_angle(43), 45)
+        self.assertEqual(canvas._snapped_rotation_angle(87), 90)
+        self.assertEqual(canvas._snapped_rotation_angle(40), 40)
+        canvas.rotation_snap_range = 6.0
+        self.assertEqual(canvas._snapped_rotation_angle(40), 45)
+        canvas.rotation_snap_enabled = False
+        self.assertEqual(canvas._snapped_rotation_angle(44), 44)
+        self.assertEqual(canvas._snapped_rotation_angle(40, force_snap=True), 45)
+        self.assertEqual(canvas._snapped_rotation_angle(-133, force_snap=True), -135)
+
+        dialog = SettingsDialog(self.window.settings, self.window)
+        self.assertTrue(dialog.rotation_snap_enabled.isChecked())
+        self.assertEqual(dialog.rotation_snap_range.value(), 3.0)
+        dialog.rotation_snap_enabled.setChecked(False)
+        self.assertFalse(dialog.rotation_snap_range.isEnabled())
+        dialog.rotation_snap_range.setValue(10.5)
+        with patch("fivegraft.main_window.save_settings"):
+            dialog._save()
+        self.assertFalse(dialog.draft.rotation_snap_enabled)
+        self.assertEqual(dialog.draft.rotation_snap_range, 10.5)
+        dialog._restore_defaults()
+        self.assertTrue(dialog.rotation_snap_enabled.isChecked())
+        self.assertTrue(dialog.rotation_snap_range.isEnabled())
+        self.assertEqual(dialog.rotation_snap_range.value(), 3.0)
+        dialog.close()
+
+        def accept_with_snap(settings_dialog):
+            settings_dialog.draft.rotation_snap_enabled = False
+            settings_dialog.draft.rotation_snap_range = 10.5
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(SettingsDialog, "exec", accept_with_snap):
+            self.window.open_settings()
+        self.assertFalse(canvas.rotation_snap_enabled)
+        self.assertEqual(canvas.rotation_snap_range, 10.5)
+        canvas.selection = (2, 2, 3, 3)
+        selection_rect = canvas._selection_screen_rect()
+        self.assertGreater(canvas._rotation_handle_position(selection_rect).y(), selection_rect.bottom())
+
+    def test_rotation_handle_can_start_from_either_side(self):
+        self.window.select_tool("select")
+        canvas = self.window.canvas
+        self.window.document.set_pixel(8, 8, (255, 0, 0, 255))
+        for side in ("left", "right"):
+            canvas.clear_selection(commit_floating=False)
+            canvas._selection_handle_placement = side
+            canvas.selection = (8, 8, 10, 9)
+            rect = canvas._selection_screen_rect()
+            handle = canvas._rotation_handle_position(rect)
+            if side == "left":
+                self.assertLess(handle.x(), rect.left())
+            else:
+                self.assertGreater(handle.x(), rect.right())
+            self.assertEqual(canvas._handle_at(handle), "rotate")
+            QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=handle.toPoint())
+            self.assertTrue(canvas._rotating_selection)
+            QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=handle.toPoint())
+            self.assertFalse(canvas._rotating_selection)
+
+    def test_shift_forces_rotation_steps_when_normal_snapping_is_off(self):
+        canvas = self.window.canvas
+        canvas.rotation_snap_enabled = False
+        self.window.select_tool("select")
+        document = self.window.document
+        for y in range(8, 11):
+            for x in range(8, 17):
+                document.set_pixel(x, y, (x, y, 50, 255))
+        document.mark_saved()
+        canvas.selection = (8, 8, 16, 10)
+        block = document.copy_region(*canvas.selection)
+        selection_rect = canvas._selection_screen_rect()
+        handle = canvas._rotation_handle_position(selection_rect)
+        center = selection_rect.center()
+        distance = handle.y() - center.y()
+        target = QPoint(round(center.x() - distance * 0.5),
+                        round(center.y() + distance * 0.866))
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=handle.toPoint())
+        QTest.mouseMove(canvas, target)
+        unsnapped = canvas._rotation_preview_block
+        self.assertNotEqual(unsnapped, block.rotated_degrees(45))
+        QTest.keyPress(canvas, Qt.Key.Key_Shift)
+        self.assertEqual(canvas._rotation_preview_block, block.rotated_degrees(45))
+        QTest.keyRelease(canvas, Qt.Key.Key_Shift)
+        self.assertEqual(canvas._rotation_preview_block, unsnapped)
+        QTest.keyPress(canvas, Qt.Key.Key_Shift)
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=target)
+        QTest.keyRelease(canvas, Qt.Key.Key_Shift)
+        self.assertEqual((canvas.selection[2] - canvas.selection[0] + 1,
+                          canvas.selection[3] - canvas.selection[1] + 1),
+                         (block.rotated_degrees(45).width, block.rotated_degrees(45).height))
+        self.assertEqual(len(document.undo_stack), 1)
+
+    def test_tool_letter_fallback_when_icons_are_missing(self):
+        with patch("fivegraft.main_window.asset_path", return_value=Path("missing-icon.png")), \
+             patch("fivegraft.main_window.load_settings", return_value=self.window.settings):
+            other = MainWindow()
+        try:
+            for tool, button in other.tool_buttons.items():
+                self.assertTrue(button.icon().isNull(), tool)
+                self.assertTrue(button.text(), tool)
+                self.assertTrue(button.accessibleName(), tool)
+        finally:
+            other.close()
+
+    def test_supplied_font_loads(self):
+        apply_app_font(self.app)
+        self.assertEqual(self.app.font().family(), "W95FA")
+
+    def test_mouse_wheel_updates_zoom_display(self):
+        canvas = self.window.canvas
+        self.assertEqual(self.window.zoom_label.text(), "1600%")
+        canvas.pan_x = 80
+        canvas.pan_y = -60
+        for delta, expected in ((-120, "800%"), (120, "1600%")):
+            center = QPointF(canvas.width() / 2, canvas.height() / 2)
+            before_rect = canvas._image_rect()
+            before = ((center.x() - before_rect.x()) / canvas.zoom,
+                      (center.y() - before_rect.y()) / canvas.zoom)
+            event = QWheelEvent(QPointF(10, 10), QPointF(10, 10), QPoint(0, 0),
+                                QPoint(0, delta), Qt.MouseButton.NoButton,
+                                Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.ScrollUpdate, False)
+            QApplication.sendEvent(canvas, event)
+            self.assertEqual(self.window.zoom_label.text(), expected)
+            after_rect = canvas._image_rect()
+            after = ((center.x() - after_rect.x()) / canvas.zoom,
+                     (center.y() - after_rect.y()) / canvas.zoom)
+            self.assertAlmostEqual(after[0], before[0])
+            self.assertAlmostEqual(after[1], before[1])
+
+    def test_resize_canvas_dialog_preserves_pixels_and_updates_undo_geometry(self):
+        original_size = self.window.document.width, self.window.document.height
+        color = (12, 34, 56, 78)
+        self.window.document.set_pixel(1, 1, color)
+        self.window.document.mark_saved()
+
+        def accept_with_new_size(dialog):
+            dialog.width_input.setValue(40)
+            dialog.height_input.setValue(20)
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(CanvasResizeDialog, "exec", accept_with_new_size):
+            self.window.resize_canvas()
+
+        self.assertEqual((self.window.document.width, self.window.document.height), (40, 20))
+        self.assertEqual(self.window.document.pixel(1, 1), color)
+        self.assertEqual(self.window.document.pixel(39, 19), TRANSPARENT)
+        self.assertEqual(self.window.dimensions.text(), "40 x 20")
+        self.assertTrue(self.window.document.dirty)
+        self.window.undo()
+        self.assertEqual((self.window.document.width, self.window.document.height), original_size)
+        self.assertFalse(self.window.document.dirty)
+
+    def test_canvas_can_pan_each_edge_to_viewport_center(self):
+        canvas = self.window.canvas
+        canvas.set_zoom(4)
+        image_width = canvas.document.width * canvas.zoom
+        image_height = canvas.document.height * canvas.zoom
+
+        canvas.pan_x = image_width * 10
+        canvas.pan_y = image_height * 10
+        canvas._clamp_pan()
+        rect = canvas._image_rect()
+        self.assertAlmostEqual(rect.left(), canvas.width() / 2)
+        self.assertAlmostEqual(rect.top(), canvas.height() / 2)
+
+        canvas.pan_x = -image_width * 10
+        canvas.pan_y = -image_height * 10
+        canvas._clamp_pan()
+        rect = canvas._image_rect()
+        self.assertAlmostEqual(rect.right(), canvas.width() / 2)
+        self.assertAlmostEqual(rect.bottom(), canvas.height() / 2)
+
+    def test_zoom_out_and_back_in_keeps_canvas_corner_centered(self):
+        canvas = self.window.canvas
+        canvas.set_zoom(16)
+        canvas.pan_x = canvas.document.width * canvas.zoom / 2
+        canvas.pan_y = canvas.document.height * canvas.zoom / 2
+        center = QPointF(canvas.width() / 2, canvas.height() / 2)
+
+        canvas.zoom_out(center)
+        zoomed_out = canvas._image_rect()
+        self.assertAlmostEqual(zoomed_out.left(), center.x())
+        self.assertAlmostEqual(zoomed_out.top(), center.y())
+
+        canvas.zoom_in(center)
+        zoomed_in = canvas._image_rect()
+        self.assertAlmostEqual(zoomed_in.left(), center.x())
+        self.assertAlmostEqual(zoomed_in.top(), center.y())
+
+
+if __name__ == "__main__":
+    unittest.main()
