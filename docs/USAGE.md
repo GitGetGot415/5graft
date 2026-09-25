@@ -10,6 +10,10 @@ In the editor, **New Project**, **Open Project**, **Save Project**, and **Save A
 
 A `.5graft` file is self-contained: it stores project metadata, every image and animation layer as lossless 8-bit RGBA pixels, and optional embedded audio. It can be moved as one file. Saves are written to a temporary sibling and replace the prior file only after the complete archive is closed and flushed. Existing schema 1 and 2 projects open with an empty animation list; saving writes schema 3.
 
+## Compact editor panels
+
+Click a section header or focus it and press Space to expand or collapse its controls. The triangle points down when open and right when closed. The image list, drawing tools, and animation list stay available; alignment, image references, selection actions, stage settings, sprite controls, keyframes, frame onion skins, import/export, audio, and the timeline start collapsed. The animation list starts open. Scroll the side panels or tool rail if expanded controls exceed the window height. Panel choices are remembered in local application settings and do not change the project or its exported images.
+
 ## Images, canvas size, and PNG exchange
 
 The Images panel controls the ordered images in the project. Each row shows the image's name and its canvas size in square brackets in a right-side column; clicking a row changes the active drawing target. The buttons add a transparent image, rename, duplicate, delete, or move the active image. The 3x3 **Align image** control moves the active image's nontransparent bounds to a canvas corner, edge center, or the canvas center while ignoring transparent padding. Centering a bound that falls halfway between pixels rounds up. An alignment move uses one undo step; empty images and images already at the selected position stay unchanged. The checkbox beside each name controls whether that image can be used as a visible reference. The final image cannot be deleted.

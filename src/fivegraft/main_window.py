@@ -13,9 +13,9 @@ from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
     QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QMainWindow,
     QMessageBox, QPushButton, QDoubleSpinBox, QSpinBox, QToolButton, QVBoxLayout, QWidget,
-    QInputDialog, QListWidget, QListWidgetItem, QSlider, QGroupBox, QStyle,
+    QInputDialog, QListWidget, QListWidgetItem, QSlider, QStyle,
     QStyledItemDelegate, QStyleOptionViewItem, QTabWidget, QScrollArea,
-    QProgressDialog, QColorDialog,
+    QProgressDialog, QColorDialog, QSizePolicy,
 )
 
 from .canvas import CanvasWidget, DEFAULT_DRAW_COLOR, GRID_ZOOM_THRESHOLD, image_for
@@ -91,6 +91,51 @@ class ImageListDelegate(QStyledItemDelegate):
         painter.drawText(size_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                          size)
         painter.restore()
+
+
+class CollapsibleSection(QWidget):
+    """A keyboard-operable heading that removes hidden controls from the layout."""
+
+    def __init__(self, title: str, expanded: bool, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.title = title
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        self.header = QToolButton()
+        self.header.setCheckable(True)
+        self.header.setChecked(expanded)
+        self.header.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.header.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.header.setMinimumHeight(30)
+        layout.addWidget(self.header)
+        self.content = QWidget()
+        self.content_layout = QVBoxLayout(self.content)
+        self.content_layout.setContentsMargins(5, 5, 5, 7)
+        self.content_layout.setSpacing(5)
+        layout.addWidget(self.content)
+        self.header.toggled.connect(self._update_expanded)
+        self._update_expanded(expanded)
+
+    def _update_expanded(self, expanded: bool) -> None:
+        self.header.setArrowType(Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow)
+        self.header.setText(self.title)
+        self.header.setAccessibleName(("Collapse " if expanded else "Expand ") + self.title)
+        self.header.setToolTip(("Collapse " if expanded else "Expand ") + self.title)
+        self.content.setVisible(expanded)
+        self.updateGeometry()
+
+    def is_expanded(self) -> bool:
+        return self.header.isChecked()
+
+    def set_expanded(self, expanded: bool) -> None:
+        self.header.setChecked(expanded)
+
+    def set_accent(self, accent: str) -> None:
+        self.header.setStyleSheet(
+            f"QToolButton {{ text-align: left; padding: 4px 7px; font-weight: 600; color: {accent}; }}"
+        )
 
 
 class EasingPreview(QWidget):
@@ -307,6 +352,7 @@ class MainWindow(QMainWindow):
         self.last_folder = str(self.project_path.parent if self.project_path else Path(self.settings.project_folder))
         self._shortcuts: list[QShortcut] = []
         self._closing_to_browser = False
+        self.sections: dict[str, CollapsibleSection] = {}
         self._refreshing_images = False
         self._refreshing_animations = False
         self._animation_undo: list[tuple[list[ProjectAnimation], str | None]] = []
@@ -337,6 +383,20 @@ class MainWindow(QMainWindow):
         self._refresh()
         self.resize(1260, 730)
         self.setMinimumSize(720, 480)
+
+    def _add_section(self, parent_layout: QVBoxLayout, key: str, title: str) -> CollapsibleSection:
+        section = CollapsibleSection(title, self.settings.section_expanded[key])
+        section.header.toggled.connect(lambda expanded, name=key: self._section_toggled(name, expanded))
+        self.sections[key] = section
+        parent_layout.addWidget(section)
+        return section
+
+    def _section_toggled(self, key: str, expanded: bool) -> None:
+        self.settings.section_expanded[key] = expanded
+        try:
+            save_settings(self.settings)
+        except OSError as error:
+            self.statusBar().showMessage(f"Panel layout could not be saved: {error}", 5000)
 
     def _build_ui(self) -> None:
         self.setWindowTitle("5graft")
@@ -414,9 +474,17 @@ class MainWindow(QMainWindow):
         body = QHBoxLayout()
         body.setSpacing(9)
         outer.addLayout(body, 1)
-        rail = QVBoxLayout()
+        rail_panel = QWidget()
+        rail_panel.setFixedWidth(170)
+        rail = QVBoxLayout(rail_panel)
+        rail.setContentsMargins(0, 0, 0, 0)
         rail.setSpacing(6)
-        body.addLayout(rail)
+        rail_scroll = QScrollArea()
+        rail_scroll.setWidgetResizable(True)
+        rail_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        rail_scroll.setFixedWidth(190)
+        rail_scroll.setWidget(rail_panel)
+        body.addWidget(rail_scroll)
         self.preview = QLabel()
         self.preview.setFixedSize(98, 98)
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -463,7 +531,8 @@ class MainWindow(QMainWindow):
             tool_grid.addWidget(button, index // 2, index % 2)
         rail.addWidget(tool_grid_widget, alignment=Qt.AlignmentFlag.AlignHCenter)
         self.tool_buttons["brush"].setChecked(True)
-        rail.addSpacing(40)
+        rail.addSpacing(12)
+        selection_layout = self._add_section(rail, "selection_actions", "Selection").content_layout
         selection_controls = QHBoxLayout()
         selection_controls.setSpacing(3)
         for attribute, label, description, callback in (
@@ -478,7 +547,7 @@ class MainWindow(QMainWindow):
             button.setFixedWidth(48)
             setattr(self, attribute, button)
             selection_controls.addWidget(button)
-        rail.addLayout(selection_controls)
+        selection_layout.addLayout(selection_controls)
         selection_edits = QHBoxLayout()
         selection_edits.setSpacing(3)
         selection_edits.addStretch()
@@ -494,7 +563,7 @@ class MainWindow(QMainWindow):
             setattr(self, attribute, button)
             selection_edits.addWidget(button)
         selection_edits.addStretch()
-        rail.addLayout(selection_edits)
+        selection_layout.addLayout(selection_edits)
         rail.addStretch()
         self.canvas = CanvasWidget(self.document)
         self.stroke_size_spin.valueChanged.connect(self._set_stroke_size)
@@ -527,6 +596,7 @@ class MainWindow(QMainWindow):
         self.image_list.setItemDelegate(self.image_list_delegate)
         self.image_list.currentItemChanged.connect(self._active_image_changed)
         self.image_list.itemChanged.connect(self._image_item_changed)
+        self.image_list.setMinimumHeight(120)
         layout.addWidget(self.image_list, 1)
         first_row = QHBoxLayout()
         for label, name, callback in (
@@ -550,9 +620,10 @@ class MainWindow(QMainWindow):
         order_row.addWidget(self.image_down_button)
         layout.addLayout(order_row)
 
-        alignment_group = QGroupBox("Align image")
-        self.image_alignment_layout = QGridLayout(alignment_group)
+        alignment_layout = self._add_section(layout, "image_align", "Align image").content_layout
+        self.image_alignment_layout = QGridLayout()
         self.image_alignment_layout.setSpacing(3)
+        alignment_layout.addLayout(self.image_alignment_layout)
         self.image_alignment_buttons: dict[tuple[str, str], QPushButton] = {}
         alignments = (
             ("top", "left"), ("top", "center"), ("top", "right"),
@@ -573,10 +644,7 @@ class MainWindow(QMainWindow):
         self.center_image_button = self.image_alignment_buttons[("center", "center")]
         self.center_image_button.setAccessibleName("Center active image on canvas")
         self.center_image_button.setToolTip("Center the active image's visible pixels on the canvas")
-        layout.addWidget(alignment_group)
-
-        onion_group = QGroupBox("Image references")
-        onion_layout = QVBoxLayout(onion_group)
+        onion_layout = self._add_section(layout, "image_references", "Image references").content_layout
         self.onion_enabled = QCheckBox("Show references")
         self.onion_enabled.setAccessibleName("Enable onion skin")
         self.onion_enabled.setChecked(self.settings.onion_enabled)
@@ -603,30 +671,36 @@ class MainWindow(QMainWindow):
             control.toggled.connect(self._onion_settings_changed)
         self.onion_opacity.valueChanged.connect(self._onion_settings_changed)
         self.onion_alignment.currentTextChanged.connect(self._onion_settings_changed)
-        layout.addWidget(onion_group)
         self.workspace_tabs = QTabWidget()
         self.workspace_tabs.setMinimumWidth(235)
         self.workspace_tabs.setMaximumWidth(320)
-        self.workspace_tabs.addTab(panel, "Images")
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(panel)
+        self.workspace_tabs.addTab(scroll, "Images")
         self._build_animation_panel()
         self.workspace_tabs.currentChanged.connect(self._switch_workspace)
         body.addWidget(self.workspace_tabs)
 
     def _build_animation_panel(self) -> None:
         panel = QWidget()
-        layout = QVBoxLayout(panel)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.addWidget(QLabel("Animations (32 max)"))
+        root_layout = QVBoxLayout(panel)
+        root_layout.setContentsMargins(4, 4, 4, 4)
+        layout = self._add_section(root_layout, "animations", "Animations (32 max)").content_layout
         self.animation_list = QListWidget()
         self.animation_list.setAccessibleName("Project animations")
         self.animation_list.currentItemChanged.connect(self._animation_selected)
-        layout.addWidget(self.animation_list, 1)
-        row = QHBoxLayout()
-        for label, callback in (("+", self.add_animation), ("Rename", self.rename_animation),
-                                ("Copy", self.duplicate_animation), ("-", self.delete_animation)):
+        self.animation_list.setMinimumHeight(96)
+        self.animation_list.setMaximumHeight(180)
+        layout.addWidget(self.animation_list)
+        row = QGridLayout()
+        for index, (label, callback) in enumerate((("+", self.add_animation),
+                                                    ("Rename", self.rename_animation),
+                                                    ("Copy", self.duplicate_animation),
+                                                    ("-", self.delete_animation))):
             button = QPushButton(label)
             button.clicked.connect(callback)
-            row.addWidget(button)
+            row.addWidget(button, index // 2, index % 2)
         layout.addLayout(row)
         order = QHBoxLayout()
         for label, offset in (("Up", -1), ("Down", 1)):
@@ -634,6 +708,7 @@ class MainWindow(QMainWindow):
             button.clicked.connect(lambda checked=False, step=offset: self.move_animation(step))
             order.addWidget(button)
         layout.addLayout(order)
+        layout = self._add_section(root_layout, "animation_stage", "Stage and timing").content_layout
         form = QFormLayout()
         self.animation_fps = QSpinBox()
         self.animation_fps.setRange(1, 120)
@@ -648,10 +723,12 @@ class MainWindow(QMainWindow):
         resize = QPushButton("Resize animation stage")
         resize.clicked.connect(self.resize_animation_stage)
         layout.addWidget(resize)
-        layout.addWidget(QLabel("Sprite sources"))
+        layout = self._add_section(root_layout, "sprite_sources", "Sprite sources").content_layout
         self.source_list = QListWidget()
         self.source_list.setAccessibleName("Sprite sources")
-        layout.addWidget(self.source_list, 1)
+        self.source_list.setMinimumHeight(96)
+        self.source_list.setMaximumHeight(150)
+        layout.addWidget(self.source_list)
         row = QHBoxLayout()
         for label, callback in (("Add image as sprite", self.add_image_sprite),
                                 ("Import PNG sprite", self.import_png_sprite)):
@@ -666,11 +743,13 @@ class MainWindow(QMainWindow):
             button.clicked.connect(callback)
             row.addWidget(button)
         layout.addLayout(row)
-        layout.addWidget(QLabel("Sprite instances"))
+        layout = self._add_section(root_layout, "sprite_instances", "Sprite instances").content_layout
         self.instance_list = QListWidget()
         self.instance_list.setAccessibleName("Sprite instances")
         self.instance_list.currentItemChanged.connect(self._instance_selected)
-        layout.addWidget(self.instance_list, 1)
+        self.instance_list.setMinimumHeight(96)
+        self.instance_list.setMaximumHeight(150)
+        layout.addWidget(self.instance_list)
         row = QHBoxLayout()
         for label, callback in (("Duplicate", self.duplicate_instance), ("Delete", self.delete_instance)):
             button = QPushButton(label)
@@ -701,6 +780,7 @@ class MainWindow(QMainWindow):
             self.instance_flags[name] = control
             flag_row.addWidget(control)
         layout.addLayout(flag_row)
+        layout = self._add_section(root_layout, "keyframes", "Keyframes and easing").content_layout
         key_row = QHBoxLayout()
         self.key_property = QComboBox()
         self.key_property.addItems(["x", "y", "opacity", "scale", "pivot_x", "pivot_y", "visible", "layer"])
@@ -713,13 +793,16 @@ class MainWindow(QMainWindow):
         self.easing_preview = EasingPreview()
         self.key_easing.currentTextChanged.connect(self.easing_preview.set_curve)
         layout.addWidget(self.easing_preview)
-        row = QHBoxLayout()
-        for label, callback in (("Set key", self.set_keyframe), ("Remove key", self.remove_keyframe),
-                                ("Copy key", self.copy_keyframe), ("Paste key", self.paste_keyframe)):
+        row = QGridLayout()
+        for index, (label, callback) in enumerate((("Set key", self.set_keyframe),
+                                                    ("Remove key", self.remove_keyframe),
+                                                    ("Copy key", self.copy_keyframe),
+                                                    ("Paste key", self.paste_keyframe))):
             button = QPushButton(label)
             button.clicked.connect(callback)
-            row.addWidget(button)
+            row.addWidget(button, index // 2, index % 2)
         layout.addLayout(row)
+        layout = self._add_section(root_layout, "frame_onion", "Frame onion skins").content_layout
         self.animation_onion = QCheckBox("Frame onion skin")
         self.animation_onion.toggled.connect(self._refresh)
         layout.addWidget(self.animation_onion)
@@ -753,13 +836,15 @@ class MainWindow(QMainWindow):
             control.currentTextChanged.connect(self._refresh)
             tint_row.addWidget(control)
         layout.addLayout(tint_row)
+        layout = self._add_section(root_layout, "animation_exchange", "Import and export").content_layout
         for label, callback in (("Import APNG", self.import_apng), ("Export shot PNG", self.export_shot_png),
                                 ("Export APNG", self.export_apng),
                                 ("Import MP4", self.import_mp4), ("Export MP4", self.export_mp4)):
             button = QPushButton(label)
             button.clicked.connect(callback)
             layout.addWidget(button)
-        layout.addWidget(QLabel("Audio lane (one clip, up to 64 MiB)"))
+        layout = self._add_section(root_layout, "audio", "Audio lane (one clip)").content_layout
+        layout.addWidget(QLabel("Up to 64 MiB"))
         audio_row = QHBoxLayout()
         for label, callback in (("Import audio", self.import_audio), ("Remove", self.remove_audio)):
             button = QPushButton(label)
@@ -783,12 +868,14 @@ class MainWindow(QMainWindow):
         self.audio_volume.valueChanged.connect(self._audio_changed)
         audio_form.addRow("Volume %", self.audio_volume)
         layout.addLayout(audio_form)
+        root_layout.addStretch()
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(panel)
         self.workspace_tabs.addTab(scroll, "Animations")
 
     def _build_timeline(self, outer: QVBoxLayout) -> None:
+        self.timeline_section = self._add_section(outer, "timeline", "Timeline")
         self.timeline_panel = QWidget()
         layout = QVBoxLayout(self.timeline_panel)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -844,8 +931,8 @@ class MainWindow(QMainWindow):
         self.time_label = QLabel("0 / 0")
         row.addWidget(self.time_label)
         layout.addLayout(row)
-        outer.addWidget(self.timeline_panel)
-        self.timeline_panel.hide()
+        self.timeline_section.content_layout.addWidget(self.timeline_panel)
+        self.timeline_section.hide()
 
     @property
     def in_animation(self) -> bool:
@@ -877,7 +964,7 @@ class MainWindow(QMainWindow):
         self.stop_playback()
         self._hover_tick = None
         self.canvas.commit_floating()
-        self.timeline_panel.setVisible(index == 1)
+        self.timeline_section.setVisible(index == 1)
         self._adopt_workspace_document()
 
     def _adopt_workspace_document(self) -> None:
@@ -2203,6 +2290,8 @@ class MainWindow(QMainWindow):
 
     def _apply_appearance(self) -> None:
         dark = apply_palette(self.settings)
+        for section in self.sections.values():
+            section.set_accent(self.settings.accent)
         self._style_zoom_controls(dark)
         self._refresh_asset_icons(dark)
         self._style_tool_buttons()
@@ -2576,6 +2665,8 @@ class MainWindow(QMainWindow):
         dialog = SettingsDialog(self.settings, self)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.settings = dialog.draft
+            for key, section in self.sections.items():
+                section.set_expanded(self.settings.section_expanded[key])
             if self.project_browser is not None:
                 self.project_browser.settings = self.settings
             self.canvas.grid_enabled = self.settings.grid_enabled

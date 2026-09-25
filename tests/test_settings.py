@@ -49,6 +49,23 @@ class SettingsTests(unittest.TestCase):
         for value in ("green", "#1234", "#12345678", None, 123):
             self.assertEqual(AppSettings.from_json({"version": 1, "secondary": value}).secondary, "#D47FFF")
 
+    def test_collapsible_section_preferences_are_local_and_validated(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "settings.json"
+            settings = AppSettings()
+            self.assertFalse(settings.section_expanded["image_align"])
+            self.assertFalse(settings.section_expanded["timeline"])
+            settings.section_expanded["image_align"] = True
+            save_settings(settings, path)
+            loaded = load_settings(path)
+            self.assertTrue(loaded.section_expanded["image_align"])
+            self.assertFalse(loaded.section_expanded["timeline"])
+            invalid = AppSettings.from_json({"version": 1, "section_expanded": {
+                "image_align": "yes", "timeline": True, "unknown": True}})
+            self.assertFalse(invalid.section_expanded["image_align"])
+            self.assertTrue(invalid.section_expanded["timeline"])
+            self.assertNotIn("unknown", invalid.section_expanded)
+
     def test_duplicate_shortcut_rejected(self):
         settings = AppSettings()
         settings.shortcuts["eraser"] = settings.shortcuts["brush"]

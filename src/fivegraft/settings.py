@@ -20,6 +20,20 @@ SETTING_VERSION = 1
 RECENT_COLOR_LIMIT = 8
 DEFAULT_ROTATION_SNAP_RANGE = 3.0
 MAX_ROTATION_SNAP_RANGE = 22.5
+DEFAULT_SECTION_EXPANDED = {
+    "selection_actions": False,
+    "image_align": False,
+    "image_references": False,
+    "animations": True,
+    "animation_stage": False,
+    "sprite_sources": False,
+    "sprite_instances": False,
+    "keyframes": False,
+    "frame_onion": False,
+    "animation_exchange": False,
+    "audio": False,
+    "timeline": False,
+}
 DEFAULT_TOOL_SHORTCUTS = {tool: info.symbol for tool, info in TOOL_INFO.items() if info.shortcut}
 ACTION_LABELS = {tool: TOOL_INFO[tool].label for tool in DEFAULT_TOOL_SHORTCUTS} | {
     "undo": "Undo",
@@ -80,6 +94,7 @@ class AppSettings:
     onion_next: bool = False
     onion_opacity: int = 35
     onion_alignment: str = "top left"
+    section_expanded: dict[str, bool] = field(default_factory=lambda: dict(DEFAULT_SECTION_EXPANDED))
     recent_colors: list[str] = field(default_factory=list)
     shortcuts: dict[str, str] = field(default_factory=default_shortcuts)
 
@@ -121,6 +136,11 @@ class AppSettings:
         alignment = data.get("onion_alignment")
         if alignment in ("top left", "top right", "bottom left", "bottom right"):
             settings.onion_alignment = alignment
+        section_expanded = data.get("section_expanded")
+        if isinstance(section_expanded, dict):
+            for key in DEFAULT_SECTION_EXPANDED:
+                if isinstance(section_expanded.get(key), bool):
+                    settings.section_expanded[key] = section_expanded[key]
         recents = data.get("recent_colors")
         if isinstance(recents, list):
             settings.recent_colors = [value.upper() for value in recents[:RECENT_COLOR_LIMIT]

@@ -1,6 +1,6 @@
 # 5graft
 
-5graft (GitGetGot's Grid Grafter) is a small, offline desktop pixel-art editor. A portable `.5graft` project contains independently sized still images and editable animations. The Images workspace keeps the existing PNG workflow. The Animations workspace adds fixed-size stages, editable shot layers, linked or independent sprites, keyframes, playback, onion skins, and APNG/MP4 exchange. There are no accounts or network features.
+5graft (GitGetGot's Grid Grafter) is a small, offline desktop pixel-art editor. A portable `.5graft` project contains independently sized still images and editable animations. The Images workspace keeps the existing PNG workflow. The Animations workspace adds fixed-size stages, editable shot layers, linked or independent sprites, keyframes, playback, onion skins, and APNG/MP4 exchange. Optional controls live in collapsible sections so the editor opens with a compact layout. There are no accounts or network features.
 
 ## Requirements
 
