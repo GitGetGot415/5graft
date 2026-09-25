@@ -41,12 +41,15 @@ class CollapsibleUiTests(unittest.TestCase):
                 self.assertTrue(align.is_expanded())
                 self.assertFalse(align.content.isHidden())
                 self.assertTrue(window.center_image_button.isVisible())
+                self.assertFalse(window.workspace_tabs.isAncestorOf(align))
                 self.assertEqual(align.header.accessibleName(), "Collapse Align image")
                 self.assertTrue(settings.section_expanded["image_align"])
                 self.assertFalse(project.dirty)
                 save.assert_called()
 
                 window.workspace_tabs.setCurrentIndex(1)
+                self.assertTrue(align.isVisible())
+                self.assertTrue(align.is_expanded())
                 self.assertTrue(window.sections["timeline"].is_expanded())
                 for key in ("animation_stage", "frame_onion", "animation_exchange", "audio"):
                     window.sections[key].set_expanded(True)

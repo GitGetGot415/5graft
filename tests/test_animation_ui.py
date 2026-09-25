@@ -40,6 +40,8 @@ class AnimationUiTests(unittest.TestCase):
             self.assertIs(window.canvas_stack.currentWidget(), window.empty_animation_label)
             self.assertEqual(window.dimensions.text(), "No animation selected")
             self.assertFalse(window.resize_button.isEnabled())
+            self.assertFalse(window.sections["image_align"].isEnabled())
+            self.assertFalse(window.sections["image_align"].is_expanded())
             with patch.object(CanvasResizeDialog, "exec", side_effect=AssertionError("dialog opened")):
                 window.resize_canvas()
             with (patch.object(CanvasSizeDialog, "exec", return_value=QDialog.DialogCode.Accepted),
@@ -48,9 +50,36 @@ class AnimationUiTests(unittest.TestCase):
             self.assertEqual(window.timeline_list.count(), 1)
             self.assertIs(window.document, project.active_animation.active_frame.drawing)
             self.assertTrue(window.resize_button.isEnabled())
+            self.assertTrue(window.sections["image_align"].isEnabled())
             window.workspace_tabs.setCurrentIndex(0)
             self.assertIs(window.document, project.active_document)
             self.assertEqual(project.active_document.pixel(1, 1), (90, 20, 10, 255))
+        finally:
+            self.close_window(window)
+
+    def test_shared_align_controls_move_only_selected_frame_and_use_animation_undo(self):
+        project = Project.create(width=3, height=3, initially_saved=True)
+        project.active_document.set_pixel(0, 0, (255, 0, 0, 255))
+        animation = project.add_animation(width=3, height=3)
+        animation.active_frame.drawing.set_pixel(0, 0, (0, 255, 0, 255))
+        selected = animation.add_frame()
+        selected.drawing.set_pixel(0, 0, (0, 0, 255, 128))
+        window = self.window_for(project)
+        try:
+            window.sections["image_align"].set_expanded(True)
+            self.assertEqual(window.center_image_button.accessibleName(),
+                             "Center active frame on canvas")
+            window.image_alignment_buttons[("bottom", "right")].click()
+            self.assertEqual(selected.drawing.pixel(2, 2), (0, 0, 255, 128))
+            self.assertEqual(selected.drawing.pixel(0, 0), (0, 0, 0, 0))
+            self.assertEqual(animation.frames[0].drawing.pixel(0, 0), (0, 255, 0, 255))
+            self.assertEqual(project.active_document.pixel(0, 0), (255, 0, 0, 255))
+            window.undo()
+            self.assertEqual(project.active_animation.active_frame.drawing.pixel(0, 0),
+                             (0, 0, 255, 128))
+            window.redo()
+            self.assertEqual(project.active_animation.active_frame.drawing.pixel(2, 2),
+                             (0, 0, 255, 128))
         finally:
             self.close_window(window)
 

@@ -673,6 +673,26 @@ class MainWindow(QMainWindow):
             selection_edits.addWidget(button)
         selection_edits.addStretch()
         selection_layout.addLayout(selection_edits)
+        alignment_layout = self._add_section(rail, "image_align", "Align image").content_layout
+        self.image_alignment_layout = QGridLayout()
+        self.image_alignment_layout.setSpacing(3)
+        alignment_layout.addLayout(self.image_alignment_layout)
+        self.image_alignment_buttons: dict[tuple[str, str], QPushButton] = {}
+        alignments = (
+            ("top", "left"), ("top", "center"), ("top", "right"),
+            ("center", "left"), ("center", "center"), ("center", "right"),
+            ("bottom", "left"), ("bottom", "center"), ("bottom", "right"),
+        )
+        for index, (vertical, horizontal) in enumerate(alignments):
+            name = "center" if (vertical, horizontal) == ("center", "center") else f"{vertical} {horizontal}"
+            label = "Center" if name == "center" else name.title().replace(" ", "\n")
+            button = QPushButton(label)
+            button.setMinimumHeight(38)
+            button.clicked.connect(
+                lambda checked=False, h=horizontal, v=vertical: self.align_image(h, v))
+            self.image_alignment_layout.addWidget(button, index // 3, index % 3)
+            self.image_alignment_buttons[(vertical, horizontal)] = button
+        self.center_image_button = self.image_alignment_buttons[("center", "center")]
         rail.addStretch()
         self.canvas = CanvasWidget(self.document)
         self.stroke_size_spin.valueChanged.connect(self._set_stroke_size)
@@ -734,30 +754,6 @@ class MainWindow(QMainWindow):
         order_row.addWidget(self.image_down_button)
         layout.addLayout(order_row)
 
-        alignment_layout = self._add_section(layout, "image_align", "Align image").content_layout
-        self.image_alignment_layout = QGridLayout()
-        self.image_alignment_layout.setSpacing(3)
-        alignment_layout.addLayout(self.image_alignment_layout)
-        self.image_alignment_buttons: dict[tuple[str, str], QPushButton] = {}
-        alignments = (
-            ("top", "left"), ("top", "center"), ("top", "right"),
-            ("center", "left"), ("center", "center"), ("center", "right"),
-            ("bottom", "left"), ("bottom", "center"), ("bottom", "right"),
-        )
-        for index, (vertical, horizontal) in enumerate(alignments):
-            name = "center" if (vertical, horizontal) == ("center", "center") else f"{vertical} {horizontal}"
-            label = "Center" if name == "center" else name.title().replace(" ", "\n")
-            button = QPushButton(label)
-            button.setMinimumHeight(38)
-            button.setAccessibleName(f"Align active image {name} on canvas")
-            button.setToolTip(f"Align the active image's visible pixels {name} on the canvas")
-            button.clicked.connect(
-                lambda checked=False, h=horizontal, v=vertical: self.align_image(h, v))
-            self.image_alignment_layout.addWidget(button, index // 3, index % 3)
-            self.image_alignment_buttons[(vertical, horizontal)] = button
-        self.center_image_button = self.image_alignment_buttons[("center", "center")]
-        self.center_image_button.setAccessibleName("Center active image on canvas")
-        self.center_image_button.setToolTip("Center the active image's visible pixels on the canvas")
         onion_layout = self._add_section(layout, "image_references", "Image references").content_layout
         self.onion_enabled = QCheckBox("Show references")
         self.onion_enabled.setAccessibleName("Enable onion skin")
@@ -1774,15 +1770,21 @@ class MainWindow(QMainWindow):
         self.align_image("center", "center")
 
     def align_image(self, horizontal: str, vertical: str) -> None:
+        if self.workspace_tabs.currentIndex() == 1 and not self.in_animation:
+            return
+        if self.in_animation:
+            self.stop_playback()
         self.canvas.clear_selection()
         if self.document.align_image(horizontal, vertical):
-            self._refresh()
-            message = ("Active image centered" if (horizontal, vertical) == ("center", "center")
-                       else f"Active image aligned {vertical} {horizontal}")
+            self._canvas_edited()
+            target = "Current frame" if self.in_animation else "Active image"
+            message = (f"{target} centered" if (horizontal, vertical) == ("center", "center")
+                       else f"{target} aligned {vertical} {horizontal}")
             self.statusBar().showMessage(message, 2500)
         else:
             position = "centered" if (horizontal, vertical) == ("center", "center") else f"aligned {vertical} {horizontal}"
-            self.statusBar().showMessage(f"Active image is empty or already {position}", 2500)
+            target = "Current frame" if self.in_animation else "Active image"
+            self.statusBar().showMessage(f"{target} is empty or already {position}", 2500)
 
     def _adopt_active_image(self) -> None:
         self.image_name = f"{self.project.active_image.name}.png"
@@ -1968,6 +1970,20 @@ class MainWindow(QMainWindow):
         self._update_onion_documents()
         self.canvas.update()
         self._refresh_selection_actions()
+        self._refresh_alignment_actions()
+
+    def _refresh_alignment_actions(self) -> None:
+        available = self.workspace_tabs.currentIndex() == 0 or self.in_animation
+        self.sections["image_align"].set_available(available)
+        target = "active frame" if self.in_animation else "active image"
+        for (vertical, horizontal), button in self.image_alignment_buttons.items():
+            name = ("center" if (vertical, horizontal) == ("center", "center")
+                    else f"{vertical} {horizontal}")
+            if name == "center":
+                button.setAccessibleName(f"Center {target} on canvas")
+            else:
+                button.setAccessibleName(f"Align {target} {name} on canvas")
+            button.setToolTip(f"Align the {target}'s visible pixels {name} on the canvas")
 
     def _refresh_selection_actions(self) -> None:
         selected = self.canvas.selection is not None
