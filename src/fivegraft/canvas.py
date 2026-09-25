@@ -50,8 +50,7 @@ class CanvasWidget(QWidget):
     zoom_changed = Signal(float)
     selection_changed = Signal()
     operation_rejected = Signal(str)
-    stage_moved = Signal(int, int)
-    previous_hold = Signal(bool)
+    previous_frame = Signal(bool)
     will_edit = Signal()
 
     def __init__(self, document: PixelDocument, parent: QWidget | None = None):
@@ -72,9 +71,6 @@ class CanvasWidget(QWidget):
         self.onion_future_tint: QColor | None = None
         self.onion_alignment = "top left"
         self.display_provider = None
-        self.stage_drag_enabled = False
-        self._stage_drag_start: tuple[int, int] | None = None
-        self._stage_drag_delta = (0, 0)
         self.zoom = 16.0
         self.fit_mode = False
         self.pan_x = 0.0
@@ -126,7 +122,7 @@ class CanvasWidget(QWidget):
         self.fit_to_window()
 
     def set_display_provider(self, provider) -> None:
-        """Preview a composited stage while editing the separate drawing document."""
+        """Preview a timeline frame without changing the selected drawing document."""
         self.display_provider = provider
         self.update()
 
@@ -305,7 +301,7 @@ class CanvasWidget(QWidget):
         checker_brush.setTransform(QTransform.fromScale(tile, tile))
         painter.setBrushOrigin(rect.center())
         painter.fillRect(rect, checker_brush)
-        display_image = image_for(self.display_provider(*self._stage_drag_delta)
+        display_image = image_for(self.display_provider()
                                   if self.display_provider is not None else self.document)
         if self.selection and (self._floating_block or self._moving_selection or
                                self._resizing_selection or self._rotating_selection):
@@ -753,11 +749,6 @@ class CanvasWidget(QWidget):
             return
         if event.button() != Qt.MouseButton.LeftButton:
             return
-        if self.stage_drag_enabled:
-            self.will_edit.emit()
-            self._stage_drag_start = self._pixel_at(event.position())
-            self._stage_drag_delta = (0, 0)
-            return
         point = self._pixel_at(event.position(), clamp=self.tool == "select" and
                                self._handle_at(event.position()) is not None)
         if point is None:
@@ -785,13 +776,6 @@ class CanvasWidget(QWidget):
             self.update()
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802 - Qt method
-        if self._stage_drag_start is not None:
-            point = self._pixel_at(event.position(), clamp=True)
-            assert point is not None
-            self._stage_drag_delta = (point[0] - self._stage_drag_start[0],
-                                      point[1] - self._stage_drag_start[1])
-            self.update()
-            return
         hover = (self._pixel_at(event.position()) if self.tool in HOVER_TOOLS and
                  not self._drawing and not self._panning and not self._space_pressed else None)
         self._set_hover_pixel(hover)
@@ -841,14 +825,6 @@ class CanvasWidget(QWidget):
                 self.unsetCursor()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802 - Qt method
-        if event.button() == Qt.MouseButton.LeftButton and self._stage_drag_start is not None:
-            dx, dy = self._stage_drag_delta
-            self._stage_drag_start = None
-            self._stage_drag_delta = (0, 0)
-            if dx or dy:
-                self.stage_moved.emit(dx, dy)
-            self.update()
-            return
         if self._panning:
             self._panning = False
             self.unsetCursor()
@@ -976,7 +952,7 @@ class CanvasWidget(QWidget):
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 - Qt method
         if event.key() == Qt.Key.Key_H and not event.isAutoRepeat():
-            self.previous_hold.emit(True)
+            self.previous_frame.emit(True)
             return
         if event.key() == Qt.Key.Key_Shift and not event.isAutoRepeat():
             self._shift_pressed = True
@@ -1003,7 +979,7 @@ class CanvasWidget(QWidget):
 
     def keyReleaseEvent(self, event: QKeyEvent) -> None:  # noqa: N802 - Qt method
         if event.key() == Qt.Key.Key_H and not event.isAutoRepeat():
-            self.previous_hold.emit(False)
+            self.previous_frame.emit(False)
             return
         if event.key() == Qt.Key.Key_Shift and not event.isAutoRepeat():
             self._shift_pressed = False
@@ -1020,7 +996,7 @@ class CanvasWidget(QWidget):
         super().keyReleaseEvent(event)
 
     def focusOutEvent(self, event) -> None:  # noqa: N802 - Qt method
-        self.previous_hold.emit(False)
+        self.previous_frame.emit(False)
         self._space_pressed = False
         self._shift_pressed = False
         super().focusOutEvent(event)

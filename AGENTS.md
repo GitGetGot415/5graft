@@ -1,6 +1,6 @@
 # Agent guide for 5graft
 
-5graft means GitGetGot's Grid Grafter. This repository is a small, private PySide6 desktop pixel editor for one still PNG at a time. The current app has no animation timeline or project format; follow the user's current request if that scope changes.
+5graft means GitGetGot's Grid Grafter. This repository is a small, private PySide6 desktop pixel editor for still PNGs and frame animations stored in portable `.5graft` projects.
 
 Check `git status` and preserve unrelated user changes. Never discard or overwrite work just to obtain a clean tree.
 
@@ -9,7 +9,11 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 ## Where to work
 
 - `src/fivegraft/model.py`: RGBA pixel storage, drawing operations, undo and redo. Keep drawing behavior here when it does not need Qt.
-- `src/fivegraft/canvas.py`: canvas painting, pointer handling, drag previews, and the ordered `TOOLS` tuple.
+- `src/fivegraft/canvas.py`: canvas painting, pointer handling, and drag previews.
+- `src/fivegraft/tools.py`: ordered tool IDs, labels, icons, and fallbacks.
+- `src/fivegraft/animation.py`: independent RGBA frames, frame order, and animation timing. Every timeline item is one editable frame.
+- `src/fivegraft/animation_io.py` and `src/fivegraft/media_io.py`: APNG and MP4 exchange.
+- `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: project state and the versioned PNG archive. `legacy_animation.py` only renders schema 3 animations into frames when opening older projects.
 - `src/fivegraft/main_window.py`: tool rail, labels, tool icons, dialogs, appearance, and shortcuts.
 - `src/fivegraft/settings.py`: settings schema and shortcut names.
 - `src/fivegraft/resources.py`: development and PyInstaller resource paths. `assets/` contains app and tool icons; `W95F.otf` is at the repository root.
@@ -24,6 +28,7 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 - Treat exact red (`#FF0000`) pixels in icon assets as accent markers. Recolor them to the current project accent wherever icons appear, including canvas controls such as `Rotate.png`. Preserve alpha and other colors, keep source assets unchanged, and refresh displayed icons when the accent changes.
 - A drag action should commit once on release; previews must not change document pixels. Keep rectangle endpoints inclusive and handle reverse drags, one-pixel shapes, and edges of the canvas.
 - Preserve exact 8-bit RGBA values in PNG import/export. The checkerboard, pixel grid, and shape preview are display-only.
+- Keep animation frames independent. Importing project images or PNGs copies their pixels; playback and exports use the same frame sequence. Keep onion skins display-only.
 - Keep the app offline. Use native dialogs and keep the existing 1–4096 pixel canvas limit unless the user asks to change it.
 - This is currently a private repository. Do not add migrations or compatibility layers for old settings unless the user requests them.
 - Update the README when user-visible behavior changes, and keep third-party notices accurate when bundling resources.

@@ -6,7 +6,7 @@ from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
 
-from PySide6.QtCore import QRect, QSize, Qt, QTimer, QUrl, QElapsedTimer, QPointF, QEvent
+from PySide6.QtCore import QRect, QSize, Qt, QTimer, QUrl, QElapsedTimer, QEvent
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QKeySequence, QPalette, QPixmap, QPainter, QShortcut, QPen
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
@@ -26,7 +26,8 @@ from .png_io import PngError, load_png, save_png
 from .project import (MAX_IMAGES, MAX_PROJECT_ANIMATION_RGBA_BYTES, Project,
                       animation_artwork_bytes)
 from .project_io import ProjectError, load_project, save_project
-from .animation import ProjectAnimation, SpriteInstance, MAX_ANIMATIONS, new_id, easing
+from .animation import (ProjectAnimation, MAX_ANIMATIONS, MAX_ANIMATION_RGBA_BYTES,
+                        MAX_FRAMES, new_id)
 from .animation_io import AnimationIoError, load_apng, save_apng
 from .media_io import MediaError, load_mp4, probe_mp4, save_mp4, verify_audio
 from .animation import AudioClip
@@ -48,6 +49,17 @@ CONTROL_ICONS = {
 ZOOM_BUTTON_SIZE = 30
 IMAGE_NAME_ROLE = int(Qt.ItemDataRole.UserRole) + 1
 IMAGE_SIZE_ROLE = int(Qt.ItemDataRole.UserRole) + 2
+
+
+def _fit_frame(document: PixelDocument, width: int, height: int) -> PixelDocument:
+    """Copy a project image or PNG into a frame, aligned at the top left."""
+    pixels = bytearray(width * height * 4)
+    row_width = min(width, document.width) * 4
+    for y in range(min(height, document.height)):
+        source = y * document.width * 4
+        target = y * width * 4
+        pixels[target:target + row_width] = document.pixels[source:source + row_width]
+    return PixelDocument(width, height, pixels)
 
 
 class ImageListDelegate(QStyledItemDelegate):
@@ -170,35 +182,6 @@ class CollapsibleSection(QWidget):
             f"background-color: {disabled_background}; border-color: {disabled_border}; "
             f"color: {disabled_text}; }}"
         )
-
-
-class EasingPreview(QWidget):
-    """The same easing function used by the animation renderer."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.curve = "linear"
-        self.setMinimumHeight(55)
-
-    def set_curve(self, curve: str) -> None:
-        self.curve = curve
-        self.update()
-
-    def paintEvent(self, event) -> None:  # noqa: N802 - Qt method
-        painter = QPainter(self)
-        painter.fillRect(self.rect(), self.palette().base())
-        painter.setPen(QPen(self.palette().mid().color(), 1))
-        painter.drawRect(self.rect().adjusted(4, 4, -5, -5))
-        painter.setPen(QPen(QColor("#AA7FFF"), 2))
-        left, top = 6, 6
-        width, height = max(1, self.width() - 13), max(1, self.height() - 13)
-        previous = QPointF(left, top + height)
-        for index in range(1, 65):
-            value = easing(self.curve, index / 64)
-            current = QPointF(left + width * index / 64, top + height * (1 - value))
-            painter.drawLine(previous, current)
-            previous = current
-        painter.end()
 
 
 class CanvasSizeDialog(QDialog):
@@ -394,13 +377,9 @@ class MainWindow(QMainWindow):
         self._animation_redo: list[tuple[list[ProjectAnimation], str | None]] = []
         self._animation_checkpoint = (deepcopy(self.project.animations), self.project.active_animation_id)
         self._play_tick = 0
-        self._selected_instance_id: str | None = None
-        self._editing_source_id: str | None = None
-        self._copied_keyframe: tuple[str, int | bool, str] | None = None
-        self._holding_previous = False
+        self._showing_previous_frame = False
         self._hover_tick: int | None = None
-        self._timeline_thumbnail_signature = None
-        self._timeline_thumbnails: dict[str, tuple[tuple[int, int, int], QIcon]] = {}
+        self._timeline_thumbnails: dict[str, tuple[tuple[int, int], QIcon]] = {}
         self._play_timer = QTimer(self)
         self._play_timer.timeout.connect(self._play_step)
         self._play_clock = QElapsedTimer()
@@ -612,8 +591,7 @@ class MainWindow(QMainWindow):
         self.canvas.rotation_snap_range = self.settings.rotation_snap_range
         self.canvas.rotation_handle_placement = self.settings.rotation_handle_placement
         self.canvas.edited.connect(self._canvas_edited)
-        self.canvas.stage_moved.connect(self._stage_moved)
-        self.canvas.previous_hold.connect(self._previous_hold_changed)
+        self.canvas.previous_frame.connect(self._previous_frame_changed)
         self.canvas.will_edit.connect(self.stop_playback)
         self.canvas.color_picked.connect(self._picked_color)
         self.canvas.zoom_changed.connect(self._update_zoom_label)
@@ -773,85 +751,6 @@ class MainWindow(QMainWindow):
         resize = QPushButton("Resize animation stage")
         resize.clicked.connect(self.resize_animation_stage)
         layout.addWidget(resize)
-        layout = self._add_section(root_layout, "sprite_sources", "Sprite sources").content_layout
-        self.source_list = QListWidget()
-        self.source_list.setAccessibleName("Sprite sources")
-        self.source_list.setMinimumHeight(96)
-        self.source_list.setMaximumHeight(150)
-        layout.addWidget(self.source_list)
-        row = QHBoxLayout()
-        for label, callback in (("Add image as sprite", self.add_image_sprite),
-                                ("Import PNG sprite", self.import_png_sprite)):
-            button = QPushButton(label)
-            button.clicked.connect(callback)
-            row.addWidget(button)
-        layout.addLayout(row)
-        row = QHBoxLayout()
-        for label, callback in (("Edit source", self.edit_source), ("Edit shot", self.edit_shot),
-                                ("Remove source", self.delete_source)):
-            button = QPushButton(label)
-            button.clicked.connect(callback)
-            row.addWidget(button)
-        layout.addLayout(row)
-        layout = self._add_section(root_layout, "sprite_instances", "Sprite instances").content_layout
-        self.instance_list = QListWidget()
-        self.instance_list.setAccessibleName("Sprite instances")
-        self.instance_list.currentItemChanged.connect(self._instance_selected)
-        self.instance_list.setMinimumHeight(96)
-        self.instance_list.setMaximumHeight(150)
-        layout.addWidget(self.instance_list)
-        row = QHBoxLayout()
-        for label, callback in (("Duplicate", self.duplicate_instance), ("Delete", self.delete_instance)):
-            button = QPushButton(label)
-            button.clicked.connect(callback)
-            row.addWidget(button)
-        layout.addLayout(row)
-        layout.addWidget(QLabel("Layer stack: shot drawing → sprites"))
-        self.stage_mode = QCheckBox("Move selected sprite on stage")
-        self.stage_mode.toggled.connect(self._stage_mode_changed)
-        layout.addWidget(self.stage_mode)
-        instance_form = QFormLayout()
-        self.instance_controls = {}
-        for name, low, high in (("x", -131072, 131072), ("y", -131072, 131072),
-                                ("pivot_x", -131072, 131072), ("pivot_y", -131072, 131072),
-                                ("scale", 1, 32), ("rotation", 0, 3),
-                                ("opacity", 0, 255), ("layer", -256, 256)):
-            control = QSpinBox()
-            control.setRange(low, high)
-            control.valueChanged.connect(lambda value, property_name=name: self._instance_changed(property_name, value))
-            self.instance_controls[name] = control
-            instance_form.addRow(name.replace("_", " ").title(), control)
-        layout.addLayout(instance_form)
-        flag_row = QHBoxLayout()
-        self.instance_flags = {}
-        for name in ("visible", "flip_x", "flip_y"):
-            control = QCheckBox(name.replace("_", " ").title())
-            control.toggled.connect(lambda value, property_name=name: self._instance_changed(property_name, value))
-            self.instance_flags[name] = control
-            flag_row.addWidget(control)
-        layout.addLayout(flag_row)
-        layout = self._add_section(root_layout, "keyframes", "Keyframes and easing").content_layout
-        key_row = QHBoxLayout()
-        self.key_property = QComboBox()
-        self.key_property.addItems(["x", "y", "opacity", "scale", "pivot_x", "pivot_y", "visible", "layer"])
-        self.key_easing = QComboBox()
-        self.key_easing.addItems(["hold", "linear", "ease in", "ease out", "ease in/out",
-                                  "bounce in", "bounce out", "bounce in/out"])
-        key_row.addWidget(self.key_property)
-        key_row.addWidget(self.key_easing)
-        layout.addLayout(key_row)
-        self.easing_preview = EasingPreview()
-        self.key_easing.currentTextChanged.connect(self.easing_preview.set_curve)
-        layout.addWidget(self.easing_preview)
-        row = QGridLayout()
-        for index, (label, callback) in enumerate((("Set key", self.set_keyframe),
-                                                    ("Remove key", self.remove_keyframe),
-                                                    ("Copy key", self.copy_keyframe),
-                                                    ("Paste key", self.paste_keyframe))):
-            button = QPushButton(label)
-            button.clicked.connect(callback)
-            row.addWidget(button, index // 2, index % 2)
-        layout.addLayout(row)
         layout = self._add_section(root_layout, "frame_onion", "Frame onion skins").content_layout
         self.animation_onion = QCheckBox("Frame onion skin")
         self.animation_onion.toggled.connect(self._refresh)
@@ -887,7 +786,7 @@ class MainWindow(QMainWindow):
             tint_row.addWidget(control)
         layout.addLayout(tint_row)
         layout = self._add_section(root_layout, "animation_exchange", "Import and export").content_layout
-        for label, callback in (("Import APNG", self.import_apng), ("Export shot PNG", self.export_shot_png),
+        for label, callback in (("Import APNG", self.import_apng), ("Export frame PNG", self.export_frame_png),
                                 ("Export APNG", self.export_apng),
                                 ("Import MP4", self.import_mp4), ("Export MP4", self.export_mp4)):
             button = QPushButton(label)
@@ -908,7 +807,7 @@ class MainWindow(QMainWindow):
         self.audio_start = QSpinBox()
         self.audio_start.setRange(0, 32767)
         self.audio_start.valueChanged.connect(self._audio_changed)
-        audio_form.addRow("Start tick", self.audio_start)
+        audio_form.addRow("Start frame", self.audio_start)
         self.audio_trim = QSpinBox()
         self.audio_trim.setRange(0, 86_400_000)
         self.audio_trim.valueChanged.connect(self._audio_changed)
@@ -933,54 +832,31 @@ class MainWindow(QMainWindow):
         self.play_button = QPushButton("Play")
         self.play_button.clicked.connect(self.toggle_play)
         row.addWidget(self.play_button)
-        for label, callback in (("Stop", self.stop_playback), ("|<", self.first_shot),
-                                ("<", lambda: self.step_shot(-1)),
-                                (">", lambda: self.step_shot(1)), (">|", self.last_shot),
-                                ("+ Blank", self.add_shot), ("Duplicate", self.duplicate_shot),
-                                ("Delete", self.delete_shot), ("←", lambda: self.move_shot(-1)),
-                                ("→", lambda: self.move_shot(1))):
-            button = QPushButton(label)
-            button.clicked.connect(callback)
-            row.addWidget(button)
-        self.hold_control = QSpinBox()
-        self.hold_control.setRange(1, 4096)
-        self.hold_control.valueChanged.connect(self._hold_changed)
-        row.addWidget(QLabel("Hold"))
-        row.addWidget(self.hold_control)
-        layout.addLayout(row)
-        row = QHBoxLayout()
-        for label, callback in (("Split hold", self.split_hold),
-                                ("Bake sprite", self.bake_selected_sprite),
-                                ("Compare", self.compare_frames)):
+        for label, callback in (("+ Image", self.add_image_frame), ("+ PNGs", self.import_png_frames),
+                                ("+ Blank", self.add_frame), ("Duplicate", self.duplicate_frame),
+                                ("Delete", self.delete_frame), ("←", lambda: self.move_frame(-1)),
+                                ("→", lambda: self.move_frame(1))):
             button = QPushButton(label)
             button.clicked.connect(callback)
             row.addWidget(button)
         layout.addLayout(row)
         self.timeline_list = QListWidget()
+        self.timeline_list.setAccessibleName("Animation frames")
         self.timeline_list.setFlow(QListWidget.Flow.LeftToRight)
         self.timeline_list.setWrapping(False)
         self.timeline_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.timeline_list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.timeline_list.setIconSize(QSize(64, 64))
-        self.timeline_list.setMaximumHeight(105)
-        self.timeline_list.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
+        self.timeline_list.setMaximumHeight(110)
+        self.timeline_list.setSelectionMode(QListWidget.SelectionMode.SingleSelection)
         self.timeline_list.setMouseTracking(True)
         self.timeline_list.viewport().setMouseTracking(True)
         self.timeline_list.viewport().installEventFilter(self)
-        self.timeline_list.itemEntered.connect(self._hover_shot)
-        self.timeline_list.currentItemChanged.connect(self._shot_selected)
+        self.timeline_list.itemEntered.connect(self._hover_frame)
+        self.timeline_list.currentItemChanged.connect(self._frame_selected)
         layout.addWidget(self.timeline_list)
-        self.track_list = QListWidget()
-        self.track_list.setMaximumHeight(72)
-        self.track_list.setAccessibleName("Sprite keyframe tracks and audio lane")
-        layout.addWidget(self.track_list)
-        row = QHBoxLayout()
-        self.scrubber = QSlider(Qt.Orientation.Horizontal)
-        self.scrubber.valueChanged.connect(self._scrubbed)
-        row.addWidget(self.scrubber, 1)
         self.time_label = QLabel("0 / 0")
-        row.addWidget(self.time_label)
-        layout.addLayout(row)
+        layout.addWidget(self.time_label)
         self.timeline_section.content_layout.addWidget(self.timeline_panel)
         self.timeline_section.hide()
 
@@ -994,7 +870,6 @@ class MainWindow(QMainWindow):
     def _animation_edited(self) -> None:
         if sum(animation_artwork_bytes(item) for item in self.project.animations) > MAX_PROJECT_ANIMATION_RGBA_BYTES:
             self.project.animations, self.project.active_animation_id = self._animation_checkpoint
-            self._selected_instance_id = None
             self._adopt_workspace_document()
             QMessageBox.warning(self, "Animation limit", "Project animation artwork cannot exceed 1 GiB.")
             return
@@ -1021,51 +896,34 @@ class MainWindow(QMainWindow):
     def _adopt_workspace_document(self) -> None:
         animation_workspace = self.workspace_tabs.currentIndex() == 1
         animation = self.project.active_animation if animation_workspace else None
-        source = (next((item for item in animation.sources if item.id == self._editing_source_id), None)
-                  if animation else None)
-        if source is not None and source.document is None:
-            self._editing_source_id = None
-            source = None
-        if source is not None:
-            self.document = source.document
-        elif animation is not None:
-            self.document = animation.active_shot.drawing
-        elif animation_workspace:
-            self.document = self._empty_animation_document
-        else:
-            self.document = self.project.active_document
+        self.document = (animation.active_frame.drawing if animation is not None else
+                         self._empty_animation_document if animation_workspace else
+                         self.project.active_document)
         self.canvas.set_document(self.document)
         self.canvas_stack.setCurrentIndex(1 if animation_workspace and animation is None else 0)
-        self.canvas.set_display_provider(self._stage_display if animation and source is None else None)
-        self.canvas.stage_drag_enabled = bool(animation and source is None and self.stage_mode.isChecked()
-                                               and self._selected_instance_id)
-        self._play_tick = animation.shot_start(animation.active_shot_id) if animation else 0
+        self.canvas.set_display_provider(self._stage_display if animation is not None else None)
+        self._play_tick = animation.frame_index(animation.active_frame_id) if animation else 0
         self._animation_checkpoint = self._animation_state()
         self._sync_audio()
         self._refresh()
 
-    def _stage_display(self, dx: int, dy: int) -> PixelDocument:
+    def _stage_display(self) -> PixelDocument:
         animation = self.project.active_animation
         assert animation is not None
-        tick = self._hover_tick if self._hover_tick is not None else self._play_tick
-        if self._holding_previous:
-            index = animation.shots.index(animation.active_shot)
-            if index > 0:
-                tick = animation.shot_start(animation.shots[index - 1].id)
-        tick = max(0, min(tick, animation.total_ticks - 1))
-        return animation.render(self.project, tick,
-                                preview_instance_id=self._selected_instance_id if self.stage_mode.isChecked() else None,
-                                preview_offset=(dx, dy))
+        index = self._hover_tick if self._hover_tick is not None else self._play_tick
+        if self._showing_previous_frame:
+            index = max(0, self._play_tick - 1)
+        return animation.frame_at(max(0, min(index, animation.frame_count - 1))).drawing
 
-    def _previous_hold_changed(self, active: bool) -> None:
-        self._holding_previous = active and self.in_animation
+    def _previous_frame_changed(self, active: bool) -> None:
+        self._showing_previous_frame = active and self.in_animation
         self.canvas.update()
 
-    def _hover_shot(self, item: QListWidgetItem) -> None:
+    def _hover_frame(self, item: QListWidgetItem) -> None:
         animation = self.project.active_animation
         if animation is None or not self.in_animation:
             return
-        self._hover_tick = animation.shot_start(item.data(Qt.ItemDataRole.UserRole))
+        self._hover_tick = animation.frame_index(item.data(Qt.ItemDataRole.UserRole))
         self.canvas.update()
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt method
@@ -1079,129 +937,78 @@ class MainWindow(QMainWindow):
         self._refreshing_animations = True
         try:
             animation = self.project.active_animation
-            selected_shot_ids = {item.data(Qt.ItemDataRole.UserRole)
-                                 for item in self.timeline_list.selectedItems()}
             self.animation_list.blockSignals(True)
             self.animation_list.clear()
             for item in self.project.animations:
-                text = (f"{item.name}  [{item.width}×{item.height}]  {item.fps} FPS · "
-                        f"{len(item.shots)} shots · {item.duration:.2f}s")
-                entry = QListWidgetItem(text)
+                label = (f"{item.name}  [{item.width}×{item.height}]  "
+                         f"{item.fps} FPS · {item.frame_count} frames · {item.duration:.2f}s")
+                entry = QListWidgetItem(label)
                 entry.setData(Qt.ItemDataRole.UserRole, item.id)
                 self.animation_list.addItem(entry)
                 if item.id == self.project.active_animation_id:
                     self.animation_list.setCurrentItem(entry)
             self.animation_list.blockSignals(False)
             enabled = animation is not None
-            for key in ("animation_stage", "sprite_sources", "sprite_instances", "keyframes",
-                        "frame_onion", "animation_exchange", "audio", "timeline"):
+            for key in ("animation_stage", "frame_onion", "animation_exchange", "audio", "timeline"):
                 self.sections[key].set_available(enabled)
             for button in self.animation_selection_buttons:
                 button.setEnabled(enabled)
-            for control in (self.animation_fps, self.animation_loop, self.hold_control):
+            for control in (self.animation_fps, self.animation_loop):
                 control.blockSignals(True)
-            self.animation_fps.setEnabled(enabled)
-            self.animation_loop.setEnabled(enabled)
-            self.hold_control.setEnabled(enabled)
+                control.setEnabled(enabled)
             if animation:
                 self.animation_fps.setValue(animation.fps)
                 self.animation_loop.setValue(animation.loop)
-                self.hold_control.setValue(animation.active_shot.hold_ticks)
-            for control in (self.animation_fps, self.animation_loop, self.hold_control):
+            for control in (self.animation_fps, self.animation_loop):
                 control.blockSignals(False)
+
             self.timeline_list.blockSignals(True)
             self.timeline_list.clear()
-            self.track_list.clear()
-            self.source_list.clear()
-            self.instance_list.blockSignals(True)
-            self.instance_list.clear()
             if animation:
-                source_revisions = []
-                for source in animation.sources:
-                    document = (self.project.image_by_id(source.image_id).document
-                                if source.image_id is not None else source.document)
-                    assert document is not None
-                    source_revisions.append((source.id, id(document), document.revision,
-                                             document.width, document.height))
-                signature = (animation.id, animation.width, animation.height,
-                             tuple(source_revisions), tuple(repr(item) for item in animation.instances))
-                if signature != self._timeline_thumbnail_signature:
-                    self._timeline_thumbnail_signature = signature
-                    self._timeline_thumbnails.clear()
-                start = 0
-                for index, shot in enumerate(animation.shots, 1):
-                    entry = QListWidgetItem(f"{index}\n{start / animation.fps:.2f}s")
-                    entry.setData(Qt.ItemDataRole.UserRole, shot.id)
-                    key = (start, id(shot.drawing), shot.drawing.revision)
-                    cached = self._timeline_thumbnails.get(shot.id)
+                for index, frame in enumerate(animation.frames):
+                    entry = QListWidgetItem(f"{index + 1}")
+                    entry.setData(Qt.ItemDataRole.UserRole, frame.id)
+                    key = (id(frame.drawing), frame.drawing.revision)
+                    cached = self._timeline_thumbnails.get(frame.id)
                     if cached is None or cached[0] != key:
-                        thumbnail = image_for(animation.render(self.project, start)).scaled(
+                        thumbnail = image_for(frame.drawing).scaled(
                             64, 64, Qt.AspectRatioMode.KeepAspectRatio,
                             Qt.TransformationMode.FastTransformation)
                         cached = (key, QIcon(QPixmap.fromImage(thumbnail)))
-                        self._timeline_thumbnails[shot.id] = cached
+                        self._timeline_thumbnails[frame.id] = cached
                     entry.setIcon(cached[1])
-                    entry.setToolTip(f"Shot {index}, starts at tick {start}, holds {shot.hold_ticks} ticks")
+                    entry.setToolTip(f"Frame {index + 1} at {index / animation.fps:.2f}s")
                     self.timeline_list.addItem(entry)
-                    if shot.id == animation.active_shot_id:
+                    if frame.id == animation.active_frame_id:
                         self.timeline_list.setCurrentItem(entry)
-                    start += shot.hold_ticks
-                shot_ids = {shot.id for shot in animation.shots}
-                self._timeline_thumbnails = {key: value for key, value in self._timeline_thumbnails.items()
-                                             if key in shot_ids}
-                for entry_index in range(self.timeline_list.count()):
-                    entry = self.timeline_list.item(entry_index)
-                    if entry.data(Qt.ItemDataRole.UserRole) in selected_shot_ids:
-                        entry.setSelected(True)
-                for source in animation.sources:
-                    label = f"{source.name} ({'linked' if source.image_id else 'independent'})"
-                    entry = QListWidgetItem(label)
-                    entry.setData(Qt.ItemDataRole.UserRole, source.id)
-                    self.source_list.addItem(entry)
-                for instance in animation.instances:
-                    source = next(item for item in animation.sources if item.id == instance.source_id)
-                    entry = QListWidgetItem(f"{source.name}  ({instance.x}, {instance.y})")
-                    entry.setData(Qt.ItemDataRole.UserRole, instance.id)
-                    self.instance_list.addItem(entry)
-                    if instance.id == self._selected_instance_id:
-                        self.instance_list.setCurrentItem(entry)
-                    keys = [f"{name}@{key.tick}" for name, track in instance.tracks.items()
-                            for key in track.keyframes]
-                    self.track_list.addItem(f"{source.name}: " + (", ".join(keys) if keys else "no keys"))
-                self.track_list.addItem("Audio: " +
-                                        (f"starts tick {animation.audio.start_tick}" if animation.audio else "empty"))
-                self.scrubber.blockSignals(True)
-                self.scrubber.setRange(0, animation.total_ticks - 1)
-                self.scrubber.setValue(min(self._play_tick, animation.total_ticks - 1))
-                self.scrubber.blockSignals(False)
+                ids = {frame.id for frame in animation.frames}
+                self._timeline_thumbnails = {
+                    key: value for key, value in self._timeline_thumbnails.items() if key in ids}
                 self._update_time_label()
-                audio = animation.audio
-                for control in (self.audio_mute, self.audio_start, self.audio_trim, self.audio_volume):
-                    control.blockSignals(True)
-                    control.setEnabled(audio is not None)
-                if audio is not None:
-                    self.audio_mute.setChecked(audio.muted)
-                    self.audio_start.setValue(audio.start_tick)
-                    self.audio_trim.setValue(audio.trim_ms)
-                    self.audio_volume.setValue(audio.volume)
-                for control in (self.audio_mute, self.audio_start, self.audio_trim, self.audio_volume):
-                    control.blockSignals(False)
             else:
                 self.time_label.setText("No animation")
-                for control in (self.audio_mute, self.audio_start, self.audio_trim, self.audio_volume):
-                    control.setEnabled(False)
             self.timeline_list.blockSignals(False)
-            self.instance_list.blockSignals(False)
-            self._refresh_instance_controls()
+
+            audio = animation.audio if animation else None
+            for control in (self.audio_mute, self.audio_start, self.audio_trim, self.audio_volume):
+                control.blockSignals(True)
+                control.setEnabled(audio is not None)
+            if audio is not None:
+                self.audio_mute.setChecked(audio.muted)
+                self.audio_start.setValue(audio.start_tick)
+                self.audio_trim.setValue(audio.trim_ms)
+                self.audio_volume.setValue(audio.volume)
+            for control in (self.audio_mute, self.audio_start, self.audio_trim, self.audio_volume):
+                control.blockSignals(False)
         finally:
             self._refreshing_animations = False
 
     def _update_time_label(self) -> None:
         animation = self.project.active_animation
-        if animation:
-            index = animation.shots.index(animation.shot_at(self._play_tick)) + 1
-            self.time_label.setText(f"Shot {index}/{len(animation.shots)} · tick {self._play_tick} · "
-                                    f"{self._play_tick / animation.fps:.2f}/{animation.duration:.2f}s")
+        if animation is not None:
+            self.time_label.setText(
+                f"Frame {self._play_tick + 1}/{animation.frame_count} · "
+                f"{self._play_tick / animation.fps:.2f}/{animation.duration:.2f}s")
 
     def _animation_selected(self, current: QListWidgetItem | None, _previous) -> None:
         if self._refreshing_animations or current is None:
@@ -1209,79 +1016,16 @@ class MainWindow(QMainWindow):
         self.canvas.commit_floating()
         self.project.active_animation_id = current.data(Qt.ItemDataRole.UserRole)
         self._hover_tick = None
-        self._selected_instance_id = None
         self._adopt_workspace_document()
 
-    def _shot_selected(self, current: QListWidgetItem | None, _previous) -> None:
+    def _frame_selected(self, current: QListWidgetItem | None, _previous) -> None:
         if self._refreshing_animations or current is None or self.project.active_animation is None:
             return
         self.stop_playback()
         self.canvas.commit_floating()
-        self._editing_source_id = None
-        self.project.active_animation.active_shot_id = current.data(Qt.ItemDataRole.UserRole)
+        self.project.active_animation.active_frame_id = current.data(Qt.ItemDataRole.UserRole)
+        self._hover_tick = None
         self._adopt_workspace_document()
-
-    def _instance_selected(self, current: QListWidgetItem | None, _previous) -> None:
-        if self._refreshing_animations:
-            return
-        self._selected_instance_id = current.data(Qt.ItemDataRole.UserRole) if current else None
-        self._refresh_instance_controls()
-        self._stage_mode_changed()
-
-    def _selected_instance(self) -> SpriteInstance | None:
-        animation = self.project.active_animation
-        return next((item for item in animation.instances if item.id == self._selected_instance_id), None) if animation else None
-
-    def _refresh_instance_controls(self) -> None:
-        instance = self._selected_instance()
-        for name, control in self.instance_controls.items():
-            control.blockSignals(True)
-            control.setEnabled(instance is not None)
-            if instance:
-                control.setValue(instance.value(name, self._play_tick) if name != "rotation" else instance.rotation)
-            control.blockSignals(False)
-        for name, control in self.instance_flags.items():
-            control.blockSignals(True)
-            control.setEnabled(instance is not None)
-            if instance:
-                control.setChecked(instance.value(name, self._play_tick) if name == "visible"
-                                   else getattr(instance, name))
-            control.blockSignals(False)
-
-    def _stage_mode_changed(self, *_args) -> None:
-        self.canvas.stage_drag_enabled = bool(self.in_animation and self.stage_mode.isChecked()
-                                               and self._selected_instance_id and self._editing_source_id is None)
-        self.canvas.update()
-
-    def _stage_moved(self, dx: int, dy: int) -> None:
-        instance = self._selected_instance()
-        if instance:
-            if self._play_tick > 0:
-                instance.keyframe("x", self._play_tick, int(instance.value("x", self._play_tick)) + dx,
-                                  self.key_easing.currentText())
-                instance.keyframe("y", self._play_tick, int(instance.value("y", self._play_tick)) + dy,
-                                  self.key_easing.currentText())
-            else:
-                instance.x += dx
-                instance.y += dy
-            self._animation_edited()
-
-    def _instance_changed(self, name: str, value: int | bool) -> None:
-        instance = self._selected_instance()
-        if instance is None:
-            return
-        keyframeable = name in ("x", "y", "pivot_x", "pivot_y", "scale", "opacity", "visible", "layer")
-        current = instance.value(name, self._play_tick) if keyframeable else getattr(instance, name)
-        if current == value:
-            return
-        self.stop_playback()
-        if keyframeable and self._play_tick > 0:
-            instance.keyframe(name, self._play_tick, value, self.key_easing.currentText())
-        else:
-            setattr(instance, name, value)
-            if name in instance.tracks and any(key.tick == 0 for key in instance.tracks[name].keyframes):
-                instance.keyframe(name, 0, value, self.key_easing.currentText())
-        self._animation_edited()
 
     def add_animation(self) -> None:
         if len(self.project.animations) >= MAX_ANIMATIONS:
@@ -1318,7 +1062,6 @@ class MainWindow(QMainWindow):
             except ValueError as error:
                 QMessageBox.warning(self, "Cannot duplicate animation", str(error))
                 return
-            self._selected_instance_id = None
             self._animation_edited()
             self._adopt_workspace_document()
 
@@ -1328,7 +1071,6 @@ class MainWindow(QMainWindow):
                                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                                QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
             self.project.delete_animation(animation.id)
-            self._selected_instance_id = None
             self._animation_edited()
             self._adopt_workspace_document()
 
@@ -1360,8 +1102,7 @@ class MainWindow(QMainWindow):
         preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         preview.setAccessibleName("Stage resize crop and padding preview")
         dialog.layout().insertWidget(dialog.layout().count() - 1, preview)
-        current_image = image_for(animation.render(self.project,
-                                                    animation.shot_start(animation.active_shot_id)))
+        current_image = image_for(animation.active_frame.drawing)
 
         def update_preview() -> None:
             new_width, new_height = dialog.width_input.value(), dialog.height_input.value()
@@ -1398,193 +1139,109 @@ class MainWindow(QMainWindow):
                 self._animation_edited()
                 self.canvas.document_resized()
 
-    def _shot_action(self, action: str, offset: int = 0) -> None:
+    def _frame_list_changed(self) -> None:
+        self._animation_edited()
+        self._adopt_workspace_document()
+
+    def add_frame(self) -> None:
         animation = self.project.active_animation
         if animation is None:
             return
         self.stop_playback()
         self.canvas.commit_floating()
         try:
-            if action == "blank":
-                animation.add_shot()
-            elif action == "duplicate":
-                animation.add_shot(duplicate=True)
-            elif action == "delete":
-                animation.delete_shot(animation.active_shot_id)
-            elif action == "move":
-                if not animation.move_shot(animation.active_shot_id, offset):
-                    return
+            animation.add_frame()
         except ValueError as error:
-            QMessageBox.information(self, "Shot action unavailable", str(error))
+            QMessageBox.information(self, "Cannot add frame", str(error))
             return
-        self._animation_edited()
-        self._adopt_workspace_document()
+        self._frame_list_changed()
 
-    def split_hold(self) -> None:
+    def duplicate_frame(self) -> None:
         animation = self.project.active_animation
-        if animation is None or animation.active_shot.hold_ticks == 1:
+        if animation is None:
             return
         self.stop_playback()
         self.canvas.commit_floating()
         try:
-            animation.split_hold_into_shots(animation.active_shot_id)
+            animation.add_frame(duplicate=True)
         except ValueError as error:
-            QMessageBox.information(self, "Cannot split hold", str(error))
+            QMessageBox.information(self, "Cannot duplicate frame", str(error))
             return
-        self._animation_edited()
-        self._adopt_workspace_document()
+        self._frame_list_changed()
 
-    def bake_selected_sprite(self) -> None:
+    def add_image_frame(self) -> None:
         animation = self.project.active_animation
-        instance = self._selected_instance()
-        if animation is None or instance is None:
+        if animation is None:
+            return
+        choices = [f"{index}. {image.name} [{image.document.width}×{image.document.height}]"
+                   for index, image in enumerate(self.project.images, 1)]
+        choice, accepted = QInputDialog.getItem(
+            self, "Add image as frame", "Project image", choices, 0, False)
+        if not accepted:
+            return
+        image = self.project.images[choices.index(choice)]
+        self.stop_playback()
+        self.canvas.commit_floating()
+        try:
+            animation.add_frame(_fit_frame(image.document, animation.width, animation.height))
+        except ValueError as error:
+            QMessageBox.information(self, "Cannot add frame", str(error))
+            return
+        self._frame_list_changed()
+
+    def import_png_frames(self) -> None:
+        animation = self.project.active_animation
+        if animation is None:
+            return
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "Import PNG frames", self.last_folder, "PNG images (*.png)")
+        if not paths:
+            return
+        try:
+            new_count = animation.frame_count + len(paths)
+            if (new_count > MAX_FRAMES or
+                    new_count * animation.width * animation.height * 4 >
+                    MAX_ANIMATION_RGBA_BYTES):
+                raise ValueError("The selected PNGs exceed the animation frame or 512 MiB limit")
+            if (sum(animation_artwork_bytes(item) for item in self.project.animations) +
+                    len(paths) * animation.width * animation.height * 4 >
+                    MAX_PROJECT_ANIMATION_RGBA_BYTES):
+                raise ValueError("The selected PNGs exceed the 1 GiB project animation limit")
+            documents = [_fit_frame(load_png(path), animation.width, animation.height)
+                         for path in sorted(paths, key=str.lower)]
+        except (PngError, ValueError) as error:
+            QMessageBox.warning(self, "Cannot import PNG frames", str(error))
+            return
+        self.stop_playback()
+        self.canvas.commit_floating()
+        insert = animation.frame_index(animation.active_frame_id) + 1
+        for document in documents:
+            animation.add_frame(document, index=insert)
+            insert += 1
+        self.last_folder = str(Path(paths[0]).parent)
+        self._frame_list_changed()
+
+    def delete_frame(self) -> None:
+        animation = self.project.active_animation
+        if animation is None:
             return
         self.stop_playback()
         self.canvas.commit_floating()
         try:
-            changed = animation.bake_instance_on_shot(self.project, instance.id,
-                                                       animation.active_shot_id)
+            animation.delete_frame(animation.active_frame_id)
         except ValueError as error:
-            QMessageBox.information(self, "Cannot bake sprite", str(error))
+            QMessageBox.information(self, "Cannot delete frame", str(error))
             return
-        if changed:
-            self._animation_edited()
+        self._frame_list_changed()
 
-    def compare_frames(self) -> None:
+    def move_frame(self, offset: int) -> None:
         animation = self.project.active_animation
         if animation is None:
-            return
-        index = animation.shots.index(animation.active_shot)
-        if index == 0:
-            QMessageBox.information(self, "No previous shot", "Select a later shot to compare frames.")
-            return
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Previous and current shots")
-        layout = QHBoxLayout(dialog)
-        for label, shot in (("Previous", animation.shots[index - 1]),
-                            ("Current", animation.active_shot)):
-            column = QVBoxLayout()
-            column.addWidget(QLabel(label))
-            picture = QLabel()
-            picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            image = image_for(animation.render(self.project, animation.shot_start(shot.id)))
-            picture.setPixmap(QPixmap.fromImage(image.scaled(
-                400, 400, Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.FastTransformation)))
-            column.addWidget(picture)
-            layout.addLayout(column)
-        dialog.exec()
-
-    def copy_keyframe(self) -> None:
-        instance = self._selected_instance()
-        if instance is None:
-            return
-        name = self.key_property.currentText()
-        track = instance.tracks.get(name)
-        key = next((key for key in track.keyframes if key.tick == self._play_tick), None) if track else None
-        if key:
-            self._copied_keyframe = (name, key.value, key.easing)
-
-    def paste_keyframe(self) -> None:
-        instance = self._selected_instance()
-        if instance is None or self._copied_keyframe is None:
-            return
-        name, value, curve = self._copied_keyframe
-        instance.keyframe(name, self._play_tick, value, curve)
-        self.key_property.setCurrentText(name)
-        self._animation_edited()
-
-    def add_shot(self) -> None:
-        self._shot_action("blank")
-
-    def duplicate_shot(self) -> None:
-        self._shot_action("duplicate")
-
-    def delete_shot(self) -> None:
-        animation = self.project.active_animation
-        if animation is None:
-            return
-        selected = {item.data(Qt.ItemDataRole.UserRole) for item in self.timeline_list.selectedItems()}
-        if len(selected) <= 1:
-            self._shot_action("delete")
-            return
-        if len(selected) >= len(animation.shots):
-            QMessageBox.information(self, "Cannot delete shots", "An animation needs at least one shot.")
             return
         self.stop_playback()
         self.canvas.commit_floating()
-        for shot in list(reversed(animation.shots)):
-            if shot.id in selected:
-                animation.delete_shot(shot.id)
-        self._animation_edited()
-        self._adopt_workspace_document()
-
-    def move_shot(self, offset: int) -> None:
-        animation = self.project.active_animation
-        if animation is None:
-            return
-        selected = {item.data(Qt.ItemDataRole.UserRole) for item in self.timeline_list.selectedItems()}
-        if len(selected) <= 1:
-            self._shot_action("move", offset)
-            return
-        self.stop_playback()
-        order = list(animation.shots) if offset < 0 else list(reversed(animation.shots))
-        changed = False
-        for shot in order:
-            if shot.id in selected:
-                changed = animation.move_shot(shot.id, offset) or changed
-        if changed:
-            self._animation_edited()
-            self._adopt_workspace_document()
-
-    def _hold_changed(self, ticks: int) -> None:
-        animation = self.project.active_animation
-        if animation and animation.active_shot.hold_ticks != ticks:
-            try:
-                animation.set_hold(animation.active_shot_id, ticks)
-            except ValueError as error:
-                QMessageBox.warning(self, "Cannot change hold", str(error))
-                self._refresh()
-                return
-            self._animation_edited()
-
-    def _select_shot_index(self, index: int) -> None:
-        animation = self.project.active_animation
-        if animation:
-            self.stop_playback()
-            index = max(0, min(len(animation.shots) - 1, index))
-            self._editing_source_id = None
-            animation.active_shot_id = animation.shots[index].id
-            self._adopt_workspace_document()
-
-    def first_shot(self) -> None:
-        self._select_shot_index(0)
-
-    def last_shot(self) -> None:
-        animation = self.project.active_animation
-        if animation:
-            self._select_shot_index(len(animation.shots) - 1)
-
-    def step_shot(self, offset: int) -> None:
-        animation = self.project.active_animation
-        if animation:
-            self._select_shot_index(animation.shots.index(animation.active_shot) + offset)
-
-    def _scrubbed(self, tick: int) -> None:
-        animation = self.project.active_animation
-        if animation:
-            self.stop_playback()
-            if self._editing_source_id is not None:
-                self.edit_shot()
-            animation.active_shot_id = animation.shot_at(tick).id
-            self._play_tick = tick
-            if self.document is not animation.active_shot.drawing:
-                self.canvas.commit_floating()
-                self.document = animation.active_shot.drawing
-                self.canvas.set_document(self.document)
-            self._update_time_label()
-            self._seek_audio()
-            self.canvas.update()
+        if animation.move_frame(animation.active_frame_id, offset):
+            self._frame_list_changed()
 
     def toggle_play(self) -> None:
         animation = self.project.active_animation
@@ -1593,8 +1250,6 @@ class MainWindow(QMainWindow):
         if self._play_timer.isActive():
             self.stop_playback()
         else:
-            if self._editing_source_id is not None:
-                self.edit_shot()
             self.canvas.commit_floating()
             self._play_base_tick = self._play_tick
             self._loops_done = 0
@@ -1606,53 +1261,49 @@ class MainWindow(QMainWindow):
     def stop_playback(self) -> None:
         self._play_timer.stop()
         self._audio_player.pause()
-        if hasattr(self, "play_button"):
-            self.play_button.setText("Play")
+        self.play_button.setText("Play")
 
     def _play_step(self) -> None:
         animation = self.project.active_animation
         if animation is None:
             self.stop_playback()
             return
-        next_tick = self._play_base_tick + (self._play_clock.elapsed() * animation.fps // 1000)
-        if next_tick <= self._play_tick:
+        next_index = self._play_base_tick + (self._play_clock.elapsed() * animation.fps // 1000)
+        if next_index <= self._play_tick:
             return
         wrapped = False
-        if next_tick >= animation.total_ticks:
-            completed = next_tick // animation.total_ticks
+        if next_index >= animation.frame_count:
+            completed = next_index // animation.frame_count
             if animation.loop == 0 or self._loops_done + completed < animation.loop:
-                next_tick %= animation.total_ticks
+                next_index %= animation.frame_count
                 self._loops_done += completed
-                self._play_base_tick = next_tick
+                self._play_base_tick = next_index
                 self._play_clock.restart()
                 wrapped = True
             else:
                 self.stop_playback()
                 return
-        self._play_tick = next_tick
-        if wrapped:
-            self._seek_audio(play=True)
-        self.scrubber.blockSignals(True)
-        self.scrubber.setValue(next_tick)
-        self.scrubber.blockSignals(False)
-        shot = animation.shot_at(next_tick)
-        if shot.id != animation.active_shot_id:
-            animation.active_shot_id = shot.id
-            self.document = shot.drawing
-            self.canvas.document = self.document
-            self.timeline_list.blockSignals(True)
-            self.timeline_list.setCurrentRow(animation.shots.index(shot))
-            self.timeline_list.blockSignals(False)
+        self._play_tick = next_index
+        frame = animation.frame_at(next_index)
+        animation.active_frame_id = frame.id
+        self.document = frame.drawing
+        self.canvas.document = self.document
+        self.timeline_list.blockSignals(True)
+        self.timeline_list.setCurrentRow(next_index)
+        self.timeline_list.blockSignals(False)
         self._update_time_label()
         self.setWindowTitle(f"{'*' if self.project.dirty else ''}{self.project.name} · "
-                            f"{animation.name} / shot {animation.shots.index(shot) + 1} - 5graft")
-        if animation.audio is not None and next_tick >= animation.audio.start_tick:
-            expected = (round((next_tick - animation.audio.start_tick) * 1000 / animation.fps)
+                            f"{animation.name} / frame {next_index + 1} - 5graft")
+        if wrapped:
+            self._seek_audio(play=True)
+        if animation.audio is not None and next_index >= animation.audio.start_tick:
+            expected = (round((next_index - animation.audio.start_tick) * 1000 / animation.fps)
                         + animation.audio.trim_ms)
             if self._audio_player.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
                 self._seek_audio(play=True)
             elif abs(self._audio_player.position() - expected) > 150:
                 self._audio_player.setPosition(expected)
+        self._update_onion_documents()
         self.canvas.update()
 
     def _sync_audio(self) -> None:
@@ -1776,7 +1427,7 @@ class MainWindow(QMainWindow):
             self, "Import audio?", "Embed the first audio track in this project?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes) == QMessageBox.StandardButton.Yes
-        progress, update = self._progress_callback("Decoding MP4", min(256, round(info["duration"] * fps)))
+        progress, update = self._progress_callback("Decoding MP4", min(4096, round(info["duration"] * fps)))
         try:
             animation = load_mp4(path, fps=fps, width=dialog.width_input.value(),
                                  height=dialog.height_input.value(), include_audio=include_audio,
@@ -1791,7 +1442,6 @@ class MainWindow(QMainWindow):
         except ValueError as error:
             QMessageBox.warning(self, "MP4 could not be imported", str(error))
             return
-        self._selected_instance_id = None
         self.last_folder = str(Path(path).parent)
         self._animation_edited()
         self.workspace_tabs.setCurrentIndex(1)
@@ -1824,9 +1474,9 @@ class MainWindow(QMainWindow):
         if destination is None:
             return
         self.canvas.commit_floating()
-        progress, update = self._progress_callback("Encoding MP4", animation.total_ticks)
+        progress, update = self._progress_callback("Encoding MP4", animation.frame_count)
         try:
-            save_mp4(destination, animation, self.project,
+            save_mp4(destination, animation,
                      background=(color.red(), color.green(), color.blue()),
                      enlarge=enlarge, include_audio=include_audio, progress=update)
         except MediaError as error:
@@ -1835,179 +1485,6 @@ class MainWindow(QMainWindow):
         finally:
             progress.close()
         self.last_folder = str(destination.parent)
-
-    def add_image_sprite(self) -> None:
-        animation = self.project.active_animation
-        if animation is None:
-            return
-        choices = [f"{image.name} [{image.document.width}×{image.document.height}]" for image in self.project.images]
-        selected, accepted = QInputDialog.getItem(self, "Add as sprite", "Project image", choices, 0, False)
-        if not accepted:
-            return
-        image = self.project.images[choices.index(selected)]
-        mode, accepted = QInputDialog.getItem(self, "Sprite source", "Source behavior",
-                                              ["Linked to image", "Independent copy"], 0, False)
-        if not accepted:
-            return
-        try:
-            source = (animation.add_source(image.name, image_id=image.id) if mode == "Linked to image"
-                      else animation.add_source(image.name, document=PixelDocument(
-                          image.document.width, image.document.height, bytes(image.document.pixels))))
-            instance = animation.add_instance(source.id)
-        except ValueError as error:
-            QMessageBox.warning(self, "Cannot add sprite", str(error))
-            return
-        self._selected_instance_id = instance.id
-        self._animation_edited()
-
-    def import_png_sprite(self) -> None:
-        animation = self.project.active_animation
-        if animation is None:
-            return
-        path, _ = QFileDialog.getOpenFileName(self, "Import PNG as sprite", self.last_folder, "PNG images (*.png)")
-        if not path:
-            return
-        try:
-            document = load_png(path)
-        except PngError as error:
-            QMessageBox.warning(self, "Cannot import sprite", str(error))
-            return
-        placement, accepted = QInputDialog.getItem(self, "Place PNG sprite", "Place in",
-                                                    ["Current shot", "New blank shot"], 0, False)
-        if not accepted:
-            return
-        previous_shot_id = animation.active_shot_id
-        new_shot = None
-        source = None
-        try:
-            if placement == "New blank shot":
-                new_shot = animation.add_shot()
-            source = animation.add_source(Path(path).stem, document=document)
-            instance = animation.add_instance(source.id, current_shot_only=True)
-        except ValueError as error:
-            if source is not None:
-                animation.sources.remove(source)
-            if new_shot is not None:
-                animation.delete_shot(new_shot.id)
-                animation.active_shot_id = previous_shot_id
-            QMessageBox.warning(self, "Cannot import sprite", str(error))
-            return
-        self._selected_instance_id = instance.id
-        self.last_folder = str(Path(path).parent)
-        self._animation_edited()
-        if new_shot is not None:
-            self._adopt_workspace_document()
-
-    def edit_source(self) -> None:
-        animation = self.project.active_animation
-        current = self.source_list.currentItem()
-        if animation is None or current is None:
-            return
-        source_id = current.data(Qt.ItemDataRole.UserRole)
-        source = next(item for item in animation.sources if item.id == source_id)
-        if source.document is None:
-            QMessageBox.information(self, "Linked source", "Edit this sprite in the Images workspace.")
-            self.workspace_tabs.setCurrentIndex(0)
-            self.project.set_active(source.image_id)
-            self._adopt_workspace_document()
-            return
-        self.canvas.commit_floating()
-        self._editing_source_id = source_id
-        self._adopt_workspace_document()
-
-    def edit_shot(self) -> None:
-        if self._editing_source_id is not None:
-            self.canvas.commit_floating()
-            self._editing_source_id = None
-            self._adopt_workspace_document()
-
-    def delete_source(self) -> None:
-        animation = self.project.active_animation
-        current = self.source_list.currentItem()
-        if animation is None or current is None:
-            return
-        source_id = current.data(Qt.ItemDataRole.UserRole)
-        source = next(item for item in animation.sources if item.id == source_id)
-        references = [item for item in animation.instances if item.source_id == source_id]
-        if references:
-            dialog = QMessageBox(self)
-            dialog.setWindowTitle("Source is in use")
-            dialog.setText(f"{len(references)} sprite instance(s) use {source.name}.")
-            dialog.addButton("Keep source", QMessageBox.ButtonRole.RejectRole)
-            replace = dialog.addButton("Replace with independent copy", QMessageBox.ButtonRole.AcceptRole)
-            dialog.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
-            dialog.exec()
-            if dialog.clickedButton() is not replace:
-                return
-            original = (self.project.image_by_id(source.image_id).document
-                        if source.image_id is not None else source.document)
-            assert original is not None
-            copy = PixelDocument(original.width, original.height, bytes(original.pixels))
-            old_id, old_image_id, old_document = source.id, source.image_id, source.document
-            source.id = new_id()
-            source.image_id = None
-            source.document = copy
-            for instance in references:
-                instance.source_id = source.id
-            try:
-                animation.validate({image.id for image in self.project.images})
-            except ValueError as error:
-                source.id, source.image_id, source.document = old_id, old_image_id, old_document
-                for instance in references:
-                    instance.source_id = old_id
-                QMessageBox.warning(self, "Cannot replace source", str(error))
-                return
-            if self._editing_source_id == old_id:
-                self._editing_source_id = source.id
-            self._animation_edited()
-            if self._editing_source_id == source.id:
-                self._adopt_workspace_document()
-            return
-        animation.sources = [item for item in animation.sources if item.id != source_id]
-        if self._editing_source_id == source_id:
-            self._editing_source_id = None
-            self._adopt_workspace_document()
-        self._animation_edited()
-
-    def duplicate_instance(self) -> None:
-        animation = self.project.active_animation
-        instance = self._selected_instance()
-        if animation is None or instance is None:
-            return
-        if len(animation.instances) >= 256:
-            QMessageBox.information(self, "Instance limit", "An animation can have at most 256 instances.")
-            return
-        duplicate = deepcopy(instance)
-        duplicate.id = new_id()
-        duplicate.x += 1
-        duplicate.y += 1
-        animation.instances.append(duplicate)
-        self._selected_instance_id = duplicate.id
-        self._animation_edited()
-
-    def delete_instance(self) -> None:
-        animation = self.project.active_animation
-        instance = self._selected_instance()
-        if animation and instance:
-            animation.instances.remove(instance)
-            self._selected_instance_id = None
-            self._animation_edited()
-
-    def set_keyframe(self) -> None:
-        instance = self._selected_instance()
-        if instance is None:
-            return
-        name = self.key_property.currentText()
-        tick = self._play_tick
-        instance.keyframe(name, tick, instance.value(name, tick), self.key_easing.currentText())
-        self._animation_edited()
-
-    def remove_keyframe(self) -> None:
-        instance = self._selected_instance()
-        if instance:
-            track = instance.tracks.get(self.key_property.currentText())
-            if track and track.remove(self._play_tick):
-                self._animation_edited()
 
     def import_apng(self) -> None:
         if len(self.project.animations) >= MAX_ANIMATIONS:
@@ -2026,7 +1503,6 @@ class MainWindow(QMainWindow):
         except ValueError as error:
             QMessageBox.warning(self, "APNG could not be imported", str(error))
             return
-        self._selected_instance_id = None
         self.last_folder = str(Path(path).parent)
         self._animation_edited()
         self.workspace_tabs.setCurrentIndex(1)
@@ -2053,16 +1529,16 @@ class MainWindow(QMainWindow):
             return None
         return destination
 
-    def export_shot_png(self) -> None:
+    def export_frame_png(self) -> None:
         animation = self.project.active_animation
-        destination = self._choose_animation_export("Export composited shot as PNG", ".png")
+        destination = self._choose_animation_export("Export frame as PNG", ".png")
         if animation is None or destination is None:
             return
         self.canvas.commit_floating()
         try:
-            save_png(destination, animation.render(self.project, animation.shot_start(animation.active_shot_id)))
+            save_png(destination, animation.active_frame.drawing)
         except (PngError, OSError) as error:
-            QMessageBox.warning(self, "Shot could not be exported", str(error))
+            QMessageBox.warning(self, "Frame could not be exported", str(error))
             return
         self.last_folder = str(destination.parent)
 
@@ -2075,7 +1551,7 @@ class MainWindow(QMainWindow):
         if animation.audio:
             QMessageBox.information(self, "APNG has no audio", "The APNG will have no sound. Project audio is kept.")
         try:
-            save_apng(destination, animation, self.project)
+            save_apng(destination, animation)
         except AnimationIoError as error:
             QMessageBox.warning(self, "APNG could not be exported", str(error))
             return
@@ -2142,16 +1618,14 @@ class MainWindow(QMainWindow):
         if self.in_animation:
             animation = self.project.active_animation
             assert animation is not None
-            if self.animation_onion.isChecked() and self._editing_source_id is None:
-                index = animation.shots.index(animation.active_shot)
+            if self.animation_onion.isChecked():
+                index = animation.frame_index(animation.active_frame_id)
                 for distance in range(1, self.animation_previous.value() + 1):
                     if index - distance >= 0:
-                        shot = animation.shots[index - distance]
-                        documents.append(animation.render(self.project, animation.shot_start(shot.id)))
+                        documents.append(animation.frames[index - distance].drawing)
                 for distance in range(1, self.animation_next.value() + 1):
-                    if index + distance < len(animation.shots):
-                        shot = animation.shots[index + distance]
-                        front_documents.append(animation.render(self.project, animation.shot_start(shot.id)))
+                    if index + distance < animation.frame_count:
+                        front_documents.append(animation.frames[index + distance].drawing)
             self.canvas.set_onion_documents(documents, self.animation_past_opacity.value() / 100,
                                             front_documents, "top left",
                                             self.animation_future_opacity.value() / 100,
@@ -2212,37 +1686,12 @@ class MainWindow(QMainWindow):
 
     def delete_image(self) -> None:
         self.canvas.commit_floating()
-        image = self.project.active_image
-        links = [source for animation in self.project.animations for source in animation.sources
-                 if source.image_id == image.id]
-        if links:
-            dialog = QMessageBox(self)
-            dialog.setWindowTitle("Image is used by sprites")
-            dialog.setText(f"{image.name} is linked by {len(links)} sprite source(s).")
-            keep = dialog.addButton("Keep image", QMessageBox.ButtonRole.RejectRole)
-            copy = dialog.addButton("Make independent copies and delete", QMessageBox.ButtonRole.AcceptRole)
-            dialog.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
-            dialog.exec()
-            if dialog.clickedButton() is not copy:
-                return
-            projected = (sum(animation_artwork_bytes(item) for item in self.project.animations) +
-                         len(links) * len(image.document.pixels))
-            if projected > MAX_PROJECT_ANIMATION_RGBA_BYTES:
-                QMessageBox.warning(self, "Image not deleted",
-                                    "Converting these links would exceed the 1 GiB animation artwork limit.")
-                return
-            for source in links:
-                source.document = PixelDocument(image.document.width, image.document.height,
-                                                bytes(image.document.pixels))
-                source.image_id = None
         try:
             self.project.delete_image()
         except ValueError as error:
             QMessageBox.information(self, "Image not deleted", str(error))
             return
         self._adopt_active_image()
-        if links:
-            self._animation_edited()
 
     def move_image(self, offset: int) -> None:
         if self.project.move_image(self.project.active_image_id, offset):
@@ -2414,13 +1863,11 @@ class MainWindow(QMainWindow):
     def _refresh(self) -> None:
         animation = self.project.active_animation if self.in_animation else None
         if animation is not None:
-            self._play_tick = max(0, min(self._play_tick, animation.total_ticks - 1))
-            if self._hover_tick is not None and not 0 <= self._hover_tick < animation.total_ticks:
+            self._play_tick = max(0, min(self._play_tick, animation.frame_count - 1))
+            if self._hover_tick is not None and not 0 <= self._hover_tick < animation.frame_count:
                 self._hover_tick = None
         empty_animation = self.workspace_tabs.currentIndex() == 1 and animation is None
-        context = (f" · {animation.name} / " +
-                   (f"source {self._editing_source_id[:8]}" if self._editing_source_id else
-                    f"shot {animation.shots.index(animation.active_shot) + 1}") if animation else "")
+        context = (f" · {animation.name} / frame {self._play_tick + 1}" if animation else "")
         self.setWindowTitle(f"{'*' if self.project.dirty else ''}{self.project.name}{context} - 5graft")
         self.dimensions.setText("No animation selected" if empty_animation else
                                 f"{self.document.width} x {self.document.height}")
@@ -2435,8 +1882,7 @@ class MainWindow(QMainWindow):
         preview = QPixmap(96, 96)
         preview.fill(QColor("#DBDBDF"))
         painter = QPainter(preview)
-        image = image_for(animation.render(self.project, self._play_tick)
-                          if animation and self._editing_source_id is None else self.document)
+        image = image_for(animation.frame_at(self._play_tick).drawing if animation else self.document)
         scaled = image.scaled(92, 92, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.FastTransformation)
         painter.drawImage((96 - scaled.width()) // 2, (96 - scaled.height()) // 2, scaled)
         painter.end()
@@ -2516,7 +1962,6 @@ class MainWindow(QMainWindow):
         self.stop_playback()
         destination.append(self._animation_state())
         self.project.animations, self.project.active_animation_id = source.pop()
-        self._selected_instance_id = None
         self._adopt_workspace_document()
 
     def _restore_history(self, operation: Callable[[], bool]) -> None:
@@ -2622,8 +2067,6 @@ class MainWindow(QMainWindow):
         self._animation_undo.clear()
         self._animation_redo.clear()
         self._animation_checkpoint = self._animation_state()
-        self._editing_source_id = None
-        self._selected_instance_id = None
         self.image_name = f"{project.active_image.name}.png"
         if path is not None:
             self.last_folder = str(path.parent)

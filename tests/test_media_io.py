@@ -14,17 +14,17 @@ class MediaIoTests(unittest.TestCase):
             silent = Path(folder) / "silent.mp4"
             project = Project.create(width=2, height=2)
             animation = project.add_animation(width=3, height=3, fps=2)
-            animation.active_shot.drawing.set_pixel(0, 0, (255, 0, 0, 255))
-            self.assertEqual(save_mp4(silent, animation, project), (4, 4))
+            animation.active_frame.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+            self.assertEqual(save_mp4(silent, animation), (4, 4))
             self.assertEqual(probe_mp4(silent)["width"], 4)
             imported = load_mp4(silent, fps=2)
-            self.assertEqual((len(imported.shots), len(imported.sources)), (1, 1))
+            self.assertEqual(imported.frame_count, 1)
             self.assertIsNone(imported.audio)
             with self.assertRaisesRegex(MediaError, "canceled"):
                 load_mp4(silent, fps=2, progress=lambda current, total: False)
             canceled = Path(folder) / "canceled.mp4"
             with self.assertRaisesRegex(MediaError, "canceled"):
-                save_mp4(canceled, animation, project, progress=lambda current, total: False)
+                save_mp4(canceled, animation, progress=lambda current, total: False)
             self.assertFalse(canceled.exists())
 
             sound = Path(folder) / "sound.mp4"
@@ -37,10 +37,9 @@ class MediaIoTests(unittest.TestCase):
             ], capture_output=True, timeout=20)
             self.assertEqual(generated.returncode, 0, generated.stderr.decode(errors="replace"))
             imported = load_mp4(sound, fps=2)
-            self.assertEqual(len(imported.shots), 2)
+            self.assertEqual(imported.frame_count, 2)
             self.assertIsNotNone(imported.audio)
-            project.animations.append(imported)
-            save_mp4(output, imported, project)
+            save_mp4(output, imported)
             self.assertTrue(probe_mp4(output)["has_audio"])
             measured = subprocess.run([
                 ffmpeg_executable(), "-hide_banner", "-i", str(output),

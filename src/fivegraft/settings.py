@@ -26,13 +26,10 @@ DEFAULT_SECTION_EXPANDED = {
     "image_references": False,
     "animations": True,
     "animation_stage": False,
-    "sprite_sources": False,
-    "sprite_instances": False,
-    "keyframes": False,
     "frame_onion": False,
     "animation_exchange": False,
     "audio": False,
-    "timeline": False,
+    "timeline": True,
 }
 DEFAULT_TOOL_SHORTCUTS = {tool: info.symbol for tool, info in TOOL_INFO.items() if info.shortcut}
 ACTION_LABELS = {tool: TOOL_INFO[tool].label for tool in DEFAULT_TOOL_SHORTCUTS} | {

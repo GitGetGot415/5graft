@@ -11,8 +11,8 @@ from typing import Callable
 
 from PIL import Image
 
-from .animation import (AudioClip, MAX_AUDIO_BYTES, MAX_SHOTS, ProjectAnimation,
-                        Shot, SpriteInstance, new_id)
+from .animation import (AudioClip, MAX_AUDIO_BYTES, MAX_FRAMES, ProjectAnimation,
+                        Frame, new_id)
 from .model import MAX_SIZE, PixelDocument
 
 MAX_VIDEO_FILE_BYTES = 256 * 1024 * 1024
@@ -113,14 +113,14 @@ def load_mp4(path: str | Path, *, fps: int, width: int | None = None,
     height = height or int(metadata["height"])
     PixelDocument._validate_size(width, height)
     estimated = round(float(metadata["duration"]) * fps)
-    if estimated > MAX_SHOTS or estimated * width * height * 4 > MAX_DECODED_BYTES:
-        raise MediaError("Chosen FPS and stage exceed 256 shots or 256 MiB of decoded pixels")
+    if estimated > MAX_FRAMES or estimated * width * height * 4 > MAX_DECODED_BYTES:
+        raise MediaError("Chosen FPS and stage exceed 4096 frames or 256 MiB of decoded pixels")
     command = [ffmpeg_executable(), "-hide_banner", "-loglevel", "error", "-i", str(path),
                "-map", "0:v:0", "-vf", f"fps={fps},scale={width}:{height}:flags=neighbor",
-               "-frames:v", str(MAX_SHOTS + 1), "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"]
+               "-frames:v", str(MAX_FRAMES + 1), "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"]
     frame_bytes = width * height * 4
     animation = ProjectAnimation(new_id(), Path(path).stem or "Imported video", width, height, fps)
-    animation.shots.clear()
+    animation.frames.clear()
     with tempfile.TemporaryFile() as errors:
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errors,
                                    creationflags=_flags())
@@ -133,13 +133,9 @@ def load_mp4(path: str | Path, *, fps: int, width: int | None = None,
                     break
                 if len(payload) != frame_bytes:
                     raise MediaError("MP4 decoded an incomplete frame")
-                if index >= MAX_SHOTS or (index + 1) * frame_bytes > MAX_DECODED_BYTES:
+                if index >= MAX_FRAMES or (index + 1) * frame_bytes > MAX_DECODED_BYTES:
                     raise MediaError("MP4 exceeds the decoded frame limit")
-                animation.shots.append(Shot(new_id(), PixelDocument(width, height)))
-                source = animation.add_source(f"Frame {index + 1}",
-                                              document=PixelDocument(width, height, payload))
-                animation.instances.append(SpriteInstance(new_id(), source.id, index, index + 1,
-                                                          layer=index))
+                animation.frames.append(Frame(new_id(), PixelDocument(width, height, payload)))
                 index += 1
                 if progress is not None and not progress(index, max(estimated, index)):
                     raise MediaError("MP4 import was canceled")
@@ -152,9 +148,9 @@ def load_mp4(path: str | Path, *, fps: int, width: int | None = None,
             if process.poll() is None:
                 process.kill()
                 process.wait()
-    if not animation.shots:
+    if not animation.frames:
         raise MediaError("MP4 contains no decoded video frames")
-    animation.active_shot_id = animation.shots[0].id
+    animation.active_frame_id = animation.frames[0].id
     if include_audio and metadata["has_audio"]:
         with tempfile.TemporaryDirectory() as folder:
             audio_path = Path(folder) / "audio.wav"
@@ -180,12 +176,12 @@ def _check_encoder() -> None:
         raise MediaError("Bundled FFmpeg lacks H.264 or AAC encoding")
 
 
-def save_mp4(path: str | Path, animation: ProjectAnimation, project: object,
+def save_mp4(path: str | Path, animation: ProjectAnimation,
              *, background: tuple[int, int, int] = (255, 255, 255),
              enlarge: int = 1, include_audio: bool = True,
              progress: Callable[[int, int], bool] | None = None) -> tuple[int, int]:
-    if animation.total_ticks > MAX_EXPORT_TICKS:
-        raise MediaError("MP4 export is limited to 4096 rendered ticks")
+    if animation.frame_count > MAX_EXPORT_TICKS:
+        raise MediaError("MP4 export is limited to 4096 frames")
     if type(enlarge) is not int or not 1 <= enlarge <= 8:
         raise MediaError("Video enlargement must be an integer from 1 to 8")
     if len(background) != 3 or any(type(value) is not int or not 0 <= value <= 255 for value in background):
@@ -225,8 +221,8 @@ def save_mp4(path: str | Path, animation: ProjectAnimation, project: object,
                                            stderr=errors, creationflags=_flags())
                 try:
                     assert process.stdin is not None
-                    for tick in range(animation.total_ticks):
-                        frame = animation.render(project, tick)
+                    for tick in range(animation.frame_count):
+                        frame = animation.frames[tick].drawing
                         rgba = Image.frombytes("RGBA", (animation.width, animation.height),
                                                bytes(frame.pixels))
                         opaque = Image.new("RGBA", rgba.size, (*background, 255))
@@ -234,7 +230,7 @@ def save_mp4(path: str | Path, animation: ProjectAnimation, project: object,
                         if enlarge != 1:
                             opaque = opaque.resize((width, height), Image.Resampling.NEAREST)
                         process.stdin.write(opaque.convert("RGB").tobytes())
-                        if progress is not None and not progress(tick + 1, animation.total_ticks):
+                        if progress is not None and not progress(tick + 1, animation.frame_count):
                             raise MediaError("MP4 export was canceled")
                     process.stdin.close()
                     if process.wait(timeout=120) != 0:

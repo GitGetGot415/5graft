@@ -47,9 +47,8 @@ class CollapsibleUiTests(unittest.TestCase):
                 save.assert_called()
 
                 window.workspace_tabs.setCurrentIndex(1)
-                self.assertFalse(window.sections["timeline"].is_expanded())
-                for key in ("animation_stage", "sprite_sources", "sprite_instances",
-                            "keyframes", "frame_onion", "animation_exchange", "audio"):
+                self.assertTrue(window.sections["timeline"].is_expanded())
+                for key in ("animation_stage", "frame_onion", "animation_exchange", "audio"):
                     window.sections[key].set_expanded(True)
                 QApplication.processEvents()
                 scroll = window.workspace_tabs.widget(1)
@@ -61,7 +60,7 @@ class CollapsibleUiTests(unittest.TestCase):
             reopened = MainWindow(Project.create(initially_saved=True))
             try:
                 self.assertTrue(reopened.sections["image_align"].is_expanded())
-                self.assertTrue(reopened.sections["sprite_sources"].is_expanded())
+                self.assertTrue(reopened.sections["animation_stage"].is_expanded())
             finally:
                 reopened.close()
 
@@ -100,7 +99,7 @@ class CollapsibleUiTests(unittest.TestCase):
         for appearance in ("Light", "Dark"):
             with self.subTest(appearance=appearance):
                 settings = AppSettings(appearance=appearance)
-                settings.section_expanded["sprite_sources"] = True
+                settings.section_expanded["animation_stage"] = True
                 project = Project.create(initially_saved=True)
                 with (patch("fivegraft.main_window.load_settings", return_value=settings),
                       patch("fivegraft.main_window.save_settings")):
@@ -109,8 +108,7 @@ class CollapsibleUiTests(unittest.TestCase):
                         window.show()
                         window.workspace_tabs.setCurrentIndex(1)
                         QApplication.processEvents()
-                        dependent = ("animation_stage", "sprite_sources", "sprite_instances",
-                                     "keyframes", "frame_onion", "animation_exchange",
+                        dependent = ("animation_stage", "frame_onion", "animation_exchange",
                                      "audio", "timeline")
                         for key in dependent:
                             self.assertFalse(window.sections[key].header.isEnabled())
@@ -119,7 +117,7 @@ class CollapsibleUiTests(unittest.TestCase):
                         self.assertTrue(all(not button.isEnabled() for button in
                                             window.animation_selection_buttons))
 
-                        for key in ("animation_stage", "sprite_sources"):
+                        for key in ("animation_stage", "frame_onion"):
                             header = window.sections[key].header
                             initial_state = header.isChecked()
                             QTest.mouseMove(window.canvas, QPoint(10, 10))

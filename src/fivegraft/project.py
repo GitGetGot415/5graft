@@ -14,9 +14,7 @@ MAX_PROJECT_ANIMATION_RGBA_BYTES = 1024 * 1024 * 1024
 
 
 def animation_artwork_bytes(animation: ProjectAnimation) -> int:
-    return (len(animation.shots) * animation.width * animation.height * 4 +
-            sum(len(source.document.pixels) for source in animation.sources
-                if source.document is not None))
+    return len(animation.frames) * animation.width * animation.height * 4
 
 MAX_IMAGES = 256
 MAX_NAME_LENGTH = 255
@@ -80,7 +78,7 @@ class Project:
         if len(self.animations) > MAX_ANIMATIONS or len({item.id for item in self.animations}) != len(self.animations):
             raise ValueError("Animation limit exceeded or animation IDs are duplicated")
         for animation in self.animations:
-            animation.validate(set(ids))
+            animation.validate()
         if sum(animation_artwork_bytes(item) for item in self.animations) > MAX_PROJECT_ANIMATION_RGBA_BYTES:
             raise ValueError("Project animations exceed 1 GiB of RGBA artwork")
         if active_animation_id is not None and active_animation_id not in {item.id for item in self.animations}:
@@ -118,26 +116,15 @@ class Project:
     def dirty(self) -> bool:
         return (self._saved_structure is None or self._structure() != self._saved_structure or
                 any(image.document.dirty for image in self.images) or
-                any(shot.drawing.dirty for animation in self.animations for shot in animation.shots) or
-                any(source.document is not None and source.document.dirty
-                    for animation in self.animations for source in animation.sources))
+                any(frame.drawing.dirty for animation in self.animations for frame in animation.frames))
 
     def _structure(self) -> tuple[object, ...]:
         return (self.name, self.active_image_id,
                 tuple((image.id, image.name, image.visible) for image in self.images),
                 self.active_animation_id,
                 tuple((animation.id, animation.name, animation.width, animation.height,
-                       animation.fps, animation.loop, animation.active_shot_id,
-                       tuple((shot.id, shot.hold_ticks) for shot in animation.shots),
-                       tuple((source.id, source.name, source.image_id) for source in animation.sources),
-                       tuple((instance.id, instance.source_id, instance.first_tick, instance.last_tick,
-                              instance.x, instance.y, instance.pivot_x, instance.pivot_y,
-                              instance.scale, instance.rotation, instance.flip_x, instance.flip_y,
-                              instance.opacity, instance.visible, instance.layer,
-                              tuple((name, tuple((key.tick, key.value, key.easing)
-                                                 for key in track.keyframes))
-                                    for name, track in sorted(instance.tracks.items())))
-                             for instance in animation.instances),
+                       animation.fps, animation.loop, animation.active_frame_id,
+                       tuple(frame.id for frame in animation.frames),
                        None if animation.audio is None else
                        (animation.audio.id, animation.audio.media_type, animation.audio.data,
                         animation.audio.start_tick, animation.audio.trim_ms,
@@ -148,11 +135,8 @@ class Project:
         for image in self.images:
             image.document.mark_saved()
         for animation in self.animations:
-            for shot in animation.shots:
-                shot.drawing.mark_saved()
-            for source in animation.sources:
-                if source.document is not None:
-                    source.document.mark_saved()
+            for frame in animation.frames:
+                frame.drawing.mark_saved()
         self._saved_structure = self._structure()
 
     @property
@@ -182,7 +166,7 @@ class Project:
             raise ValueError("Animation limit reached")
         if animation.id in {item.id for item in self.animations}:
             raise ValueError("Animation ID already exists")
-        animation.validate({image.id for image in self.images})
+        animation.validate()
         if (sum(animation_artwork_bytes(item) for item in self.animations) +
                 animation_artwork_bytes(animation) > MAX_PROJECT_ANIMATION_RGBA_BYTES):
             raise ValueError("Project animations would exceed 1 GiB of RGBA artwork")
@@ -199,16 +183,10 @@ class Project:
         copy = deepcopy(self.animation_by_id(animation_id))
         copy.id = new_id()
         copy.name = _validate_name(f"{copy.name} copy", "Animation")
-        shot_ids = {shot.id: new_id() for shot in copy.shots}
-        for shot in copy.shots:
-            shot.id = shot_ids[shot.id]
-        copy.active_shot_id = shot_ids[copy.active_shot_id]
-        source_ids = {source.id: new_id() for source in copy.sources}
-        for source in copy.sources:
-            source.id = source_ids[source.id]
-        for instance in copy.instances:
-            instance.id = new_id()
-            instance.source_id = source_ids[instance.source_id]
+        frame_ids = {frame.id: new_id() for frame in copy.frames}
+        for frame in copy.frames:
+            frame.id = frame_ids[frame.id]
+        copy.active_frame_id = frame_ids[copy.active_frame_id]
         if copy.audio:
             copy.audio.id = new_id()
         self.animations.insert(self.animations.index(self.animation_by_id(animation_id)) + 1, copy)
@@ -266,9 +244,6 @@ class Project:
         if len(self.images) == 1:
             raise ValueError("The final image cannot be deleted")
         target = self.image_by_id(image_id or self.active_image_id)
-        if any(source.image_id == target.id for animation in self.animations
-               for source in animation.sources):
-            raise ValueError("Image is linked by an animation sprite; unlink or copy its sources first")
         index = self.images.index(target)
         self.images.remove(target)
         if target.id == self.active_image_id:

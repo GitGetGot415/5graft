@@ -10,7 +10,7 @@ import zlib
 
 from PIL import Image, UnidentifiedImageError
 
-from .animation import MAX_SHOTS, MAX_TICKS, ProjectAnimation, Shot, SpriteInstance, new_id
+from .animation import MAX_FRAMES, ProjectAnimation, Frame, new_id
 from .model import MAX_SIZE, PixelDocument
 
 
@@ -22,17 +22,18 @@ def _choose_timing(delays_ms: list[float]) -> tuple[int, list[int], float]:
     """Minimize the worst frame error, then aggregate error, for FPS 1–120."""
     best = None
     for fps in range(1, 121):
-        holds = [max(1, round(delay * fps / 1000)) for delay in delays_ms]
-        if any(hold > 4096 for hold in holds) or sum(holds) > MAX_TICKS:
+        repeats = [max(1, round(delay * fps / 1000)) for delay in delays_ms]
+        if sum(repeats) > MAX_FRAMES:
             continue
-        errors = [abs(hold * 1000 / fps - delay) for hold, delay in zip(holds, delays_ms)]
+        errors = [abs(repeat * 1000 / fps - delay)
+                  for repeat, delay in zip(repeats, delays_ms)]
         score = (max(errors), sum(errors), fps)
         if best is None or score < best[0]:
-            best = score, fps, holds
+            best = score, fps, repeats
     if best is None:
-        raise AnimationIoError("APNG timing exceeds the 32,768 tick limit")
-    _, fps, holds = best
-    return fps, holds, best[0][0]
+        raise AnimationIoError("APNG timing exceeds the 4096-frame limit")
+    _, fps, repeats = best
+    return fps, repeats, best[0][0]
 
 
 def load_apng(path: str | Path) -> tuple[ProjectAnimation, float]:
@@ -49,10 +50,10 @@ def load_apng(path: str | Path) -> tuple[ProjectAnimation, float]:
                 raise AnimationIoError("APNG stage dimensions must be 1–4096 pixels")
             first = 1 if image.info.get("default_image", False) else 0
             count = image.n_frames - first
-            if not 1 <= count <= MAX_SHOTS:
-                raise AnimationIoError("APNG must contain 1–256 displayed frames")
-            if count * width * height * 8 > 512 * 1024 * 1024:
-                raise AnimationIoError("APNG would exceed the 512 MiB animation artwork limit")
+            if not 1 <= count <= MAX_FRAMES:
+                raise AnimationIoError("APNG must contain 1–4096 displayed frames")
+            if count * width * height * 4 > 512 * 1024 * 1024:
+                raise AnimationIoError("APNG frames would exceed the 512 MiB animation limit")
             loop = image.info.get("loop", 0)
             if type(loop) is not int or not 0 <= loop <= 65535:
                 raise AnimationIoError("APNG loop count is invalid")
@@ -70,28 +71,25 @@ def load_apng(path: str | Path) -> tuple[ProjectAnimation, float]:
                 pixels.append(displayed.tobytes())
     except (OSError, UnidentifiedImageError, EOFError) as error:
         raise AnimationIoError(f"Could not decode APNG: {error}") from error
-    fps, holds, error_ms = _choose_timing(delays)
+    fps, repeats, error_ms = _choose_timing(delays)
     animation = ProjectAnimation(new_id(), source.stem or "Imported animation", width, height,
                                  fps=fps, loop=loop)
-    animation.shots.clear()
-    tick = 0
-    for index, (frame, hold) in enumerate(zip(pixels, holds), 1):
-        shot = Shot(new_id(), PixelDocument(width, height), hold)
-        animation.shots.append(shot)
-        sprite = animation.add_source(f"Frame {index}", document=PixelDocument(width, height, frame))
-        animation.instances.append(SpriteInstance(new_id(), sprite.id, tick, tick + hold,
-                                                  layer=index - 1))
-        tick += hold
-    animation.active_shot_id = animation.shots[0].id
+    if sum(repeats) * width * height * 4 > 512 * 1024 * 1024:
+        raise AnimationIoError("APNG frames would exceed 512 MiB")
+    animation.frames = [
+        Frame(new_id(), PixelDocument(width, height, frame))
+        for frame, repeat in zip(pixels, repeats) for _ in range(repeat)
+    ]
+    animation.active_frame_id = animation.frames[0].id
     animation.validate()
     return animation, error_ms
 
 
-def save_apng(path: str | Path, animation: ProjectAnimation, project: object,
+def save_apng(path: str | Path, animation: ProjectAnimation,
               *, loop: int | None = None) -> None:
-    """Export every tick so tween samples and edited holds match playback."""
-    if animation.total_ticks > 4096:
-        raise AnimationIoError("APNG export is limited to 4096 rendered ticks")
+    """Export each editable frame with a 1/FPS delay."""
+    if animation.frame_count > 4096:
+        raise AnimationIoError("APNG export is limited to 4096 frames")
     if loop is None:
         loop = animation.loop
     if type(loop) is not int or not 0 <= loop <= 65535:
@@ -104,10 +102,10 @@ def save_apng(path: str | Path, animation: ProjectAnimation, project: object,
             stream.write(b"\x89PNG\r\n\x1a\n")
             _chunk(stream, b"IHDR", struct.pack(">IIBBBBB", animation.width, animation.height,
                                                  8, 6, 0, 0, 0))
-            _chunk(stream, b"acTL", struct.pack(">II", animation.total_ticks, loop))
+            _chunk(stream, b"acTL", struct.pack(">II", animation.frame_count, loop))
             sequence = 0
-            for tick in range(animation.total_ticks):
-                document = animation.render(project, tick)
+            for tick in range(animation.frame_count):
+                document = animation.frames[tick].drawing
                 _chunk(stream, b"fcTL", struct.pack(">IIIIIHHBB", sequence,
                                                      animation.width, animation.height, 0, 0,
                                                      1, animation.fps, 0, 0))

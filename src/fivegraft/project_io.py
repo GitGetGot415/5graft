@@ -12,15 +12,16 @@ import zipfile
 
 from PIL import Image, UnidentifiedImageError
 
-from .animation import (AudioClip, Keyframe, MAX_ANIMATIONS, MAX_AUDIO_BYTES, MAX_INSTANCES,
-                        MAX_SHOTS, MAX_SOURCES, ProjectAnimation, PropertyTrack, Shot,
-                        SpriteInstance, SpriteSource)
+from .animation import AudioClip, Frame, MAX_ANIMATIONS, MAX_AUDIO_BYTES, MAX_FRAMES, ProjectAnimation, new_id
+from .legacy_animation import (Keyframe, MAX_INSTANCES, MAX_SHOTS, MAX_SOURCES,
+                               ProjectAnimation as LegacyAnimation, PropertyTrack, Shot,
+                               SpriteInstance, SpriteSource)
 from .model import MAX_SIZE, PixelDocument
 from .project import (IMAGE_ID_PATTERN, MAX_IMAGES, MAX_PROJECT_ANIMATION_RGBA_BYTES,
                       Project, ProjectImage, animation_artwork_bytes, utc_timestamp)
 
 FORMAT_ID = "5graft-project"
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 MANIFEST_NAME = "manifest.json"
 MAX_MANIFEST_BYTES = 1_000_000
 MAX_PNG_BYTES = 128 * 1024 * 1024
@@ -98,7 +99,7 @@ def _validate_manifest(value: object) -> tuple[dict[str, object], list[dict[str,
     version = value.get("schema_version")
     if not isinstance(version, int) or isinstance(version, bool):
         raise ProjectFormatError("The project schema version is missing or invalid.")
-    if version not in (1, 2, SCHEMA_VERSION):
+    if version not in (1, 2, 3, SCHEMA_VERSION):
         qualifier = "newer " if version > SCHEMA_VERSION else ""
         raise ProjectFormatError(f"This project uses an unsupported {qualifier}schema version ({version}).")
     _required_name(value, "name")
@@ -128,7 +129,7 @@ def load_project(path: str | Path) -> Project:
     try:
         with zipfile.ZipFile(source, "r") as archive:
             entries = archive.infolist()
-            if not entries or len(entries) > MAX_IMAGES + MAX_ANIMATIONS * (MAX_SHOTS + MAX_SOURCES + 2) + 1:
+            if not entries or len(entries) > MAX_IMAGES + MAX_ANIMATIONS * (MAX_FRAMES + MAX_SOURCES + 2) + 1:
                 raise ProjectFormatError("The project archive contains an unreasonable number of entries.")
             names = [entry.filename for entry in entries]
             if len(names) != len(set(names)):
@@ -189,7 +190,10 @@ def load_project(path: str | Path) -> Project:
             animations: list[ProjectAnimation] = []
             extra_members: set[str] = set()
             if manifest["schema_version"] == 3:
-                animations, extra_members = _load_animations(archive, manifest, image_ids, set(names))
+                animations, extra_members = _load_legacy_animations(
+                    archive, manifest, image_ids, set(names), images)
+            elif manifest["schema_version"] == SCHEMA_VERSION:
+                animations, extra_members = _load_frames(archive, manifest, set(names))
             expected_members = {MANIFEST_NAME, *image_paths, *extra_members}
             if set(names) != expected_members:
                 raise ProjectFormatError("The project archive contains unexpected files.")
@@ -210,8 +214,9 @@ def load_project(path: str | Path) -> Project:
         raise ProjectFormatError(f"Could not open project: {error}") from error
 
 
-def _load_animations(archive: zipfile.ZipFile, manifest: dict[str, object],
-                     image_ids: set[str], names: set[str]) -> tuple[list[ProjectAnimation], set[str]]:
+def _load_legacy_animations(archive: zipfile.ZipFile, manifest: dict[str, object],
+                            image_ids: set[str], names: set[str],
+                            images: list[ProjectImage]) -> tuple[list[ProjectAnimation], set[str]]:
     values = manifest.get("animations", [])
     if not isinstance(values, list) or len(values) > MAX_ANIMATIONS:
         raise ProjectFormatError("Animation list exceeds the limit of 32")
@@ -237,7 +242,7 @@ def _load_animations(archive: zipfile.ZipFile, manifest: dict[str, object],
         declared_artwork += artwork
     if declared_artwork > MAX_PROJECT_ANIMATION_RGBA_BYTES:
         raise ProjectFormatError("Project animation artwork exceeds 1 GiB")
-    result: list[ProjectAnimation] = []
+    result: list[LegacyAnimation] = []
     members: set[str] = set()
     for item in values:
         if not isinstance(item, dict):
@@ -327,11 +332,99 @@ def _load_animations(archive: zipfile.ZipFile, manifest: dict[str, object],
             audio = AudioClip(audio_id, audio_value.get("media_type"), data,
                               audio_value.get("start_tick", 0), audio_value.get("trim_ms", 0),
                               audio_value.get("volume", 100), audio_value.get("muted", False))
+        result.append(LegacyAnimation(animation_id, _required_name(item, "name"), width, height,
+                                      _required_int(item, "fps", 1, 120),
+                                      _required_int(item, "loop", 0, 65535), shots, sources,
+                                      instances, audio, item.get("active_shot_id")))
+        result[-1].validate(image_ids)
+    ids = [item.id for item in result]
+    if len(ids) != len(set(ids)):
+        raise ProjectFormatError("Duplicate animation IDs")
+    active = manifest.get("active_animation_id")
+    if active is not None and active not in ids:
+        raise ProjectFormatError("Active animation ID is invalid")
+    image_lookup = {image.id: image for image in images}
+
+    class LegacyImages:
+        def image_by_id(self, image_id: str) -> ProjectImage:
+            return image_lookup[image_id]
+
+    converted: list[ProjectAnimation] = []
+    for old in result:
+        if old.total_ticks > MAX_FRAMES or old.total_ticks * old.width * old.height * 4 > 512 * 1024 * 1024:
+            raise ProjectFormatError(
+                "This older animation has too many rendered frames to convert (limit: 4096 frames or 512 MiB).")
+        active_index = old.shot_start(old.active_shot_id)
+        frames = [Frame(new_id(), old.render(LegacyImages(), tick)) for tick in range(old.total_ticks)]
+        converted.append(ProjectAnimation(old.id, old.name, old.width, old.height,
+                                          old.fps, old.loop, frames, old.audio,
+                                          frames[active_index].id))
+    if sum(animation_artwork_bytes(item) for item in converted) > MAX_PROJECT_ANIMATION_RGBA_BYTES:
+        raise ProjectFormatError("Converted project frames exceed 1 GiB")
+    return converted, members
+
+
+def _load_frames(archive: zipfile.ZipFile, manifest: dict[str, object],
+                 names: set[str]) -> tuple[list[ProjectAnimation], set[str]]:
+    values = manifest.get("animations", [])
+    if not isinstance(values, list) or len(values) > MAX_ANIMATIONS:
+        raise ProjectFormatError("Animation list exceeds the limit of 32")
+    declared_bytes = 0
+    for item in values:
+        if not isinstance(item, dict):
+            raise ProjectFormatError("Animation entry must be an object")
+        width = _required_int(item, "width", 1, MAX_SIZE)
+        height = _required_int(item, "height", 1, MAX_SIZE)
+        frames = item.get("frames")
+        if not isinstance(frames, list) or not 1 <= len(frames) <= MAX_FRAMES:
+            raise ProjectFormatError("Animation must contain 1–4096 frames")
+        artwork = len(frames) * width * height * 4
+        if artwork > 512 * 1024 * 1024:
+            raise ProjectFormatError("Animation frames exceed 512 MiB")
+        declared_bytes += artwork
+    if declared_bytes > MAX_PROJECT_ANIMATION_RGBA_BYTES:
+        raise ProjectFormatError("Project animation frames exceed 1 GiB")
+
+    result: list[ProjectAnimation] = []
+    members: set[str] = set()
+
+    def read_member(path: object, expected: str) -> bytes:
+        if _member_path(path) != expected or path in members or path not in names:
+            raise ProjectFormatError(f"Missing, duplicate, or invalid animation member: {path}")
+        members.add(path)
+        return archive.read(path)
+
+    for item in values:
+        animation_id = item.get("id")
+        if not isinstance(animation_id, str) or not IMAGE_ID_PATTERN.fullmatch(animation_id):
+            raise ProjectFormatError("Animation ID is invalid")
+        if any(key in item for key in ("shots", "sources", "instances")):
+            raise ProjectFormatError("Frame animations cannot contain sprite or shot data")
+        width = _required_int(item, "width", 1, MAX_SIZE)
+        height = _required_int(item, "height", 1, MAX_SIZE)
+        frames = []
+        for value in item["frames"]:
+            if not isinstance(value, dict) or not isinstance(value.get("id"), str):
+                raise ProjectFormatError("Frame entry is invalid")
+            frame_id = value["id"]
+            payload = read_member(value.get("path"), f"animations/{animation_id}/frames/{frame_id}.png")
+            frames.append(Frame(frame_id, _decode_rgba_png(payload, width, height, f"Frame {frame_id}")))
+        audio = None
+        audio_value = item.get("audio")
+        if audio_value is not None:
+            if not isinstance(audio_value, dict) or not isinstance(audio_value.get("id"), str):
+                raise ProjectFormatError("Audio entry is invalid")
+            audio_id = audio_value["id"]
+            data = read_member(audio_value.get("path"), f"audio/{animation_id}/{audio_id}.bin")
+            if len(data) != _required_int(audio_value, "byte_length", 1, MAX_AUDIO_BYTES):
+                raise ProjectFormatError("Audio byte length does not match manifest")
+            audio = AudioClip(audio_id, audio_value.get("media_type"), data,
+                              audio_value.get("start_tick", 0), audio_value.get("trim_ms", 0),
+                              audio_value.get("volume", 100), audio_value.get("muted", False))
         result.append(ProjectAnimation(animation_id, _required_name(item, "name"), width, height,
                                        _required_int(item, "fps", 1, 120),
-                                       _required_int(item, "loop", 0, 65535), shots, sources,
-                                       instances, audio, item.get("active_shot_id")))
-        result[-1].validate(image_ids)
+                                       _required_int(item, "loop", 0, 65535), frames, audio,
+                                       item.get("active_frame_id")))
     ids = [item.id for item in result]
     if len(ids) != len(set(ids)):
         raise ProjectFormatError("Duplicate animation IDs")
@@ -366,27 +459,10 @@ def _manifest(project: Project, modified_at: str, project_name: str) -> dict[str
             {"id": animation.id, "name": animation.name,
              "width": animation.width, "height": animation.height,
              "fps": animation.fps, "loop": animation.loop,
-             "active_shot_id": animation.active_shot_id,
-             "shots": [{"id": shot.id, "hold_ticks": shot.hold_ticks,
-                        "path": f"animations/{animation.id}/shots/{shot.id}.png"}
-                       for shot in animation.shots],
-             "sources": [{"id": source.id, "name": source.name,
-                          **({"image_id": source.image_id} if source.image_id is not None else
-                             {"width": source.document.width, "height": source.document.height,
-                              "path": f"animations/{animation.id}/sources/{source.id}.png"})}
-                         for source in animation.sources],
-             "instances": [
-                 {"id": instance.id, "source_id": instance.source_id,
-                  "first_tick": instance.first_tick, "last_tick": instance.last_tick,
-                  "x": instance.x, "y": instance.y, "pivot_x": instance.pivot_x,
-                  "pivot_y": instance.pivot_y, "scale": instance.scale,
-                  "rotation": instance.rotation, "flip_x": instance.flip_x,
-                  "flip_y": instance.flip_y, "opacity": instance.opacity,
-                  "visible": instance.visible, "layer": instance.layer,
-                  "tracks": {name: [{"tick": key.tick, "value": key.value,
-                                      "easing": key.easing} for key in track.keyframes]
-                             for name, track in sorted(instance.tracks.items())}}
-                 for instance in animation.instances],
+             "active_frame_id": animation.active_frame_id,
+             "frames": [{"id": frame.id,
+                         "path": f"animations/{animation.id}/frames/{frame.id}.png"}
+                        for frame in animation.frames],
              "audio": (None if animation.audio is None else
                        {"id": animation.audio.id, "media_type": animation.audio.media_type,
                         "path": f"audio/{animation.id}/{animation.audio.id}.bin",
@@ -420,7 +496,7 @@ def _validate_project_for_save(project: Project) -> None:
         raise ProjectSaveError("Active animation is missing")
     for animation in project.animations:
         try:
-            animation.validate(ids)
+            animation.validate()
         except ValueError as error:
             raise ProjectSaveError(str(error)) from error
     if sum(animation_artwork_bytes(item) for item in project.animations) > MAX_PROJECT_ANIMATION_RGBA_BYTES:
@@ -449,12 +525,9 @@ def save_project(path: str | Path, project: Project) -> None:
             for image in project.images:
                 archive.writestr(f"images/{image.id}.png", _png_bytes(image.document))
             for animation in project.animations:
-                for shot in animation.shots:
-                    archive.writestr(f"animations/{animation.id}/shots/{shot.id}.png", _png_bytes(shot.drawing))
-                for source in animation.sources:
-                    if source.document is not None:
-                        archive.writestr(f"animations/{animation.id}/sources/{source.id}.png",
-                                         _png_bytes(source.document))
+                for frame in animation.frames:
+                    archive.writestr(f"animations/{animation.id}/frames/{frame.id}.png",
+                                     _png_bytes(frame.drawing))
                 if animation.audio is not None:
                     archive.writestr(f"audio/{animation.id}/{animation.audio.id}.bin",
                                      animation.audio.data)

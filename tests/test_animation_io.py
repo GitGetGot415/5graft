@@ -7,7 +7,6 @@ import zlib
 from PIL import Image
 
 from fivegraft.animation_io import _chunk, load_apng, save_apng
-from fivegraft.project import Project
 
 
 def partial_apng(path: Path) -> None:
@@ -30,23 +29,21 @@ def partial_apng(path: Path) -> None:
 
 
 class AnimationIoTests(unittest.TestCase):
-    def test_partial_frames_blend_disposal_timing_and_source_identity(self):
+    def test_partial_frames_blend_disposal_and_timing(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "partial.png"
             partial_apng(path)
             animation, error = load_apng(path)
-            self.assertEqual(len(animation.shots), 3)
-            self.assertEqual(len({source.id for source in animation.sources}), 3)
+            self.assertEqual(animation.frame_count, 7)
+            self.assertEqual(len({frame.id for frame in animation.frames}), 7)
             self.assertEqual(animation.loop, 2)
             self.assertEqual(animation.fps, 20)
-            self.assertEqual([shot.hold_ticks for shot in animation.shots], [2, 4, 1])
             self.assertEqual(error, 0)
-            project = Project.create(width=1, height=1)
-            self.assertEqual(animation.render(project, 2).pixel(1, 1), (0, 0, 255, 255))
-            self.assertEqual(animation.render(project, 6).pixel(1, 1), (255, 0, 0, 255))
-            self.assertEqual(animation.render(project, 6).pixel(0, 0), (0, 255, 0, 255))
+            self.assertEqual(animation.frames[2].drawing.pixel(1, 1), (0, 0, 255, 255))
+            self.assertEqual(animation.frames[6].drawing.pixel(1, 1), (255, 0, 0, 255))
+            self.assertEqual(animation.frames[6].drawing.pixel(0, 0), (0, 255, 0, 255))
 
-    def test_default_image_is_skipped_and_export_keeps_every_tick(self):
+    def test_default_image_is_skipped_and_export_keeps_every_frame(self):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "default.png"
             output = Path(folder) / "export.png"
@@ -56,15 +53,15 @@ class AnimationIoTests(unittest.TestCase):
             default.save(source, format="PNG", save_all=True, default_image=True,
                          append_images=[first, second], duration=[100, 100])
             animation, _ = load_apng(source)
-            self.assertEqual(len(animation.shots), 2)
-            self.assertEqual(animation.sources[0].document.pixel(0, 0), (255, 0, 0, 255))
-            animation.set_hold(animation.shots[0].id, 3)
-            save_apng(output, animation, Project.create(width=2, height=2))
+            self.assertEqual(animation.frame_count, 2)
+            self.assertEqual(animation.frames[0].drawing.pixel(0, 0), (255, 0, 0, 255))
+            animation.add_frame(duplicate=True)
+            save_apng(output, animation)
             with Image.open(output) as result:
-                self.assertEqual(result.n_frames, animation.total_ticks)
+                self.assertEqual(result.n_frames, animation.frame_count)
                 self.assertEqual(result.info["loop"], animation.loop)
             reread, _ = load_apng(output)
-            self.assertEqual(len(reread.sources), animation.total_ticks)
+            self.assertEqual(reread.frame_count, animation.frame_count)
 
 
 if __name__ == "__main__":

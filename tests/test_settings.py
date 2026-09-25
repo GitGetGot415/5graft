@@ -54,12 +54,12 @@ class SettingsTests(unittest.TestCase):
             path = Path(folder) / "settings.json"
             settings = AppSettings()
             self.assertFalse(settings.section_expanded["image_align"])
-            self.assertFalse(settings.section_expanded["timeline"])
+            self.assertTrue(settings.section_expanded["timeline"])
             settings.section_expanded["image_align"] = True
             save_settings(settings, path)
             loaded = load_settings(path)
             self.assertTrue(loaded.section_expanded["image_align"])
-            self.assertFalse(loaded.section_expanded["timeline"])
+            self.assertTrue(loaded.section_expanded["timeline"])
             invalid = AppSettings.from_json({"version": 1, "section_expanded": {
                 "image_align": "yes", "timeline": True, "unknown": True}})
             self.assertFalse(invalid.section_expanded["image_align"])
