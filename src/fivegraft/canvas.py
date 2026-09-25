@@ -5,8 +5,8 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
-from PySide6.QtGui import (QColor, QImage, QKeyEvent, QMouseEvent, QPainter, QPen,
-                           QPolygonF, QWheelEvent)
+from PySide6.QtGui import (QBrush, QColor, QImage, QKeyEvent, QMouseEvent, QPainter,
+                           QPen, QPolygonF, QTransform, QWheelEvent)
 from PySide6.QtWidgets import QWidget
 
 from .model import (PixelBlock, PixelDocument, RGBA, TRANSPARENT, thick_line_points,
@@ -16,6 +16,7 @@ from .tools import TOOLS
 
 ZOOM_LEVELS = (0.25, 0.5, 1, 2, 4, 8, 16, 32)
 GRID_ZOOM_THRESHOLD = 8
+CHECKER_TILE_PIXELS = 8
 DEFAULT_DRAW_COLOR: RGBA = (153, 102, 255, 255)
 HOVER_TOOLS = ("brush", "eraser", "line", "rectangle", "outlined_rectangle",
                "filled_ellipse", "outlined_ellipse")
@@ -67,6 +68,10 @@ class CanvasWidget(QWidget):
         self.fit_mode = False
         self.pan_x = 0.0
         self.pan_y = 0.0
+        self._checker_texture = QImage(2, 2, QImage.Format.Format_RGB32)
+        self._checker_texture.fill(QColor("#F1F1F3"))
+        self._checker_texture.setPixelColor(1, 0, QColor("#CBCBD0"))
+        self._checker_texture.setPixelColor(0, 1, QColor("#CBCBD0"))
         self._space_pressed = False
         self._shift_pressed = False
         self._panning = False
@@ -249,14 +254,12 @@ class CanvasWidget(QWidget):
         rect = self._image_rect()
         painter.save()
         painter.setClipRect(rect)
-        tile = 12
-        start_x = max(0, int(math.floor(rect.left() / tile) * tile))
-        start_y = max(0, int(math.floor(rect.top() / tile) * tile))
-        for y in range(start_y, min(self.height(), int(rect.bottom()) + tile), tile):
-            for x in range(start_x, min(self.width(), int(rect.right()) + tile), tile):
-                shade = QColor("#CBCBD0") if ((x // tile) + (y // tile)) % 2 else QColor("#F1F1F3")
-                painter.fillRect(QRectF(x, y, tile, tile), shade)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
+        tile = CHECKER_TILE_PIXELS * self.zoom
+        checker_brush = QBrush(self._checker_texture)
+        checker_brush.setTransform(QTransform.fromScale(tile, tile))
+        painter.setBrushOrigin(rect.topLeft())
+        painter.fillRect(rect, checker_brush)
         display_image = image_for(self.document)
         if self.selection and (self._floating_block or self._moving_selection or
                                self._resizing_selection or self._rotating_selection):
@@ -310,6 +313,15 @@ class CanvasWidget(QWidget):
             for y in range(self.document.height + 1):
                 py = rect.y() + y * self.zoom
                 painter.drawLine(QPointF(rect.left(), py), QPointF(rect.right(), py))
+        for color, width, style in ((QColor(255, 255, 255, 170), 2, Qt.PenStyle.SolidLine),
+                                    (QColor(17, 17, 17, 190), 1, Qt.PenStyle.DashLine)):
+            guide_pen = QPen(color, width, style)
+            guide_pen.setCosmetic(True)
+            painter.setPen(guide_pen)
+            painter.drawLine(QPointF(rect.center().x(), rect.top()),
+                             QPointF(rect.center().x(), rect.bottom()))
+            painter.drawLine(QPointF(rect.left(), rect.center().y()),
+                             QPointF(rect.right(), rect.center().y()))
         if self._hover_pixel is not None and self.tool in HOVER_TOOLS and not self._drawing:
             self._paint_hover_footprint(painter, rect)
         painter.setClipping(False)

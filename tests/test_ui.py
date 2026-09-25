@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 from PIL import Image
 
 from fivegraft.app import apply_app_font
+from fivegraft.canvas import CanvasWidget
 from fivegraft.color_picker import ColorPicker
 from fivegraft.main_window import CanvasResizeDialog, CanvasSizeDialog, MainWindow, SettingsDialog
 from fivegraft.model import DEFAULT_SIZE, MAX_SIZE, PixelDocument, TRANSPARENT
@@ -37,6 +38,68 @@ class EditorSmokeTests(unittest.TestCase):
     def tearDown(self):
         self.window.document.mark_saved()
         self.window.close()
+
+    def test_canvas_center_guides_and_checkerboard_follow_pan(self):
+        canvas = CanvasWidget(PixelDocument(24, 24))
+        canvas.resize(300, 300)
+        canvas.zoom = 8
+        canvas.grid_enabled = False
+        canvas.show()
+        self.app.processEvents()
+        try:
+            rect = canvas._image_rect()
+            before = canvas.grab().toImage()
+            fixed_x = round(rect.left() + 67)
+            fixed_y = round(rect.top() + 4)
+            vertical_guide = before.pixelColor(round(rect.center().x()), round(rect.top() + 8))
+            horizontal_guide = before.pixelColor(round(rect.left() + 8), round(rect.center().y()))
+            self.assertNotEqual(vertical_guide,
+                                before.pixelColor(round(rect.center().x() - 3), round(rect.top() + 8)))
+            self.assertNotEqual(horizontal_guide,
+                                before.pixelColor(round(rect.left() + 8), round(rect.center().y() - 3)))
+
+            canvas.pan_x = 6
+            canvas.repaint()
+            moved_x = canvas.grab().toImage()
+            self.assertNotEqual(moved_x.pixelColor(fixed_x, fixed_y),
+                                before.pixelColor(fixed_x, fixed_y))
+            rect = canvas._image_rect()
+            self.assertEqual(moved_x.pixelColor(round(rect.center().x()), round(rect.top() + 8)),
+                             vertical_guide)
+
+            fixed_x = round(rect.left() + 4)
+            fixed_y = round(rect.top() + 67)
+            before_y = moved_x.pixelColor(fixed_x, fixed_y)
+            canvas.pan_y = 6
+            canvas.repaint()
+            moved_y = canvas.grab().toImage()
+            self.assertNotEqual(moved_y.pixelColor(fixed_x, fixed_y), before_y)
+            rect = canvas._image_rect()
+            self.assertEqual(moved_y.pixelColor(round(rect.left() + 8), round(rect.center().y())),
+                             horizontal_guide)
+            self.assertFalse(canvas.document.dirty)
+        finally:
+            canvas.close()
+
+    def test_checkerboard_tiles_scale_with_zoom(self):
+        canvas = CanvasWidget(PixelDocument(24, 24))
+        canvas.resize(500, 500)
+        canvas.grid_enabled = False
+        canvas.show()
+        self.app.processEvents()
+        try:
+            for zoom, tile_width in ((16, 128), (8, 64), (4, 32), (1, 8), (0.25, 2)):
+                canvas.set_zoom(zoom)
+                image = canvas.grab().toImage()
+                rect = canvas._image_rect()
+                x = round(rect.left())
+                y = round(rect.top() + 1)
+                first_tile = image.pixelColor(x + 1, y)
+                self.assertEqual(image.pixelColor(x + tile_width - 1, y), first_tile)
+                self.assertNotEqual(image.pixelColor(x + tile_width, y), first_tile)
+            self.assertFalse(canvas.document.dirty)
+        finally:
+            canvas.close()
 
     def test_canvas_size_dialogs_share_document_limits(self):
         for dialog in (CanvasSizeDialog("New canvas", DEFAULT_SIZE, DEFAULT_SIZE, self.window),
