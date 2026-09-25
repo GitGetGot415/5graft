@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
 
 from PySide6.QtCore import QRect, QSize, Qt, QTimer, QUrl, QElapsedTimer, QEvent
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QKeySequence, QPalette, QPixmap, QPainter, QShortcut, QPen
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QKeySequence, QPixmap, QPainter, QShortcut, QPen
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
     QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QMainWindow,
     QMessageBox, QPushButton, QDoubleSpinBox, QSpinBox, QToolButton, QVBoxLayout, QWidget,
-    QInputDialog, QListWidget, QListWidgetItem, QSlider, QStyle,
-    QStyledItemDelegate, QStyleOptionViewItem, QTabWidget, QScrollArea, QStackedWidget,
+    QInputDialog, QListWidget, QListWidgetItem, QSlider,
+    QScrollArea,
     QProgressDialog, QColorDialog, QSizePolicy,
 )
 
@@ -23,7 +22,7 @@ from .appearance import apply_palette, apply_window_icon
 from .color_picker import ColorPicker, color_to_hex, parse_hex
 from .model import DEFAULT_SIZE, MAX_SIZE, PixelDocument, RGBA
 from .png_io import PngError, load_png, save_png
-from .project import (MAX_IMAGES, MAX_PROJECT_ANIMATION_RGBA_BYTES, Project,
+from .project import (MAX_PROJECT_ANIMATION_RGBA_BYTES, Project,
                       animation_artwork_bytes)
 from .project_io import ProjectError, load_project, save_project
 from .animation import (ProjectAnimation, MAX_ANIMATIONS, MAX_ANIMATION_RGBA_BYTES,
@@ -47,12 +46,10 @@ CONTROL_ICONS = {
 
 
 ZOOM_BUTTON_SIZE = 30
-IMAGE_NAME_ROLE = int(Qt.ItemDataRole.UserRole) + 1
-IMAGE_SIZE_ROLE = int(Qt.ItemDataRole.UserRole) + 2
 
 
 def _fit_frame(document: PixelDocument, width: int, height: int) -> PixelDocument:
-    """Copy a project image or PNG into a frame, aligned at the top left."""
+    """Copy a PNG into a frame, aligned at the top left."""
     pixels = bytearray(width * height * 4)
     row_width = min(width, document.width) * 4
     for y in range(min(height, document.height)):
@@ -89,49 +86,6 @@ def _canvas_resize_preview(image: QImage, width: int, height: int,
     painter.drawRect(target)
     painter.end()
     return pixmap
-
-
-class ImageListDelegate(QStyledItemDelegate):
-    """Draw names and bracketed dimensions in separate list columns."""
-
-    def __init__(self, parent: QWidget):
-        super().__init__(parent)
-        self.size_column_width = 0
-
-    def sizeHint(self, option: QStyleOptionViewItem, index) -> QSize:  # noqa: N802 - Qt method
-        hint = super().sizeHint(option, index)
-        hint.setWidth(0)
-        return hint
-
-    def _column_rects(self, option: QStyleOptionViewItem) -> tuple[QRect, QRect]:
-        style = option.widget.style() if option.widget else QApplication.style()
-        text_rect = style.subElementRect(QStyle.SubElement.SE_ItemViewItemText, option, option.widget)
-        size_left = text_rect.right() - self.size_column_width + 1
-        name_width = max(0, size_left - 8 - text_rect.left())
-        return (QRect(text_rect.left(), text_rect.top(), name_width, text_rect.height()),
-                QRect(size_left, text_rect.top(), self.size_column_width, text_rect.height()))
-
-    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
-        name = index.data(IMAGE_NAME_ROLE)
-        size = index.data(IMAGE_SIZE_ROLE)
-        if name is None or size is None:
-            super().paint(painter, option, index)
-            return
-        display = QStyleOptionViewItem(option)
-        self.initStyleOption(display, index)
-        display.text = ""
-        style = display.widget.style() if display.widget else QApplication.style()
-        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, display, painter, display.widget)
-        name_rect, size_rect = self._column_rects(display)
-        painter.save()
-        painter.setFont(display.font)
-        painter.setPen(display.palette.color(QPalette.ColorRole.Text))
-        painter.drawText(name_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                         display.fontMetrics.elidedText(name, Qt.TextElideMode.ElideRight,
-                                                        name_rect.width()))
-        painter.drawText(size_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                         size)
-        painter.restore()
 
 
 class CollapsibleSection(QWidget):
@@ -257,7 +211,8 @@ class CanvasSizeDialog(QDialog):
 
 class CanvasResizeDialog(CanvasSizeDialog):
     def __init__(self, width: int, height: int, parent: QWidget | None = None,
-                 *, crop_document: PixelDocument | None = None):
+                 *, crop_document: PixelDocument | None = None,
+                 crop_bounds: tuple[int, int, int, int] | None = None):
         super().__init__(
             "Resize canvas", width, height, parent,
             "Manual resizing keeps pixels anchored at the top-left without scaling. "
@@ -266,23 +221,24 @@ class CanvasResizeDialog(CanvasSizeDialog):
         self.crop_to_content_checkbox: QCheckBox | None = None
         if crop_document is not None:
             checkbox = QCheckBox("Crop to visible pixels (minimum size)")
-            checkbox.setAccessibleName("Crop image to visible pixels")
+            checkbox.setAccessibleName("Crop animation to visible pixels")
             checkbox.setToolTip("Move visible pixels to the top-left and trim transparent edges. "
                                "A fully transparent image becomes 1 x 1.")
             self.layout().insertWidget(self.layout().count() - 1, checkbox)
             self.crop_to_content_checkbox = checkbox
             self.preview_label = QLabel()
             self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.preview_label.setAccessibleName("Image resize crop and padding preview")
+            self.preview_label.setAccessibleName("Stage resize crop and padding preview")
             self.layout().insertWidget(self.layout().count() - 1, self.preview_label)
             current_image = image_for(crop_document)
+            effective_bounds = crop_bounds if crop_bounds is not None else crop_document.visible_bounds()
             manual_size = (width, height)
 
             def toggle_crop(checked: bool) -> None:
                 nonlocal manual_size
                 if checked:
                     manual_size = (self.width_input.value(), self.height_input.value())
-                    bounds = crop_document.visible_bounds()
+                    bounds = effective_bounds
                     crop_width, crop_height = ((1, 1) if bounds is None else
                                                (bounds[2] - bounds[0] + 1, bounds[3] - bounds[1] + 1))
                     self.width_input.setValue(crop_width)
@@ -296,7 +252,7 @@ class CanvasResizeDialog(CanvasSizeDialog):
             checkbox.toggled.connect(toggle_crop)
 
             def update_preview() -> None:
-                bounds = crop_document.visible_bounds() if checkbox.isChecked() else None
+                bounds = effective_bounds if checkbox.isChecked() else None
                 if checkbox.isChecked() and bounds is None:
                     bounds = (0, 0, 0, 0)
                 self.preview_label.setPixmap(_canvas_resize_preview(
@@ -454,20 +410,16 @@ class MainWindow(QMainWindow):
         self.project = project or Project.create(initially_saved=True)
         self.project_path = Path(project_path) if project_path is not None else None
         self.document = self.project.active_document
-        self._empty_animation_document = PixelDocument(1, 1)
         self.active_color: RGBA = DEFAULT_DRAW_COLOR
-        self.image_name = f"{self.project.active_image.name}.png"
         self.last_folder = str(self.project_path.parent if self.project_path else Path(self.settings.project_folder))
         self._shortcuts: list[QShortcut] = []
         self._closing_to_browser = False
         self.sections: dict[str, CollapsibleSection] = {}
-        self._refreshing_images = False
         self._refreshing_animations = False
         self._animation_undo: list[tuple[list[ProjectAnimation], str | None]] = []
         self._animation_redo: list[tuple[list[ProjectAnimation], str | None]] = []
         self._animation_checkpoint = (deepcopy(self.project.animations), self.project.active_animation_id)
         self._play_tick = 0
-        self._animation_onion_enabled = False
         self._showing_previous_frame = False
         self._hover_tick: int | None = None
         self._timeline_thumbnails: dict[str, tuple[tuple[int, int], QIcon]] = {}
@@ -485,10 +437,7 @@ class MainWindow(QMainWindow):
         self._bind_shortcuts()
         self._apply_appearance()
         QGuiApplication.styleHints().colorSchemeChanged.connect(self._system_appearance_changed)
-        if self.project.active_animation is not None:
-            self.workspace_tabs.setCurrentIndex(1)
-        else:
-            self._refresh()
+        self._adopt_workspace_document()
         self.resize(1260, 730)
         self.setMinimumSize(720, 480)
 
@@ -519,8 +468,8 @@ class MainWindow(QMainWindow):
         for label, method in (
             ("Projects", self.return_to_browser), ("New Project", self.new_project),
             ("Open Project", self.open_project_dialog), ("Save Project", self.save_project),
-            ("Save As", self.save_project_as), ("Resize Image", self.resize_canvas),
-            ("Import PNG", self.open_png), ("Export PNG", self.save_png_dialog),
+            ("Save As", self.save_project_as), ("Resize Animation", self.resize_animation_stage),
+            ("Import PNGs", self.import_png_frames), ("Export Frame PNG", self.export_frame_png),
         ):
             button = QPushButton(label)
             button.setAccessibleName(label)
@@ -530,11 +479,11 @@ class MainWindow(QMainWindow):
                 self.project_open_button = button
             elif label == "Save Project":
                 self.project_save_button = button
-            elif label == "Resize Image":
+            elif label == "Resize Animation":
                 self.resize_button = button
-            elif label == "Import PNG":
+            elif label == "Import PNGs":
                 self.open_button = button
-            elif label == "Export PNG":
+            elif label == "Export Frame PNG":
                 self.save_button = button
         top.addSpacing(8)
         self.undo_button = QPushButton("Undo")
@@ -709,63 +658,9 @@ class MainWindow(QMainWindow):
         self.canvas.zoom_changed.connect(self._update_zoom_label)
         self.canvas.selection_changed.connect(self._refresh_selection_actions)
         self.canvas.operation_rejected.connect(lambda message: self.statusBar().showMessage(message, 3500))
-        self.canvas_stack = QStackedWidget()
-        self.canvas_stack.addWidget(self.canvas)
-        self.empty_animation_label = QLabel("No animation selected\nCreate or select an animation to start editing.")
-        self.empty_animation_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.empty_animation_label.setAccessibleName("No animation selected")
-        self.canvas_stack.addWidget(self.empty_animation_label)
-        body.addWidget(self.canvas_stack, 1)
-        self._build_image_panel(body)
+        body.addWidget(self.canvas, 1)
+        self._build_animation_panel(body)
         self._build_timeline(outer)
-
-    def _build_image_panel(self, body: QHBoxLayout) -> None:
-        panel = QWidget()
-        panel.setMinimumWidth(205)
-        panel.setMaximumWidth(260)
-        layout = QVBoxLayout(panel)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(QLabel("Images"))
-        self.image_list = QListWidget()
-        self.image_list.setAccessibleName("Project images")
-        self.image_list_delegate = ImageListDelegate(self.image_list)
-        self.image_list.setItemDelegate(self.image_list_delegate)
-        self.image_list.currentItemChanged.connect(self._active_image_changed)
-        self.image_list.itemChanged.connect(self._image_item_changed)
-        self.image_list.setMinimumHeight(120)
-        layout.addWidget(self.image_list, 1)
-        first_row = QHBoxLayout()
-        for label, name, callback in (
-            ("+", "Add image", self.add_image), ("Rename", "Rename image", self.rename_image),
-            ("Copy", "Duplicate image", self.duplicate_image), ("-", "Delete image", self.delete_image),
-        ):
-            button = QPushButton(label)
-            button.setAccessibleName(name)
-            button.setToolTip(name)
-            button.clicked.connect(callback)
-            first_row.addWidget(button)
-        layout.addLayout(first_row)
-        order_row = QHBoxLayout()
-        self.image_up_button = QPushButton("Move Up")
-        self.image_up_button.setAccessibleName("Move image up")
-        self.image_up_button.clicked.connect(lambda: self.move_image(-1))
-        self.image_down_button = QPushButton("Move Down")
-        self.image_down_button.setAccessibleName("Move image down")
-        self.image_down_button.clicked.connect(lambda: self.move_image(1))
-        order_row.addWidget(self.image_up_button)
-        order_row.addWidget(self.image_down_button)
-        layout.addLayout(order_row)
-
-        self.workspace_tabs = QTabWidget()
-        self.workspace_tabs.setMinimumWidth(235)
-        self.workspace_tabs.setMaximumWidth(320)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(panel)
-        self.workspace_tabs.addTab(scroll, "Images")
-        self._build_animation_panel()
-        self.workspace_tabs.currentChanged.connect(self._switch_workspace)
-        body.addWidget(self.workspace_tabs)
 
     def _build_onion_section(self, rail: QVBoxLayout) -> None:
         layout = self._add_section(rail, "onion_skins", "Onion skins").content_layout
@@ -775,38 +670,8 @@ class MainWindow(QMainWindow):
         self.onion_enabled.toggled.connect(self._onion_enabled_changed)
         layout.addWidget(self.onion_enabled)
 
-        self.image_onion_options = QWidget()
-        image_layout = QVBoxLayout(self.image_onion_options)
-        image_layout.setContentsMargins(0, 0, 0, 0)
-        image_layout.setSpacing(5)
-        self.onion_previous = QCheckBox("Previous image")
-        self.onion_previous.setToolTip("Show the previous image behind the active image when visible")
-        self.onion_previous.setChecked(self.settings.onion_previous)
-        self.onion_next = QCheckBox("Next image")
-        self.onion_next.setToolTip("Show the next image in front of the active image when visible")
-        self.onion_next.setChecked(self.settings.onion_next)
-        self.onion_alignment = QComboBox()
-        self.onion_alignment.addItems(["Top left", "Top right", "Bottom left", "Bottom right"])
-        self.onion_alignment.setCurrentText(self.settings.onion_alignment.title())
-        self.onion_alignment.setAccessibleName("Onion skin alignment")
-        self.onion_opacity = QSlider(Qt.Orientation.Horizontal)
-        self.onion_opacity.setRange(5, 90)
-        self.onion_opacity.setValue(self.settings.onion_opacity)
-        self.onion_opacity.setAccessibleName("Onion skin opacity")
-        image_layout.addWidget(self.onion_previous)
-        image_layout.addWidget(self.onion_next)
-        image_layout.addWidget(QLabel("Reference position"))
-        image_layout.addWidget(self.onion_alignment)
-        image_layout.addWidget(QLabel("Opacity"))
-        image_layout.addWidget(self.onion_opacity)
-        layout.addWidget(self.image_onion_options)
-        for control in (self.onion_previous, self.onion_next):
-            control.toggled.connect(self._onion_settings_changed)
-        self.onion_opacity.valueChanged.connect(self._onion_settings_changed)
-        self.onion_alignment.currentTextChanged.connect(self._onion_settings_changed)
-
-        self.animation_onion_options = QWidget()
-        frame_layout = QVBoxLayout(self.animation_onion_options)
+        frame_options = QWidget()
+        frame_layout = QVBoxLayout(frame_options)
         frame_layout.setContentsMargins(0, 0, 0, 0)
         frame_layout.setSpacing(5)
         counts = QHBoxLayout()
@@ -841,10 +706,9 @@ class MainWindow(QMainWindow):
             control.currentTextChanged.connect(self._update_onion_documents)
             frame_layout.addWidget(QLabel(label))
             frame_layout.addWidget(control)
-        layout.addWidget(self.animation_onion_options)
-        self.animation_onion_options.hide()
+        layout.addWidget(frame_options)
 
-    def _build_animation_panel(self) -> None:
+    def _build_animation_panel(self, body: QHBoxLayout) -> None:
         panel = QWidget()
         root_layout = QVBoxLayout(panel)
         root_layout.setContentsMargins(4, 4, 4, 4)
@@ -923,9 +787,11 @@ class MainWindow(QMainWindow):
         layout.addLayout(audio_form)
         root_layout.addStretch()
         scroll = QScrollArea()
+        scroll.setMinimumWidth(235)
+        scroll.setMaximumWidth(320)
         scroll.setWidgetResizable(True)
         scroll.setWidget(panel)
-        self.workspace_tabs.addTab(scroll, "Animations")
+        body.addWidget(scroll)
 
     def _build_timeline(self, outer: QVBoxLayout) -> None:
         self.timeline_section = self._add_section(outer, "timeline", "Timeline")
@@ -936,8 +802,8 @@ class MainWindow(QMainWindow):
         self.play_button = QPushButton("Play")
         self.play_button.clicked.connect(self.toggle_play)
         row.addWidget(self.play_button)
-        for label, callback in (("+ Image", self.add_image_frame), ("+ PNGs", self.import_png_frames),
-                                ("+ Blank", self.add_frame), ("Duplicate", self.duplicate_frame),
+        for label, callback in (("+ PNGs", self.import_png_frames), ("+ Blank", self.add_frame),
+                                ("Duplicate", self.duplicate_frame),
                                 ("Delete", self.delete_frame), ("←", lambda: self.move_frame(-1)),
                                 ("→", lambda: self.move_frame(1))):
             button = QPushButton(label)
@@ -962,11 +828,6 @@ class MainWindow(QMainWindow):
         self.time_label = QLabel("0 / 0")
         layout.addWidget(self.time_label)
         self.timeline_section.content_layout.addWidget(self.timeline_panel)
-        self.timeline_section.hide()
-
-    @property
-    def in_animation(self) -> bool:
-        return self.workspace_tabs.currentIndex() == 1 and self.project.active_animation is not None
 
     def _animation_state(self) -> tuple[list[ProjectAnimation], str | None]:
         return deepcopy(self.project.animations), self.project.active_animation_id
@@ -985,28 +846,15 @@ class MainWindow(QMainWindow):
         self._refresh()
 
     def _canvas_edited(self) -> None:
-        if self.in_animation:
-            self._animation_edited()
-        else:
-            self._refresh()
-
-    def _switch_workspace(self, index: int) -> None:
-        self.stop_playback()
-        self._hover_tick = None
-        self.canvas.commit_floating()
-        self.timeline_section.setVisible(index == 1)
-        self._adopt_workspace_document()
+        self._animation_edited()
 
     def _adopt_workspace_document(self) -> None:
-        animation_workspace = self.workspace_tabs.currentIndex() == 1
-        animation = self.project.active_animation if animation_workspace else None
-        self.document = (animation.active_frame.drawing if animation is not None else
-                         self._empty_animation_document if animation_workspace else
-                         self.project.active_document)
+        animation = self.project.active_animation
+        assert animation is not None
+        self.document = animation.active_frame.drawing
         self.canvas.set_document(self.document)
-        self.canvas_stack.setCurrentIndex(1 if animation_workspace and animation is None else 0)
-        self.canvas.set_display_provider(self._stage_display if animation is not None else None)
-        self._play_tick = animation.frame_index(animation.active_frame_id) if animation else 0
+        self.canvas.set_display_provider(self._stage_display)
+        self._play_tick = animation.frame_index(animation.active_frame_id)
         self._animation_checkpoint = self._animation_state()
         self._sync_audio()
         self._refresh()
@@ -1020,12 +868,12 @@ class MainWindow(QMainWindow):
         return animation.frame_at(max(0, min(index, animation.frame_count - 1))).drawing
 
     def _previous_frame_changed(self, active: bool) -> None:
-        self._showing_previous_frame = active and self.in_animation
+        self._showing_previous_frame = active
         self.canvas.update()
 
     def _hover_frame(self, item: QListWidgetItem) -> None:
         animation = self.project.active_animation
-        if animation is None or not self.in_animation:
+        if animation is None:
             return
         self._hover_tick = animation.frame_index(item.data(Qt.ItemDataRole.UserRole))
         self.canvas.update()
@@ -1147,7 +995,6 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Cannot create animation", str(error))
             return
         self._animation_edited()
-        self.workspace_tabs.setCurrentIndex(1)
         self._adopt_workspace_document()
 
     def rename_animation(self) -> None:
@@ -1171,6 +1018,9 @@ class MainWindow(QMainWindow):
 
     def delete_animation(self) -> None:
         animation = self.project.active_animation
+        if len(self.project.animations) == 1:
+            QMessageBox.information(self, "Animation not deleted", "The final animation cannot be deleted.")
+            return
         if animation and QMessageBox.question(self, "Delete animation?", f"Delete {animation.name}?",
                                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                                QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
@@ -1200,30 +1050,22 @@ class MainWindow(QMainWindow):
         animation = self.project.active_animation
         if animation is None:
             return
-        dialog = CanvasResizeDialog(animation.width, animation.height, self)
+        dialog = CanvasResizeDialog(animation.width, animation.height, self,
+                                    crop_document=animation.active_frame.drawing,
+                                    crop_bounds=animation.visible_bounds())
         dialog.setWindowTitle("Resize animation stage")
-        preview = QLabel()
-        preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        preview.setAccessibleName("Stage resize crop and padding preview")
-        dialog.layout().insertWidget(dialog.layout().count() - 1, preview)
-        current_image = image_for(animation.active_frame.drawing)
-
-        def update_preview() -> None:
-            preview.setPixmap(_canvas_resize_preview(
-                current_image, dialog.width_input.value(), dialog.height_input.value()))
-
-        dialog.width_input.valueChanged.connect(update_preview)
-        dialog.height_input.valueChanged.connect(update_preview)
-        update_preview()
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.canvas.commit_floating()
             try:
-                changed = animation.resize_stage(dialog.width_input.value(), dialog.height_input.value())
+                crop = dialog.crop_to_content_checkbox
+                changed = (animation.crop_to_content() if crop is not None and crop.isChecked()
+                           else animation.resize_stage(dialog.width_input.value(), dialog.height_input.value()))
             except ValueError as error:
                 QMessageBox.warning(self, "Stage could not be resized", str(error))
                 return
             if changed:
                 self._animation_edited()
+                self._adopt_workspace_document()
                 self.canvas.document_resized()
 
     def _frame_list_changed(self) -> None:
@@ -1253,26 +1095,6 @@ class MainWindow(QMainWindow):
             animation.add_frame(duplicate=True)
         except ValueError as error:
             QMessageBox.information(self, "Cannot duplicate frame", str(error))
-            return
-        self._frame_list_changed()
-
-    def add_image_frame(self) -> None:
-        animation = self.project.active_animation
-        if animation is None:
-            return
-        choices = [f"{index}. {image.name} [{image.document.width}×{image.document.height}]"
-                   for index, image in enumerate(self.project.images, 1)]
-        choice, accepted = QInputDialog.getItem(
-            self, "Add image as frame", "Project image", choices, 0, False)
-        if not accepted:
-            return
-        image = self.project.images[choices.index(choice)]
-        self.stop_playback()
-        self.canvas.commit_floating()
-        try:
-            animation.add_frame(_fit_frame(image.document, animation.width, animation.height))
-        except ValueError as error:
-            QMessageBox.information(self, "Cannot add frame", str(error))
             return
         self._frame_list_changed()
 
@@ -1394,7 +1216,7 @@ class MainWindow(QMainWindow):
         self.canvas.update()
 
     def _sync_audio(self) -> None:
-        animation = self.project.active_animation if self.in_animation else None
+        animation = self.project.active_animation
         clip = animation.audio if animation else None
         signature = (clip.id, len(clip.data), hash(clip.data)) if clip else None
         if signature == self._loaded_audio_signature:
@@ -1420,7 +1242,7 @@ class MainWindow(QMainWindow):
 
     def _seek_audio(self, *, play: bool = False) -> None:
         animation = self.project.active_animation
-        if animation is None or animation.audio is None or not self.in_animation:
+        if animation is None or animation.audio is None:
             return
         clip = animation.audio
         elapsed_ms = round(self._play_tick * 1000 / animation.fps)
@@ -1531,7 +1353,6 @@ class MainWindow(QMainWindow):
             return
         self.last_folder = str(Path(path).parent)
         self._animation_edited()
-        self.workspace_tabs.setCurrentIndex(1)
         self._adopt_workspace_document()
 
     def export_mp4(self) -> None:
@@ -1592,7 +1413,6 @@ class MainWindow(QMainWindow):
             return
         self.last_folder = str(Path(path).parent)
         self._animation_edited()
-        self.workspace_tabs.setCurrentIndex(1)
         self._adopt_workspace_document()
         QMessageBox.information(self, "APNG timing", f"Imported at {animation.fps} FPS. "
                                 f"Maximum per-frame delay error: {error_ms:.2f} ms.")
@@ -1616,18 +1436,19 @@ class MainWindow(QMainWindow):
             return None
         return destination
 
-    def export_frame_png(self) -> None:
+    def export_frame_png(self) -> bool:
         animation = self.project.active_animation
         destination = self._choose_animation_export("Export frame as PNG", ".png")
         if animation is None or destination is None:
-            return
+            return False
         self.canvas.commit_floating()
         try:
             save_png(destination, animation.active_frame.drawing)
         except (PngError, OSError) as error:
             QMessageBox.warning(self, "Frame could not be exported", str(error))
-            return
+            return False
         self.last_folder = str(destination.parent)
+        return True
 
     def export_apng(self) -> None:
         animation = self.project.active_animation
@@ -1644,93 +1465,23 @@ class MainWindow(QMainWindow):
             return
         self.last_folder = str(destination.parent)
 
-    def _refresh_image_list(self) -> None:
-        self._refreshing_images = True
-        self.image_list.blockSignals(True)
-        try:
-            self.image_list.clear()
-            active_row = 0
-            size_column_width = 0
-            for index, image in enumerate(self.project.images):
-                size = f"[{image.document.width} × {image.document.height}]"
-                size_column_width = max(size_column_width,
-                                        self.image_list.fontMetrics().horizontalAdvance(size))
-                item = QListWidgetItem(f"{image.name} {size}")
-                item.setData(Qt.ItemDataRole.UserRole, image.id)
-                item.setData(IMAGE_NAME_ROLE, image.name)
-                item.setData(IMAGE_SIZE_ROLE, size)
-                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                item.setCheckState(Qt.CheckState.Checked if image.visible else Qt.CheckState.Unchecked)
-                item.setToolTip(f"{image.name} — {image.document.width} × {image.document.height} pixels. "
-                                "Checked images can appear as onion-skin references")
-                self.image_list.addItem(item)
-                if image.id == self.project.active_image_id:
-                    active_row = index
-            self.image_list_delegate.size_column_width = size_column_width
-            self.image_list.setCurrentRow(active_row)
-            row = self.image_list.currentRow()
-            self.image_up_button.setEnabled(row > 0)
-            self.image_down_button.setEnabled(0 <= row < self.image_list.count() - 1)
-        finally:
-            self.image_list.blockSignals(False)
-            self._refreshing_images = False
-
-    def _active_image_changed(self, current: QListWidgetItem | None, _previous: QListWidgetItem | None) -> None:
-        if self._refreshing_images or current is None:
-            return
-        image_id = current.data(Qt.ItemDataRole.UserRole)
-        if image_id == self.project.active_image_id:
-            return
-        self.canvas.commit_floating()
-        self.project.set_active(image_id)
-        self.image_name = f"{self.project.active_image.name}.png"
-        if self.workspace_tabs.currentIndex() == 0:
-            self.document = self.project.active_document
-            self.canvas.set_document(self.document)
-        self._refresh()
-
-    def _image_item_changed(self, item: QListWidgetItem) -> None:
-        if self._refreshing_images:
-            return
-        self.project.set_image_visible(
-            item.data(Qt.ItemDataRole.UserRole), item.checkState() == Qt.CheckState.Checked)
-        self._refresh()
-
     def _update_onion_documents(self) -> None:
-        documents: list[PixelDocument] = []
-        front_documents: list[PixelDocument] = []
-        if self.workspace_tabs.currentIndex() == 1 and not self.in_animation:
-            self.canvas.set_onion_documents([], 0)
-            return
-        if self.in_animation:
-            animation = self.project.active_animation
-            assert animation is not None
-            if self._animation_onion_enabled:
-                index = animation.frame_index(animation.active_frame_id)
-                for distance in range(1, self.animation_previous.value() + 1):
-                    if index - distance >= 0:
-                        documents.append(animation.frames[index - distance].drawing)
-                for distance in range(1, self.animation_next.value() + 1):
-                    if index + distance < animation.frame_count:
-                        front_documents.append(animation.frames[index + distance].drawing)
-            self.canvas.set_onion_documents(documents, self.animation_past_opacity.value() / 100,
-                                            front_documents, "top left",
-                                            self.animation_future_opacity.value() / 100,
-                                            self._onion_tint(self.animation_past_tint.currentText()),
-                                            self._onion_tint(self.animation_future_tint.currentText()))
-            return
-        if self.settings.onion_enabled:
-            index = self.project.images.index(self.project.active_image)
-            if self.onion_previous.isChecked() and index > 0:
-                previous = self.project.images[index - 1]
-                if previous.visible:
-                    documents.append(previous.document)
-            if self.onion_next.isChecked() and index + 1 < len(self.project.images):
-                next_image = self.project.images[index + 1]
-                if next_image.visible:
-                    front_documents.append(next_image.document)
-        self.canvas.set_onion_documents(documents, self.onion_opacity.value() / 100,
-                                        front_documents, self.onion_alignment.currentText().lower())
+        animation = self.project.active_animation
+        assert animation is not None
+        previous: list[PixelDocument] = []
+        future: list[PixelDocument] = []
+        if self.onion_enabled.isChecked():
+            index = animation.frame_index(animation.active_frame_id)
+            for distance in range(1, self.animation_previous.value() + 1):
+                if index - distance >= 0:
+                    previous.append(animation.frames[index - distance].drawing)
+            for distance in range(1, self.animation_next.value() + 1):
+                if index + distance < animation.frame_count:
+                    future.append(animation.frames[index + distance].drawing)
+        self.canvas.set_onion_documents(previous, self.animation_past_opacity.value() / 100,
+                                        future, "top left", self.animation_future_opacity.value() / 100,
+                                        self._onion_tint(self.animation_past_tint.currentText()),
+                                        self._onion_tint(self.animation_future_tint.currentText()))
 
     @staticmethod
     def _onion_tint(name: str) -> QColor | None:
@@ -1738,87 +1489,24 @@ class MainWindow(QMainWindow):
                 "Green": QColor("#66D9A3")}.get(name)
 
     def _onion_enabled_changed(self, checked: bool) -> None:
-        if self.workspace_tabs.currentIndex() == 1:
-            self._animation_onion_enabled = checked
-            self._update_onion_documents()
-        else:
-            self._onion_settings_changed()
-
-    def _onion_settings_changed(self, *_args) -> None:
-        if self.workspace_tabs.currentIndex() != 0:
-            return
-        self.settings.onion_enabled = self.onion_enabled.isChecked()
-        self.settings.onion_previous = self.onion_previous.isChecked()
-        self.settings.onion_next = self.onion_next.isChecked()
-        self.settings.onion_opacity = self.onion_opacity.value()
-        self.settings.onion_alignment = self.onion_alignment.currentText().lower()
+        self.settings.onion_enabled = checked
         self._update_onion_documents()
-        try:
-            save_settings(self.settings)
-        except OSError as error:
-            self.statusBar().showMessage(f"Onion-skin settings could not be saved: {error}", 5000)
-
-    def add_image(self) -> None:
-        image = self.project.add_image()
-        self.project.set_active(image.id)
-        self._adopt_active_image()
-
-    def rename_image(self) -> None:
-        image = self.project.active_image
-        name, accepted = QInputDialog.getText(self, "Rename image", "Image name", text=image.name)
-        if accepted and name.strip():
-            try:
-                self.project.rename_image(image.id, name)
-            except ValueError as error:
-                QMessageBox.warning(self, "Image could not be renamed", str(error))
-                return
-            self.image_name = f"{self.project.active_image.name}.png"
-            self._refresh()
-
-    def duplicate_image(self) -> None:
-        self.canvas.commit_floating()
-        self.project.duplicate_image()
-        self._adopt_active_image()
-
-    def delete_image(self) -> None:
-        self.canvas.commit_floating()
-        try:
-            self.project.delete_image()
-        except ValueError as error:
-            QMessageBox.information(self, "Image not deleted", str(error))
-            return
-        self._adopt_active_image()
-
-    def move_image(self, offset: int) -> None:
-        if self.project.move_image(self.project.active_image_id, offset):
-            self._refresh()
+        self._save_settings_quietly()
 
     def center_image(self) -> None:
         self.align_image("center", "center")
 
     def align_image(self, horizontal: str, vertical: str) -> None:
-        if self.workspace_tabs.currentIndex() == 1 and not self.in_animation:
-            return
-        if self.in_animation:
-            self.stop_playback()
+        self.stop_playback()
         self.canvas.clear_selection()
         if self.document.align_image(horizontal, vertical):
             self._canvas_edited()
-            target = "Current frame" if self.in_animation else "Active image"
-            message = (f"{target} centered" if (horizontal, vertical) == ("center", "center")
-                       else f"{target} aligned {vertical} {horizontal}")
+            message = ("Current frame centered" if (horizontal, vertical) == ("center", "center")
+                       else f"Current frame aligned {vertical} {horizontal}")
             self.statusBar().showMessage(message, 2500)
         else:
             position = "centered" if (horizontal, vertical) == ("center", "center") else f"aligned {vertical} {horizontal}"
-            target = "Current frame" if self.in_animation else "Active image"
-            self.statusBar().showMessage(f"{target} is empty or already {position}", 2500)
-
-    def _adopt_active_image(self) -> None:
-        self.image_name = f"{self.project.active_image.name}.png"
-        if self.workspace_tabs.currentIndex() == 0:
-            self.document = self.project.active_document
-            self.canvas.set_document(self.document)
-        self._refresh()
+            self.statusBar().showMessage(f"Current frame is empty or already {position}", 2500)
 
     def _bind_shortcuts(self) -> None:
         for shortcut in self._shortcuts:
@@ -1842,8 +1530,8 @@ class MainWindow(QMainWindow):
             button.setToolTip(TOOL_INFO[tool].label + (f" ({QKeySequence(sequence).toString(QKeySequence.SequenceFormat.NativeText)})" if sequence else ""))
         self.project_open_button.setToolTip("Open Project " + self._shortcut_text("open"))
         self.project_save_button.setToolTip("Save Project " + self._shortcut_text("save"))
-        self.open_button.setToolTip("Import PNG images as new project images")
-        self.save_button.setToolTip("Export the active image as PNG")
+        self.open_button.setToolTip("Import PNG images as animation frames")
+        self.save_button.setToolTip("Export the active frame as PNG")
         self.undo_button.setToolTip("Undo " + self._shortcut_text("undo"))
         self.redo_button.setToolTip("Redo " + self._shortcut_text("redo"))
         self.zoom_in_button.setToolTip("Zoom in " + self._shortcut_text("zoom_in"))
@@ -1963,47 +1651,34 @@ class MainWindow(QMainWindow):
         self.color_button.setToolTip("Current drawing color " + color_to_hex(color))
 
     def _refresh(self) -> None:
-        animation = self.project.active_animation if self.in_animation else None
-        if animation is not None:
-            self._play_tick = max(0, min(self._play_tick, animation.frame_count - 1))
-            if self._hover_tick is not None and not 0 <= self._hover_tick < animation.frame_count:
-                self._hover_tick = None
-        empty_animation = self.workspace_tabs.currentIndex() == 1 and animation is None
-        context = (f" · {animation.name} / frame {self._play_tick + 1}" if animation else "")
+        animation = self.project.active_animation
+        assert animation is not None
+        self._play_tick = max(0, min(self._play_tick, animation.frame_count - 1))
+        if self._hover_tick is not None and not 0 <= self._hover_tick < animation.frame_count:
+            self._hover_tick = None
+        context = f" · {animation.name} / frame {self._play_tick + 1}"
         self.setWindowTitle(f"{'*' if self.project.dirty else ''}{self.project.name}{context} - 5graft")
-        self.dimensions.setText("No animation selected" if empty_animation else
-                                f"{self.document.width} x {self.document.height}")
-        resize_label = "Resize Animation" if self.workspace_tabs.currentIndex() == 1 else "Resize Image"
-        self.resize_button.setText(resize_label)
-        self.resize_button.setAccessibleName(resize_label)
-        self.resize_button.setEnabled(not empty_animation)
-        self.undo_button.setEnabled(bool(self._animation_undo) if animation else self.document.can_undo)
-        self.redo_button.setEnabled(bool(self._animation_redo) if animation else self.document.can_redo)
+        self.dimensions.setText(f"{self.document.width} x {self.document.height}")
+        self.undo_button.setEnabled(bool(self._animation_undo))
+        self.redo_button.setEnabled(bool(self._animation_redo))
         self._update_zoom_label(self.canvas.zoom)
         self._refresh_color_button()
         preview = QPixmap(96, 96)
         preview.fill(QColor("#DBDBDF"))
         painter = QPainter(preview)
-        image = image_for(animation.frame_at(self._play_tick).drawing if animation else self.document)
+        image = image_for(animation.frame_at(self._play_tick).drawing)
         scaled = image.scaled(92, 92, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.FastTransformation)
         painter.drawImage((96 - scaled.width()) // 2, (96 - scaled.height()) // 2, scaled)
         painter.end()
-        if empty_animation:
-            self.preview.clear()
-        else:
-            self.preview.setPixmap(preview)
-        self._refresh_image_list()
+        self.preview.setPixmap(preview)
         self._refresh_animation_ui()
-        self._refresh_onion_section()
         self._update_onion_documents()
         self.canvas.update()
         self._refresh_selection_actions()
         self._refresh_alignment_actions()
 
     def _refresh_alignment_actions(self) -> None:
-        available = self.workspace_tabs.currentIndex() == 0 or self.in_animation
-        self.sections["image_align"].set_available(available)
-        target = "active frame" if self.in_animation else "active image"
+        target = "active frame"
         for (vertical, horizontal), button in self.image_alignment_buttons.items():
             name = ("center" if (vertical, horizontal) == ("center", "center")
                     else f"{vertical} {horizontal}")
@@ -2013,21 +1688,10 @@ class MainWindow(QMainWindow):
                 button.setAccessibleName(f"Align {target} {name} on canvas")
             button.setToolTip(f"Align the {target}'s visible pixels {name} on the canvas")
 
-    def _refresh_onion_section(self) -> None:
-        animation_tab = self.workspace_tabs.currentIndex() == 1
-        self.sections["onion_skins"].set_available(not animation_tab or self.in_animation)
-        self.image_onion_options.setVisible(not animation_tab)
-        self.animation_onion_options.setVisible(animation_tab)
-        previous = self.onion_enabled.blockSignals(True)
-        self.onion_enabled.setChecked(self._animation_onion_enabled if animation_tab else
-                                      self.settings.onion_enabled)
-        self.onion_enabled.blockSignals(previous)
-
     def _refresh_selection_actions(self) -> None:
         selected = self.canvas.selection is not None
         self.copy_selection_button.setEnabled(selected)
-        self.paste_selection_button.setEnabled(self.canvas._clipboard is not None and
-                                               self.canvas_stack.currentWidget() is self.canvas)
+        self.paste_selection_button.setEnabled(self.canvas._clipboard is not None)
         self.delete_selection_button.setEnabled(selected)
         self.flip_horizontal_button.setEnabled(selected)
         self.flip_vertical_button.setEnabled(selected)
@@ -2070,18 +1734,12 @@ class MainWindow(QMainWindow):
         if self.canvas.has_floating_selection:
             self.canvas.clear_selection(commit_floating=False)
             return
-        if self.in_animation:
-            self._restore_animation_history(self._animation_undo, self._animation_redo)
-        else:
-            self._restore_history(self.document.undo)
+        self._restore_animation_history(self._animation_undo, self._animation_redo)
 
     def redo(self) -> None:
         if self.canvas.has_floating_selection:
             return
-        if self.in_animation:
-            self._restore_animation_history(self._animation_redo, self._animation_undo)
-        else:
-            self._restore_history(self.document.redo)
+        self._restore_animation_history(self._animation_redo, self._animation_undo)
 
     def _restore_animation_history(self, source: list, destination: list) -> None:
         if not source:
@@ -2090,14 +1748,6 @@ class MainWindow(QMainWindow):
         destination.append(self._animation_state())
         self.project.animations, self.project.active_animation_id = source.pop()
         self._adopt_workspace_document()
-
-    def _restore_history(self, operation: Callable[[], bool]) -> None:
-        old_size = self.document.width, self.document.height
-        if operation():
-            self.canvas.clear_selection()
-            if (self.document.width, self.document.height) != old_size:
-                self.canvas.document_resized()
-            self._refresh()
 
     def _record_color(self, color: RGBA) -> None:
         code = color_to_hex(color, always_alpha=True)
@@ -2148,10 +1798,6 @@ class MainWindow(QMainWindow):
             return self.save_project()
         return box.clickedButton() is discard_button
 
-    def new_canvas(self) -> None:
-        """Compatibility alias for the former single-canvas action."""
-        self.new_project()
-
     def new_project(self) -> None:
         if not self._confirm_unsaved():
             return
@@ -2194,12 +1840,10 @@ class MainWindow(QMainWindow):
         self._animation_undo.clear()
         self._animation_redo.clear()
         self._animation_checkpoint = self._animation_state()
-        self.image_name = f"{project.active_image.name}.png"
         if path is not None:
             self.last_folder = str(path.parent)
             self.settings.project_folder = str(path.parent)
             self._save_settings_quietly()
-        self.workspace_tabs.setCurrentIndex(1 if project.active_animation_id else 0)
         self._adopt_workspace_document()
 
     def _choose_project_save_path(self, suggestion: Path | None = None,
@@ -2253,80 +1897,6 @@ class MainWindow(QMainWindow):
         self._refresh()
         return True
 
-    def resize_canvas(self) -> None:
-        if self.workspace_tabs.currentIndex() == 1:
-            self.resize_animation_stage()
-            return
-        dialog = CanvasResizeDialog(self.project.width, self.project.height, self,
-                                    crop_document=self.project.active_document)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        self.canvas.commit_floating()
-        crop = dialog.crop_to_content_checkbox
-        changed = (self.project.active_document.crop_to_content() if crop is not None and crop.isChecked()
-                   else self.project.resize_canvas(dialog.width_input.value(), dialog.height_input.value()))
-        if changed:
-            self.canvas.document_resized()
-            self._refresh()
-
-    def open_png(self) -> None:
-        paths, _ = QFileDialog.getOpenFileNames(
-            self, "Import PNG Images", self.last_folder, "PNG images (*.png)"
-        )
-        if not paths:
-            return
-        available_slots = MAX_IMAGES - len(self.project.images)
-        if len(paths) > available_slots:
-            QMessageBox.warning(
-                self, "Too many images selected",
-                f"This project can add {available_slots} more image(s). "
-                f"Select no more than {available_slots} PNG files.",
-            )
-            return
-
-        imported: list[tuple[Path, PixelDocument]] = []
-        for selected_path in paths:
-            path = Path(selected_path)
-            try:
-                document = load_png(path)
-            except PngError as error:
-                QMessageBox.warning(
-                    self, "PNG images could not be imported", f"{path.name}: {error}"
-                )
-                return
-            imported.append((path, document))
-
-        self.canvas.commit_floating()
-        for path, document in imported:
-            self.project.add_image(path.stem, document, make_active=False)
-        self.project.set_active(self.project.images[-1].id)
-        self.last_folder = str(imported[0][0].parent)
-        self._adopt_active_image()
-
-    def save_png_dialog(self) -> bool:
-        suggestion = str(Path(self.last_folder) / self.image_name)
-        path, _ = QFileDialog.getSaveFileName(self, "Save PNG", suggestion, "PNG images (*.png)")
-        if not path:
-            return False
-        if Path(path).suffix.lower() != ".png":
-            path += ".png"
-        if Path(path).exists():
-            choice = QMessageBox.question(self, "Replace PNG?", f"Replace {Path(path).name}?",
-                                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                                          QMessageBox.StandardButton.No)
-            if choice != QMessageBox.StandardButton.Yes:
-                return False
-        self.canvas.commit_floating()
-        try:
-            save_png(path, self.project.active_document)
-        except (PngError, OSError) as error:
-            QMessageBox.warning(self, "PNG could not be saved", str(error))
-            return False
-        self.image_name = Path(path).name
-        self.last_folder = str(Path(path).parent)
-        self._refresh()
-        return True
-
     def open_settings(self) -> None:
         dialog = SettingsDialog(self.settings, self)
         if dialog.exec() == QDialog.DialogCode.Accepted:
@@ -2339,17 +1909,9 @@ class MainWindow(QMainWindow):
             self.canvas.rotation_snap_enabled = self.settings.rotation_snap_enabled
             self.canvas.rotation_snap_range = self.settings.rotation_snap_range
             self.canvas.rotation_handle_placement = self.settings.rotation_handle_placement
-            controls = (self.onion_enabled, self.onion_previous, self.onion_next,
-                        self.onion_opacity, self.onion_alignment)
-            for control in controls:
-                control.blockSignals(True)
+            self.onion_enabled.blockSignals(True)
             self.onion_enabled.setChecked(self.settings.onion_enabled)
-            self.onion_previous.setChecked(self.settings.onion_previous)
-            self.onion_next.setChecked(self.settings.onion_next)
-            self.onion_opacity.setValue(self.settings.onion_opacity)
-            self.onion_alignment.setCurrentText(self.settings.onion_alignment.title())
-            for control in controls:
-                control.blockSignals(False)
+            self.onion_enabled.blockSignals(False)
             self._bind_shortcuts()
             self._apply_appearance()
             self._refresh()

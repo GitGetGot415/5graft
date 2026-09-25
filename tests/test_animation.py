@@ -28,7 +28,7 @@ class AnimationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "final frame"):
             animation.delete_frame(second.id)
 
-    def test_frames_and_project_images_are_independent(self):
+    def test_frames_and_animations_are_independent(self):
         project = Project.create(width=2, height=2)
         project.active_document.set_pixel(0, 0, (255, 0, 0, 255))
         animation = project.add_animation(width=3, height=3)
@@ -37,12 +37,13 @@ class AnimationTests(unittest.TestCase):
         source.set_pixel(0, 0, (9, 9, 9, 9))
         frame.drawing.set_pixel(1, 1, (8, 7, 6, 5))
         self.assertEqual(frame.drawing.pixel(0, 0), (1, 2, 3, 4))
-        self.assertEqual(project.active_document.pixel(1, 1), (0, 0, 0, 0))
+        self.assertEqual(project.animations[0].active_frame.drawing.pixel(0, 0), (255, 0, 0, 255))
+        self.assertEqual(project.active_document.pixel(1, 1), (8, 7, 6, 5))
         animation.resize_stage(2, 2)
         self.assertEqual([(item.drawing.width, item.drawing.height) for item in animation.frames],
                          [(2, 2), (2, 2)])
 
-    def test_schema_four_round_trip_stores_one_png_per_frame(self):
+    def test_schema_five_round_trip_stores_one_png_per_frame(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "animation.5graft"
             project = Project.create(width=2, height=2)
@@ -55,10 +56,10 @@ class AnimationTests(unittest.TestCase):
             with zipfile.ZipFile(path) as archive:
                 manifest = json.loads(archive.read("manifest.json"))
                 members = {name: archive.read(name) for name in archive.namelist()}
-            self.assertEqual(manifest["schema_version"], 4)
-            self.assertEqual(len(manifest["animations"][0]["frames"]), 2)
+            self.assertEqual(manifest["schema_version"], 5)
+            self.assertEqual(len(manifest["animations"][1]["frames"]), 2)
             self.assertNotIn("sources", manifest["animations"][0])
-            self.assertEqual(len([name for name in members if "/frames/" in name]), 2)
+            self.assertEqual(len([name for name in members if "/frames/" in name]), 3)
             loaded = load_project(path)
             self.assertFalse(loaded.dirty)
             self.assertEqual(loaded.active_animation.frames[1].drawing.pixel(1, 1), (12, 34, 56, 78))

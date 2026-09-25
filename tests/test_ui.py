@@ -36,7 +36,7 @@ class EditorSmokeTests(unittest.TestCase):
         self.app.processEvents()
 
     def tearDown(self):
-        self.window.document.mark_saved()
+        self.window.project.mark_saved()
         self.window.close()
 
     def test_canvas_center_guides_and_checkerboard_follow_pan(self):
@@ -135,8 +135,8 @@ class EditorSmokeTests(unittest.TestCase):
             second_path = str(Path(folder) / "second.png")
             with patch("fivegraft.main_window.QFileDialog.getSaveFileName",
                        side_effect=[(first_path, ""), (second_path, "")]) as choose:
-                self.assertTrue(self.window.save_png_dialog())
-                self.assertTrue(self.window.save_png_dialog())
+                self.assertTrue(self.window.export_frame_png())
+                self.assertTrue(self.window.export_frame_png())
                 self.assertEqual(choose.call_count, 2)
             # PNG export is not a native project save.
             self.assertTrue(self.window.document.dirty)
@@ -157,7 +157,7 @@ class EditorSmokeTests(unittest.TestCase):
             path.write_bytes(b"existing file")
             with patch("fivegraft.main_window.QFileDialog.getSaveFileName", return_value=(str(path), "")), \
                  patch("fivegraft.main_window.QMessageBox.question", return_value=QMessageBox.StandardButton.No):
-                self.assertFalse(self.window.save_png_dialog())
+                self.assertFalse(self.window.export_frame_png())
             self.assertEqual(path.read_bytes(), b"existing file")
 
     def test_deleted_recent_color_persists_when_picker_is_canceled(self):
@@ -259,7 +259,7 @@ class EditorSmokeTests(unittest.TestCase):
             before = self.window.document
             with patch("fivegraft.main_window.QFileDialog.getOpenFileNames", return_value=([str(path)], "")), \
                  patch("fivegraft.main_window.QMessageBox.warning"):
-                self.window.open_png()
+                self.window.import_png_frames()
             self.assertIs(self.window.document, before)
 
     def test_outlined_rectangle_tool_preview_and_icons(self):
@@ -290,6 +290,7 @@ class EditorSmokeTests(unittest.TestCase):
         document.set_pixel(1, 1, red)
         document.set_pixel(2, 2, blue)
         document.mark_saved()
+        self.window._animation_checkpoint = self.window._animation_state()
         self.window.select_tool("select")
         canvas = self.window.canvas
         rect = canvas._image_rect()
@@ -317,9 +318,9 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(len(document.undo_stack), 1)
         self.window.undo()
         self.assertIsNone(canvas.selection)
-        self.assertEqual(document.pixel(1, 1), red)
-        self.assertEqual(document.pixel(2, 2), blue)
-        self.assertEqual(document.pixel(4, 3), TRANSPARENT)
+        self.assertEqual(self.window.document.pixel(1, 1), red)
+        self.assertEqual(self.window.document.pixel(2, 2), blue)
+        self.assertEqual(self.window.document.pixel(4, 3), TRANSPARENT)
 
     def test_selection_edge_stretch_rotate_copy_and_paste(self):
         document = self.window.document
@@ -328,6 +329,7 @@ class EditorSmokeTests(unittest.TestCase):
         document.set_pixel(1, 1, red)
         document.set_pixel(2, 1, blue)
         document.mark_saved()
+        self.window._animation_checkpoint = self.window._animation_state()
         self.window.select_tool("select")
         canvas = self.window.canvas
         rect = canvas._image_rect()
@@ -379,7 +381,7 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(len(document.undo_stack), 3)
         self.window.undo()
         self.assertIsNone(canvas.selection)
-        self.assertEqual(document.pixel(6, 3), TRANSPARENT)
+        self.assertEqual(self.window.document.pixel(6, 3), TRANSPARENT)
         self.assertTrue(self.window.paste_selection_button.isEnabled())
 
     def test_selection_bottom_handle_stretches_at_canvas_edge(self):
@@ -387,6 +389,7 @@ class EditorSmokeTests(unittest.TestCase):
         color = (12, 34, 56, 78)
         document.set_pixel(0, 0, color)
         document.mark_saved()
+        self.window._animation_checkpoint = self.window._animation_state()
         self.window.select_tool("select")
         canvas = self.window.canvas
         rect = canvas._image_rect()
@@ -409,6 +412,7 @@ class EditorSmokeTests(unittest.TestCase):
         document.set_pixel(1, 1, source)
         document.set_pixel(5, 4, underneath)
         document.mark_saved()
+        self.window._animation_checkpoint = self.window._animation_state()
         before = bytes(document.pixels)
         self.window.select_tool("select")
         canvas = self.window.canvas
@@ -436,13 +440,14 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(document.pixel(1, 1), source)
         self.assertEqual(len(document.undo_stack), 1)
         self.window.undo()
-        self.assertEqual(bytes(document.pixels), before)
+        self.assertEqual(bytes(self.window.document.pixels), before)
 
     def test_floating_paste_can_be_canceled_or_confirmed(self):
         document = self.window.document
         color = (31, 41, 59, 128)
         document.set_pixel(3, 3, color)
         document.mark_saved()
+        self.window._animation_checkpoint = self.window._animation_state()
         self.window.select_tool("select")
         canvas = self.window.canvas
         rect = canvas._image_rect()
@@ -469,6 +474,7 @@ class EditorSmokeTests(unittest.TestCase):
         for x in range(3):
             document.set_pixel(5 + x, 5, (100 + x, 20, 30, 255))
         document.mark_saved()
+        self.window._animation_checkpoint = self.window._animation_state()
         before = bytes(document.pixels)
         self.window.select_tool("select")
         canvas = self.window.canvas
@@ -493,7 +499,7 @@ class EditorSmokeTests(unittest.TestCase):
         left, top, right, bottom = canvas.selection
         self.assertEqual((right - left + 1, bottom - top + 1), (3, 3))
         self.window.undo()
-        self.assertEqual(bytes(document.pixels), before)
+        self.assertEqual(bytes(self.window.document.pixels), before)
 
     def test_rotation_trims_transparent_padding_from_selection(self):
         self.window.select_tool("select")
@@ -556,6 +562,7 @@ class EditorSmokeTests(unittest.TestCase):
         color = (11, 22, 33, 128)
         document.set_pixel(1, 1, color)
         document.mark_saved()
+        self.window._animation_checkpoint = self.window._animation_state()
         self.window.select_tool("select")
         canvas = self.window.canvas
         rect = canvas._image_rect()
@@ -569,7 +576,7 @@ class EditorSmokeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "floating.png"
             with patch("fivegraft.main_window.QFileDialog.getSaveFileName", return_value=(str(path), "")):
-                self.assertTrue(self.window.save_png_dialog())
+                self.assertTrue(self.window.export_frame_png())
             self.assertEqual(load_png(path).pixel(2, 2), color)
         self.assertFalse(canvas.has_floating_selection)
         self.assertEqual(len(document.undo_stack), 1)
@@ -581,6 +588,7 @@ class EditorSmokeTests(unittest.TestCase):
         document.set_pixel(2, 1, blue)
         document.set_pixel(3, 2, green)
         document.mark_saved()
+        self.window._animation_checkpoint = self.window._animation_state()
         before = bytes(document.pixels)
         self.window.select_tool("select")
         canvas = self.window.canvas
@@ -608,7 +616,7 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(document.pixel(3, 3), blue)
         self.assertEqual(len(document.undo_stack), 1)
         self.window.undo()
-        self.assertEqual(bytes(document.pixels), before)
+        self.assertEqual(bytes(self.window.document.pixels), before)
 
     def test_rotation_that_cannot_fit_keeps_selection_and_pixels(self):
         self.window.document = document = PixelDocument(4, 4)
@@ -617,6 +625,7 @@ class EditorSmokeTests(unittest.TestCase):
             for x in range(4):
                 document.set_pixel(x, y, (255, 0, 0, 255))
         document.mark_saved()
+        self.window._animation_checkpoint = self.window._animation_state()
         self.window.select_tool("select")
         canvas = self.window.canvas
         canvas.selection = (0, 0, 3, 3)
@@ -726,6 +735,7 @@ class EditorSmokeTests(unittest.TestCase):
             for x in range(8, 17):
                 document.set_pixel(x, y, (x, y, 50, 255))
         document.mark_saved()
+        self.window._animation_checkpoint = self.window._animation_state()
         canvas.selection = (8, 8, 16, 10)
         block = document.copy_region(*canvas.selection)
         selection_rect = canvas._selection_screen_rect()
@@ -768,6 +778,7 @@ class EditorSmokeTests(unittest.TestCase):
 
     def test_mouse_wheel_updates_zoom_display(self):
         canvas = self.window.canvas
+        canvas.set_zoom(16)
         self.assertEqual(self.window.zoom_label.text(), "1600%")
         canvas.pan_x = 80
         canvas.pan_y = -60
@@ -792,6 +803,7 @@ class EditorSmokeTests(unittest.TestCase):
         color = (12, 34, 56, 78)
         self.window.document.set_pixel(1, 1, color)
         self.window.document.mark_saved()
+        self.window._animation_checkpoint = self.window._animation_state()
 
         def accept_with_new_size(dialog):
             self.assertEqual(dialog.preview_label.pixmap().size().width(), 240)
@@ -803,7 +815,7 @@ class EditorSmokeTests(unittest.TestCase):
             return QDialog.DialogCode.Accepted
 
         with patch.object(CanvasResizeDialog, "exec", accept_with_new_size):
-            self.window.resize_canvas()
+            self.window.resize_animation_stage()
 
         self.assertEqual((self.window.document.width, self.window.document.height), (40, 20))
         self.assertEqual(self.window.document.pixel(1, 1), color)
@@ -814,12 +826,13 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual((self.window.document.width, self.window.document.height), original_size)
         self.assertFalse(self.window.document.dirty)
 
-    def test_resize_image_can_crop_visible_pixels_to_minimum_size(self):
+    def test_resize_animation_can_crop_visible_pixels_to_minimum_size(self):
         original_size = self.window.document.width, self.window.document.height
         color = (12, 34, 56, 255)
         self.window.document.set_pixel(4, 6, color)
         self.window.document.set_pixel(8, 10, (4, 3, 2, 1))
         self.window.document.mark_saved()
+        self.window._animation_checkpoint = self.window._animation_state()
 
         def accept_crop(dialog):
             self.assertIsNotNone(dialog.crop_to_content_checkbox)
@@ -838,7 +851,7 @@ class EditorSmokeTests(unittest.TestCase):
             return QDialog.DialogCode.Accepted
 
         with patch.object(CanvasResizeDialog, "exec", accept_crop):
-            self.window.resize_canvas()
+            self.window.resize_animation_stage()
 
         self.assertEqual((self.window.document.width, self.window.document.height), (5, 5))
         self.assertEqual(self.window.document.pixel(0, 0), color)

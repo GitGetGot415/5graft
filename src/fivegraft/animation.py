@@ -176,3 +176,31 @@ class ProjectAnimation:
             frame.drawing.resize_canvas(width, height)
         self.width, self.height = width, height
         return True
+
+    def visible_bounds(self) -> tuple[int, int, int, int] | None:
+        """Bounds of all visible frame pixels in stage coordinates."""
+        bounds = [frame.drawing.visible_bounds() for frame in self.frames]
+        visible = [item for item in bounds if item is not None]
+        if not visible:
+            return None
+        return (min(item[0] for item in visible), min(item[1] for item in visible),
+                max(item[2] for item in visible), max(item[3] for item in visible))
+
+    def crop_to_content(self) -> bool:
+        """Move every frame by the same offset and trim transparent stage edges."""
+        bounds = self.visible_bounds()
+        left, top, right, bottom = bounds if bounds is not None else (0, 0, 0, 0)
+        width, height = right - left + 1, bottom - top + 1
+        if (left, top, width, height) == (0, 0, self.width, self.height):
+            return False
+        if self.frame_count * width * height * 4 > MAX_ANIMATION_RGBA_BYTES:
+            raise ValueError("Cropped frames would exceed 512 MiB")
+        for frame in self.frames:
+            source = frame.drawing
+            pixels = bytearray(width * height * 4)
+            for y in range(height):
+                start = ((top + y) * self.width + left) * 4
+                pixels[y * width * 4:(y + 1) * width * 4] = source.pixels[start:start + width * 4]
+            frame.drawing = PixelDocument(width, height, pixels)
+        self.width, self.height = width, height
+        return True

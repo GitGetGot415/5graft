@@ -1,72 +1,49 @@
 import unittest
 
-from fivegraft.model import PixelDocument, TRANSPARENT
+from fivegraft.animation import ProjectAnimation, new_id
 from fivegraft.project import Project
 
 
 class ProjectTests(unittest.TestCase):
-    def test_images_are_ordered_independent_and_dirty(self):
-        project = Project.create("Sprites", 3, 2, initially_saved=True)
-        first = project.active_image
-        first.document.begin_action()
-        first.document.set_pixel(0, 0, (1, 2, 3, 4))
-        first.document.commit_action()
-        second = project.add_image("Second")
-        second.document.begin_action()
-        second.document.set_pixel(2, 1, (5, 6, 7, 8))
-        second.document.commit_action()
+    def test_new_project_starts_with_one_editable_animation(self):
+        project = Project.create(width=3, height=2, initially_saved=True)
+        self.assertEqual(len(project.animations), 1)
+        self.assertEqual(project.active_animation.frame_count, 1)
+        self.assertIs(project.active_document, project.active_animation.active_frame.drawing)
+        self.assertEqual((project.width, project.height), (3, 2))
+        self.assertFalse(project.dirty)
+        project.active_document.set_pixel(1, 1, (1, 2, 3, 4))
         self.assertTrue(project.dirty)
-        self.assertEqual(first.document.pixel(2, 1), TRANSPARENT)
-        self.assertEqual(second.document.pixel(0, 0), TRANSPARENT)
-        project.set_active(first.id)
-        self.assertIs(project.active_document, first.document)
-        project.move_image(second.id, -1)
-        self.assertEqual([image.id for image in project.images], [second.id, first.id])
-        project.rename_image(first.id, "First renamed")
-        project.set_image_visible(second.id, False)
         project.mark_saved()
         self.assertFalse(project.dirty)
 
-    def test_duplicate_delete_and_final_image_guard(self):
-        project = Project.create("Test", 2, 2, initially_saved=True)
-        project.active_document.set_pixel(1, 1, (9, 8, 7, 6))
-        duplicate = project.duplicate_image()
-        self.assertEqual(duplicate.document.pixel(1, 1), (9, 8, 7, 6))
-        project.active_document.set_pixel(1, 1, (1, 1, 1, 1))
-        self.assertEqual(project.images[0].document.pixel(1, 1), (9, 8, 7, 6))
-        project.delete_image(duplicate.id)
-        with self.assertRaisesRegex(ValueError, "final image"):
-            project.delete_image()
+    def test_animations_are_ordered_independent_and_final_animation_is_protected(self):
+        project = Project.create(width=2, height=2)
+        first = project.active_animation
+        first.active_frame.drawing.set_pixel(0, 0, (9, 8, 7, 6))
+        second = project.add_animation("Second", 3, 3)
+        self.assertIs(project.active_animation, second)
+        self.assertEqual(second.active_frame.drawing.pixel(0, 0), (0, 0, 0, 0))
+        copy = project.duplicate_animation(first.id)
+        self.assertNotEqual(copy.id, first.id)
+        self.assertEqual(copy.active_frame.drawing.pixel(0, 0), (9, 8, 7, 6))
+        copy.active_frame.drawing.set_pixel(0, 0, (1, 1, 1, 1))
+        self.assertEqual(first.active_frame.drawing.pixel(0, 0), (9, 8, 7, 6))
+        project.move_animation(second.id, -2)
+        self.assertEqual(project.animations[0].id, second.id)
+        project.delete_animation(second.id)
+        project.delete_animation(copy.id)
+        with self.assertRaisesRegex(ValueError, "final animation"):
+            project.delete_animation(first.id)
 
-    def test_resize_only_active_image_and_independent_undo(self):
-        project = Project.create("Resize", 2, 2, initially_saved=True)
-        first = project.active_document
-        first.set_pixel(1, 1, (10, 20, 30, 40))
-        first.mark_saved()
-        second = project.add_image("Other", PixelDocument(2, 2), make_active=False)
-        project.mark_saved()
-        self.assertTrue(project.resize_canvas(4, 3))
-        self.assertEqual((first.width, first.height), (4, 3))
-        self.assertEqual((second.document.width, second.document.height), (2, 2))
-        self.assertEqual(first.pixel(1, 1), (10, 20, 30, 40))
-        self.assertTrue(first.undo())
-        self.assertEqual((project.width, project.height), (2, 2))
-        self.assertEqual((second.document.width, second.document.height), (2, 2))
-        self.assertFalse(project.dirty)
-        self.assertTrue(first.redo())
-        self.assertEqual((project.width, project.height), (4, 3))
-
-    def test_dimension_and_document_validation(self):
+    def test_rejects_invalid_structure_and_sizes(self):
+        with self.assertRaisesRegex(ValueError, "1"):
+            Project("Empty", [])
         with self.assertRaises(ValueError):
-            Project.create("Bad", 0, 1)
-        project = Project.create("Good", 2, 2)
-        smaller = project.add_image(document=PixelDocument(1, 2))
-        self.assertEqual((project.width, project.height), (1, 2))
-        self.assertEqual((smaller.document.width, smaller.document.height), (1, 2))
-        duplicate = project.duplicate_image()
-        self.assertEqual((duplicate.document.width, duplicate.document.height), (1, 2))
+            Project.create(width=0)
+        with self.assertRaises(ValueError):
+            Project("Bad", [ProjectAnimation(new_id(), "One", 2, 2)], "missing")
 
 
 if __name__ == "__main__":
     unittest.main()
-

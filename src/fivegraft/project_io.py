@@ -12,13 +12,12 @@ import zipfile
 
 from PIL import Image, UnidentifiedImageError
 
-from .animation import AudioClip, Frame, MAX_ANIMATIONS, MAX_AUDIO_BYTES, MAX_FRAMES, ProjectAnimation
+from .animation import AudioClip, Frame, ID_PATTERN, MAX_ANIMATIONS, MAX_AUDIO_BYTES, MAX_FRAMES, ProjectAnimation
 from .model import MAX_SIZE, PixelDocument
-from .project import (IMAGE_ID_PATTERN, MAX_IMAGES, MAX_PROJECT_ANIMATION_RGBA_BYTES,
-                      Project, ProjectImage, animation_artwork_bytes, utc_timestamp)
+from .project import MAX_PROJECT_ANIMATION_RGBA_BYTES, Project, animation_artwork_bytes, utc_timestamp
 
 FORMAT_ID = "5graft-project"
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 MANIFEST_NAME = "manifest.json"
 MAX_MANIFEST_BYTES = 1_000_000
 MAX_PNG_BYTES = 128 * 1024 * 1024
@@ -88,7 +87,7 @@ def _decode_rgba_png(payload: bytes, width: int, height: int, label: str) -> Pix
     return PixelDocument(width, height, pixels)
 
 
-def _validate_manifest(value: object) -> tuple[dict[str, object], list[dict[str, object]]]:
+def _validate_manifest(value: object) -> dict[str, object]:
     if not isinstance(value, dict):
         raise ProjectFormatError("The project manifest must be a JSON object.")
     if value.get("format") != FORMAT_ID:
@@ -100,12 +99,9 @@ def _validate_manifest(value: object) -> tuple[dict[str, object], list[dict[str,
         qualifier = "newer " if version > SCHEMA_VERSION else ""
         raise ProjectFormatError(f"This project uses an unsupported {qualifier}schema version ({version}).")
     _required_name(value, "name")
-    images = value.get("images")
-    if not isinstance(images, list) or not 1 <= len(images) <= MAX_IMAGES:
-        raise ProjectFormatError(f"A project must contain from 1 to {MAX_IMAGES} images.")
-    if not all(isinstance(item, dict) for item in images):
-        raise ProjectFormatError("Every manifest image entry must be an object.")
-    return value, images  # type: ignore[return-value]
+    if "images" in value or "active_image_id" in value:
+        raise ProjectFormatError("This project contains unsupported image entries.")
+    return value
 
 
 def _object_without_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -123,7 +119,7 @@ def load_project(path: str | Path) -> Project:
     try:
         with zipfile.ZipFile(source, "r") as archive:
             entries = archive.infolist()
-            if not entries or len(entries) > MAX_IMAGES + MAX_ANIMATIONS * (MAX_FRAMES + 2) + 1:
+            if not entries or len(entries) > MAX_ANIMATIONS * (MAX_FRAMES + 2) + 1:
                 raise ProjectFormatError("The project archive contains an unreasonable number of entries.")
             names = [entry.filename for entry in entries]
             if len(names) != len(set(names)):
@@ -148,49 +144,15 @@ def load_project(path: str | Path) -> Project:
                                             object_pairs_hook=_object_without_duplicate_keys)
             except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as error:
                 raise ProjectFormatError(f"The project manifest is invalid JSON: {error}") from error
-            manifest, image_entries = _validate_manifest(manifest_value)
-            image_ids: set[str] = set()
-            image_paths: set[str] = set()
-            images: list[ProjectImage] = []
-            for index, entry in enumerate(image_entries, 1):
-                image_id = entry.get("id")
-                if not isinstance(image_id, str) or not IMAGE_ID_PATTERN.fullmatch(image_id):
-                    raise ProjectFormatError(f"Image {index} has an invalid ID.")
-                if image_id in image_ids:
-                    raise ProjectFormatError("The project contains duplicate image IDs.")
-                image_ids.add(image_id)
-                name = _required_name(entry, "name")
-                visible = entry.get("visible")
-                if not isinstance(visible, bool):
-                    raise ProjectFormatError(f"Image '{name}' has invalid visibility.")
-                image_path = _member_path(entry.get("path"))
-                expected_path = f"images/{image_id}.png"
-                if image_path != expected_path:
-                    raise ProjectFormatError(f"Image '{name}' uses an unexpected archive path.")
-                if image_path in image_paths:
-                    raise ProjectFormatError("The project contains duplicate image paths.")
-                image_paths.add(image_path)
-                if image_path not in names:
-                    raise ProjectFormatError(f"The project is missing image data for '{name}'.")
-                payload = archive.read(image_path)
-                width = _required_int(entry, "width", 1, MAX_SIZE)
-                height = _required_int(entry, "height", 1, MAX_SIZE)
-                document = _decode_rgba_png(payload, width, height, f"Image '{name}'")
-                images.append(ProjectImage(image_id, name, visible, document))
+            manifest = _validate_manifest(manifest_value)
             animations, extra_members = _load_frames(archive, manifest, set(names))
-            expected_members = {MANIFEST_NAME, *image_paths, *extra_members}
+            expected_members = {MANIFEST_NAME, *extra_members}
             if set(names) != expected_members:
                 raise ProjectFormatError("The project archive contains unexpected files.")
-            active_id = manifest.get("active_image_id")
-            if not isinstance(active_id, str) or active_id not in image_ids:
-                raise ProjectFormatError("The active image ID does not identify a project image.")
-            active_document = next(image.document for image in images if image.id == active_id)
-            project = Project(project_name, active_document.width,
-                              active_document.height, images, active_id,
+            project = Project(project_name, animations, manifest.get("active_animation_id"),
                               manifest.get("created_at") if isinstance(manifest.get("created_at"), str) else None,
                               manifest.get("modified_at") if isinstance(manifest.get("modified_at"), str) else None,
-                              initially_saved=True, animations=animations,
-                              active_animation_id=manifest.get("active_animation_id"))
+                              initially_saved=True)
             return project
     except ProjectFormatError:
         raise
@@ -201,8 +163,8 @@ def load_project(path: str | Path) -> Project:
 def _load_frames(archive: zipfile.ZipFile, manifest: dict[str, object],
                  names: set[str]) -> tuple[list[ProjectAnimation], set[str]]:
     values = manifest.get("animations", [])
-    if not isinstance(values, list) or len(values) > MAX_ANIMATIONS:
-        raise ProjectFormatError("Animation list exceeds the limit of 32")
+    if not isinstance(values, list) or not 1 <= len(values) <= MAX_ANIMATIONS:
+        raise ProjectFormatError("A project must contain 1–32 animations")
     declared_bytes = 0
     for item in values:
         if not isinstance(item, dict):
@@ -230,7 +192,7 @@ def _load_frames(archive: zipfile.ZipFile, manifest: dict[str, object],
 
     for item in values:
         animation_id = item.get("id")
-        if not isinstance(animation_id, str) or not IMAGE_ID_PATTERN.fullmatch(animation_id):
+        if not isinstance(animation_id, str) or not ID_PATTERN.fullmatch(animation_id):
             raise ProjectFormatError("Animation ID is invalid")
         if any(key in item for key in ("shots", "sources", "instances")):
             raise ProjectFormatError("Frame animations cannot contain sprite or shot data")
@@ -263,7 +225,7 @@ def _load_frames(archive: zipfile.ZipFile, manifest: dict[str, object],
     if len(ids) != len(set(ids)):
         raise ProjectFormatError("Duplicate animation IDs")
     active = manifest.get("active_animation_id")
-    if active is not None and active not in ids:
+    if not isinstance(active, str) or active not in ids:
         raise ProjectFormatError("Active animation ID is invalid")
     return result, members
 
@@ -279,16 +241,9 @@ def _manifest(project: Project, modified_at: str, project_name: str) -> dict[str
         "format": FORMAT_ID,
         "schema_version": SCHEMA_VERSION,
         "name": project_name,
-        "active_image_id": project.active_image_id,
         "active_animation_id": project.active_animation_id,
         "created_at": project.created_at,
         "modified_at": modified_at,
-        "images": [
-            {"id": image.id, "name": image.name, "visible": image.visible,
-             "width": image.document.width, "height": image.document.height,
-             "path": f"images/{image.id}.png"}
-            for image in project.images
-        ],
         "animations": [
             {"id": animation.id, "name": animation.name,
              "width": animation.width, "height": animation.height,
@@ -309,22 +264,7 @@ def _manifest(project: Project, modified_at: str, project_name: str) -> dict[str
 
 
 def _validate_project_for_save(project: Project) -> None:
-    if not 1 <= len(project.images) <= MAX_IMAGES:
-        raise ProjectSaveError(f"A project must contain from 1 to {MAX_IMAGES} images.")
-    ids: set[str] = set()
-    for image in project.images:
-        if not IMAGE_ID_PATTERN.fullmatch(image.id) or image.id in ids:
-            raise ProjectSaveError("Every image must have a unique, valid ID.")
-        ids.add(image.id)
-        try:
-            PixelDocument._validate_size(image.document.width, image.document.height)
-        except ValueError as error:
-            raise ProjectSaveError(str(error)) from error
-        if len(image.document.pixels) != image.document.width * image.document.height * 4:
-            raise ProjectSaveError(f"Image '{image.name}' has an invalid RGBA pixel payload.")
-    if project.active_image_id not in ids:
-        raise ProjectSaveError("The active image ID does not identify a project image.")
-    if len(project.animations) > MAX_ANIMATIONS or len({item.id for item in project.animations}) != len(project.animations):
+    if not 1 <= len(project.animations) <= MAX_ANIMATIONS or len({item.id for item in project.animations}) != len(project.animations):
         raise ProjectSaveError("Animation limit or ID validation failed")
     if project.active_animation_id is not None and project.active_animation_id not in {item.id for item in project.animations}:
         raise ProjectSaveError("Active animation is missing")
@@ -356,8 +296,6 @@ def save_project(path: str | Path, project: Project) -> None:
             if len(manifest_bytes) > MAX_MANIFEST_BYTES:
                 raise ProjectSaveError("Project manifest exceeds the 1 MiB limit")
             archive.writestr(MANIFEST_NAME, manifest_bytes)
-            for image in project.images:
-                archive.writestr(f"images/{image.id}.png", _png_bytes(image.document))
             for animation in project.animations:
                 for frame in animation.frames:
                     archive.writestr(f"animations/{animation.id}/frames/{frame.id}.png",
