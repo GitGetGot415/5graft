@@ -24,7 +24,6 @@ DEFAULT_SECTION_EXPANDED = {
     "selection_actions": False,
     "image_align": False,
     "onion_skins": False,
-    "animations": True,
     "animation_stage": False,
     "animation_exchange": False,
     "audio": False,

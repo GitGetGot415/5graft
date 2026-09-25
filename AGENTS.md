@@ -13,9 +13,9 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 - `src/fivegraft/model.py`: RGBA pixel storage, drawing operations, undo and redo. Keep drawing behavior here when it does not need Qt.
 - `src/fivegraft/canvas.py`: canvas painting, pointer handling, and drag previews.
 - `src/fivegraft/tools.py`: ordered tool IDs, labels, icons, and fallbacks.
-- `src/fivegraft/animation.py`: independent RGBA frames, frame order, and animation timing. Every timeline item is one editable frame.
+- `src/fivegraft/animation.py`: independent RGBA frames, frame order, and animation timing. Each project has one animation, and every timeline item is one editable frame.
 - `src/fivegraft/animation_io.py` and `src/fivegraft/media_io.py`: APNG and MP4 exchange.
-- `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: project state and the schema 5 PNG archive.
+- `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: project state and the schema 6 PNG archive.
 - `src/fivegraft/main_window.py`: tool rail, labels, tool icons, dialogs, appearance, and shortcuts.
 - `src/fivegraft/settings.py`: settings schema and shortcut names.
 - `src/fivegraft/resources.py`: development and PyInstaller resource paths. `assets/` contains app and tool icons; `W95F.otf` is at the repository root.

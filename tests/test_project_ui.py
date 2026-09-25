@@ -36,29 +36,28 @@ class ProjectUiTests(unittest.TestCase):
         self.window.close()
         self.save_settings_patch.stop()
 
-    def test_animation_selection_updates_canvas_and_timeline(self):
-        first = self.project.active_animation
-        first.active_frame.drawing.set_pixel(0, 0, (255, 0, 0, 255))
-        second = self.project.add_animation("Other", 2, 2)
-        second.add_frame()
+    def test_frame_selection_updates_canvas_and_timeline(self):
+        animation = self.project.animation
+        animation.active_frame.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+        second = animation.add_frame()
+        second.drawing.set_pixel(1, 1, (1, 2, 3, 4))
         self.window._adopt_workspace_document()
-        self.assertEqual(self.window.animation_list.count(), 2)
+        self.assertFalse(hasattr(self.window, "animation_list"))
         self.assertEqual(self.window.timeline_list.count(), 2)
-        self.assertIs(self.window.document, second.active_frame.drawing)
-        self.window.animation_list.setCurrentRow(0)
-        self.assertIs(self.window.document, first.active_frame.drawing)
-        self.assertEqual(self.window.timeline_list.count(), 1)
+        self.assertIs(self.window.document, second.drawing)
+        self.window.timeline_list.setCurrentRow(0)
+        self.assertIs(self.window.document, animation.frames[0].drawing)
         self.assertEqual(self.window.document.pixel(0, 0), (255, 0, 0, 255))
 
-    def test_project_save_and_reopen_preserves_animation_selection(self):
-        second = self.project.add_animation("Other", 2, 2)
-        second.add_frame().drawing.set_pixel(1, 1, (1, 2, 3, 4))
+    def test_project_save_and_reopen_preserves_selected_frame(self):
+        animation = self.project.animation
+        second = animation.add_frame()
+        second.drawing.set_pixel(1, 1, (1, 2, 3, 4))
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "ui.5graft"
             save_project(path, self.project)
             reopened = load_project(path)
-        self.assertEqual(reopened.active_animation.name, "Other")
-        self.assertEqual(reopened.active_animation.frame_count, 2)
+        self.assertEqual(reopened.animation.frame_count, 2)
         self.assertEqual(reopened.active_document.pixel(1, 1), (1, 2, 3, 4))
 
     def test_discovery_keeps_malformed_item_separate(self):

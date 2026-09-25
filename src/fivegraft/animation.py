@@ -9,7 +9,6 @@ from uuid import uuid4
 from .model import PixelDocument
 
 ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
-MAX_ANIMATIONS = 32
 MAX_FRAMES = 4096
 MAX_AUDIO_BYTES = 64 * 1024 * 1024
 MAX_ANIMATION_RGBA_BYTES = 512 * 1024 * 1024

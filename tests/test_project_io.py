@@ -23,43 +23,41 @@ def png_bytes(size=(2, 2), mode="RGBA"):
 def manifest(**updates):
     value = {
         "format": FORMAT_ID, "schema_version": SCHEMA_VERSION, "name": "Fixture",
-        "active_animation_id": "animation_one",
-        "animations": [{"id": "animation_one", "name": "Frames", "width": 2, "height": 2,
-                        "fps": 12, "loop": 0, "active_frame_id": "frame_one",
-                        "frames": [{"id": "frame_one", "path": "animations/animation_one/frames/frame_one.png"}],
-                        "audio": None}],
+        "animation": {"width": 2, "height": 2, "fps": 12, "loop": 0,
+                      "active_frame_id": "frame_one",
+                      "frames": [{"id": "frame_one", "path": "frames/frame_one.png"}],
+                      "audio": None},
     }
     value.update(updates)
     return value
 
 
 class ProjectIoTests(unittest.TestCase):
-    def test_archive_round_trip_preserves_metadata_and_exact_rgba_frames(self):
+    def test_archive_round_trip_preserves_single_animation_and_exact_rgba_frames(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "roundtrip.5graft"
             project = Project.create("Exact pixels", 2, 2)
-            first = project.active_animation
-            first.name = "Front"
-            first.active_frame.drawing.set_pixel(0, 0, (0, 1, 254, 255))
-            first.active_frame.drawing.set_pixel(1, 1, (255, 0, 127, 3))
-            second = first.add_frame(duplicate=True)
+            animation = project.animation
+            animation.active_frame.drawing.set_pixel(0, 0, (0, 1, 254, 255))
+            animation.active_frame.drawing.set_pixel(1, 1, (255, 0, 127, 3))
+            second = animation.add_frame(duplicate=True)
             second.drawing.set_pixel(0, 0, (11, 22, 33, 44))
-            project.add_animation("Other", 1, 3)
             save_project(path, project)
             self.assertFalse(project.dirty)
             with zipfile.ZipFile(path) as archive:
                 saved_manifest = json.loads(archive.read("manifest.json"))
-                self.assertEqual(saved_manifest["schema_version"], 5)
-                self.assertNotIn("images", saved_manifest)
-                self.assertEqual(len([name for name in archive.namelist() if "/frames/" in name]), 3)
+                self.assertEqual(saved_manifest["schema_version"], 6)
+                self.assertIn("animation", saved_manifest)
+                self.assertNotIn("animations", saved_manifest)
+                self.assertNotIn("active_animation_id", saved_manifest)
+                self.assertEqual(len([name for name in archive.namelist() if name.startswith("frames/")]), 2)
             loaded = load_project(path)
-            self.assertEqual([item.name for item in loaded.animations], ["Front", "Other"])
-            self.assertEqual(loaded.animations[0].frames[0].drawing.pixel(1, 1), (255, 0, 127, 3))
-            self.assertEqual(loaded.animations[0].frames[1].drawing.pixel(0, 0), (11, 22, 33, 44))
-            self.assertEqual(loaded.active_animation.name, "Other")
+            self.assertEqual(loaded.animation.frame_count, 2)
+            self.assertEqual(loaded.animation.frames[0].drawing.pixel(1, 1), (255, 0, 127, 3))
+            self.assertEqual(loaded.animation.frames[1].drawing.pixel(0, 0), (11, 22, 33, 44))
             self.assertFalse(loaded.dirty)
 
-    def test_external_filename_rename_sets_project_name_and_next_save_syncs_manifest(self):
+    def test_external_filename_rename_sets_project_and_animation_name(self):
         with tempfile.TemporaryDirectory() as folder:
             original = Path(folder) / "Original.5graft"
             renamed = Path(folder) / "New name.5graft"
@@ -68,7 +66,7 @@ class ProjectIoTests(unittest.TestCase):
             save_project(original, project)
             original.rename(renamed)
             loaded = load_project(renamed)
-            self.assertEqual(loaded.name, "New name")
+            self.assertEqual((loaded.name, loaded.animation.name), ("New name", "New name"))
             self.assertFalse(loaded.dirty)
             self.assertEqual(loaded.active_document.pixel(1, 1), (9, 8, 7, 6))
             save_project(renamed, loaded)
@@ -94,18 +92,18 @@ class ProjectIoTests(unittest.TestCase):
             for name, payload in members.items():
                 archive.writestr(name, payload)
 
-    def test_rejects_old_schema_images_traversal_and_missing_frame(self):
+    def test_rejects_old_schema_multiple_animations_traversal_and_missing_frame(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "bad.5graft"
-            frame_path = "animations/animation_one/frames/frame_one.png"
-            self._write_archive(path, manifest(schema_version=4), {frame_path: png_bytes()})
+            frame_path = "frames/frame_one.png"
+            self._write_archive(path, manifest(schema_version=5), {frame_path: png_bytes()})
             with self.assertRaisesRegex(ProjectFormatError, "unsupported schema version"):
                 load_project(path)
             self._write_archive(path, manifest(schema_version=99), {frame_path: png_bytes()})
             with self.assertRaisesRegex(ProjectFormatError, "newer schema"):
                 load_project(path)
-            self._write_archive(path, manifest(images=[]), {frame_path: png_bytes()})
-            with self.assertRaisesRegex(ProjectFormatError, "image entries"):
+            self._write_archive(path, manifest(animations=[]), {frame_path: png_bytes()})
+            with self.assertRaisesRegex(ProjectFormatError, "exactly one animation"):
                 load_project(path)
             self._write_archive(path, manifest(), {frame_path: png_bytes(), "../escape": b"x"})
             with self.assertRaisesRegex(ProjectFormatError, "unsafe"):
@@ -117,7 +115,7 @@ class ProjectIoTests(unittest.TestCase):
     def test_rejects_mismatched_or_non_rgba_png_and_duplicate_paths(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "bad-frame.5graft"
-            frame_path = "animations/animation_one/frames/frame_one.png"
+            frame_path = "frames/frame_one.png"
             self._write_archive(path, manifest(), {frame_path: png_bytes((1, 2))})
             with self.assertRaisesRegex(ProjectFormatError, "dimensions"):
                 load_project(path)

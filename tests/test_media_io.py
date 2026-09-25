@@ -12,8 +12,9 @@ class MediaIoTests(unittest.TestCase):
     def test_silent_video_odd_dimensions_and_audio_round_trip(self):
         with tempfile.TemporaryDirectory() as folder:
             silent = Path(folder) / "silent.mp4"
-            project = Project.create(width=2, height=2)
-            animation = project.add_animation(width=3, height=3, fps=2)
+            project = Project.create(width=3, height=3)
+            animation = project.animation
+            animation.fps = 2
             animation.active_frame.drawing.set_pixel(0, 0, (255, 0, 0, 255))
             self.assertEqual(save_mp4(silent, animation), (4, 4))
             self.assertEqual(probe_mp4(silent)["width"], 4)
