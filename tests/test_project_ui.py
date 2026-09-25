@@ -111,6 +111,24 @@ class ProjectUiTests(unittest.TestCase):
         self.assertEqual(positions[0], positions[1])
         self.assertEqual(self.window.image_list.item(1).text(), "Wide [1024 × 12]")
 
+    def test_selected_image_text_uses_dark_theme_foreground(self):
+        self.window.settings.appearance = "Dark"
+        self.window._apply_appearance()
+        self.app.processEvents()
+        image_list = self.window.image_list
+        option = QStyleOptionViewItem()
+        option.rect = image_list.visualItemRect(image_list.item(0))
+        option.widget = image_list
+        self.window.image_list_delegate.initStyleOption(option, image_list.model().index(0, 0))
+        name_rect, _size_rect = self.window.image_list_delegate._column_rects(option)
+        rendered = image_list.viewport().grab().toImage()
+        self.assertTrue(any(
+            all(channel > 230 for channel in (color.red(), color.green(), color.blue()))
+            for y in range(name_rect.top(), name_rect.bottom() + 1)
+            for x in range(name_rect.left(), name_rect.right() + 1)
+            for color in (rendered.pixelColor(x, y),)
+        ))
+
     def test_center_image_button_changes_only_active_image(self):
         first = self.project.active_document
         first.set_pixel(0, 0, (255, 0, 0, 255))

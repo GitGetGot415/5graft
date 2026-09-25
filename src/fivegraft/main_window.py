@@ -75,9 +75,7 @@ class ImageListDelegate(QStyledItemDelegate):
         name_rect, size_rect = self._column_rects(display)
         painter.save()
         painter.setFont(display.font)
-        color_role = (QPalette.ColorRole.HighlightedText if
-                      display.state & QStyle.StateFlag.State_Selected else QPalette.ColorRole.Text)
-        painter.setPen(display.palette.color(color_role))
+        painter.setPen(display.palette.color(QPalette.ColorRole.Text))
         painter.drawText(name_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                          display.fontMetrics.elidedText(name, Qt.TextElideMode.ElideRight,
                                                         name_rect.width()))
