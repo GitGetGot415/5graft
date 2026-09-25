@@ -2,6 +2,10 @@
 
 5graft means GitGetGot's Grid Grafter. This repository is a small, private PySide6 desktop pixel editor for one still PNG at a time. The current app has no animation timeline or project format; follow the user's current request if that scope changes.
 
+Check `git status` and preserve unrelated user changes. Never discard or overwrite work just to obtain a clean tree.
+
+**Do not push anything to git without explicitly asking the user beforehand.**
+
 ## Where to work
 
 - `src/fivegraft/model.py`: RGBA pixel storage, drawing operations, undo and redo. Keep drawing behavior here when it does not need Qt.
