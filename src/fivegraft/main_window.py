@@ -438,11 +438,30 @@ class MainWindow(QMainWindow):
         order_row.addWidget(self.image_down_button)
         layout.addLayout(order_row)
 
-        self.center_image_button = QPushButton("Center Image")
+        alignment_group = QGroupBox("Align image")
+        self.image_alignment_layout = QGridLayout(alignment_group)
+        self.image_alignment_layout.setSpacing(3)
+        self.image_alignment_buttons: dict[tuple[str, str], QPushButton] = {}
+        alignments = (
+            ("top", "left"), ("top", "center"), ("top", "right"),
+            ("center", "left"), ("center", "center"), ("center", "right"),
+            ("bottom", "left"), ("bottom", "center"), ("bottom", "right"),
+        )
+        for index, (vertical, horizontal) in enumerate(alignments):
+            name = "center" if (vertical, horizontal) == ("center", "center") else f"{vertical} {horizontal}"
+            label = "Center" if name == "center" else name.title().replace(" ", "\n")
+            button = QPushButton(label)
+            button.setMinimumHeight(38)
+            button.setAccessibleName(f"Align active image {name} on canvas")
+            button.setToolTip(f"Align the active image's visible pixels {name} on the canvas")
+            button.clicked.connect(
+                lambda checked=False, h=horizontal, v=vertical: self.align_image(h, v))
+            self.image_alignment_layout.addWidget(button, index // 3, index % 3)
+            self.image_alignment_buttons[(vertical, horizontal)] = button
+        self.center_image_button = self.image_alignment_buttons[("center", "center")]
         self.center_image_button.setAccessibleName("Center active image on canvas")
         self.center_image_button.setToolTip("Center the active image's visible pixels on the canvas")
-        self.center_image_button.clicked.connect(self.center_image)
-        layout.addWidget(self.center_image_button)
+        layout.addWidget(alignment_group)
 
         onion_group = QGroupBox("Onion skin")
         onion_layout = QVBoxLayout(onion_group)
@@ -574,12 +593,18 @@ class MainWindow(QMainWindow):
             self._refresh()
 
     def center_image(self) -> None:
+        self.align_image("center", "center")
+
+    def align_image(self, horizontal: str, vertical: str) -> None:
         self.canvas.clear_selection()
-        if self.document.center_image():
+        if self.document.align_image(horizontal, vertical):
             self._refresh()
-            self.statusBar().showMessage("Active image centered", 2500)
+            message = ("Active image centered" if (horizontal, vertical) == ("center", "center")
+                       else f"Active image aligned {vertical} {horizontal}")
+            self.statusBar().showMessage(message, 2500)
         else:
-            self.statusBar().showMessage("Active image is empty or already centered", 2500)
+            position = "centered" if (horizontal, vertical) == ("center", "center") else f"aligned {vertical} {horizontal}"
+            self.statusBar().showMessage(f"Active image is empty or already {position}", 2500)
 
     def _adopt_active_image(self) -> None:
         self.document = self.project.active_document

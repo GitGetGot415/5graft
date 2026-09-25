@@ -78,6 +78,37 @@ class ProjectUiTests(unittest.TestCase):
         self.assertEqual(second.pixel(0, 0), (0, 0, 255, 128))
         self.assertFalse(self.project.dirty)
 
+    def test_image_alignment_buttons_form_three_by_three_grid(self):
+        expected = (
+            ("top", "left"), ("top", "center"), ("top", "right"),
+            ("center", "left"), ("center", "center"), ("center", "right"),
+            ("bottom", "left"), ("bottom", "center"), ("bottom", "right"),
+        )
+        self.assertEqual(set(self.window.image_alignment_buttons), set(expected))
+        for index, alignment in enumerate(expected):
+            button = self.window.image_alignment_buttons[alignment]
+            widget_index = self.window.image_alignment_layout.indexOf(button)
+            row, column, row_span, column_span = self.window.image_alignment_layout.getItemPosition(widget_index)
+            self.assertEqual((row, column, row_span, column_span),
+                             (index // 3, index % 3, 1, 1))
+            self.assertTrue(button.accessibleName())
+            self.assertTrue(button.toolTip())
+
+    def test_corner_alignment_changes_only_active_image_and_is_undoable(self):
+        first = self.project.active_document
+        first.set_pixel(0, 0, (255, 0, 0, 255))
+        self.window.add_image()
+        second = self.project.active_document
+        second.set_pixel(0, 0, (0, 0, 255, 128))
+        self.project.mark_saved()
+
+        self.window.image_alignment_buttons[("bottom", "right")].click()
+        self.assertEqual(second.pixel(2, 2), (0, 0, 255, 128))
+        self.assertEqual(second.pixel(0, 0), (0, 0, 0, 0))
+        self.assertEqual(first.pixel(0, 0), (255, 0, 0, 255))
+        self.window.undo()
+        self.assertEqual(second.pixel(0, 0), (0, 0, 255, 128))
+
     def test_native_save_and_reopen_preserves_image_panel_state(self):
         self.window.add_image()
         self.project.rename_image(self.project.active_image_id, "Overlay")

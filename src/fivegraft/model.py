@@ -358,8 +358,13 @@ class PixelDocument:
             self.pixels[target:target + block.width * 4] = block.pixels[source:source + block.width * 4]
         return self.commit_action()
 
-    def center_image(self) -> bool:
-        """Center the nontransparent pixel bounds, rounding half-pixel offsets up."""
+    def align_image(self, horizontal: str, vertical: str) -> bool:
+        """Align the nontransparent pixel bounds to a canvas anchor."""
+        if horizontal not in {"left", "center", "right"}:
+            raise ValueError("Horizontal alignment must be left, center, or right")
+        if vertical not in {"top", "center", "bottom"}:
+            raise ValueError("Vertical alignment must be top, center, or bottom")
+
         left, top = self.width, self.height
         right = bottom = -1
         for y in range(self.height):
@@ -378,8 +383,18 @@ class PixelDocument:
 
         content_width = right - left + 1
         content_height = bottom - top + 1
-        target_left = (self.width - content_width + 1) // 2
-        target_top = (self.height - content_height + 1) // 2
+        horizontal_positions = {
+            "left": 0,
+            "center": (self.width - content_width + 1) // 2,
+            "right": self.width - content_width,
+        }
+        vertical_positions = {
+            "top": 0,
+            "center": (self.height - content_height + 1) // 2,
+            "bottom": self.height - content_height,
+        }
+        target_left = horizontal_positions[horizontal]
+        target_top = vertical_positions[vertical]
         if (target_left, target_top) == (left, top):
             return False
 
@@ -392,6 +407,10 @@ class PixelDocument:
             centered[target:target + row_bytes] = self.pixels[source:source + row_bytes]
         self.pixels = centered
         return self.commit_action()
+
+    def center_image(self) -> bool:
+        """Center the nontransparent pixel bounds, rounding half-pixel offsets up."""
+        return self.align_image("center", "center")
 
     def _place_block(self, block: PixelBlock, left: int, top: int) -> None:
         for y in range(block.height):

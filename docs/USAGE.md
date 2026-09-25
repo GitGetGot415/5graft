@@ -12,7 +12,7 @@ A `.5graft` file is self-contained: it stores project metadata and every image a
 
 ## Images, canvas size, and PNG exchange
 
-The Images panel controls the ordered images in the project. Clicking a row changes the active drawing target. The buttons add a transparent image, rename, duplicate, delete, or move the active image. **Center Image** moves the active image's nontransparent pixels to the middle of the canvas, ignoring transparent padding. If the centered position falls halfway between pixels, it rounds up. The move uses one undo step; empty or already centered images stay unchanged. The checkbox beside each name controls whether that image can be used as a visible reference. The final image cannot be deleted.
+The Images panel controls the ordered images in the project. Clicking a row changes the active drawing target. The buttons add a transparent image, rename, duplicate, delete, or move the active image. The 3x3 **Align image** control moves the active image's nontransparent bounds to a canvas corner, edge center, or the canvas center while ignoring transparent padding. Centering a bound that falls halfway between pixels rounds up. An alignment move uses one undo step; empty images and images already at the selected position stay unchanged. The checkbox beside each name controls whether that image can be used as a visible reference. The final image cannot be deleted.
 
 Every image shares the project canvas size. **Resize Canvas** changes all images without scaling: pixels remain anchored at the top-left, growing adds transparency, and shrinking crops the right or bottom edges. Each image keeps its own drawing undo and redo history.
 

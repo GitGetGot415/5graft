@@ -96,6 +96,38 @@ class PixelDocumentTests(unittest.TestCase):
         self.assertFalse(document.center_image())
         self.assertFalse(document.can_undo)
 
+    def test_align_image_supports_all_nine_canvas_anchors(self):
+        expected_positions = {
+            ("left", "top"): (0, 0),
+            ("center", "top"): (2, 0),
+            ("right", "top"): (4, 0),
+            ("left", "center"): (0, 2),
+            ("center", "center"): (2, 2),
+            ("right", "center"): (4, 2),
+            ("left", "bottom"): (0, 3),
+            ("center", "bottom"): (2, 3),
+            ("right", "bottom"): (4, 3),
+        }
+        red = (255, 0, 0, 255)
+        blue = (0, 0, 255, 128)
+        for (horizontal, vertical), (target_left, target_top) in expected_positions.items():
+            with self.subTest(horizontal=horizontal, vertical=vertical):
+                document = PixelDocument(6, 5)
+                document.set_pixel(1, 1, red)
+                document.set_pixel(2, 2, blue)
+                document.mark_saved()
+                self.assertTrue(document.align_image(horizontal, vertical))
+                self.assertEqual(document.pixel(target_left, target_top), red)
+                self.assertEqual(document.pixel(target_left + 1, target_top + 1), blue)
+                self.assertEqual(len(document.undo_stack), 1)
+
+    def test_align_image_rejects_unknown_anchor(self):
+        document = PixelDocument(3, 3)
+        with self.assertRaises(ValueError):
+            document.align_image("middle", "top")
+        with self.assertRaises(ValueError):
+            document.align_image("left", "middle")
+
     def test_fill_matches_full_rgba_and_rectangle_is_inclusive(self):
         document = PixelDocument(4, 4)
         hidden_red = (255, 0, 0, 0)
