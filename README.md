@@ -34,7 +34,7 @@ After creating `.venv` and installing the dependencies above, open this reposito
 
 ## Use
 
-On startup, choose or create a project in the local project browser. Switch between **Images** and **Animations** in the editor's right panel. A project with an active animation opens on the Animations tab. Existing drawing tools work on a selected animation shot or an independent sprite source. See the [user guide](docs/USAGE.md) for the image workflow, animation timing and limits, APNG/MP4 exchange, drawing tools, and shortcuts.
+On startup, choose or create a project in the local project browser. The project name follows its `.5graft` filename, so renaming the file in Explorer changes the name shown in the browser and editor. Switch between **Images** and **Animations** in the editor's right panel. A project with an active animation opens on the Animations tab. Existing drawing tools work on a selected animation shot or an independent sprite source. See the [user guide](docs/USAGE.md) for the image workflow, animation timing and limits, APNG/MP4 exchange, drawing tools, and shortcuts.
 
 ## Changing the app
 

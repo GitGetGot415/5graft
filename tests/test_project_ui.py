@@ -252,14 +252,17 @@ class ProjectUiTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "browser.5graft"
             save_project(path, Project.create("Browser project", 2, 2))
+            renamed = Path(folder) / "Renamed in Explorer.5graft"
+            path.rename(renamed)
             browser = ProjectBrowser(AppSettings(project_folder=folder))
             try:
                 self.assertEqual(browser.project_list.count(), 1)
+                self.assertTrue(browser.project_list.item(0).text().startswith("Renamed in Explorer"))
                 self.assertTrue(browser.open_button.isEnabled())
                 with patch.object(browser, "open_project") as opened:
                     browser.open_selected()
-                self.assertEqual(opened.call_args.args[0].name, "Browser project")
-                self.assertEqual(opened.call_args.args[1], path)
+                self.assertEqual(opened.call_args.args[0].name, "Renamed in Explorer")
+                self.assertEqual(opened.call_args.args[1], renamed)
             finally:
                 browser.close()
 

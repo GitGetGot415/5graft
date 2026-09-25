@@ -47,11 +47,12 @@ class ProjectIoTests(unittest.TestCase):
             back.document.set_pixel(0, 2, (11, 22, 33, 44))
             save_project(path, project)
             self.assertFalse(project.dirty)
+            self.assertEqual(project.name, "roundtrip")
             with zipfile.ZipFile(path) as archive:
                 self.assertEqual(set(archive.namelist()), {
                     "manifest.json", *(f"images/{image.id}.png" for image in project.images)})
             loaded = load_project(path)
-            self.assertEqual(loaded.name, "Exact pixels")
+            self.assertEqual(loaded.name, "roundtrip")
             self.assertEqual([image.name for image in loaded.images], ["Front", "Back"])
             self.assertEqual([(image.document.width, image.document.height) for image in loaded.images],
                              [(2, 2), (1, 3)])
@@ -61,6 +62,27 @@ class ProjectIoTests(unittest.TestCase):
             self.assertEqual(bytes(loaded.images[1].document.pixels),
                              bytes(project.images[1].document.pixels))
             self.assertFalse(loaded.dirty)
+
+    def test_external_filename_rename_sets_project_name_and_next_save_syncs_manifest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            original = Path(folder) / "Original.5graft"
+            renamed = Path(folder) / "New name.5graft"
+            project = Project.create("Old archive name", 2, 2)
+            project.active_document.set_pixel(1, 1, (9, 8, 7, 6))
+            save_project(original, project)
+            original.rename(renamed)
+
+            loaded = load_project(renamed)
+            self.assertEqual(loaded.name, "New name")
+            self.assertFalse(loaded.dirty)
+            self.assertEqual(loaded.active_document.pixel(1, 1), (9, 8, 7, 6))
+            with zipfile.ZipFile(renamed) as archive:
+                self.assertEqual(json.loads(archive.read("manifest.json"))["name"], "Original")
+
+            save_project(renamed, loaded)
+            with zipfile.ZipFile(renamed) as archive:
+                self.assertEqual(json.loads(archive.read("manifest.json"))["name"], "New name")
+            self.assertEqual(load_project(renamed).name, "New name")
 
     def test_legacy_same_size_project_opens_and_saves_as_new_schema(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -39,6 +39,13 @@ class ProjectSaveError(ProjectError):
     pass
 
 
+def _project_name_from_path(path: Path, error_type: type[ProjectError]) -> str:
+    name = path.stem.strip()
+    if not name or len(name) > 255:
+        raise error_type("Project filename must contain a name of up to 255 characters.")
+    return name
+
+
 def _member_path(value: object) -> str:
     if not isinstance(value, str) or not value or "\\" in value:
         raise ProjectFormatError("The project contains an invalid archive path.")
@@ -117,6 +124,7 @@ def _object_without_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str,
 
 def load_project(path: str | Path) -> Project:
     source = Path(path)
+    project_name = _project_name_from_path(source, ProjectFormatError)
     try:
         with zipfile.ZipFile(source, "r") as archive:
             entries = archive.infolist()
@@ -189,7 +197,7 @@ def load_project(path: str | Path) -> Project:
             if not isinstance(active_id, str) or active_id not in image_ids:
                 raise ProjectFormatError("The active image ID does not identify a project image.")
             active_document = next(image.document for image in images if image.id == active_id)
-            project = Project(_required_name(manifest, "name"), active_document.width,
+            project = Project(project_name, active_document.width,
                               active_document.height, images, active_id,
                               manifest.get("created_at") if isinstance(manifest.get("created_at"), str) else None,
                               manifest.get("modified_at") if isinstance(manifest.get("modified_at"), str) else None,
@@ -339,11 +347,11 @@ def _png_bytes(document: PixelDocument) -> bytes:
     return output.getvalue()
 
 
-def _manifest(project: Project, modified_at: str) -> dict[str, object]:
+def _manifest(project: Project, modified_at: str, project_name: str) -> dict[str, object]:
     return {
         "format": FORMAT_ID,
         "schema_version": SCHEMA_VERSION,
-        "name": project.name,
+        "name": project_name,
         "active_image_id": project.active_image_id,
         "active_animation_id": project.active_animation_id,
         "created_at": project.created_at,
@@ -421,6 +429,7 @@ def _validate_project_for_save(project: Project) -> None:
 
 def save_project(path: str | Path, project: Project) -> None:
     destination = Path(path)
+    project_name = _project_name_from_path(destination, ProjectSaveError)
     _validate_project_for_save(project)
     if destination.parent and not destination.parent.exists():
         raise ProjectSaveError(f"Project folder does not exist: {destination.parent}")
@@ -432,7 +441,7 @@ def save_project(path: str | Path, project: Project) -> None:
         os.close(descriptor)
         with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED,
                              compresslevel=6, strict_timestamps=False) as archive:
-            manifest_bytes = json.dumps(_manifest(project, modified_at), indent=2,
+            manifest_bytes = json.dumps(_manifest(project, modified_at, project_name), indent=2,
                                         ensure_ascii=False).encode("utf-8") + b"\n"
             if len(manifest_bytes) > MAX_MANIFEST_BYTES:
                 raise ProjectSaveError("Project manifest exceeds the 1 MiB limit")
@@ -462,5 +471,6 @@ def save_project(path: str | Path, project: Project) -> None:
                 os.unlink(temporary)
             except OSError:
                 pass
+    project.name = project_name
     project.modified_at = modified_at
     project.mark_saved()

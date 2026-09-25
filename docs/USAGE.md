@@ -4,9 +4,9 @@
 
 ## Projects and startup
 
-The app starts in the project browser. It lists `.5graft` files in the remembered folder with their project names and modification times. Use **Create Project** to choose a name and a canvas from 1 to 4096 pixels in either dimension, **Choose Folder** to work elsewhere, **Refresh** to rescan, or double-click a readable project to open it. A damaged project is marked as unreadable without hiding or blocking other projects.
+The app starts in the project browser. It lists `.5graft` files in the remembered folder with their filename stems as project names and their modification times. Renaming a project file in Explorer changes the name shown when you refresh the browser or open the file. Use **Create Project** to choose a name and a canvas from 1 to 4096 pixels in either dimension, **Choose Folder** to work elsewhere, **Refresh** to rescan, or double-click a readable project to open it. A damaged project is marked as unreadable without hiding or blocking other projects.
 
-In the editor, **New Project**, **Open Project**, **Save Project**, and **Save As** operate on the native project. The title shows the project name and a leading `*` while anything in it is unsaved. **Projects** returns to the browser. Opening another project, returning to the browser, or closing prompts to save, discard, or cancel when necessary.
+In the editor, **New Project**, **Open Project**, **Save Project**, and **Save As** operate on the native project. The title shows the filename without `.5graft` and a leading `*` while anything in it is unsaved. **Save As** updates the displayed project name to the new filename; saving syncs that name into the project file. **Projects** returns to the browser. Opening another project, returning to the browser, or closing prompts to save, discard, or cancel when necessary.
 
 A `.5graft` file is self-contained: it stores project metadata, every image and animation layer as lossless 8-bit RGBA pixels, and optional embedded audio. It can be moved as one file. Saves are written to a temporary sibling and replace the prior file only after the complete archive is closed and flushed. Existing schema 1 and 2 projects open with an empty animation list; saving writes schema 3.
 
