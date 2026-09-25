@@ -140,6 +140,7 @@ class CollapsibleSection(QWidget):
     def __init__(self, title: str, expanded: bool, parent: QWidget | None = None):
         super().__init__(parent)
         self.title = title
+        self._preferred_expanded = expanded
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -160,6 +161,8 @@ class CollapsibleSection(QWidget):
         self._update_expanded(expanded)
 
     def _update_expanded(self, expanded: bool) -> None:
+        if self.isEnabled():
+            self._preferred_expanded = expanded
         self.header.setArrowType(Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow)
         self.header.setText(self.title)
         self.header.setAccessibleName(("Collapse " if expanded else "Expand ") + self.title)
@@ -171,14 +174,28 @@ class CollapsibleSection(QWidget):
         return self.header.isChecked()
 
     def set_expanded(self, expanded: bool) -> None:
+        self._preferred_expanded = expanded
+        if self.isEnabled():
+            self.header.setChecked(expanded)
+
+    def _show_expanded_without_saving(self, expanded: bool) -> None:
+        previous = self.header.blockSignals(True)
         self.header.setChecked(expanded)
+        self.header.blockSignals(previous)
+        self._update_expanded(expanded)
 
     def set_available(self, available: bool) -> None:
+        was_available = self.isEnabled()
+        if not available and was_available:
+            self._preferred_expanded = self.is_expanded()
         self.setEnabled(available)
         if available:
+            if not was_available:
+                self._show_expanded_without_saving(self._preferred_expanded)
             self.header.setToolTip(("Collapse " if self.is_expanded() else "Expand ") + self.title)
             self.header.setAccessibleDescription("")
         else:
+            self._show_expanded_without_saving(False)
             self.header.setToolTip("Create or select an animation to use this section")
             self.header.setAccessibleDescription("Create or select an animation first")
 

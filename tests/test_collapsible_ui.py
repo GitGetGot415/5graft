@@ -60,8 +60,12 @@ class CollapsibleUiTests(unittest.TestCase):
             reopened = MainWindow(Project.create(initially_saved=True))
             try:
                 self.assertTrue(reopened.sections["image_align"].is_expanded())
+                self.assertFalse(reopened.sections["animation_stage"].is_expanded())
+                reopened.project.add_animation()
+                reopened._adopt_workspace_document()
                 self.assertTrue(reopened.sections["animation_stage"].is_expanded())
             finally:
+                reopened.project.mark_saved()
                 reopened.close()
 
     def test_closed_and_open_headers_both_highlight_on_hover(self):
@@ -112,6 +116,10 @@ class CollapsibleUiTests(unittest.TestCase):
                                      "audio", "timeline")
                         for key in dependent:
                             self.assertFalse(window.sections[key].header.isEnabled())
+                            self.assertFalse(window.sections[key].is_expanded())
+                            self.assertTrue(window.sections[key].content.isHidden())
+                        self.assertTrue(settings.section_expanded["animation_stage"])
+                        self.assertTrue(settings.section_expanded["timeline"])
                         buttons = window.sections["animations"].content.findChildren(QPushButton)
                         self.assertTrue(next(button for button in buttons if button.text() == "+").isEnabled())
                         self.assertTrue(all(not button.isEnabled() for button in
@@ -136,11 +144,16 @@ class CollapsibleUiTests(unittest.TestCase):
                         window._adopt_workspace_document()
                         self.assertTrue(all(window.sections[key].header.isEnabled()
                                             for key in dependent))
+                        self.assertTrue(window.sections["animation_stage"].is_expanded())
+                        self.assertTrue(window.sections["timeline"].is_expanded())
+                        self.assertFalse(window.sections["frame_onion"].is_expanded())
                         self.assertTrue(all(button.isEnabled() for button in
                                             window.animation_selection_buttons))
                         project.delete_animation(animation.id)
                         window._adopt_workspace_document()
                         self.assertTrue(all(not window.sections[key].header.isEnabled()
+                                            for key in dependent))
+                        self.assertTrue(all(not window.sections[key].is_expanded()
                                             for key in dependent))
                     finally:
                         with patch.object(window, "_confirm_unsaved", return_value=True):
