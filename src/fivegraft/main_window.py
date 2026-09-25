@@ -7,7 +7,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from PySide6.QtCore import QRect, QSize, Qt, QTimer, QUrl, QElapsedTimer, QEvent
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QKeySequence, QPalette, QPixmap, QPainter, QShortcut, QPen
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QKeySequence, QPalette, QPixmap, QPainter, QShortcut, QPen
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
@@ -60,6 +60,35 @@ def _fit_frame(document: PixelDocument, width: int, height: int) -> PixelDocumen
         target = y * width * 4
         pixels[target:target + row_width] = document.pixels[source:source + row_width]
     return PixelDocument(width, height, pixels)
+
+
+def _canvas_resize_preview(image: QImage, width: int, height: int,
+                           crop_bounds: tuple[int, int, int, int] | None = None) -> QPixmap:
+    """Show the proposed canvas and the pixels it will contain."""
+    source = image
+    if crop_bounds is not None:
+        left, top, right, bottom = crop_bounds
+        source = image.copy(QRect(left, top, right - left + 1, bottom - top + 1))
+        scale = min(220 / width, 155 / height)
+    else:
+        scale = min(220 / max(width, image.width()), 155 / max(height, image.height()))
+    target_width = max(1, round(width * scale))
+    target_height = max(1, round(height * scale))
+    pixmap = QPixmap(240, 175)
+    pixmap.fill(QColor("#777777"))
+    painter = QPainter(pixmap)
+    target = QRect(10, 10, target_width, target_height)
+    painter.fillRect(target, QColor("#D0D0D0"))
+    painter.setClipRect(target)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
+    painter.drawImage(QRect(10, 10, max(1, round(source.width() * scale)),
+                            max(1, round(source.height() * scale))), source)
+    painter.setClipping(False)
+    shrinking = crop_bounds is not None or width < image.width() or height < image.height()
+    painter.setPen(QPen(QColor("#EE7777" if shrinking else "#77DDAA"), 2))
+    painter.drawRect(target)
+    painter.end()
+    return pixmap
 
 
 class ImageListDelegate(QStyledItemDelegate):
@@ -225,6 +254,11 @@ class CanvasResizeDialog(CanvasSizeDialog):
                                "A fully transparent image becomes 1 x 1.")
             self.layout().insertWidget(self.layout().count() - 1, checkbox)
             self.crop_to_content_checkbox = checkbox
+            self.preview_label = QLabel()
+            self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.preview_label.setAccessibleName("Image resize crop and padding preview")
+            self.layout().insertWidget(self.layout().count() - 1, self.preview_label)
+            current_image = image_for(crop_document)
             manual_size = (width, height)
 
             def toggle_crop(checked: bool) -> None:
@@ -243,6 +277,18 @@ class CanvasResizeDialog(CanvasSizeDialog):
                 self.height_input.setEnabled(not checked)
 
             checkbox.toggled.connect(toggle_crop)
+
+            def update_preview() -> None:
+                bounds = crop_document.visible_bounds() if checkbox.isChecked() else None
+                if checkbox.isChecked() and bounds is None:
+                    bounds = (0, 0, 0, 0)
+                self.preview_label.setPixmap(_canvas_resize_preview(
+                    current_image, self.width_input.value(), self.height_input.value(), bounds))
+
+            self.width_input.valueChanged.connect(update_preview)
+            self.height_input.valueChanged.connect(update_preview)
+            checkbox.toggled.connect(update_preview)
+            update_preview()
 
 
 class SettingsDialog(QDialog):
@@ -1132,25 +1178,8 @@ class MainWindow(QMainWindow):
         current_image = image_for(animation.active_frame.drawing)
 
         def update_preview() -> None:
-            new_width, new_height = dialog.width_input.value(), dialog.height_input.value()
-            scale = min(220 / max(new_width, animation.width),
-                        155 / max(new_height, animation.height))
-            target_width = max(1, round(new_width * scale))
-            target_height = max(1, round(new_height * scale))
-            pixmap = QPixmap(240, 175)
-            pixmap.fill(QColor("#777777"))
-            painter = QPainter(pixmap)
-            painter.fillRect(QRect(10, 10, target_width, target_height), QColor("#D0D0D0"))
-            painter.setClipRect(QRect(10, 10, target_width, target_height))
-            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
-            painter.drawImage(QRect(10, 10, max(1, round(animation.width * scale)),
-                                    max(1, round(animation.height * scale))), current_image)
-            painter.setClipping(False)
-            painter.setPen(QPen(QColor("#EE7777" if new_width < animation.width or
-                                    new_height < animation.height else "#77DDAA"), 2))
-            painter.drawRect(QRect(10, 10, target_width, target_height))
-            painter.end()
-            preview.setPixmap(pixmap)
+            preview.setPixmap(_canvas_resize_preview(
+                current_image, dialog.width_input.value(), dialog.height_input.value()))
 
         dialog.width_input.valueChanged.connect(update_preview)
         dialog.height_input.valueChanged.connect(update_preview)

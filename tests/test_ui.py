@@ -794,8 +794,12 @@ class EditorSmokeTests(unittest.TestCase):
         self.window.document.mark_saved()
 
         def accept_with_new_size(dialog):
+            self.assertEqual(dialog.preview_label.pixmap().size().width(), 240)
+            before = dialog.preview_label.pixmap().toImage().pixelColor(180, 50)
             dialog.width_input.setValue(40)
             dialog.height_input.setValue(20)
+            after = dialog.preview_label.pixmap().toImage().pixelColor(180, 50)
+            self.assertNotEqual(before, after)
             return QDialog.DialogCode.Accepted
 
         with patch.object(CanvasResizeDialog, "exec", accept_with_new_size):
@@ -812,18 +816,22 @@ class EditorSmokeTests(unittest.TestCase):
 
     def test_resize_image_can_crop_visible_pixels_to_minimum_size(self):
         original_size = self.window.document.width, self.window.document.height
-        color = (12, 34, 56, 78)
+        color = (12, 34, 56, 255)
         self.window.document.set_pixel(4, 6, color)
         self.window.document.set_pixel(8, 10, (4, 3, 2, 1))
         self.window.document.mark_saved()
 
         def accept_crop(dialog):
             self.assertIsNotNone(dialog.crop_to_content_checkbox)
+            before = dialog.preview_label.pixmap().toImage().pixelColor(20, 20)
             dialog.width_input.setValue(40)
             dialog.height_input.setValue(20)
             dialog.crop_to_content_checkbox.setChecked(True)
             self.assertEqual((dialog.width_input.value(), dialog.height_input.value()), (5, 5))
             self.assertFalse(dialog.width_input.isEnabled())
+            after = dialog.preview_label.pixmap().toImage().pixelColor(20, 20)
+            self.assertNotEqual(before, after)
+            self.assertEqual((after.red(), after.green(), after.blue()), color[:3])
             dialog.crop_to_content_checkbox.setChecked(False)
             self.assertEqual((dialog.width_input.value(), dialog.height_input.value()), (40, 20))
             dialog.crop_to_content_checkbox.setChecked(True)
