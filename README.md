@@ -1,6 +1,6 @@
 # 5graft
 
-5graft (GitGetGot's Grid Grafter) is a small desktop pixel art editor. It opens and saves **PNG only**. It has no project format, account, network feature, layers, or animation timeline.
+5graft (GitGetGot's Grid Grafter) is a small, offline desktop pixel-art project editor. A portable `.5graft` project contains an ordered set of same-sized editable images. PNG import and export remain available for exchanging one image at a time. There are no accounts, network features, animation playback, or timeline.
 
 ## Requirements
 
@@ -34,11 +34,11 @@ After creating `.venv` and installing the dependencies above, open this reposito
 
 ## Use
 
-See the [user guide](docs/USAGE.md) for the numeric stroke-size control and its X state, drawing-tool hover previews, selections, rotation handle placement, colors, zoom, and shortcuts.
+On startup, choose or create a project in the local project browser. See the [user guide](docs/USAGE.md) for project files, image management, onion skinning, PNG exchange, drawing tools, selections, colors, zoom, and shortcuts.
 
 ## Changing the app
 
-The canvas size limit and starting size are `MAX_SIZE` and `DEFAULT_SIZE` in `src/fivegraft/model.py`; dialogs, PNG import, and boundary tests use those values. Tool order, labels, fallback letters, icons, and default tool shortcuts come from `src/fivegraft/tools.py`. The top action buttons and zoom buttons are laid out in order in `MainWindow._build_ui` in `src/fivegraft/main_window.py`, so their positions can be changed there. Update the user-facing limits and controls described in the user guide when changing them.
+The canvas size limit and starting size are `MAX_SIZE` and `DEFAULT_SIZE` in `src/fivegraft/model.py`; project validation, dialogs, PNG import, and boundary tests use those values. Project state lives in `src/fivegraft/project.py`, and the versioned ZIP format is implemented in `src/fivegraft/project_io.py`. Tool order, labels, fallback letters, icons, and default tool shortcuts come from `src/fivegraft/tools.py`. Update the user-facing limits and controls described in the user guide when changing them.
 
 ## Package
 
@@ -60,4 +60,4 @@ or run `sh scripts/build_macos.sh`. The app is `dist/5graft.app`. Build separate
 
 ## Files and license
 
-Images are imported and saved as 8-bit RGBA PNG files at their exact canvas size. The checkerboard and grid are display-only. Preferences are stored locally in the operating system's application configuration folder. 5graft has no project license yet; all rights reserved. See [third-party notices](docs/THIRD_PARTY_NOTICES.md).
+`.5graft` files are ZIP containers with a versioned JSON manifest and one exact 8-bit RGBA PNG per project image. PNG import/export handles the active raster without compositing the checkerboard, grid, previews, or onion skins. Preferences and the remembered project-browser folder are stored locally in the operating system's application configuration folder. 5graft has no project license yet; all rights reserved. See [third-party notices](docs/THIRD_PARTY_NOTICES.md).

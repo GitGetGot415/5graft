@@ -12,12 +12,15 @@ from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
     QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QMainWindow,
     QMessageBox, QPushButton, QDoubleSpinBox, QSpinBox, QToolButton, QVBoxLayout, QWidget,
+    QInputDialog, QListWidget, QListWidgetItem, QSlider, QGroupBox,
 )
 
 from .canvas import CanvasWidget, DEFAULT_DRAW_COLOR, GRID_ZOOM_THRESHOLD, image_for
 from .color_picker import ColorPicker, color_to_hex, parse_hex
 from .model import DEFAULT_SIZE, MAX_SIZE, PixelDocument, RGBA
 from .png_io import PngError, load_png, save_png
+from .project import Project
+from .project_io import ProjectError, load_project, save_project
 from .resources import asset_path, recolor_accent_pixels
 from .settings import (ACTION_LABELS, DEFAULT_TOOL_SHORTCUTS, MAX_ROTATION_SNAP_RANGE, RECENT_COLOR_LIMIT,
                        AppSettings, default_shortcuts, load_settings, save_settings, shortcut_conflict)
@@ -189,20 +192,26 @@ class SettingsDialog(QDialog):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, project: Project | None = None, project_path: str | Path | None = None,
+                 *, project_browser=None):
         super().__init__()
-        self.settings = load_settings()
-        self.document = PixelDocument()
+        self.project_browser = project_browser
+        self.settings = project_browser.settings if project_browser is not None else load_settings()
+        self.project = project or Project.create(initially_saved=True)
+        self.project_path = Path(project_path) if project_path is not None else None
+        self.document = self.project.active_document
         self.active_color: RGBA = DEFAULT_DRAW_COLOR
-        self.image_name = "Untitled.png"
-        self.last_folder = str(Path.home())
+        self.image_name = f"{self.project.active_image.name}.png"
+        self.last_folder = str(self.project_path.parent if self.project_path else Path(self.settings.project_folder))
         self._shortcuts: list[QShortcut] = []
+        self._closing_to_browser = False
+        self._refreshing_images = False
         self._build_ui()
         self._bind_shortcuts()
         self._apply_appearance()
         QGuiApplication.styleHints().colorSchemeChanged.connect(self._system_appearance_changed)
         self._refresh()
-        self.resize(1080, 730)
+        self.resize(1260, 730)
         self.setMinimumSize(720, 480)
 
     def _build_ui(self) -> None:
@@ -216,16 +225,22 @@ class MainWindow(QMainWindow):
         top = QHBoxLayout()
         outer.addLayout(top)
         for label, method in (
-            ("New", self.new_canvas), ("Resize Canvas", self.resize_canvas),
-            ("Open PNG", self.open_png), ("Save PNG", self.save_png_dialog),
+            ("Projects", self.return_to_browser), ("New Project", self.new_project),
+            ("Open Project", self.open_project_dialog), ("Save Project", self.save_project),
+            ("Save As", self.save_project_as), ("Resize Canvas", self.resize_canvas),
+            ("Import PNG", self.open_png), ("Export PNG", self.save_png_dialog),
         ):
             button = QPushButton(label)
             button.setAccessibleName(label)
             button.clicked.connect(method)
             top.addWidget(button)
-            if label == "Open PNG":
+            if label == "Open Project":
+                self.project_open_button = button
+            elif label == "Save Project":
+                self.project_save_button = button
+            elif label == "Import PNG":
                 self.open_button = button
-            elif label == "Save PNG":
+            elif label == "Export PNG":
                 self.save_button = button
         top.addSpacing(8)
         self.undo_button = QPushButton("Undo")
@@ -378,6 +393,176 @@ class MainWindow(QMainWindow):
         self.canvas.selection_changed.connect(self._refresh_selection_actions)
         self.canvas.operation_rejected.connect(lambda message: self.statusBar().showMessage(message, 3500))
         body.addWidget(self.canvas, 1)
+        self._build_image_panel(body)
+
+    def _build_image_panel(self, body: QHBoxLayout) -> None:
+        panel = QWidget()
+        panel.setMinimumWidth(205)
+        panel.setMaximumWidth(260)
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(QLabel("Images"))
+        self.image_list = QListWidget()
+        self.image_list.setAccessibleName("Project images")
+        self.image_list.currentItemChanged.connect(self._active_image_changed)
+        self.image_list.itemChanged.connect(self._image_item_changed)
+        layout.addWidget(self.image_list, 1)
+        first_row = QHBoxLayout()
+        for label, name, callback in (
+            ("+", "Add image", self.add_image), ("Rename", "Rename image", self.rename_image),
+            ("Copy", "Duplicate image", self.duplicate_image), ("-", "Delete image", self.delete_image),
+        ):
+            button = QPushButton(label)
+            button.setAccessibleName(name)
+            button.setToolTip(name)
+            button.clicked.connect(callback)
+            first_row.addWidget(button)
+        layout.addLayout(first_row)
+        order_row = QHBoxLayout()
+        self.image_up_button = QPushButton("Move Up")
+        self.image_up_button.setAccessibleName("Move image up")
+        self.image_up_button.clicked.connect(lambda: self.move_image(-1))
+        self.image_down_button = QPushButton("Move Down")
+        self.image_down_button.setAccessibleName("Move image down")
+        self.image_down_button.clicked.connect(lambda: self.move_image(1))
+        order_row.addWidget(self.image_up_button)
+        order_row.addWidget(self.image_down_button)
+        layout.addLayout(order_row)
+
+        onion_group = QGroupBox("Onion skin")
+        onion_layout = QVBoxLayout(onion_group)
+        self.onion_enabled = QCheckBox("Show references")
+        self.onion_enabled.setAccessibleName("Enable onion skin")
+        self.onion_enabled.setChecked(self.settings.onion_enabled)
+        self.onion_previous = QCheckBox("Previous image (behind)")
+        self.onion_previous.setChecked(self.settings.onion_previous)
+        self.onion_next = QCheckBox("Next image (front)")
+        self.onion_next.setChecked(self.settings.onion_next)
+        self.onion_opacity = QSlider(Qt.Orientation.Horizontal)
+        self.onion_opacity.setRange(5, 90)
+        self.onion_opacity.setValue(self.settings.onion_opacity)
+        self.onion_opacity.setAccessibleName("Onion skin opacity")
+        onion_layout.addWidget(self.onion_enabled)
+        onion_layout.addWidget(self.onion_previous)
+        onion_layout.addWidget(self.onion_next)
+        onion_layout.addWidget(QLabel("Opacity"))
+        onion_layout.addWidget(self.onion_opacity)
+        for control in (self.onion_enabled, self.onion_previous, self.onion_next):
+            control.toggled.connect(self._onion_settings_changed)
+        self.onion_opacity.valueChanged.connect(self._onion_settings_changed)
+        layout.addWidget(onion_group)
+        body.addWidget(panel)
+
+    def _refresh_image_list(self) -> None:
+        self._refreshing_images = True
+        self.image_list.blockSignals(True)
+        try:
+            self.image_list.clear()
+            active_row = 0
+            for index, image in enumerate(self.project.images):
+                item = QListWidgetItem(image.name)
+                item.setData(Qt.ItemDataRole.UserRole, image.id)
+                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                item.setCheckState(Qt.CheckState.Checked if image.visible else Qt.CheckState.Unchecked)
+                item.setToolTip("Checked images can appear as onion-skin references")
+                self.image_list.addItem(item)
+                if image.id == self.project.active_image_id:
+                    active_row = index
+            self.image_list.setCurrentRow(active_row)
+            row = self.image_list.currentRow()
+            self.image_up_button.setEnabled(row > 0)
+            self.image_down_button.setEnabled(0 <= row < self.image_list.count() - 1)
+        finally:
+            self.image_list.blockSignals(False)
+            self._refreshing_images = False
+
+    def _active_image_changed(self, current: QListWidgetItem | None, _previous: QListWidgetItem | None) -> None:
+        if self._refreshing_images or current is None:
+            return
+        image_id = current.data(Qt.ItemDataRole.UserRole)
+        if image_id == self.project.active_image_id:
+            return
+        self.canvas.commit_floating()
+        self.project.set_active(image_id)
+        self.document = self.project.active_document
+        self.image_name = f"{self.project.active_image.name}.png"
+        self.canvas.set_document(self.document)
+        self._refresh()
+
+    def _image_item_changed(self, item: QListWidgetItem) -> None:
+        if self._refreshing_images:
+            return
+        self.project.set_image_visible(
+            item.data(Qt.ItemDataRole.UserRole), item.checkState() == Qt.CheckState.Checked)
+        self._refresh()
+
+    def _update_onion_documents(self) -> None:
+        documents: list[PixelDocument] = []
+        front_documents: list[PixelDocument] = []
+        if self.onion_enabled.isChecked():
+            index = self.project.images.index(self.project.active_image)
+            if self.onion_previous.isChecked() and index > 0:
+                previous = self.project.images[index - 1]
+                if previous.visible:
+                    documents.append(previous.document)
+            if self.onion_next.isChecked() and index + 1 < len(self.project.images):
+                next_image = self.project.images[index + 1]
+                if next_image.visible:
+                    front_documents.append(next_image.document)
+        self.canvas.set_onion_documents(documents, self.onion_opacity.value() / 100,
+                                        front_documents)
+
+    def _onion_settings_changed(self, *_args) -> None:
+        self.settings.onion_enabled = self.onion_enabled.isChecked()
+        self.settings.onion_previous = self.onion_previous.isChecked()
+        self.settings.onion_next = self.onion_next.isChecked()
+        self.settings.onion_opacity = self.onion_opacity.value()
+        self._update_onion_documents()
+        try:
+            save_settings(self.settings)
+        except OSError as error:
+            self.statusBar().showMessage(f"Onion-skin settings could not be saved: {error}", 5000)
+
+    def add_image(self) -> None:
+        image = self.project.add_image()
+        self.project.set_active(image.id)
+        self._adopt_active_image()
+
+    def rename_image(self) -> None:
+        image = self.project.active_image
+        name, accepted = QInputDialog.getText(self, "Rename image", "Image name", text=image.name)
+        if accepted and name.strip():
+            try:
+                self.project.rename_image(image.id, name)
+            except ValueError as error:
+                QMessageBox.warning(self, "Image could not be renamed", str(error))
+                return
+            self.image_name = f"{self.project.active_image.name}.png"
+            self._refresh()
+
+    def duplicate_image(self) -> None:
+        self.canvas.commit_floating()
+        self.project.duplicate_image()
+        self._adopt_active_image()
+
+    def delete_image(self) -> None:
+        self.canvas.commit_floating()
+        try:
+            self.project.delete_image()
+        except ValueError as error:
+            QMessageBox.information(self, "Image not deleted", str(error))
+            return
+        self._adopt_active_image()
+
+    def move_image(self, offset: int) -> None:
+        if self.project.move_image(self.project.active_image_id, offset):
+            self._refresh()
+
+    def _adopt_active_image(self) -> None:
+        self.document = self.project.active_document
+        self.image_name = f"{self.project.active_image.name}.png"
+        self.canvas.set_document(self.document)
+        self._refresh()
 
     def _bind_shortcuts(self) -> None:
         for shortcut in self._shortcuts:
@@ -386,8 +571,8 @@ class MainWindow(QMainWindow):
         self._shortcuts.clear()
         handlers = {
             **{tool: (lambda selected=tool: self._tool_shortcut(selected)) for tool in DEFAULT_TOOL_SHORTCUTS},
-            "undo": self.undo, "redo": self.redo, "open": self.open_png,
-            "save": self.save_png_dialog, "zoom_in": self._zoom_in, "zoom_out": self._zoom_out,
+            "undo": self.undo, "redo": self.redo, "open": self.open_project_dialog,
+            "save": self.save_project, "zoom_in": self._zoom_in, "zoom_out": self._zoom_out,
             "copy_selection": self.copy_selection, "paste_selection": self.paste_selection,
         }
         for action, value in self.settings.shortcuts.items():
@@ -399,8 +584,10 @@ class MainWindow(QMainWindow):
         for tool, button in self.tool_buttons.items():
             sequence = self.settings.shortcuts.get(tool, "")
             button.setToolTip(TOOL_INFO[tool].label + (f" ({QKeySequence(sequence).toString(QKeySequence.SequenceFormat.NativeText)})" if sequence else ""))
-        self.open_button.setToolTip("Open PNG " + self._shortcut_text("open"))
-        self.save_button.setToolTip("Save PNG " + self._shortcut_text("save"))
+        self.project_open_button.setToolTip("Open Project " + self._shortcut_text("open"))
+        self.project_save_button.setToolTip("Save Project " + self._shortcut_text("save"))
+        self.open_button.setToolTip("Import PNG as a new image")
+        self.save_button.setToolTip("Export the active image as PNG")
         self.undo_button.setToolTip("Undo " + self._shortcut_text("undo"))
         self.redo_button.setToolTip("Redo " + self._shortcut_text("redo"))
         self.zoom_in_button.setToolTip("Zoom in " + self._shortcut_text("zoom_in"))
@@ -512,10 +699,10 @@ class MainWindow(QMainWindow):
         self.color_button.setToolTip("Current drawing color " + color_to_hex(color))
 
     def _refresh(self) -> None:
-        self.setWindowTitle(f"{'*' if self.document.dirty else ''}{self.image_name} - 5graft")
-        self.dimensions.setText(f"{self.document.width} x {self.document.height}")
-        self.undo_button.setEnabled(self.document.can_undo)
-        self.redo_button.setEnabled(self.document.can_redo)
+        self.setWindowTitle(f"{'*' if self.project.dirty else ''}{self.project.name} - 5graft")
+        self.dimensions.setText(f"{self.project.width} x {self.project.height}")
+        self.undo_button.setEnabled(self.document.can_undo or self.project.can_undo_shared_resize())
+        self.redo_button.setEnabled(self.document.can_redo or self.project.can_redo_shared_resize())
         self._update_zoom_label(self.canvas.zoom)
         self._refresh_color_button()
         preview = QPixmap(96, 96)
@@ -526,6 +713,8 @@ class MainWindow(QMainWindow):
         painter.drawImage((96 - scaled.width()) // 2, (96 - scaled.height()) // 2, scaled)
         painter.end()
         self.preview.setPixmap(preview)
+        self._refresh_image_list()
+        self._update_onion_documents()
         self.canvas.update()
         self._refresh_selection_actions()
 
@@ -575,12 +764,18 @@ class MainWindow(QMainWindow):
         if self.canvas.has_floating_selection:
             self.canvas.clear_selection(commit_floating=False)
             return
-        self._restore_history(self.document.undo)
+        if self.project.can_undo_shared_resize():
+            self._restore_history(self.project.undo_shared_resize)
+        else:
+            self._restore_history(self.document.undo)
 
     def redo(self) -> None:
         if self.canvas.has_floating_selection:
             return
-        self._restore_history(self.document.redo)
+        if self.project.can_redo_shared_resize():
+            self._restore_history(self.project.redo_shared_resize)
+        else:
+            self._restore_history(self.document.redo)
 
     def _restore_history(self, operation: Callable[[], bool]) -> None:
         old_size = self.document.width, self.document.height
@@ -602,6 +797,12 @@ class MainWindow(QMainWindow):
         except OSError as error:
             self.statusBar().showMessage(f"Recent colors could not be saved: {error}", 5000)
 
+    def _save_settings_quietly(self) -> None:
+        try:
+            save_settings(self.settings)
+        except OSError as error:
+            self.statusBar().showMessage(f"Settings could not be saved: {error}", 5000)
+
     def _picked_color(self, color: RGBA) -> None:
         self.active_color = color
         self.canvas.set_color(color)
@@ -619,43 +820,131 @@ class MainWindow(QMainWindow):
             self._save_recent_colors()
 
     def _confirm_unsaved(self) -> bool:
-        if not self.document.dirty and not self.canvas.has_floating_selection:
+        if not self.project.dirty and not self.canvas.has_floating_selection:
             return True
         box = QMessageBox(self)
         box.setWindowTitle("Unsaved edits")
-        box.setText("Save your changes to a PNG before continuing?")
-        save_button = box.addButton("Save PNG", QMessageBox.ButtonRole.AcceptRole)
+        box.setText("Save your project changes before continuing?")
+        save_button = box.addButton("Save Project", QMessageBox.ButtonRole.AcceptRole)
         discard_button = box.addButton("Discard", QMessageBox.ButtonRole.DestructiveRole)
         box.addButton(QMessageBox.StandardButton.Cancel)
         box.setDefaultButton(save_button)
         box.exec()
         if box.clickedButton() is save_button:
-            return self.save_png_dialog()
+            return self.save_project()
         return box.clickedButton() is discard_button
 
     def new_canvas(self) -> None:
+        """Compatibility alias for the former single-canvas action."""
+        self.new_project()
+
+    def new_project(self) -> None:
         if not self._confirm_unsaved():
             return
-        dialog = CanvasSizeDialog("New canvas", DEFAULT_SIZE, DEFAULT_SIZE, self)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.document = PixelDocument(dialog.width_input.value(), dialog.height_input.value())
-            self.canvas.set_document(self.document)
-            self.image_name = "Untitled.png"
-            self._refresh()
+        name, accepted = QInputDialog.getText(self, "New project", "Project name", text="Untitled")
+        if not accepted or not name.strip():
+            return
+        dialog = CanvasSizeDialog("New project size", DEFAULT_SIZE, DEFAULT_SIZE, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        project = Project.create(name.strip(), dialog.width_input.value(), dialog.height_input.value())
+        suggested = Path(self.settings.project_folder) / f"{name.strip()}.5graft"
+        path = self._choose_project_save_path(suggested, allow_current=False)
+        if path is None:
+            return
+        try:
+            save_project(path, project)
+        except ProjectError as error:
+            QMessageBox.warning(self, "Project could not be created", str(error))
+            return
+        self._replace_project(project, path)
+
+    def open_project_dialog(self) -> None:
+        if not self._confirm_unsaved():
+            return
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Open Project", self.settings.project_folder, "5graft projects (*.5graft)")
+        if not path:
+            return
+        try:
+            project = load_project(path)
+        except ProjectError as error:
+            QMessageBox.warning(self, "Project could not be opened", str(error))
+            return
+        self._replace_project(project, Path(path))
+
+    def _replace_project(self, project: Project, path: Path | None) -> None:
+        self.project = project
+        self.project_path = path
+        self.document = project.active_document
+        self.image_name = f"{project.active_image.name}.png"
+        if path is not None:
+            self.last_folder = str(path.parent)
+            self.settings.project_folder = str(path.parent)
+            self._save_settings_quietly()
+        self.canvas.set_document(self.document)
+        self._refresh()
+
+    def _choose_project_save_path(self, suggestion: Path | None = None,
+                                  *, allow_current: bool = True) -> Path | None:
+        suggested = suggestion or Path(self.settings.project_folder) / f"{self.project.name}.5graft"
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save Project", str(suggested), "5graft projects (*.5graft)")
+        if not path:
+            return None
+        destination = Path(path)
+        if destination.suffix.lower() != ".5graft":
+            destination = destination.with_name(destination.name + ".5graft")
+        if destination.exists() and (not allow_current or destination != self.project_path):
+            choice = QMessageBox.question(
+                self, "Replace project?", f"Replace {destination.name}?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if choice != QMessageBox.StandardButton.Yes:
+                return None
+        return destination
+
+    def save_project(self) -> bool:
+        self.canvas.commit_floating()
+        if self.project_path is None:
+            return self.save_project_as()
+        try:
+            save_project(self.project_path, self.project)
+        except ProjectError as error:
+            QMessageBox.warning(self, "Project could not be saved", str(error))
+            return False
+        self._refresh()
+        return True
+
+    def save_project_as(self) -> bool:
+        self.canvas.commit_floating()
+        destination = self._choose_project_save_path()
+        if destination is None:
+            return False
+        try:
+            save_project(destination, self.project)
+        except ProjectError as error:
+            QMessageBox.warning(self, "Project could not be saved", str(error))
+            return False
+        self.project_path = destination
+        self.settings.project_folder = str(destination.parent)
+        self.last_folder = str(destination.parent)
+        self._save_settings_quietly()
+        self._refresh()
+        return True
 
     def resize_canvas(self) -> None:
-        dialog = CanvasResizeDialog(self.document.width, self.document.height, self)
+        dialog = CanvasResizeDialog(self.project.width, self.project.height, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self.canvas.commit_floating()
-        if self.document.resize_canvas(dialog.width_input.value(), dialog.height_input.value()):
+        if self.project.resize_canvas(dialog.width_input.value(), dialog.height_input.value()):
             self.canvas.document_resized()
             self._refresh()
 
     def open_png(self) -> None:
-        if not self._confirm_unsaved():
-            return
-        path, _ = QFileDialog.getOpenFileName(self, "Open PNG", self.last_folder, "PNG images (*.png)")
+        path, _ = QFileDialog.getOpenFileName(self, "Import PNG as New Image", self.last_folder, "PNG images (*.png)")
         if not path:
             return
         try:
@@ -663,11 +952,17 @@ class MainWindow(QMainWindow):
         except PngError as error:
             QMessageBox.warning(self, "PNG could not be opened", str(error))
             return
-        self.document = document
-        self.canvas.set_document(document)
-        self.image_name = Path(path).name
+        if (document.width, document.height) != (self.project.width, self.project.height):
+            QMessageBox.warning(
+                self, "PNG dimensions do not match",
+                f"This project is {self.project.width} x {self.project.height}. "
+                f"Import an image with matching dimensions.",
+            )
+            return
+        self.canvas.commit_floating()
+        self.project.add_image(Path(path).stem, document)
         self.last_folder = str(Path(path).parent)
-        self._refresh()
+        self._adopt_active_image()
 
     def save_png_dialog(self) -> bool:
         suggestion = str(Path(self.last_folder) / self.image_name)
@@ -688,7 +983,6 @@ class MainWindow(QMainWindow):
         except (PngError, OSError) as error:
             QMessageBox.warning(self, "PNG could not be saved", str(error))
             return False
-        self.document.mark_saved()
         self.image_name = Path(path).name
         self.last_folder = str(Path(path).parent)
         self._refresh()
@@ -702,12 +996,32 @@ class MainWindow(QMainWindow):
             self.canvas.rotation_snap_enabled = self.settings.rotation_snap_enabled
             self.canvas.rotation_snap_range = self.settings.rotation_snap_range
             self.canvas.rotation_handle_placement = self.settings.rotation_handle_placement
+            controls = (self.onion_enabled, self.onion_previous, self.onion_next, self.onion_opacity)
+            for control in controls:
+                control.blockSignals(True)
+            self.onion_enabled.setChecked(self.settings.onion_enabled)
+            self.onion_previous.setChecked(self.settings.onion_previous)
+            self.onion_next.setChecked(self.settings.onion_next)
+            self.onion_opacity.setValue(self.settings.onion_opacity)
+            for control in controls:
+                control.blockSignals(False)
             self._bind_shortcuts()
             self._apply_appearance()
             self._refresh()
 
+    def return_to_browser(self) -> None:
+        if self.project_browser is None:
+            self.statusBar().showMessage("The project browser is available when 5graft starts normally.", 4000)
+            return
+        if not self._confirm_unsaved():
+            return
+        self._closing_to_browser = True
+        self.close()
+
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt method
-        if self._confirm_unsaved():
+        if self._closing_to_browser or self._confirm_unsaved():
             event.accept()
+            if self.project_browser is not None:
+                self.project_browser.editor_closed()
         else:
             event.ignore()

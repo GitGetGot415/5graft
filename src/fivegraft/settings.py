@@ -26,8 +26,8 @@ ACTION_LABELS = {tool: TOOL_INFO[tool].label for tool in DEFAULT_TOOL_SHORTCUTS}
     "redo": "Redo",
     "copy_selection": "Copy selection",
     "paste_selection": "Paste selection",
-    "open": "Open PNG",
-    "save": "Save PNG",
+    "open": "Open Project",
+    "save": "Save Project",
     "zoom_in": "Zoom in",
     "zoom_out": "Zoom out",
 }
@@ -73,6 +73,11 @@ class AppSettings:
     rotation_snap_enabled: bool = True
     rotation_snap_range: float = DEFAULT_ROTATION_SNAP_RANGE
     rotation_handle_placement: str = "bottom"
+    project_folder: str = field(default_factory=lambda: str(Path.home()))
+    onion_enabled: bool = True
+    onion_previous: bool = True
+    onion_next: bool = False
+    onion_opacity: int = 35
     recent_colors: list[str] = field(default_factory=list)
     shortcuts: dict[str, str] = field(default_factory=default_shortcuts)
 
@@ -98,6 +103,16 @@ class AppSettings:
         placement = data.get("rotation_handle_placement")
         if placement in ("closest", "top", "bottom", "left", "right"):
             settings.rotation_handle_placement = placement
+        project_folder = data.get("project_folder")
+        if isinstance(project_folder, str) and project_folder:
+            settings.project_folder = project_folder
+        for key in ("onion_enabled", "onion_previous", "onion_next"):
+            value = data.get(key)
+            if isinstance(value, bool):
+                setattr(settings, key, value)
+        onion_opacity = data.get("onion_opacity")
+        if isinstance(onion_opacity, int) and not isinstance(onion_opacity, bool) and 1 <= onion_opacity <= 100:
+            settings.onion_opacity = onion_opacity
         recents = data.get("recent_colors")
         if isinstance(recents, list):
             settings.recent_colors = [value.upper() for value in recents[:RECENT_COLOR_LIMIT]

@@ -7,7 +7,7 @@ import sys
 from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QApplication
 
-from .main_window import MainWindow
+from .project_browser import ProjectBrowser
 from .resources import resource_path
 
 
@@ -26,6 +26,6 @@ def main() -> int:
     app.setApplicationName("5graft")
     app.setOrganizationName("5graft")
     apply_app_font(app)
-    window = MainWindow()
+    window = ProjectBrowser()
     window.show()
     return app.exec()

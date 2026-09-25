@@ -1,12 +1,26 @@
 # Using 5graft
 
-5graft edits one still image at a time. It opens and saves 8-bit RGBA PNG files; the checkerboard and pixel grid are display-only.
+5graft edits portable projects containing multiple still images. Project discovery and editing are entirely local. The checkerboard, pixel grid, previews, and onion skins are display-only.
 
-## Canvas and files
+## Projects and startup
 
-The app starts with a transparent 32 × 32 canvas. **New** creates a canvas from 1 to 4096 pixels in either dimension. **Resize Canvas** changes its size without scaling pixels: existing pixels stay anchored at the top-left, new space is transparent, and shrinking crops the right or bottom edges.
+The app starts in the project browser. It lists `.5graft` files in the remembered folder with their project names and modification times. Use **Create Project** to choose a name and a canvas from 1 to 4096 pixels in either dimension, **Choose Folder** to work elsewhere, **Refresh** to rescan, or double-click a readable project to open it. A damaged project is marked as unreadable without hiding or blocking other projects.
 
-Use **Open PNG** to load an image and **Save PNG** to choose where to save it. Save asks for a location each time and confirms before replacing a file. PNGs larger than 4096 pixels in either dimension and 16-bit PNGs are rejected without changing the current image.
+In the editor, **New Project**, **Open Project**, **Save Project**, and **Save As** operate on the native project. The title shows the project name and a leading `*` while anything in it is unsaved. **Projects** returns to the browser. Opening another project, returning to the browser, or closing prompts to save, discard, or cancel when necessary.
+
+A `.5graft` file is self-contained: it stores project metadata and every image as lossless 8-bit RGBA pixels. It can be moved as one file. Saves are written to a temporary sibling and replace the prior file only after the complete archive is closed and flushed.
+
+## Images, canvas size, and PNG exchange
+
+The Images panel controls the ordered images in the project. Clicking a row changes the active drawing target. The buttons add a transparent image, rename, duplicate, delete, or move the active image. The checkbox beside each name controls whether that image can be used as a visible reference. The final image cannot be deleted.
+
+Every image shares the project canvas size. **Resize Canvas** changes all images without scaling: pixels remain anchored at the top-left, growing adds transparency, and shrinking crops the right or bottom edges. Each image keeps its own drawing undo and redo history.
+
+**Import PNG** adds a PNG as a new project image. Its dimensions must match the project; mismatches, images larger than 4096 pixels in either dimension, animated PNGs, and 16-bit PNGs are rejected without changing the project. **Export PNG** writes only the active image and always asks for a location. Exporting does not save the project or include display overlays.
+
+## Onion skin
+
+Enable **Show references** to draw neighboring images translucently around the active image. The previous image appears behind by default; the next image can be enabled in front, and the opacity slider changes their strength. An unchecked image is skipped as a reference. Onion settings affect the view only: toggling them never changes image pixels, project PNG payloads, or exported PNGs.
 
 ## Drawing tools
 
@@ -36,6 +50,6 @@ The color button opens controls for hue, saturation, brightness, opacity, hex va
 
 The joined zoom control has zoom out, fit, and zoom in buttons, with the current percentage underneath. The wheel and top buttons zoom around the center of the editing area regardless of pointer position. Middle-drag or Space-drag pans and can bring any canvas edge to the center of the editing area. The pixel grid appears from 800% zoom and can be disabled in Settings.
 
-S, B, E, G, and I select the Select, Brush, Eraser, Fill, and Eyedropper tools while the canvas has focus. Ctrl+C/Ctrl+V (Command+C/Command+V on macOS) copy and paste a selection. File, edit, and zoom shortcuts are shown in Settings and can be changed there.
+S, B, E, G, and I select the Select, Brush, Eraser, Fill, and Eyedropper tools while the canvas has focus. Ctrl+C/Ctrl+V (Command+C/Command+V on macOS) copy and paste a selection. By default Ctrl+O/Ctrl+S (Command+O/Command+S on macOS) open and save native projects. File, edit, and zoom shortcuts are shown in Settings and can be changed there.
 
 Settings also controls light, dark, or system appearance and the interface accent. The bundled red interface artwork is recolored to the chosen accent when displayed; changing the accent does not change image pixels or the source assets. Undo history lasts for the current session. The interface uses the supplied W95F font when available.

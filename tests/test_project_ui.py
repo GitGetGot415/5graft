@@ -1,0 +1,135 @@
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication
+from PIL import Image
+
+from fivegraft.main_window import MainWindow
+from fivegraft.project import Project
+from fivegraft.project_browser import ProjectBrowser, discover_projects
+from fivegraft.project_io import load_project, save_project
+from fivegraft.png_io import load_png
+from fivegraft.settings import AppSettings
+
+
+class ProjectUiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.project = Project.create("UI project", 3, 3, initially_saved=True)
+        self.save_settings_patch = patch("fivegraft.main_window.save_settings")
+        self.save_settings_patch.start()
+        with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
+            self.window = MainWindow(self.project)
+        self.window.show()
+        self.app.processEvents()
+
+    def tearDown(self):
+        self.project.mark_saved()
+        self.window.close()
+        self.save_settings_patch.stop()
+
+    def test_switching_images_changes_target_and_onion_is_display_only(self):
+        first = self.project.active_image
+        first.document.set_pixel(0, 0, (255, 0, 0, 255))
+        first.document.mark_saved()
+        self.window.add_image()
+        second = self.project.active_image
+        second.document.set_pixel(1, 1, (0, 0, 255, 255))
+        second.document.mark_saved()
+        before = [bytes(image.document.pixels) for image in self.project.images]
+        self.window.onion_previous.setChecked(True)
+        self.window.onion_enabled.setChecked(True)
+        self.assertEqual(self.window.canvas.onion_documents, [first.document])
+        self.assertTrue(self.window.image_list.accessibleName())
+        self.assertTrue(self.window.onion_enabled.accessibleName())
+        self.window.onion_opacity.setValue(60)
+        self.window.canvas.repaint()
+        self.app.processEvents()
+        self.assertEqual([bytes(image.document.pixels) for image in self.project.images], before)
+        self.window.image_list.setCurrentRow(0)
+        self.assertIs(self.window.document, first.document)
+        self.assertIs(self.window.canvas.document, first.document)
+
+    def test_native_save_and_reopen_preserves_image_panel_state(self):
+        self.window.add_image()
+        self.project.rename_image(self.project.active_image_id, "Overlay")
+        self.project.set_image_visible(self.project.images[0].id, False)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "ui.5graft"
+            self.window.project_path = path
+            self.assertTrue(self.window.save_project())
+            reopened = load_project(path)
+        self.assertEqual([image.name for image in reopened.images], ["Image 1", "Overlay"])
+        self.assertFalse(reopened.images[0].visible)
+        self.assertEqual(reopened.active_image.name, "Overlay")
+
+    def test_png_export_is_active_only_and_does_not_save_project(self):
+        self.project.active_document.begin_action()
+        self.project.active_document.set_pixel(2, 2, (10, 20, 30, 40))
+        self.project.active_document.commit_action()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "active.png"
+            with patch("fivegraft.main_window.QFileDialog.getSaveFileName", return_value=(str(path), "")):
+                self.assertTrue(self.window.save_png_dialog())
+            exported = load_png(path)
+        self.assertEqual(exported.pixel(2, 2), (10, 20, 30, 40))
+        self.assertTrue(self.project.dirty)
+
+    def test_image_management_and_png_import(self):
+        self.window.add_image()
+        with patch("fivegraft.main_window.QInputDialog.getText", return_value=("Renamed", True)):
+            self.window.rename_image()
+        self.assertEqual(self.project.active_image.name, "Renamed")
+        self.window.duplicate_image()
+        self.assertEqual(len(self.project.images), 3)
+        duplicate_id = self.project.active_image_id
+        self.window.move_image(-1)
+        self.assertEqual(self.project.images[1].id, duplicate_id)
+        self.window.delete_image()
+        self.assertEqual(len(self.project.images), 2)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "import.png"
+            Image.new("RGBA", (3, 3), (7, 8, 9, 10)).save(path)
+            with patch("fivegraft.main_window.QFileDialog.getOpenFileName", return_value=(str(path), "")):
+                self.window.open_png()
+        self.assertEqual(len(self.project.images), 3)
+        self.assertEqual(self.project.active_image.name, "import")
+        self.assertEqual(self.project.active_document.pixel(0, 0), (7, 8, 9, 10))
+        self.window._refresh()
+        self.assertTrue(self.window.windowTitle().startswith("*"))
+
+    def test_discovery_keeps_malformed_item_separate(self):
+        with tempfile.TemporaryDirectory() as folder:
+            bad = Path(folder) / "bad.5graft"
+            bad.write_bytes(b"not a zip")
+            listings, error = discover_projects(folder)
+        self.assertIsNone(error)
+        self.assertEqual(len(listings), 1)
+        self.assertIsNotNone(listings[0].error)
+
+    def test_browser_lists_and_opens_selected_project(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "browser.5graft"
+            save_project(path, Project.create("Browser project", 2, 2))
+            browser = ProjectBrowser(AppSettings(project_folder=folder))
+            try:
+                self.assertEqual(browser.project_list.count(), 1)
+                self.assertTrue(browser.open_button.isEnabled())
+                with patch.object(browser, "open_project") as opened:
+                    browser.open_selected()
+                self.assertEqual(opened.call_args.args[0].name, "Browser project")
+                self.assertEqual(opened.call_args.args[1], path)
+            finally:
+                browser.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

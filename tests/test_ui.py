@@ -66,7 +66,8 @@ class EditorSmokeTests(unittest.TestCase):
                 self.assertTrue(self.window.save_png_dialog())
                 self.assertTrue(self.window.save_png_dialog())
                 self.assertEqual(choose.call_count, 2)
-            self.assertFalse(self.window.document.dirty)
+            # PNG export is not a native project save.
+            self.assertTrue(self.window.document.dirty)
             self.assertEqual(bytes(load_png(second_path).pixels), bytes(self.window.document.pixels))
 
     def test_unsaved_cancel_keeps_image(self):
@@ -225,7 +226,9 @@ class EditorSmokeTests(unittest.TestCase):
         QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=point(1, 1))
         QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=point(2, 1))
         self.assertTrue(self.window.copy_selection_button.isEnabled())
-        self.assertEqual(canvas._selection_handle_placement, "right")
+        # The configured default is below; selecting a wide row must not
+        # silently override that explicit placement preference.
+        self.assertEqual(canvas._selection_handle_placement, "bottom")
         right_handle = QPoint(int(rect.x() + 3 * canvas.zoom),
                               int(rect.y() + 1.5 * canvas.zoom))
         QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=right_handle)
