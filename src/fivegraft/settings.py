@@ -69,6 +69,7 @@ class AppSettings:
     version: int = SETTING_VERSION
     appearance: str = "System"
     accent: str = "#9966FF"
+    secondary: str = "#FF66B2"
     grid_enabled: bool = True
     rotation_snap_enabled: bool = True
     rotation_snap_range: float = DEFAULT_ROTATION_SNAP_RANGE
@@ -92,6 +93,9 @@ class AppSettings:
         accent = data.get("accent")
         if isinstance(accent, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", accent):
             settings.accent = accent.upper()
+        secondary = data.get("secondary")
+        if isinstance(secondary, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", secondary):
+            settings.secondary = secondary.upper()
         settings.grid_enabled = data.get("grid_enabled") if isinstance(data.get("grid_enabled"), bool) else True
         enabled = data.get("rotation_snap_enabled")
         if isinstance(enabled, bool):

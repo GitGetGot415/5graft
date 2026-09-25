@@ -8,7 +8,7 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QWheelEvent
+from PySide6.QtGui import QColor, QPalette, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 from PIL import Image
@@ -109,8 +109,12 @@ class EditorSmokeTests(unittest.TestCase):
         before = bytes(self.window.document.pixels)
         self.window.settings.appearance = "Dark"
         self.window.settings.accent = "#00FF00"
+        self.window.settings.secondary = "#E877AD"
         self.window._apply_appearance()
         self.assertEqual(bytes(self.window.document.pixels), before)
+        palette = self.app.palette()
+        self.assertEqual(palette.color(QPalette.ColorRole.Highlight), QColor("#00FF00"))
+        self.assertEqual(palette.color(QPalette.ColorRole.Accent), QColor("#E877AD"))
         tool_image = self.window.tool_buttons["brush"].icon().pixmap(22, 22).toImage()
         self.assertTrue(any(tool_image.pixelColor(x, y).name().upper() == "#00FF00"
                             for y in range(tool_image.height()) for x in range(tool_image.width())))
@@ -124,6 +128,23 @@ class EditorSmokeTests(unittest.TestCase):
                   for y in range(app_image.height()) for x in range(app_image.width())}
         self.assertIn("#00FF00", colors)
         self.assertIn("#424242", colors)
+
+    def test_secondary_color_can_be_chosen_and_restored(self):
+        dialog = SettingsDialog(self.window.settings, self.window)
+        self.assertEqual(dialog.secondary.text(), "#FF66B2")
+
+        def choose_color(picker):
+            picker.current = (18, 52, 86, 128)
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(ColorPicker, "exec", choose_color):
+            dialog.secondary.click()
+        self.assertEqual(dialog.draft.secondary, "#123456")
+        self.assertEqual(dialog.secondary.text(), "#123456")
+        dialog._restore_defaults()
+        self.assertEqual(dialog.draft.secondary, "#FF66B2")
+        self.assertEqual(dialog.secondary.text(), "#FF66B2")
+        dialog.close()
 
     def test_zoom_and_settings_controls_use_square_icon_layout(self):
         controls = (self.window.zoom_out_button, self.window.fit_button,

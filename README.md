@@ -34,7 +34,7 @@ After creating `.venv` and installing the dependencies above, open this reposito
 
 ## Use
 
-On startup, choose or create a project in the local project browser. See the [user guide](docs/USAGE.md) for project files, image management, onion skinning, PNG exchange, drawing tools, selections, colors, zoom, and shortcuts.
+On startup, choose or create a project in the local project browser. Settings lets you choose the purple interface accent and a separate secondary color, which defaults to pink for checked controls and sliders. See the [user guide](docs/USAGE.md) for project files, image management, onion skinning, PNG exchange, drawing tools, selections, colors, zoom, and shortcuts.
 
 ## Changing the app
 

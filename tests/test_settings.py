@@ -10,7 +10,7 @@ class SettingsTests(unittest.TestCase):
     def test_defaults_persist_and_restore(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "settings.json"
-            settings = AppSettings(appearance="Dark", accent="#112233", grid_enabled=False,
+            settings = AppSettings(appearance="Dark", accent="#112233", secondary="#DD8899", grid_enabled=False,
                                    rotation_snap_enabled=False, rotation_snap_range=10.5,
                                    project_folder=str(Path(folder)), onion_enabled=False,
                                    onion_previous=False, onion_next=True, onion_opacity=62,
@@ -19,6 +19,7 @@ class SettingsTests(unittest.TestCase):
             loaded = load_settings(path)
             self.assertEqual(loaded.appearance, "Dark")
             self.assertEqual(loaded.accent, "#112233")
+            self.assertEqual(loaded.secondary, "#DD8899")
             self.assertFalse(loaded.grid_enabled)
             self.assertFalse(loaded.rotation_snap_enabled)
             self.assertEqual(loaded.rotation_snap_range, 10.5)
@@ -36,6 +37,12 @@ class SettingsTests(unittest.TestCase):
                                               "rotation_snap_enabled": "off"})
             self.assertTrue(settings.rotation_snap_enabled)
             self.assertEqual(settings.rotation_snap_range, DEFAULT_ROTATION_SNAP_RANGE)
+
+    def test_secondary_color_defaults_for_existing_settings_and_rejects_invalid_values(self):
+        self.assertEqual(AppSettings.from_json({"version": 1, "accent": "#123456"}).secondary, "#FF66B2")
+        self.assertEqual(AppSettings.from_json({"version": 1, "secondary": "#a1b2c3"}).secondary, "#A1B2C3")
+        for value in ("green", "#1234", "#12345678", None, 123):
+            self.assertEqual(AppSettings.from_json({"version": 1, "secondary": value}).secondary, "#FF66B2")
 
     def test_duplicate_shortcut_rejected(self):
         settings = AppSettings()

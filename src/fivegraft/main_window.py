@@ -90,6 +90,12 @@ class SettingsDialog(QDialog):
         self._refresh_accent()
         form.addRow("Accent color", self.accent)
 
+        self.secondary = QPushButton()
+        self.secondary.setAccessibleName("Choose secondary interface color")
+        self.secondary.clicked.connect(self._choose_secondary)
+        self._refresh_secondary()
+        form.addRow("Secondary color", self.secondary)
+
         self.grid = QCheckBox(f"Show pixel grid from {GRID_ZOOM_THRESHOLD * 100}% zoom")
         self.grid.setChecked(self.draft.grid_enabled)
         form.addRow("Grid", self.grid)
@@ -148,14 +154,24 @@ class SettingsDialog(QDialog):
         self.accent.setStyleSheet(f"background-color: {self.draft.accent}; color: #111; font-weight: bold;")
 
     def _choose_accent(self) -> None:
-        chosen = parse_hex(self.draft.accent, 255)
+        self._choose_interface_color("accent", self._refresh_accent)
+
+    def _refresh_secondary(self) -> None:
+        self.secondary.setText(self.draft.secondary)
+        self.secondary.setStyleSheet(f"background-color: {self.draft.secondary}; color: #111; font-weight: bold;")
+
+    def _choose_secondary(self) -> None:
+        self._choose_interface_color("secondary", self._refresh_secondary)
+
+    def _choose_interface_color(self, name: str, refresh: Callable[[], None]) -> None:
+        chosen = parse_hex(getattr(self.draft, name), 255)
         assert chosen is not None
         picker = ColorPicker(chosen, self.draft.recent_colors, self)
         result = picker.exec()
         self.draft.recent_colors = picker.recent_colors
         if result == QDialog.DialogCode.Accepted:
-            self.draft.accent = color_to_hex((*picker.current[:3], 255))
-            self._refresh_accent()
+            setattr(self.draft, name, color_to_hex((*picker.current[:3], 255)))
+            refresh()
 
     def _restore_defaults(self) -> None:
         self.draft = AppSettings()
@@ -166,6 +182,7 @@ class SettingsDialog(QDialog):
         self.rotation_handle_placement.setCurrentIndex(
             self.rotation_handle_placement.findData(self.draft.rotation_handle_placement))
         self._refresh_accent()
+        self._refresh_secondary()
         for action, edit in self.edits.items():
             edit.setKeySequence(QKeySequence(self.draft.shortcuts[action]))
 
@@ -648,6 +665,7 @@ class MainWindow(QMainWindow):
         palette.setColor(QPalette.ColorRole.Button, QColor("#35353C" if dark else "#E8E8EE"))
         palette.setColor(QPalette.ColorRole.ButtonText, QColor("#F5F5F7" if dark else "#202026"))
         palette.setColor(QPalette.ColorRole.Highlight, QColor(self.settings.accent))
+        palette.setColor(QPalette.ColorRole.Accent, QColor(self.settings.secondary))
         palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#111111"))
         QApplication.instance().setPalette(palette)
         self._refresh_asset_icons(dark)
@@ -1022,6 +1040,8 @@ class MainWindow(QMainWindow):
         dialog = SettingsDialog(self.settings, self)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.settings = dialog.draft
+            if self.project_browser is not None:
+                self.project_browser.settings = self.settings
             self.canvas.grid_enabled = self.settings.grid_enabled
             self.canvas.rotation_snap_enabled = self.settings.rotation_snap_enabled
             self.canvas.rotation_snap_range = self.settings.rotation_snap_range

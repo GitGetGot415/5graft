@@ -6,10 +6,10 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QDialog
 from PIL import Image
 
-from fivegraft.main_window import MainWindow
+from fivegraft.main_window import MainWindow, SettingsDialog
 from fivegraft.project import Project
 from fivegraft.project_browser import ProjectBrowser, discover_projects
 from fivegraft.project_io import load_project, save_project
@@ -128,6 +128,24 @@ class ProjectUiTests(unittest.TestCase):
                 self.assertEqual(opened.call_args.args[0].name, "Browser project")
                 self.assertEqual(opened.call_args.args[1], path)
             finally:
+                browser.close()
+
+    def test_editor_settings_remain_current_in_project_browser(self):
+        with tempfile.TemporaryDirectory() as folder:
+            browser = ProjectBrowser(AppSettings(project_folder=folder))
+            try:
+                browser.open_project(self.project, Path(folder) / "ui.5graft")
+
+                def accept_secondary(dialog):
+                    dialog.draft.secondary = "#123456"
+                    return QDialog.DialogCode.Accepted
+
+                with patch.object(SettingsDialog, "exec", accept_secondary):
+                    browser.editor.open_settings()
+                self.assertEqual(browser.settings.secondary, "#123456")
+            finally:
+                if browser.editor is not None:
+                    browser.editor.close()
                 browser.close()
 
 
