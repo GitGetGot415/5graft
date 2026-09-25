@@ -415,7 +415,10 @@ class MainWindow(QMainWindow):
         self._bind_shortcuts()
         self._apply_appearance()
         QGuiApplication.styleHints().colorSchemeChanged.connect(self._system_appearance_changed)
-        self._refresh()
+        if self.project.active_animation is not None:
+            self.workspace_tabs.setCurrentIndex(1)
+        else:
+            self._refresh()
         self.resize(1260, 730)
         self.setMinimumSize(720, 480)
 

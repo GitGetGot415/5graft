@@ -62,6 +62,8 @@ class AnimationUiTests(unittest.TestCase):
         with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
             window = MainWindow(project)
         try:
+            self.assertEqual(window.workspace_tabs.currentIndex(), 1)
+            self.assertIs(window.document, animation.active_shot.drawing)
             window.workspace_tabs.setCurrentIndex(1)
             self.assertEqual(window.resize_button.text(), "Resize Animation")
             self.assertTrue(window.resize_button.isEnabled())

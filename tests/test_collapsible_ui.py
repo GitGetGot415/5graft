@@ -29,6 +29,7 @@ class CollapsibleUiTests(unittest.TestCase):
               patch("fivegraft.main_window.save_settings") as save):
             window = MainWindow(project)
             try:
+                window.workspace_tabs.setCurrentIndex(0)
                 window.show()
                 QApplication.processEvents()
                 align = window.sections["image_align"]
