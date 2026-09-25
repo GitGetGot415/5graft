@@ -810,6 +810,37 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual((self.window.document.width, self.window.document.height), original_size)
         self.assertFalse(self.window.document.dirty)
 
+    def test_resize_image_can_crop_visible_pixels_to_minimum_size(self):
+        original_size = self.window.document.width, self.window.document.height
+        color = (12, 34, 56, 78)
+        self.window.document.set_pixel(4, 6, color)
+        self.window.document.set_pixel(8, 10, (4, 3, 2, 1))
+        self.window.document.mark_saved()
+
+        def accept_crop(dialog):
+            self.assertIsNotNone(dialog.crop_to_content_checkbox)
+            dialog.width_input.setValue(40)
+            dialog.height_input.setValue(20)
+            dialog.crop_to_content_checkbox.setChecked(True)
+            self.assertEqual((dialog.width_input.value(), dialog.height_input.value()), (5, 5))
+            self.assertFalse(dialog.width_input.isEnabled())
+            dialog.crop_to_content_checkbox.setChecked(False)
+            self.assertEqual((dialog.width_input.value(), dialog.height_input.value()), (40, 20))
+            dialog.crop_to_content_checkbox.setChecked(True)
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(CanvasResizeDialog, "exec", accept_crop):
+            self.window.resize_canvas()
+
+        self.assertEqual((self.window.document.width, self.window.document.height), (5, 5))
+        self.assertEqual(self.window.document.pixel(0, 0), color)
+        self.assertEqual(self.window.document.pixel(4, 4), (4, 3, 2, 1))
+        self.assertEqual(self.window.dimensions.text(), "5 x 5")
+        self.window.undo()
+        self.assertEqual((self.window.document.width, self.window.document.height), original_size)
+        self.assertEqual(self.window.document.pixel(4, 6), color)
+        self.assertFalse(self.window.document.dirty)
+
     def test_canvas_can_pan_each_edge_to_viewport_center(self):
         canvas = self.window.canvas
         canvas.set_zoom(4)

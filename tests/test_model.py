@@ -62,6 +62,42 @@ class PixelDocumentTests(unittest.TestCase):
         self.assertTrue(document.resize_canvas(3, 2))
         self.assertTrue(document.dirty)
 
+    def test_crop_to_content_moves_visible_bounds_and_undoes_as_one_change(self):
+        document = PixelDocument(8, 7)
+        red = (255, 0, 0, 1)
+        blue = (0, 0, 255, 255)
+        hidden = (10, 20, 30, 0)
+        document.set_pixel(3, 2, red)
+        document.set_pixel(6, 5, blue)
+        document.set_pixel(4, 4, hidden)
+        document.mark_saved()
+
+        self.assertTrue(document.crop_to_content())
+        self.assertEqual((document.width, document.height), (4, 4))
+        self.assertEqual(document.pixel(0, 0), red)
+        self.assertEqual(document.pixel(3, 3), blue)
+        self.assertEqual(document.pixel(1, 2), hidden)
+        self.assertEqual(len(document.undo_stack), 1)
+        self.assertFalse(document.crop_to_content())
+        self.assertTrue(document.undo())
+        self.assertEqual((document.width, document.height), (8, 7))
+        self.assertEqual(document.pixel(3, 2), red)
+        self.assertFalse(document.dirty)
+        self.assertTrue(document.redo())
+        self.assertEqual((document.width, document.height), (4, 4))
+        self.assertEqual(document.pixel(3, 3), blue)
+
+    def test_crop_empty_image_uses_minimum_canvas_size(self):
+        document = PixelDocument(5, 4)
+        document.set_pixel(0, 0, (10, 20, 30, 0))
+        document.mark_saved()
+        self.assertTrue(document.crop_to_content())
+        self.assertEqual((document.width, document.height), (1, 1))
+        self.assertEqual(document.pixel(0, 0), (10, 20, 30, 0))
+        self.assertFalse(document.crop_to_content())
+        self.assertTrue(document.undo())
+        self.assertEqual((document.width, document.height), (5, 4))
+
     def test_center_image_rounds_half_pixels_up_and_is_undoable(self):
         document = PixelDocument(8, 6)
         red = (255, 0, 0, 128)

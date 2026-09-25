@@ -210,12 +210,39 @@ class CanvasSizeDialog(QDialog):
 
 
 class CanvasResizeDialog(CanvasSizeDialog):
-    def __init__(self, width: int, height: int, parent: QWidget | None = None):
+    def __init__(self, width: int, height: int, parent: QWidget | None = None,
+                 *, crop_document: PixelDocument | None = None):
         super().__init__(
             "Resize canvas", width, height, parent,
-            "Pixels stay anchored at the top-left and are not scaled. "
+            "Manual resizing keeps pixels anchored at the top-left without scaling. "
             "Growing adds transparency; shrinking crops the right or bottom edge.",
         )
+        self.crop_to_content_checkbox: QCheckBox | None = None
+        if crop_document is not None:
+            checkbox = QCheckBox("Crop to visible pixels (minimum size)")
+            checkbox.setAccessibleName("Crop image to visible pixels")
+            checkbox.setToolTip("Move visible pixels to the top-left and trim transparent edges. "
+                               "A fully transparent image becomes 1 x 1.")
+            self.layout().insertWidget(self.layout().count() - 1, checkbox)
+            self.crop_to_content_checkbox = checkbox
+            manual_size = (width, height)
+
+            def toggle_crop(checked: bool) -> None:
+                nonlocal manual_size
+                if checked:
+                    manual_size = (self.width_input.value(), self.height_input.value())
+                    bounds = crop_document.visible_bounds()
+                    crop_width, crop_height = ((1, 1) if bounds is None else
+                                               (bounds[2] - bounds[0] + 1, bounds[3] - bounds[1] + 1))
+                    self.width_input.setValue(crop_width)
+                    self.height_input.setValue(crop_height)
+                else:
+                    self.width_input.setValue(manual_size[0])
+                    self.height_input.setValue(manual_size[1])
+                self.width_input.setEnabled(not checked)
+                self.height_input.setEnabled(not checked)
+
+            checkbox.toggled.connect(toggle_crop)
 
 
 class SettingsDialog(QDialog):
@@ -2130,11 +2157,15 @@ class MainWindow(QMainWindow):
         if self.workspace_tabs.currentIndex() == 1:
             self.resize_animation_stage()
             return
-        dialog = CanvasResizeDialog(self.project.width, self.project.height, self)
+        dialog = CanvasResizeDialog(self.project.width, self.project.height, self,
+                                    crop_document=self.project.active_document)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self.canvas.commit_floating()
-        if self.project.resize_canvas(dialog.width_input.value(), dialog.height_input.value()):
+        crop = dialog.crop_to_content_checkbox
+        changed = (self.project.active_document.crop_to_content() if crop is not None and crop.isChecked()
+                   else self.project.resize_canvas(dialog.width_input.value(), dialog.height_input.value()))
+        if changed:
             self.canvas.document_resized()
             self._refresh()
 

@@ -257,6 +257,48 @@ class PixelDocument:
         self.redo_stack.clear()
         return True
 
+    def visible_bounds(self) -> tuple[int, int, int, int] | None:
+        """Return the inclusive bounds of pixels with nonzero alpha."""
+        left, top = self.width, self.height
+        right = bottom = -1
+        for y in range(self.height):
+            row_start = y * self.width * 4
+            alpha = self.pixels[row_start + 3:row_start + self.width * 4:4]
+            if not any(alpha):
+                continue
+            first = next(x for x, value in enumerate(alpha) if value)
+            last = self.width - 1 - next(x for x, value in enumerate(reversed(alpha)) if value)
+            left, top = min(left, first), min(top, y)
+            right, bottom = max(right, last), y
+        return None if right < 0 else (left, top, right, bottom)
+
+    def crop_to_content(self) -> bool:
+        """Move visible pixels to the top left and trim all transparent borders."""
+        if self._pending is not None:
+            raise RuntimeError("Cannot crop during an active edit action")
+        bounds = self.visible_bounds()
+        if bounds is None:
+            left = top = 0
+            width = height = 1
+        else:
+            left, top, right, bottom = bounds
+            width, height = right - left + 1, bottom - top + 1
+        if (left, top, width, height) == (0, 0, self.width, self.height):
+            return False
+
+        before = self._snapshot()
+        cropped = bytearray(width * height * 4)
+        row_bytes = width * 4
+        for y in range(height):
+            source = ((top + y) * self.width + left) * 4
+            target = y * row_bytes
+            cropped[target:target + row_bytes] = self.pixels[source:source + row_bytes]
+        self.width, self.height, self.pixels = width, height, cropped
+        self.revision += 1
+        self.undo_stack.append(before)
+        self.redo_stack.clear()
+        return True
+
     def pixel(self, x: int, y: int) -> RGBA:
         if not self.in_bounds(x, y):
             raise IndexError("Pixel is outside the canvas")
@@ -370,21 +412,10 @@ class PixelDocument:
         if vertical not in {"top", "center", "bottom"}:
             raise ValueError("Vertical alignment must be top, center, or bottom")
 
-        left, top = self.width, self.height
-        right = bottom = -1
-        for y in range(self.height):
-            row_start = y * self.width * 4
-            row_alpha = self.pixels[row_start + 3:row_start + self.width * 4:4]
-            if not any(row_alpha):
-                continue
-            first = next(x for x, alpha in enumerate(row_alpha) if alpha)
-            last = self.width - 1 - next(x for x, alpha in enumerate(reversed(row_alpha)) if alpha)
-            left = min(left, first)
-            top = min(top, y)
-            right = max(right, last)
-            bottom = y
-        if right < 0:
+        bounds = self.visible_bounds()
+        if bounds is None:
             return False
+        left, top, right, bottom = bounds
 
         content_width = right - left + 1
         content_height = bottom - top + 1
