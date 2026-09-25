@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QMainWindow,
     QMessageBox, QPushButton, QDoubleSpinBox, QSpinBox, QToolButton, QVBoxLayout, QWidget,
     QInputDialog, QListWidget, QListWidgetItem, QSlider, QStyle,
-    QStyledItemDelegate, QStyleOptionViewItem, QTabWidget, QScrollArea,
+    QStyledItemDelegate, QStyleOptionViewItem, QTabWidget, QScrollArea, QStackedWidget,
     QProgressDialog, QColorDialog, QSizePolicy,
 )
 
@@ -381,6 +381,7 @@ class MainWindow(QMainWindow):
         self.project = project or Project.create(initially_saved=True)
         self.project_path = Path(project_path) if project_path is not None else None
         self.document = self.project.active_document
+        self._empty_animation_document = PixelDocument(1, 1)
         self.active_color: RGBA = DEFAULT_DRAW_COLOR
         self.image_name = f"{self.project.active_image.name}.png"
         self.last_folder = str(self.project_path.parent if self.project_path else Path(self.settings.project_folder))
@@ -445,7 +446,7 @@ class MainWindow(QMainWindow):
         for label, method in (
             ("Projects", self.return_to_browser), ("New Project", self.new_project),
             ("Open Project", self.open_project_dialog), ("Save Project", self.save_project),
-            ("Save As", self.save_project_as), ("Resize Canvas", self.resize_canvas),
+            ("Save As", self.save_project_as), ("Resize Image", self.resize_canvas),
             ("Import PNG", self.open_png), ("Export PNG", self.save_png_dialog),
         ):
             button = QPushButton(label)
@@ -456,6 +457,8 @@ class MainWindow(QMainWindow):
                 self.project_open_button = button
             elif label == "Save Project":
                 self.project_save_button = button
+            elif label == "Resize Image":
+                self.resize_button = button
             elif label == "Import PNG":
                 self.open_button = button
             elif label == "Export PNG":
@@ -613,7 +616,13 @@ class MainWindow(QMainWindow):
         self.canvas.zoom_changed.connect(self._update_zoom_label)
         self.canvas.selection_changed.connect(self._refresh_selection_actions)
         self.canvas.operation_rejected.connect(lambda message: self.statusBar().showMessage(message, 3500))
-        body.addWidget(self.canvas, 1)
+        self.canvas_stack = QStackedWidget()
+        self.canvas_stack.addWidget(self.canvas)
+        self.empty_animation_label = QLabel("No animation selected\nCreate or select an animation to start editing.")
+        self.empty_animation_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_animation_label.setAccessibleName("No animation selected")
+        self.canvas_stack.addWidget(self.empty_animation_label)
+        body.addWidget(self.canvas_stack, 1)
         self._build_image_panel(body)
         self._build_timeline(outer)
 
@@ -1006,15 +1015,23 @@ class MainWindow(QMainWindow):
         self._adopt_workspace_document()
 
     def _adopt_workspace_document(self) -> None:
-        animation = self.project.active_animation if self.workspace_tabs.currentIndex() == 1 else None
+        animation_workspace = self.workspace_tabs.currentIndex() == 1
+        animation = self.project.active_animation if animation_workspace else None
         source = (next((item for item in animation.sources if item.id == self._editing_source_id), None)
                   if animation else None)
         if source is not None and source.document is None:
             self._editing_source_id = None
             source = None
-        self.document = (source.document if source is not None else
-                         animation.active_shot.drawing if animation else self.project.active_document)
+        if source is not None:
+            self.document = source.document
+        elif animation is not None:
+            self.document = animation.active_shot.drawing
+        elif animation_workspace:
+            self.document = self._empty_animation_document
+        else:
+            self.document = self.project.active_document
         self.canvas.set_document(self.document)
+        self.canvas_stack.setCurrentIndex(1 if animation_workspace and animation is None else 0)
         self.canvas.set_display_provider(self._stage_display if animation and source is None else None)
         self.canvas.stage_drag_enabled = bool(animation and source is None and self.stage_mode.isChecked()
                                                and self._selected_instance_id)
@@ -1278,6 +1295,7 @@ class MainWindow(QMainWindow):
             return
         self._animation_edited()
         self.workspace_tabs.setCurrentIndex(1)
+        self._adopt_workspace_document()
 
     def rename_animation(self) -> None:
         animation = self.project.active_animation
@@ -2098,7 +2116,7 @@ class MainWindow(QMainWindow):
         self.canvas.commit_floating()
         self.project.set_active(image_id)
         self.image_name = f"{self.project.active_image.name}.png"
-        if not self.in_animation:
+        if self.workspace_tabs.currentIndex() == 0:
             self.document = self.project.active_document
             self.canvas.set_document(self.document)
         self._refresh()
@@ -2113,6 +2131,9 @@ class MainWindow(QMainWindow):
     def _update_onion_documents(self) -> None:
         documents: list[PixelDocument] = []
         front_documents: list[PixelDocument] = []
+        if self.workspace_tabs.currentIndex() == 1 and not self.in_animation:
+            self.canvas.set_onion_documents([], 0)
+            return
         if self.in_animation:
             animation = self.project.active_animation
             assert animation is not None
@@ -2238,7 +2259,7 @@ class MainWindow(QMainWindow):
 
     def _adopt_active_image(self) -> None:
         self.image_name = f"{self.project.active_image.name}.png"
-        if not self.in_animation:
+        if self.workspace_tabs.currentIndex() == 0:
             self.document = self.project.active_document
             self.canvas.set_document(self.document)
         self._refresh()
@@ -2387,11 +2408,17 @@ class MainWindow(QMainWindow):
 
     def _refresh(self) -> None:
         animation = self.project.active_animation if self.in_animation else None
+        empty_animation = self.workspace_tabs.currentIndex() == 1 and animation is None
         context = (f" · {animation.name} / " +
                    (f"source {self._editing_source_id[:8]}" if self._editing_source_id else
                     f"shot {animation.shots.index(animation.active_shot) + 1}") if animation else "")
         self.setWindowTitle(f"{'*' if self.project.dirty else ''}{self.project.name}{context} - 5graft")
-        self.dimensions.setText(f"{self.document.width} x {self.document.height}")
+        self.dimensions.setText("No animation selected" if empty_animation else
+                                f"{self.document.width} x {self.document.height}")
+        resize_label = "Resize Animation" if self.workspace_tabs.currentIndex() == 1 else "Resize Image"
+        self.resize_button.setText(resize_label)
+        self.resize_button.setAccessibleName(resize_label)
+        self.resize_button.setEnabled(not empty_animation)
         self.undo_button.setEnabled(bool(self._animation_undo) if animation else self.document.can_undo)
         self.redo_button.setEnabled(bool(self._animation_redo) if animation else self.document.can_redo)
         self._update_zoom_label(self.canvas.zoom)
@@ -2404,7 +2431,10 @@ class MainWindow(QMainWindow):
         scaled = image.scaled(92, 92, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.FastTransformation)
         painter.drawImage((96 - scaled.width()) // 2, (96 - scaled.height()) // 2, scaled)
         painter.end()
-        self.preview.setPixmap(preview)
+        if empty_animation:
+            self.preview.clear()
+        else:
+            self.preview.setPixmap(preview)
         self._refresh_image_list()
         self._refresh_animation_ui()
         self._update_onion_documents()
@@ -2414,7 +2444,8 @@ class MainWindow(QMainWindow):
     def _refresh_selection_actions(self) -> None:
         selected = self.canvas.selection is not None
         self.copy_selection_button.setEnabled(selected)
-        self.paste_selection_button.setEnabled(self.canvas._clipboard is not None)
+        self.paste_selection_button.setEnabled(self.canvas._clipboard is not None and
+                                               self.canvas_stack.currentWidget() is self.canvas)
         self.delete_selection_button.setEnabled(selected)
         self.flip_horizontal_button.setEnabled(selected)
         self.flip_vertical_button.setEnabled(selected)
@@ -2644,11 +2675,12 @@ class MainWindow(QMainWindow):
         return True
 
     def resize_canvas(self) -> None:
+        if self.workspace_tabs.currentIndex() == 1:
+            self.resize_animation_stage()
+            return
         dialog = CanvasResizeDialog(self.project.width, self.project.height, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        if self.in_animation:
-            self.workspace_tabs.setCurrentIndex(0)
         self.canvas.commit_floating()
         if self.project.resize_canvas(dialog.width_input.value(), dialog.height_input.value()):
             self.canvas.document_resized()

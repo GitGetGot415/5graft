@@ -6,10 +6,10 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QDialog
 from PySide6.QtGui import QColor
 
-from fivegraft.main_window import MainWindow
+from fivegraft.main_window import CanvasResizeDialog, CanvasSizeDialog, MainWindow
 from fivegraft.canvas import CanvasWidget
 from fivegraft.model import PixelDocument
 from fivegraft.project import Project
@@ -21,6 +21,65 @@ class AnimationUiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
+
+    def test_empty_animation_workspace_hides_and_protects_selected_image(self):
+        project = Project.create(width=3, height=2, initially_saved=True)
+        project.active_document.set_pixel(1, 1, (90, 20, 10, 255))
+        with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
+            window = MainWindow(project)
+        try:
+            self.assertEqual(window.resize_button.text(), "Resize Image")
+            window.workspace_tabs.setCurrentIndex(1)
+            self.assertIsNot(window.document, project.active_document)
+            self.assertIs(window.canvas_stack.currentWidget(), window.empty_animation_label)
+            self.assertEqual(window.dimensions.text(), "No animation selected")
+            self.assertTrue(window.preview.pixmap().isNull())
+            self.assertEqual(window.resize_button.text(), "Resize Animation")
+            self.assertFalse(window.resize_button.isEnabled())
+            with patch.object(CanvasResizeDialog, "exec", side_effect=AssertionError("resize dialog opened")):
+                window.resize_canvas()
+            self.assertEqual((project.width, project.height), (3, 2))
+            self.assertEqual(project.active_document.pixel(1, 1), (90, 20, 10, 255))
+            with (patch.object(CanvasSizeDialog, "exec", return_value=QDialog.DialogCode.Accepted),
+                  patch("fivegraft.main_window.QInputDialog.getInt", return_value=(12, True))):
+                window.add_animation()
+            self.assertIs(window.canvas_stack.currentWidget(), window.canvas)
+            self.assertIs(window.document, project.active_animation.active_shot.drawing)
+            self.assertTrue(window.resize_button.isEnabled())
+            window.workspace_tabs.setCurrentIndex(0)
+            self.assertIs(window.document, project.active_document)
+            self.assertIs(window.canvas_stack.currentWidget(), window.canvas)
+            self.assertEqual(window.resize_button.text(), "Resize Image")
+            self.assertTrue(window.resize_button.isEnabled())
+        finally:
+            with patch.object(window, "_confirm_unsaved", return_value=True):
+                window.close()
+
+    def test_top_resize_button_resizes_animation_only(self):
+        project = Project.create(width=2, height=2, initially_saved=True)
+        project.active_document.set_pixel(1, 1, (90, 20, 10, 255))
+        animation = project.add_animation(width=3, height=2)
+        with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
+            window = MainWindow(project)
+        try:
+            window.workspace_tabs.setCurrentIndex(1)
+            self.assertEqual(window.resize_button.text(), "Resize Animation")
+            self.assertTrue(window.resize_button.isEnabled())
+
+            def accept_with_new_size(dialog):
+                dialog.width_input.setValue(4)
+                dialog.height_input.setValue(3)
+                return QDialog.DialogCode.Accepted
+
+            with patch.object(CanvasResizeDialog, "exec", accept_with_new_size):
+                window.resize_button.click()
+            self.assertEqual((animation.width, animation.height), (4, 3))
+            self.assertEqual((project.width, project.height), (2, 2))
+            self.assertEqual(project.active_document.pixel(1, 1), (90, 20, 10, 255))
+            self.assertEqual(window.workspace_tabs.currentIndex(), 1)
+        finally:
+            with patch.object(window, "_confirm_unsaved", return_value=True):
+                window.close()
 
     def test_switch_draw_undo_and_reopen(self):
         project = Project.create(width=2, height=2, initially_saved=True)
