@@ -84,33 +84,6 @@ class ProjectIoTests(unittest.TestCase):
                 self.assertEqual(json.loads(archive.read("manifest.json"))["name"], "New name")
             self.assertEqual(load_project(renamed).name, "New name")
 
-    def test_legacy_same_size_project_opens_and_saves_as_new_schema(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "legacy.5graft"
-            data = manifest(schema_version=1, width=2, height=2)
-            del data["images"][0]["width"]
-            del data["images"][0]["height"]
-            self._write_archive(path, data, {"images/image_one.png": png_bytes()})
-            project = load_project(path)
-            self.assertEqual((project.width, project.height), (2, 2))
-            project.add_image("Different", PixelDocument(3, 1))
-            save_project(path, project)
-            with zipfile.ZipFile(path) as archive:
-                saved = json.loads(archive.read("manifest.json"))
-            self.assertEqual(saved["schema_version"], SCHEMA_VERSION)
-            self.assertEqual([(entry["width"], entry["height"]) for entry in saved["images"]],
-                             [(2, 2), (3, 1)])
-
-    def test_schema_two_project_opens_without_animation_or_dirty_marker(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "schema-two.5graft"
-            self._write_archive(path, manifest(schema_version=2),
-                                {"images/image_one.png": png_bytes()})
-            project = load_project(path)
-            self.assertEqual(project.animations, [])
-            self.assertIsNone(project.active_animation_id)
-            self.assertFalse(project.dirty)
-
     def test_failed_atomic_replace_keeps_old_file_and_project_dirty(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "safe.5graft"
@@ -135,6 +108,9 @@ class ProjectIoTests(unittest.TestCase):
     def test_rejects_unsupported_version_traversal_and_missing_image(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "bad.5graft"
+            self._write_archive(path, manifest(schema_version=3), {"images/image_one.png": png_bytes()})
+            with self.assertRaisesRegex(ProjectFormatError, "unsupported schema version"):
+                load_project(path)
             self._write_archive(path, manifest(schema_version=99), {"images/image_one.png": png_bytes()})
             with self.assertRaisesRegex(ProjectFormatError, "newer schema"):
                 load_project(path)

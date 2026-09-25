@@ -3,9 +3,6 @@ import tempfile
 from pathlib import Path
 import unittest
 import zipfile
-from io import BytesIO
-
-from PIL import Image
 
 from fivegraft.animation import AudioClip, new_id
 from fivegraft.model import PixelDocument
@@ -73,51 +70,6 @@ class AnimationTests(unittest.TestCase):
                     archive.writestr(name, payload)
             with self.assertRaises(ProjectFormatError):
                 load_project(path)
-
-    def test_schema_three_sprite_motion_is_flattened_to_frames(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "old.5graft"
-            project = Project.create(width=2, height=2)
-            image = project.active_image
-            image.document.set_pixel(0, 0, (250, 10, 20, 255))
-            animation_id, shot_id, source_id, instance_id = (new_id() for _ in range(4))
-
-            def png(document):
-                output = BytesIO()
-                Image.frombytes("RGBA", (document.width, document.height),
-                                bytes(document.pixels)).save(output, "PNG")
-                return output.getvalue()
-
-            manifest = {
-                "format": "5graft-project", "schema_version": 3, "name": "old",
-                "active_image_id": image.id, "active_animation_id": animation_id,
-                "images": [{"id": image.id, "name": image.name, "visible": True,
-                            "width": 2, "height": 2, "path": f"images/{image.id}.png"}],
-                "animations": [{
-                    "id": animation_id, "name": "Moving", "width": 2, "height": 2,
-                    "fps": 12, "loop": 0, "active_shot_id": shot_id,
-                    "shots": [{"id": shot_id, "hold_ticks": 2,
-                               "path": f"animations/{animation_id}/shots/{shot_id}.png"}],
-                    "sources": [{"id": source_id, "name": "Dot", "image_id": image.id}],
-                    "instances": [{"id": instance_id, "source_id": source_id,
-                                   "first_tick": 0, "last_tick": 2,
-                                   "x": 0, "y": 0, "tracks": {"x": [
-                                       {"tick": 0, "value": 0, "easing": "linear"},
-                                       {"tick": 1, "value": 1, "easing": "linear"}]}}],
-                    "audio": None}],
-            }
-            with zipfile.ZipFile(path, "w") as archive:
-                archive.writestr("manifest.json", json.dumps(manifest))
-                archive.writestr(f"images/{image.id}.png", png(image.document))
-                archive.writestr(f"animations/{animation_id}/shots/{shot_id}.png",
-                                 png(PixelDocument(2, 2)))
-            loaded = load_project(path)
-            self.assertEqual(loaded.active_animation.frame_count, 2)
-            self.assertEqual(loaded.active_animation.frames[0].drawing.pixel(0, 0),
-                             (250, 10, 20, 255))
-            self.assertEqual(loaded.active_animation.frames[1].drawing.pixel(1, 0),
-                             (250, 10, 20, 255))
-            self.assertFalse(loaded.dirty)
 
 
 if __name__ == "__main__":

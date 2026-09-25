@@ -8,7 +8,7 @@ The app starts in the project browser. It lists `.5graft` files in the remembere
 
 In the editor, **New Project**, **Open Project**, **Save Project**, and **Save As** operate on the native project. The title shows the filename without `.5graft` and a leading `*` while anything in it is unsaved. **Save As** updates the displayed project name to the new filename; saving syncs that name into the project file. **Projects** returns to the browser. Opening another project, returning to the browser, or closing prompts to save, discard, or cancel when necessary.
 
-A `.5graft` file is self-contained: it stores project metadata, every still image and animation frame as a lossless 8-bit RGBA PNG, and optional embedded audio. It can be moved as one file. Saves are written to a temporary sibling and replace the prior file only after the complete archive is closed and flushed. Schema 1 and 2 projects open with an empty animation list. Schema 3 animations are flattened into their displayed frames when opened; the old sprite and keyframe data is no longer editable. Conversion is limited to 4096 rendered frames and 512 MiB per animation. Saving writes schema 4.
+A `.5graft` file is self-contained: it stores project metadata, every still image and animation frame as a lossless 8-bit RGBA PNG, and optional embedded audio. It can be moved as one file. Saves are written to a temporary sibling and replace the prior file only after the complete archive is closed and flushed. The app reads and writes schema 4 projects.
 
 ## Compact editor panels
 

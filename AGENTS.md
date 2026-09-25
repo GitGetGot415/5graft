@@ -2,6 +2,8 @@
 
 5graft means GitGetGot's Grid Grafter. This repository is a small, private PySide6 desktop pixel editor for still PNGs and frame animations stored in portable `.5graft` projects.
 
+If anything in this project is spelled as "5graph" instead of 5graft", that is a mispelling. Please correct it immediately.
+
 Check `git status` and preserve unrelated user changes. Never discard or overwrite work just to obtain a clean tree.
 
 **Do not push anything to git without explicitly asking the user beforehand.**
@@ -13,7 +15,7 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 - `src/fivegraft/tools.py`: ordered tool IDs, labels, icons, and fallbacks.
 - `src/fivegraft/animation.py`: independent RGBA frames, frame order, and animation timing. Every timeline item is one editable frame.
 - `src/fivegraft/animation_io.py` and `src/fivegraft/media_io.py`: APNG and MP4 exchange.
-- `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: project state and the versioned PNG archive. `legacy_animation.py` only renders schema 3 animations into frames when opening older projects.
+- `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: project state and the schema 4 PNG archive.
 - `src/fivegraft/main_window.py`: tool rail, labels, tool icons, dialogs, appearance, and shortcuts.
 - `src/fivegraft/settings.py`: settings schema and shortcut names.
 - `src/fivegraft/resources.py`: development and PyInstaller resource paths. `assets/` contains app and tool icons; `W95F.otf` is at the repository root.
