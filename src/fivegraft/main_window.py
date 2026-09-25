@@ -467,6 +467,7 @@ class MainWindow(QMainWindow):
         self._animation_redo: list[tuple[list[ProjectAnimation], str | None]] = []
         self._animation_checkpoint = (deepcopy(self.project.animations), self.project.active_animation_id)
         self._play_tick = 0
+        self._animation_onion_enabled = False
         self._showing_previous_frame = False
         self._hover_tick: int | None = None
         self._timeline_thumbnails: dict[str, tuple[tuple[int, int], QIcon]] = {}
@@ -693,6 +694,7 @@ class MainWindow(QMainWindow):
             self.image_alignment_layout.addWidget(button, index // 3, index % 3)
             self.image_alignment_buttons[(vertical, horizontal)] = button
         self.center_image_button = self.image_alignment_buttons[("center", "center")]
+        self._build_onion_section(rail)
         rail.addStretch()
         self.canvas = CanvasWidget(self.document)
         self.stroke_size_spin.valueChanged.connect(self._set_stroke_size)
@@ -754,33 +756,6 @@ class MainWindow(QMainWindow):
         order_row.addWidget(self.image_down_button)
         layout.addLayout(order_row)
 
-        onion_layout = self._add_section(layout, "image_references", "Image references").content_layout
-        self.onion_enabled = QCheckBox("Show references")
-        self.onion_enabled.setAccessibleName("Enable onion skin")
-        self.onion_enabled.setChecked(self.settings.onion_enabled)
-        self.onion_previous = QCheckBox("Previous image (behind)")
-        self.onion_previous.setChecked(self.settings.onion_previous)
-        self.onion_next = QCheckBox("Next image (front)")
-        self.onion_next.setChecked(self.settings.onion_next)
-        self.onion_alignment = QComboBox()
-        self.onion_alignment.addItems(["Top left", "Top right", "Bottom left", "Bottom right"])
-        self.onion_alignment.setCurrentText(self.settings.onion_alignment.title())
-        self.onion_alignment.setAccessibleName("Onion skin alignment")
-        self.onion_opacity = QSlider(Qt.Orientation.Horizontal)
-        self.onion_opacity.setRange(5, 90)
-        self.onion_opacity.setValue(self.settings.onion_opacity)
-        self.onion_opacity.setAccessibleName("Onion skin opacity")
-        onion_layout.addWidget(self.onion_enabled)
-        onion_layout.addWidget(self.onion_previous)
-        onion_layout.addWidget(self.onion_next)
-        onion_layout.addWidget(QLabel("Align reference images"))
-        onion_layout.addWidget(self.onion_alignment)
-        onion_layout.addWidget(QLabel("Opacity"))
-        onion_layout.addWidget(self.onion_opacity)
-        for control in (self.onion_enabled, self.onion_previous, self.onion_next):
-            control.toggled.connect(self._onion_settings_changed)
-        self.onion_opacity.valueChanged.connect(self._onion_settings_changed)
-        self.onion_alignment.currentTextChanged.connect(self._onion_settings_changed)
         self.workspace_tabs = QTabWidget()
         self.workspace_tabs.setMinimumWidth(235)
         self.workspace_tabs.setMaximumWidth(320)
@@ -791,6 +766,83 @@ class MainWindow(QMainWindow):
         self._build_animation_panel()
         self.workspace_tabs.currentChanged.connect(self._switch_workspace)
         body.addWidget(self.workspace_tabs)
+
+    def _build_onion_section(self, rail: QVBoxLayout) -> None:
+        layout = self._add_section(rail, "onion_skins", "Onion skins").content_layout
+        self.onion_enabled = QCheckBox("Show onion skins")
+        self.onion_enabled.setAccessibleName("Enable onion skin")
+        self.onion_enabled.setChecked(self.settings.onion_enabled)
+        self.onion_enabled.toggled.connect(self._onion_enabled_changed)
+        layout.addWidget(self.onion_enabled)
+
+        self.image_onion_options = QWidget()
+        image_layout = QVBoxLayout(self.image_onion_options)
+        image_layout.setContentsMargins(0, 0, 0, 0)
+        image_layout.setSpacing(5)
+        self.onion_previous = QCheckBox("Previous image")
+        self.onion_previous.setToolTip("Show the previous image behind the active image when visible")
+        self.onion_previous.setChecked(self.settings.onion_previous)
+        self.onion_next = QCheckBox("Next image")
+        self.onion_next.setToolTip("Show the next image in front of the active image when visible")
+        self.onion_next.setChecked(self.settings.onion_next)
+        self.onion_alignment = QComboBox()
+        self.onion_alignment.addItems(["Top left", "Top right", "Bottom left", "Bottom right"])
+        self.onion_alignment.setCurrentText(self.settings.onion_alignment.title())
+        self.onion_alignment.setAccessibleName("Onion skin alignment")
+        self.onion_opacity = QSlider(Qt.Orientation.Horizontal)
+        self.onion_opacity.setRange(5, 90)
+        self.onion_opacity.setValue(self.settings.onion_opacity)
+        self.onion_opacity.setAccessibleName("Onion skin opacity")
+        image_layout.addWidget(self.onion_previous)
+        image_layout.addWidget(self.onion_next)
+        image_layout.addWidget(QLabel("Reference position"))
+        image_layout.addWidget(self.onion_alignment)
+        image_layout.addWidget(QLabel("Opacity"))
+        image_layout.addWidget(self.onion_opacity)
+        layout.addWidget(self.image_onion_options)
+        for control in (self.onion_previous, self.onion_next):
+            control.toggled.connect(self._onion_settings_changed)
+        self.onion_opacity.valueChanged.connect(self._onion_settings_changed)
+        self.onion_alignment.currentTextChanged.connect(self._onion_settings_changed)
+
+        self.animation_onion_options = QWidget()
+        frame_layout = QVBoxLayout(self.animation_onion_options)
+        frame_layout.setContentsMargins(0, 0, 0, 0)
+        frame_layout.setSpacing(5)
+        counts = QHBoxLayout()
+        self.animation_previous = QSpinBox()
+        self.animation_next = QSpinBox()
+        for label, control in (("Past", self.animation_previous), ("Future", self.animation_next)):
+            control.setRange(0, 4)
+            control.setValue(1)
+            control.setAccessibleName(f"{label} frame count")
+            control.valueChanged.connect(self._update_onion_documents)
+            column = QVBoxLayout()
+            column.addWidget(QLabel(label))
+            column.addWidget(control)
+            counts.addLayout(column)
+        frame_layout.addLayout(counts)
+        self.animation_past_opacity = QSlider(Qt.Orientation.Horizontal)
+        self.animation_future_opacity = QSlider(Qt.Orientation.Horizontal)
+        for label, control in (("Past opacity", self.animation_past_opacity),
+                               ("Future opacity", self.animation_future_opacity)):
+            control.setRange(5, 90)
+            control.setValue(30)
+            control.setAccessibleName(label)
+            control.valueChanged.connect(self._update_onion_documents)
+            frame_layout.addWidget(QLabel(label))
+            frame_layout.addWidget(control)
+        self.animation_past_tint = QComboBox()
+        self.animation_future_tint = QComboBox()
+        for label, control in (("Past tint", self.animation_past_tint),
+                               ("Future tint", self.animation_future_tint)):
+            control.addItems(["Original", "Blue", "Red", "Green"])
+            control.setAccessibleName(label)
+            control.currentTextChanged.connect(self._update_onion_documents)
+            frame_layout.addWidget(QLabel(label))
+            frame_layout.addWidget(control)
+        layout.addWidget(self.animation_onion_options)
+        self.animation_onion_options.hide()
 
     def _build_animation_panel(self) -> None:
         panel = QWidget()
@@ -837,40 +889,6 @@ class MainWindow(QMainWindow):
         resize = QPushButton("Resize animation stage")
         resize.clicked.connect(self.resize_animation_stage)
         layout.addWidget(resize)
-        layout = self._add_section(root_layout, "frame_onion", "Frame onion skins").content_layout
-        self.animation_onion = QCheckBox("Frame onion skin")
-        self.animation_onion.toggled.connect(self._refresh)
-        layout.addWidget(self.animation_onion)
-        onion = QHBoxLayout()
-        self.animation_previous = QSpinBox()
-        self.animation_next = QSpinBox()
-        for control in (self.animation_previous, self.animation_next):
-            control.setRange(0, 4)
-            control.setValue(1)
-            control.valueChanged.connect(self._refresh)
-        onion.addWidget(QLabel("Past"))
-        onion.addWidget(self.animation_previous)
-        onion.addWidget(QLabel("Future"))
-        onion.addWidget(self.animation_next)
-        layout.addLayout(onion)
-        row = QHBoxLayout()
-        self.animation_past_opacity = QSlider(Qt.Orientation.Horizontal)
-        self.animation_future_opacity = QSlider(Qt.Orientation.Horizontal)
-        for control in (self.animation_past_opacity, self.animation_future_opacity):
-            control.setRange(5, 90)
-            control.setValue(30)
-            control.valueChanged.connect(self._refresh)
-        row.addWidget(self.animation_past_opacity)
-        row.addWidget(self.animation_future_opacity)
-        layout.addLayout(row)
-        tint_row = QHBoxLayout()
-        self.animation_past_tint = QComboBox()
-        self.animation_future_tint = QComboBox()
-        for control in (self.animation_past_tint, self.animation_future_tint):
-            control.addItems(["Original", "Blue", "Red", "Green"])
-            control.currentTextChanged.connect(self._refresh)
-            tint_row.addWidget(control)
-        layout.addLayout(tint_row)
         layout = self._add_section(root_layout, "animation_exchange", "Import and export").content_layout
         for label, callback in (("Import APNG", self.import_apng), ("Export frame PNG", self.export_frame_png),
                                 ("Export APNG", self.export_apng),
@@ -1035,7 +1053,7 @@ class MainWindow(QMainWindow):
                     self.animation_list.setCurrentItem(entry)
             self.animation_list.blockSignals(False)
             enabled = animation is not None
-            for key in ("animation_stage", "frame_onion", "animation_exchange", "audio", "timeline"):
+            for key in ("animation_stage", "animation_exchange", "audio", "timeline"):
                 self.sections[key].set_available(enabled)
             for button in self.animation_selection_buttons:
                 button.setEnabled(enabled)
@@ -1687,7 +1705,7 @@ class MainWindow(QMainWindow):
         if self.in_animation:
             animation = self.project.active_animation
             assert animation is not None
-            if self.animation_onion.isChecked():
+            if self._animation_onion_enabled:
                 index = animation.frame_index(animation.active_frame_id)
                 for distance in range(1, self.animation_previous.value() + 1):
                     if index - distance >= 0:
@@ -1701,7 +1719,7 @@ class MainWindow(QMainWindow):
                                             self._onion_tint(self.animation_past_tint.currentText()),
                                             self._onion_tint(self.animation_future_tint.currentText()))
             return
-        if self.onion_enabled.isChecked():
+        if self.settings.onion_enabled:
             index = self.project.images.index(self.project.active_image)
             if self.onion_previous.isChecked() and index > 0:
                 previous = self.project.images[index - 1]
@@ -1719,7 +1737,16 @@ class MainWindow(QMainWindow):
         return {"Blue": QColor("#5799FF"), "Red": QColor("#FF6868"),
                 "Green": QColor("#66D9A3")}.get(name)
 
+    def _onion_enabled_changed(self, checked: bool) -> None:
+        if self.workspace_tabs.currentIndex() == 1:
+            self._animation_onion_enabled = checked
+            self._update_onion_documents()
+        else:
+            self._onion_settings_changed()
+
     def _onion_settings_changed(self, *_args) -> None:
+        if self.workspace_tabs.currentIndex() != 0:
+            return
         self.settings.onion_enabled = self.onion_enabled.isChecked()
         self.settings.onion_previous = self.onion_previous.isChecked()
         self.settings.onion_next = self.onion_next.isChecked()
@@ -1967,6 +1994,7 @@ class MainWindow(QMainWindow):
             self.preview.setPixmap(preview)
         self._refresh_image_list()
         self._refresh_animation_ui()
+        self._refresh_onion_section()
         self._update_onion_documents()
         self.canvas.update()
         self._refresh_selection_actions()
@@ -1984,6 +2012,16 @@ class MainWindow(QMainWindow):
             else:
                 button.setAccessibleName(f"Align {target} {name} on canvas")
             button.setToolTip(f"Align the {target}'s visible pixels {name} on the canvas")
+
+    def _refresh_onion_section(self) -> None:
+        animation_tab = self.workspace_tabs.currentIndex() == 1
+        self.sections["onion_skins"].set_available(not animation_tab or self.in_animation)
+        self.image_onion_options.setVisible(not animation_tab)
+        self.animation_onion_options.setVisible(animation_tab)
+        previous = self.onion_enabled.blockSignals(True)
+        self.onion_enabled.setChecked(self._animation_onion_enabled if animation_tab else
+                                      self.settings.onion_enabled)
+        self.onion_enabled.blockSignals(previous)
 
     def _refresh_selection_actions(self) -> None:
         selected = self.canvas.selection is not None

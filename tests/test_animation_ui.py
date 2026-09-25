@@ -156,7 +156,7 @@ class AnimationUiTests(unittest.TestCase):
         window = self.window_for(project)
         try:
             self.assertEqual(window._play_tick, 2)
-            window.animation_onion.setChecked(True)
+            window.onion_enabled.setChecked(True)
             window.timeline_list.setCurrentRow(1)
             self.assertEqual(window._play_tick, 1)
             window.delete_frame()
@@ -168,6 +168,45 @@ class AnimationUiTests(unittest.TestCase):
             self.assertEqual(window._play_tick, 0)
             window.timeline_list.setCurrentRow(1)
             self.assertEqual(window._play_tick, 1)
+        finally:
+            self.close_window(window)
+
+    def test_shared_onion_section_tracks_each_tab_and_keeps_its_enable_state(self):
+        project = Project.create(width=2, height=2, initially_saved=True)
+        first_image = project.active_document
+        project.add_image()
+        animation = project.add_animation(width=2, height=2)
+        animation.add_frame()
+        project.mark_saved()
+        window = self.window_for(project)
+        try:
+            window.show()
+            self.app.processEvents()
+            section = window.sections["onion_skins"]
+            with patch("fivegraft.main_window.save_settings"):
+                section.set_expanded(True)
+            self.assertFalse(window.workspace_tabs.isAncestorOf(section))
+            self.assertTrue(window.image_onion_options.isHidden())
+            self.assertFalse(window.animation_onion_options.isHidden())
+            self.assertFalse(window.onion_enabled.isChecked())
+
+            window.onion_enabled.setChecked(True)
+            self.assertEqual(window.canvas.onion_documents, [animation.frames[0].drawing])
+            window.workspace_tabs.setCurrentIndex(0)
+            self.assertTrue(window.onion_enabled.isChecked())
+            self.assertFalse(window.image_onion_options.isHidden())
+            self.assertTrue(window.animation_onion_options.isHidden())
+            self.assertEqual(window.canvas.onion_documents, [first_image])
+            with patch("fivegraft.main_window.save_settings"):
+                window.onion_enabled.setChecked(False)
+            self.assertEqual(window.canvas.onion_documents, [])
+
+            window.workspace_tabs.setCurrentIndex(1)
+            self.assertTrue(window.onion_enabled.isChecked())
+            self.assertEqual(window.canvas.onion_documents, [animation.frames[0].drawing])
+            window.workspace_tabs.setCurrentIndex(0)
+            self.assertFalse(window.onion_enabled.isChecked())
+            self.assertFalse(project.dirty)
         finally:
             self.close_window(window)
 

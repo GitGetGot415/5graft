@@ -23,10 +23,9 @@ MAX_ROTATION_SNAP_RANGE = 22.5
 DEFAULT_SECTION_EXPANDED = {
     "selection_actions": False,
     "image_align": False,
-    "image_references": False,
+    "onion_skins": False,
     "animations": True,
     "animation_stage": False,
-    "frame_onion": False,
     "animation_exchange": False,
     "audio": False,
     "timeline": True,

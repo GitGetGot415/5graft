@@ -51,7 +51,7 @@ class CollapsibleUiTests(unittest.TestCase):
                 self.assertTrue(align.isVisible())
                 self.assertTrue(align.is_expanded())
                 self.assertTrue(window.sections["timeline"].is_expanded())
-                for key in ("animation_stage", "frame_onion", "animation_exchange", "audio"):
+                for key in ("animation_stage", "onion_skins", "animation_exchange", "audio"):
                     window.sections[key].set_expanded(True)
                 QApplication.processEvents()
                 scroll = window.workspace_tabs.widget(1)
@@ -115,7 +115,7 @@ class CollapsibleUiTests(unittest.TestCase):
                         window.show()
                         window.workspace_tabs.setCurrentIndex(1)
                         QApplication.processEvents()
-                        dependent = ("animation_stage", "frame_onion", "animation_exchange",
+                        dependent = ("animation_stage", "onion_skins", "animation_exchange",
                                      "audio", "timeline")
                         for key in dependent:
                             self.assertFalse(window.sections[key].header.isEnabled())
@@ -128,7 +128,7 @@ class CollapsibleUiTests(unittest.TestCase):
                         self.assertTrue(all(not button.isEnabled() for button in
                                             window.animation_selection_buttons))
 
-                        for key in ("animation_stage", "frame_onion"):
+                        for key in ("animation_stage", "onion_skins"):
                             header = window.sections[key].header
                             initial_state = header.isChecked()
                             QTest.mouseMove(window.canvas, QPoint(10, 10))
@@ -149,7 +149,7 @@ class CollapsibleUiTests(unittest.TestCase):
                                             for key in dependent))
                         self.assertTrue(window.sections["animation_stage"].is_expanded())
                         self.assertTrue(window.sections["timeline"].is_expanded())
-                        self.assertFalse(window.sections["frame_onion"].is_expanded())
+                        self.assertFalse(window.sections["onion_skins"].is_expanded())
                         self.assertTrue(all(button.isEnabled() for button in
                                             window.animation_selection_buttons))
                         project.delete_animation(animation.id)

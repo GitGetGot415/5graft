@@ -12,7 +12,7 @@ A `.5graft` file is self-contained: it stores project metadata, every still imag
 
 ## Compact editor panels
 
-Click a section header or focus it and press Space to expand or collapse its controls. The triangle points down when open and right when closed. The image list, drawing tools, animation list, and frame timeline start open; alignment, image references, selection actions, stage settings, frame onion skins, import/export, and audio start collapsed. Until an animation is selected, animation-only sections and the timeline are gray and automatically collapsed; **+** remains available to create one. Previously open sections reopen when an animation becomes available again. Scroll the side panels or tool rail if expanded controls exceed the window height. Panel choices are remembered in local application settings and do not change the project or its exported images.
+Click a section header or focus it and press Space to expand or collapse its controls. The triangle points down when open and right when closed. The image list, drawing tools, animation list, and frame timeline start open; alignment, onion skins, selection actions, stage settings, import/export, and audio start collapsed. Until an animation is selected, animation-only sections and the timeline are gray and automatically collapsed; **+** remains available to create one. Previously open sections reopen when an animation becomes available again. Scroll the side panels or tool rail if expanded controls exceed the window height. Panel choices are remembered in local application settings and do not change the project or its exported images.
 
 ## Images, canvas size, and PNG exchange
 
@@ -32,7 +32,7 @@ The horizontal timeline shows one numbered thumbnail per editable frame. Click a
 
 An animation is its frames in sequence. There are no separate sprites, keyframes, or motion curves. To create movement, draw or import each pose as its own frame.
 
-Frame onion skins show neighboring frames, with separate past/future counts, opacities, and optional color tints. Past frames appear behind and future frames in front. These overlays and the checkerboard never enter project pixels or exports. Image reference onion skin settings remain separate in the Images tab.
+The **Onion skins** section in the left tool rail works on both tabs. Its shared switch controls the active tab's overlays. On Images, choose whether to show the adjacent previous or next image when visible, its reference position, and opacity. On Animations, choose past and future frame counts, separate opacities, and optional color tints. Past frames appear behind and future frames in front. Each tab keeps its own enabled state when you switch. These overlays and the checkerboard never enter project pixels or exports.
 
 ## Animation import, export, and limits
 
