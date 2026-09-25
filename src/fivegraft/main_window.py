@@ -952,13 +952,23 @@ class MainWindow(QMainWindow):
         except PngError as error:
             QMessageBox.warning(self, "PNG could not be opened", str(error))
             return
-        if (document.width, document.height) != (self.project.width, self.project.height):
+        if document.width > self.project.width or document.height > self.project.height:
             QMessageBox.warning(
-                self, "PNG dimensions do not match",
+                self, "PNG is larger than the project canvas",
                 f"This project is {self.project.width} x {self.project.height}. "
-                f"Import an image with matching dimensions.",
+                "Import an image no larger than the project canvas.",
             )
             return
+        if (document.width, document.height) != (self.project.width, self.project.height):
+            pixels = bytearray(self.project.width * self.project.height * 4)
+            for y in range(document.height):
+                source_start = y * document.width * 4
+                target_start = y * self.project.width * 4
+                row_bytes = document.width * 4
+                pixels[target_start:target_start + row_bytes] = document.pixels[
+                    source_start:source_start + row_bytes
+                ]
+            document = PixelDocument(self.project.width, self.project.height, bytes(pixels))
         self.canvas.commit_floating()
         self.project.add_image(Path(path).stem, document)
         self.last_folder = str(Path(path).parent)

@@ -16,7 +16,7 @@ The Images panel controls the ordered images in the project. Clicking a row chan
 
 Every image shares the project canvas size. **Resize Canvas** changes all images without scaling: pixels remain anchored at the top-left, growing adds transparency, and shrinking crops the right or bottom edges. Each image keeps its own drawing undo and redo history.
 
-**Import PNG** adds a PNG as a new project image. Its dimensions must match the project; mismatches, images larger than 4096 pixels in either dimension, animated PNGs, and 16-bit PNGs are rejected without changing the project. **Export PNG** writes only the active image and always asks for a location. Exporting does not save the project or include display overlays.
+**Import PNG** adds a PNG as a new project image. Its dimensions can be smaller than the project canvas; the image is placed at the top-left and the unused canvas area stays transparent. An image wider or taller than the project canvas, images larger than 4096 pixels in either dimension, animated PNGs, and 16-bit PNGs are rejected without changing the project. **Export PNG** writes only the active image and always asks for a location. Exporting does not save the project or include display overlays.
 
 ## Onion skin
 
