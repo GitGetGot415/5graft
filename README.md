@@ -1,6 +1,6 @@
 # 5graft
 
-5graft (GitGetGot's Grid Grafter) is a small, offline desktop pixel-art project editor. A portable `.5graft` project contains an ordered set of independently sized editable images. PNG import and export remain available for exchanging images. You can import multiple PNGs at once; each keeps its original dimensions. There are no accounts, network features, animation playback, or timeline.
+5graft (GitGetGot's Grid Grafter) is a small, offline desktop pixel-art editor. A portable `.5graft` project contains independently sized still images and editable animations. The Images workspace keeps the existing PNG workflow. The Animations workspace adds fixed-size stages, editable shot layers, linked or independent sprites, keyframes, playback, onion skins, and APNG/MP4 exchange. There are no accounts or network features.
 
 ## Requirements
 
@@ -34,7 +34,7 @@ After creating `.venv` and installing the dependencies above, open this reposito
 
 ## Use
 
-On startup, choose or create a project in the local project browser. Settings lets you choose the primary interface accent (default `#AA7FFF`) and a separate secondary color (default `#D47FFF`) for checked controls, sliders, and the browser's selected-project marker. Both colors apply in the browser and editor. The selection rotation handle is a black and white circular arrow matching the selection handles. The 3x3 **Align image** control in the Images panel moves the active image's visible pixels to any canvas corner, edge center, or the canvas center. Center guides cross the canvas where four checkerboard squares meet; each square spans 8 canvas pixels as the view moves and scales. See the [user guide](docs/USAGE.md) for project files, image management, onion skinning, PNG exchange, drawing tools, selections, colors, zoom, and shortcuts.
+On startup, choose or create a project in the local project browser. Switch between **Images** and **Animations** in the editor's right panel. Existing drawing tools work on a selected animation shot or an independent sprite source. See the [user guide](docs/USAGE.md) for the image workflow, animation timing and limits, APNG/MP4 exchange, drawing tools, and shortcuts.
 
 ## Changing the app
 
@@ -60,4 +60,4 @@ or run `sh scripts/build_macos.sh`. The app is `dist/5graft.app`. Build separate
 
 ## Files and license
 
-`.5graft` files are ZIP containers with a versioned JSON manifest and one exact 8-bit RGBA PNG per project image. PNG import/export handles the active raster without compositing the checkerboard, grid, previews, or onion skins. Preferences and the remembered project-browser folder are stored locally in the operating system's application configuration folder. 5graft has no project license yet; all rights reserved. See [third-party notices](docs/THIRD_PARTY_NOTICES.md).
+`.5graft` files are ZIP containers with a versioned JSON manifest, lossless 8-bit RGBA PNGs for project images, shot layers, and independent sprite sources, plus optional embedded audio. Schema 1 and 2 projects still open unchanged; saves use schema 3. The image PNG exchange keeps the active still image separate from animation shot exports. Preferences and the remembered project-browser folder are stored locally in the operating system's application configuration folder. 5graft has no project license yet; all rights reserved. Packaged MP4 support includes a separately licensed FFmpeg binary. See [third-party notices](docs/THIRD_PARTY_NOTICES.md).

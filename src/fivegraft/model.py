@@ -200,6 +200,7 @@ class PixelDocument:
         self.width = width
         self.height = height
         self.pixels = bytearray(pixels)
+        self.revision = 0
         self.saved_state = self._snapshot()
         self.undo_stack: deque[DocumentState] = deque(maxlen=HISTORY_LIMIT)
         self.redo_stack: deque[DocumentState] = deque(maxlen=HISTORY_LIMIT)
@@ -231,6 +232,7 @@ class PixelDocument:
     def _restore(self, state: DocumentState) -> None:
         self.width, self.height, pixels = state
         self.pixels = bytearray(pixels)
+        self.revision += 1
 
     def resize_canvas(self, width: int, height: int) -> bool:
         """Resize without scaling, keeping the top-left pixels in place."""
@@ -250,6 +252,7 @@ class PixelDocument:
         self.width = width
         self.height = height
         self.pixels = resized
+        self.revision += 1
         self.undo_stack.append(before)
         self.redo_stack.clear()
         return True
@@ -270,6 +273,7 @@ class PixelDocument:
             raise ValueError("Color must be four 8-bit RGBA channels")
         index = (y * self.width + x) * 4
         self.pixels[index:index + 4] = bytes(color)
+        self.revision += 1
 
     def begin_action(self) -> None:
         if self._pending is not None:
@@ -283,6 +287,7 @@ class PixelDocument:
         self._pending = None
         if before == self._snapshot():
             return False
+        self.revision += 1
         self.undo_stack.append(before)
         self.redo_stack.clear()
         return True

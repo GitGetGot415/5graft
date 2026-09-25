@@ -9,5 +9,7 @@ Packaged builds include these separately licensed dependencies:
 - [Pillow](https://python-pillow.github.io/): MIT-CMU license.
 - [Python](https://www.python.org/): Python Software Foundation License.
 - [PyInstaller bootloader](https://pyinstaller.org/): GPL with a special exception for bundled applications.
+- [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg): BSD 2-Clause license for its Python wrapper. Its platform wheels include an FFmpeg executable.
+- [FFmpeg](https://ffmpeg.org/legal.html): the pinned `imageio-ffmpeg==0.6.0` Windows wheel used during development contains the Gyan.dev FFmpeg 7.1 essentials build. Its `-version` configuration includes `--enable-gpl --enable-version3 --enable-libx264`; this executable is GPLv3 and includes separately licensed codec libraries. The Windows wheel was checked for H.264 (`libx264`) and AAC encoding. Check the exact macOS wheel's configuration and codec list during the macOS build. A distributed build must include the applicable FFmpeg and codec license texts, copyright notices, and corresponding source or source offer required by those licenses. The `imageio-ffmpeg` wrapper's BSD license does not change the executable's license.
 
 Before publishing installers, review the exact bundled dependency licenses and add their full required notices to the release package. Local development builds do not need signing credentials.

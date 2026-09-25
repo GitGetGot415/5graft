@@ -1,6 +1,6 @@
 # Using 5graft
 
-5graft edits portable projects containing multiple still images. Project discovery and editing are entirely local. The checkerboard, pixel grid, previews, and onion skins are display-only.
+5graft edits portable projects containing still images and animations. Project discovery and editing are entirely local. The checkerboard, pixel grid, previews, and onion skins are display-only.
 
 ## Projects and startup
 
@@ -8,7 +8,7 @@ The app starts in the project browser. It lists `.5graft` files in the remembere
 
 In the editor, **New Project**, **Open Project**, **Save Project**, and **Save As** operate on the native project. The title shows the project name and a leading `*` while anything in it is unsaved. **Projects** returns to the browser. Opening another project, returning to the browser, or closing prompts to save, discard, or cancel when necessary.
 
-A `.5graft` file is self-contained: it stores project metadata and every image as lossless 8-bit RGBA pixels. It can be moved as one file. Saves are written to a temporary sibling and replace the prior file only after the complete archive is closed and flushed.
+A `.5graft` file is self-contained: it stores project metadata, every image and animation layer as lossless 8-bit RGBA pixels, and optional embedded audio. It can be moved as one file. Saves are written to a temporary sibling and replace the prior file only after the complete archive is closed and flushed. Existing schema 1 and 2 projects open with an empty animation list; saving writes schema 3.
 
 ## Images, canvas size, and PNG exchange
 
@@ -17,6 +17,28 @@ The Images panel controls the ordered images in the project. Each row shows the 
 Each image has its own canvas size, from 1 to 4096 pixels in either dimension. A new transparent image starts at the active image's size. **Resize Canvas** changes only the active image without scaling: pixels remain anchored at the top-left, growing adds transparency, and shrinking crops the right or bottom edges. Each image keeps its own undo and redo history.
 
 **Import PNG** lets you select multiple PNGs to add as project images. Each keeps its original dimensions and pixels. If any selected file is invalid or the selection exceeds the project image limit, the batch is rejected without changing the project. Images larger than 4096 pixels in either dimension, animated PNGs, and 16-bit PNGs are also rejected. **Export PNG** writes only the active image and always asks for a location. Exporting does not save the project or include display overlays.
+
+## Animations and sprites
+
+Open the **Animations** tab to create, rename, duplicate, reorder, or delete an animation. Each animation has one stage size from 1 to 4096 pixels in either dimension, an FPS from 1 to 120, a loop count (0 means infinite), and its own ordered shots. **Resize animation stage** previews the right/bottom crop or transparent padding and applies that size to every shot. It does not resize project images or other animations. The title shows the active animation and shot.
+
+The horizontal timeline shows numbered composited shot thumbnails and start times. Hover over a thumbnail to inspect that shot on the stage without selecting it. A shot has a transparent RGBA drawing layer and a hold of 1 to 4096 ticks. The animation duration is the sum of holds divided by FPS. **+ Blank** inserts a transparent shot after the active one; it inherits the current sprite presence. **Duplicate** copies the current shot's drawing. Delete, move, and hold controls adjust the timeline; select multiple shots with Shift or Ctrl to delete or move them together. Insertion shifts later keyframes and finite sprite lifetimes forward; deletion removes keys on deleted ticks and shifts later keys back. Reordering keeps keys with their original shot and moves shot-local sprite lifetimes with that shot; sprite lifetimes spanning several shots remain at their absolute ticks. **Split hold** turns one held shot into one editable shot per tick without changing the duration. The shot drawing is selected when you click a thumbnail; all existing drawing tools work on that shot without changing other shots or still images. Hold **H** on the canvas to inspect the previous composited shot, or use **Compare** for a side-by-side view.
+
+**Add image as sprite** asks for a project image and whether to keep it linked or make an independent copy. A linked sprite reflects edits to its image. **Import PNG sprite** makes an independent source and places it on the current shot. Each placed sprite has its own instance ID, position, pivot, visibility, layer order, opacity, integer scale, flips, and quarter-turn rotation. Turn on **Move selected sprite on stage** to drag the selected instance with a preview; it commits once on release. Changing X/Y or another keyframeable control on a later tick creates a keyframe there. The keyframe controls let you set, remove, copy, or paste a key and choose hold, linear, quadratic ease, or bounce curves; the curve plot uses the same formulas as rendering. Draw order and visibility change in steps. Numeric transformed positions round to the nearest pixel with ties toward positive infinity. Sprite pixels use nearest-neighbor scaling and are clipped at stage edges. **Bake sprite** places a selected sprite's pose into a one-tick shot drawing and hides that instance on the shot; use **Split hold** first for a longer held shot. Undo restores the unbaked state.
+
+Choose an independent source in **Sprite sources** and click **Edit source** to draw directly on it. Click **Edit shot** to return to the active shot. A linked source is edited in the Images workspace. If you delete a project image used by sprites, choose to keep it or convert its linked sources to independent copies. If you remove a sprite source that still has instances, choose to keep it or replace references with an independent copy. The explicit layer stack places shot drawing below sprites; bake a sprite when you need to paint over its pose on a shot.
+
+The scrubber and play controls seek, step, play, pause, and stop. Playing or scrubbing shows the composited stage at each tick; editing pauses playback. Animation frame onion skins use composited neighboring shots, with separate past/future counts, opacities, and optional color tints. Past frames appear behind and future frames in front. These overlays and the checkerboard never enter project pixels or exports. Image reference onion skin settings remain separate in the Images tab.
+
+## Animation import, export, and limits
+
+**Export shot PNG** writes the fully composited stage at the active shot's start tick with transparency. **Import APNG** decodes every displayed full-canvas frame, including blend and disposal, into its own independent sprite source and shot. The timing dialog reports the chosen FPS and maximum per-frame delay rounding error; zero and very short delays become at least one tick. **Export APNG** writes one composited frame per tick with exact `1/FPS` delays and the animation loop count. APNG cannot carry audio, so an audio clip stays in the project but is omitted from the export.
+
+**Import MP4** probes the file, asks for sampling FPS, stage size, and whether to embed its first audio track. Each sampled video frame becomes one independently editable sprite source and one shot. Video is sampled by FFmpeg's `fps` filter at the chosen rate and resized with nearest neighbors. Imported MP4 pixels reflect lossy video compression. **Export MP4** asks for nearest-neighbor integer enlargement, an opaque background, and audio inclusion. It uses H.264 video and AAC audio from the bundled FFmpeg executable. Transparent pixels are flattened onto the chosen background. Odd dimensions are padded on the right or bottom to even dimensions and reported before export. MP4 is lossy; `.5graft` is the editable master.
+
+The audio lane accepts one decodable WAV, MP3, M4A, or AAC clip of at most 64 MiB. Import checks that the bundled FFmpeg backend can decode the clip before embedding it. The project stores the bytes and offers mute, volume, start tick, and trim controls. Preview and export use the animation FPS as their time base. Playback audio depends on the platform's Qt multimedia backend; MP4 export uses the bundled FFmpeg backend.
+
+Limits: 32 animations per project, 256 shots, 256 sprite sources, and 256 instances per animation; 32,768 ticks total and 512 MiB of shot and independent-source RGBA artwork per animation, with 1 GiB across all project animations; APNG export at most 4096 ticks and 512 MiB; MP4 input at most 256 MiB and 256 seconds; decoded MP4 at most 256 shots or 256 MiB of RGBA; MP4 export at most 4096 ticks. Import validates the full result before changing the current project. Save prompts include animation changes. The editor stores animation structural and shot-pixel undo actions for the current session.
 
 ## Onion skin
 

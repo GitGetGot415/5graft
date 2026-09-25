@@ -79,6 +79,16 @@ class ProjectIoTests(unittest.TestCase):
             self.assertEqual([(entry["width"], entry["height"]) for entry in saved["images"]],
                              [(2, 2), (3, 1)])
 
+    def test_schema_two_project_opens_without_animation_or_dirty_marker(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "schema-two.5graft"
+            self._write_archive(path, manifest(schema_version=2),
+                                {"images/image_one.png": png_bytes()})
+            project = load_project(path)
+            self.assertEqual(project.animations, [])
+            self.assertIsNone(project.active_animation_id)
+            self.assertFalse(project.dirty)
+
     def test_failed_atomic_replace_keeps_old_file_and_project_dirty(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "safe.5graft"

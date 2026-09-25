@@ -1,6 +1,7 @@
 # Build from the repository root: python -m PyInstaller scripts/5graft.spec
 from pathlib import Path
 import sys
+import imageio_ffmpeg
 
 project_root = Path(SPECPATH).resolve().parent
 icon = project_root / "assets" / "5graft_icon_lightmode.png"
@@ -8,7 +9,7 @@ icon = project_root / "assets" / "5graft_icon_lightmode.png"
 a = Analysis(
     [str(project_root / "scripts" / "entrypoint.py")],
     pathex=[str(project_root / "src")],
-    binaries=[],
+    binaries=[(str(Path(imageio_ffmpeg.get_ffmpeg_exe())), "imageio_ffmpeg/binaries")],
     datas=[
         (str(project_root / "assets"), "assets"),
         (str(project_root / "W95F.otf"), "."),
