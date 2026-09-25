@@ -62,6 +62,40 @@ class PixelDocumentTests(unittest.TestCase):
         self.assertTrue(document.resize_canvas(3, 2))
         self.assertTrue(document.dirty)
 
+    def test_center_image_rounds_half_pixels_up_and_is_undoable(self):
+        document = PixelDocument(8, 6)
+        red = (255, 0, 0, 128)
+        blue = (1, 2, 3, 255)
+        hidden = (10, 20, 30, 0)
+        document.set_pixel(0, 0, red)
+        document.set_pixel(1, 1, hidden)
+        document.set_pixel(2, 2, blue)
+        document.mark_saved()
+
+        self.assertTrue(document.center_image())
+        self.assertEqual(document.pixel(3, 2), red)
+        self.assertEqual(document.pixel(4, 3), hidden)
+        self.assertEqual(document.pixel(5, 4), blue)
+        self.assertEqual(document.pixel(0, 0), TRANSPARENT)
+        self.assertEqual(len(document.undo_stack), 1)
+        self.assertFalse(document.center_image())
+        self.assertEqual(len(document.undo_stack), 1)
+        self.assertTrue(document.undo())
+        self.assertFalse(document.dirty)
+        self.assertEqual(document.pixel(0, 0), red)
+        self.assertTrue(document.redo())
+        self.assertEqual(document.pixel(5, 4), blue)
+
+    def test_center_image_ignores_empty_canvas_and_transparent_padding(self):
+        document = PixelDocument(5, 5)
+        self.assertFalse(document.center_image())
+        self.assertFalse(document.can_undo)
+        document.set_pixel(0, 0, (99, 88, 77, 0))
+        document.set_pixel(2, 2, (255, 255, 255, 255))
+        document.mark_saved()
+        self.assertFalse(document.center_image())
+        self.assertFalse(document.can_undo)
+
     def test_fill_matches_full_rgba_and_rectangle_is_inclusive(self):
         document = PixelDocument(4, 4)
         hidden_red = (255, 0, 0, 0)

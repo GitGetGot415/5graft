@@ -438,6 +438,12 @@ class MainWindow(QMainWindow):
         order_row.addWidget(self.image_down_button)
         layout.addLayout(order_row)
 
+        self.center_image_button = QPushButton("Center Image")
+        self.center_image_button.setAccessibleName("Center active image on canvas")
+        self.center_image_button.setToolTip("Center the active image's visible pixels on the canvas")
+        self.center_image_button.clicked.connect(self.center_image)
+        layout.addWidget(self.center_image_button)
+
         onion_group = QGroupBox("Onion skin")
         onion_layout = QVBoxLayout(onion_group)
         self.onion_enabled = QCheckBox("Show references")
@@ -566,6 +572,14 @@ class MainWindow(QMainWindow):
     def move_image(self, offset: int) -> None:
         if self.project.move_image(self.project.active_image_id, offset):
             self._refresh()
+
+    def center_image(self) -> None:
+        self.canvas.clear_selection()
+        if self.document.center_image():
+            self._refresh()
+            self.statusBar().showMessage("Active image centered", 2500)
+        else:
+            self.statusBar().showMessage("Active image is empty or already centered", 2500)
 
     def _adopt_active_image(self) -> None:
         self.document = self.project.active_document

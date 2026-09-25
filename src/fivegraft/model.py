@@ -358,6 +358,41 @@ class PixelDocument:
             self.pixels[target:target + block.width * 4] = block.pixels[source:source + block.width * 4]
         return self.commit_action()
 
+    def center_image(self) -> bool:
+        """Center the nontransparent pixel bounds, rounding half-pixel offsets up."""
+        left, top = self.width, self.height
+        right = bottom = -1
+        for y in range(self.height):
+            row_start = y * self.width * 4
+            row_alpha = self.pixels[row_start + 3:row_start + self.width * 4:4]
+            if not any(row_alpha):
+                continue
+            first = next(x for x, alpha in enumerate(row_alpha) if alpha)
+            last = self.width - 1 - next(x for x, alpha in enumerate(reversed(row_alpha)) if alpha)
+            left = min(left, first)
+            top = min(top, y)
+            right = max(right, last)
+            bottom = y
+        if right < 0:
+            return False
+
+        content_width = right - left + 1
+        content_height = bottom - top + 1
+        target_left = (self.width - content_width + 1) // 2
+        target_top = (self.height - content_height + 1) // 2
+        if (target_left, target_top) == (left, top):
+            return False
+
+        self.begin_action()
+        centered = bytearray(len(self.pixels))
+        row_bytes = content_width * 4
+        for y in range(content_height):
+            source = ((top + y) * self.width + left) * 4
+            target = ((target_top + y) * self.width + target_left) * 4
+            centered[target:target + row_bytes] = self.pixels[source:source + row_bytes]
+        self.pixels = centered
+        return self.commit_action()
+
     def _place_block(self, block: PixelBlock, left: int, top: int) -> None:
         for y in range(block.height):
             for x in range(block.width):

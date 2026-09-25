@@ -59,6 +59,25 @@ class ProjectUiTests(unittest.TestCase):
         self.assertIs(self.window.document, first.document)
         self.assertIs(self.window.canvas.document, first.document)
 
+    def test_center_image_button_changes_only_active_image(self):
+        first = self.project.active_document
+        first.set_pixel(0, 0, (255, 0, 0, 255))
+        self.window.add_image()
+        second = self.project.active_document
+        second.set_pixel(0, 0, (0, 0, 255, 128))
+        self.project.mark_saved()
+
+        self.assertEqual(self.window.center_image_button.accessibleName(),
+                         "Center active image on canvas")
+        self.window.center_image_button.click()
+        self.assertEqual(second.pixel(1, 1), (0, 0, 255, 128))
+        self.assertEqual(second.pixel(0, 0), (0, 0, 0, 0))
+        self.assertEqual(first.pixel(0, 0), (255, 0, 0, 255))
+        self.assertTrue(self.project.dirty)
+        self.window.undo()
+        self.assertEqual(second.pixel(0, 0), (0, 0, 255, 128))
+        self.assertFalse(self.project.dirty)
+
     def test_native_save_and_reopen_preserves_image_panel_state(self):
         self.window.add_image()
         self.project.rename_image(self.project.active_image_id, "Overlay")
