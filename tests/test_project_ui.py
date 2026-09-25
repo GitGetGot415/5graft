@@ -98,7 +98,7 @@ class ProjectUiTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "import.png"
             Image.new("RGBA", (3, 3), (7, 8, 9, 10)).save(path)
-            with patch("fivegraft.main_window.QFileDialog.getOpenFileName", return_value=(str(path), "")):
+            with patch("fivegraft.main_window.QFileDialog.getOpenFileNames", return_value=([str(path)], "")):
                 self.window.open_png()
         self.assertEqual(len(self.project.images), 3)
         self.assertEqual(self.project.active_image.name, "import")

@@ -19,7 +19,7 @@ from .canvas import CanvasWidget, DEFAULT_DRAW_COLOR, GRID_ZOOM_THRESHOLD, image
 from .color_picker import ColorPicker, color_to_hex, parse_hex
 from .model import DEFAULT_SIZE, MAX_SIZE, PixelDocument, RGBA
 from .png_io import PngError, load_png, save_png
-from .project import Project
+from .project import MAX_IMAGES, Project
 from .project_io import ProjectError, load_project, save_project
 from .resources import asset_path, recolor_accent_pixels
 from .settings import (ACTION_LABELS, DEFAULT_TOOL_SHORTCUTS, MAX_ROTATION_SNAP_RANGE, RECENT_COLOR_LIMIT,
@@ -586,7 +586,7 @@ class MainWindow(QMainWindow):
             button.setToolTip(TOOL_INFO[tool].label + (f" ({QKeySequence(sequence).toString(QKeySequence.SequenceFormat.NativeText)})" if sequence else ""))
         self.project_open_button.setToolTip("Open Project " + self._shortcut_text("open"))
         self.project_save_button.setToolTip("Save Project " + self._shortcut_text("save"))
-        self.open_button.setToolTip("Import PNG as a new image")
+        self.open_button.setToolTip("Import PNG images as new project images")
         self.save_button.setToolTip("Export the active image as PNG")
         self.undo_button.setToolTip("Undo " + self._shortcut_text("undo"))
         self.redo_button.setToolTip("Redo " + self._shortcut_text("redo"))
@@ -944,34 +944,54 @@ class MainWindow(QMainWindow):
             self._refresh()
 
     def open_png(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Import PNG as New Image", self.last_folder, "PNG images (*.png)")
-        if not path:
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "Import PNG Images", self.last_folder, "PNG images (*.png)"
+        )
+        if not paths:
             return
-        try:
-            document = load_png(path)
-        except PngError as error:
-            QMessageBox.warning(self, "PNG could not be opened", str(error))
-            return
-        if document.width > self.project.width or document.height > self.project.height:
+        available_slots = MAX_IMAGES - len(self.project.images)
+        if len(paths) > available_slots:
             QMessageBox.warning(
-                self, "PNG is larger than the project canvas",
-                f"This project is {self.project.width} x {self.project.height}. "
-                "Import an image no larger than the project canvas.",
+                self, "Too many images selected",
+                f"This project can add {available_slots} more image(s). "
+                f"Select no more than {available_slots} PNG files.",
             )
             return
-        if (document.width, document.height) != (self.project.width, self.project.height):
-            pixels = bytearray(self.project.width * self.project.height * 4)
-            for y in range(document.height):
-                source_start = y * document.width * 4
-                target_start = y * self.project.width * 4
-                row_bytes = document.width * 4
-                pixels[target_start:target_start + row_bytes] = document.pixels[
-                    source_start:source_start + row_bytes
-                ]
-            document = PixelDocument(self.project.width, self.project.height, bytes(pixels))
+
+        imported: list[tuple[Path, PixelDocument]] = []
+        for selected_path in paths:
+            path = Path(selected_path)
+            try:
+                document = load_png(path)
+            except PngError as error:
+                QMessageBox.warning(
+                    self, "PNG images could not be imported", f"{path.name}: {error}"
+                )
+                return
+            if document.width > self.project.width or document.height > self.project.height:
+                QMessageBox.warning(
+                    self, "PNG images could not be imported",
+                    f"{path.name} is {document.width} x {document.height}; this project is "
+                    f"{self.project.width} x {self.project.height}. Each image must fit the project canvas.",
+                )
+                return
+            if (document.width, document.height) != (self.project.width, self.project.height):
+                pixels = bytearray(self.project.width * self.project.height * 4)
+                for y in range(document.height):
+                    source_start = y * document.width * 4
+                    target_start = y * self.project.width * 4
+                    row_bytes = document.width * 4
+                    pixels[target_start:target_start + row_bytes] = document.pixels[
+                        source_start:source_start + row_bytes
+                    ]
+                document = PixelDocument(self.project.width, self.project.height, bytes(pixels))
+            imported.append((path, document))
+
         self.canvas.commit_floating()
-        self.project.add_image(Path(path).stem, document)
-        self.last_folder = str(Path(path).parent)
+        for path, document in imported:
+            self.project.add_image(path.stem, document, make_active=False)
+        self.project.set_active(self.project.images[-1].id)
+        self.last_folder = str(imported[0][0].parent)
         self._adopt_active_image()
 
     def save_png_dialog(self) -> bool:

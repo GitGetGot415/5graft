@@ -144,7 +144,7 @@ class EditorSmokeTests(unittest.TestCase):
             path = Path(folder) / "too-large.png"
             Image.new("RGBA", (MAX_SIZE + 1, 1)).save(path)
             before = self.window.document
-            with patch("fivegraft.main_window.QFileDialog.getOpenFileName", return_value=(str(path), "")), \
+            with patch("fivegraft.main_window.QFileDialog.getOpenFileNames", return_value=([str(path)], "")), \
                  patch("fivegraft.main_window.QMessageBox.warning"):
                 self.window.open_png()
             self.assertIs(self.window.document, before)
