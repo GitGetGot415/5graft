@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -61,6 +61,37 @@ class CollapsibleUiTests(unittest.TestCase):
                 self.assertTrue(reopened.sections["sprite_sources"].is_expanded())
             finally:
                 reopened.close()
+
+    def test_closed_and_open_headers_both_highlight_on_hover(self):
+        with (patch("fivegraft.main_window.load_settings",
+                    return_value=AppSettings(appearance="Dark")),
+              patch("fivegraft.main_window.save_settings")):
+            window = MainWindow(Project.create(initially_saved=True))
+            try:
+                window.show()
+                QApplication.processEvents()
+                header = window.sections["image_align"].header
+
+                def background():
+                    image = header.grab().toImage()
+                    return image.pixelColor(header.width() - 20, header.height() // 2).rgb()
+
+                QTest.mouseMove(window.canvas, QPoint(10, 10))
+                QApplication.processEvents()
+                closed_idle = background()
+                QTest.mouseMove(header, QPoint(15, 15))
+                QApplication.processEvents()
+                self.assertNotEqual(background(), closed_idle)
+
+                header.click()
+                QTest.mouseMove(window.canvas, QPoint(10, 10))
+                QApplication.processEvents()
+                open_idle = background()
+                QTest.mouseMove(header, QPoint(15, 15))
+                QApplication.processEvents()
+                self.assertNotEqual(background(), open_idle)
+            finally:
+                window.close()
 
 
 if __name__ == "__main__":

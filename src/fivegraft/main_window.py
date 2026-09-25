@@ -132,9 +132,27 @@ class CollapsibleSection(QWidget):
     def set_expanded(self, expanded: bool) -> None:
         self.header.setChecked(expanded)
 
-    def set_accent(self, accent: str) -> None:
+    def set_accent(self, accent: str, dark: bool) -> None:
+        background = "#414147" if dark else "#F1F1F5"
+        border = "#5B5B64" if dark else "#BFC0C9"
+        selected = QColor(accent)
+        brightness = (299 * selected.red() + 587 * selected.green() + 114 * selected.blue()) / 1000
+        if brightness < 145:
+            selected = QColor(*(round(channel * .4 + 153) for channel in
+                                (selected.red(), selected.green(), selected.blue())))
+        selected_color = selected.name()
+        hover_color = QColor(*(round(channel * .7 + 76.5) for channel in
+                               (selected.red(), selected.green(), selected.blue()))).name()
         self.header.setStyleSheet(
-            f"QToolButton {{ text-align: left; padding: 4px 7px; font-weight: 600; color: {accent}; }}"
+            f"QToolButton {{ text-align: left; padding: 4px 7px; font-weight: 600; "
+            f"background-color: {background}; border: 1px solid {border}; "
+            f"border-radius: 4px; color: {accent}; }}"
+            f"QToolButton:hover {{ background-color: {selected_color}; "
+            f"border-color: {hover_color}; color: #000000; }}"
+            f"QToolButton:checked {{ background-color: {selected_color}; border-color: {selected_color}; "
+            "color: #000000; }"
+            f"QToolButton:checked:hover {{ background-color: {hover_color}; "
+            f"border-color: {hover_color}; color: #000000; }}"
         )
 
 
@@ -2291,7 +2309,7 @@ class MainWindow(QMainWindow):
     def _apply_appearance(self) -> None:
         dark = apply_palette(self.settings)
         for section in self.sections.values():
-            section.set_accent(self.settings.accent)
+            section.set_accent(self.settings.accent, dark)
         self._style_zoom_controls(dark)
         self._refresh_asset_icons(dark)
         self._style_tool_buttons()
