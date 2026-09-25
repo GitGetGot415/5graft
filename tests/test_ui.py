@@ -49,8 +49,8 @@ class EditorSmokeTests(unittest.TestCase):
         try:
             rect = canvas._image_rect()
             before = canvas.grab().toImage()
-            fixed_x = round(rect.left() + 67)
-            fixed_y = round(rect.top() + 4)
+            fixed_x = round(rect.center().x() + 3)
+            fixed_y = round(rect.center().y() + 10)
             vertical_guide = before.pixelColor(round(rect.center().x()), round(rect.top() + 8))
             horizontal_guide = before.pixelColor(round(rect.left() + 8), round(rect.center().y()))
             self.assertNotEqual(vertical_guide,
@@ -67,8 +67,8 @@ class EditorSmokeTests(unittest.TestCase):
             self.assertEqual(moved_x.pixelColor(round(rect.center().x()), round(rect.top() + 8)),
                              vertical_guide)
 
-            fixed_x = round(rect.left() + 4)
-            fixed_y = round(rect.top() + 67)
+            fixed_x = round(rect.center().x() + 10)
+            fixed_y = round(rect.center().y() + 3)
             before_y = moved_x.pixelColor(fixed_x, fixed_y)
             canvas.pan_y = 6
             canvas.repaint()
@@ -81,8 +81,8 @@ class EditorSmokeTests(unittest.TestCase):
         finally:
             canvas.close()
 
-    def test_checkerboard_tiles_scale_with_zoom(self):
-        canvas = CanvasWidget(PixelDocument(24, 24))
+    def test_checkerboard_tiles_center_on_canvas_and_scale_with_zoom(self):
+        canvas = CanvasWidget(PixelDocument(60, 60))
         canvas.resize(500, 500)
         canvas.grid_enabled = False
         canvas.show()
@@ -92,11 +92,20 @@ class EditorSmokeTests(unittest.TestCase):
                 canvas.set_zoom(zoom)
                 image = canvas.grab().toImage()
                 rect = canvas._image_rect()
-                x = round(rect.left())
-                y = round(rect.top() + 1)
-                first_tile = image.pixelColor(x + 1, y)
-                self.assertEqual(image.pixelColor(x + tile_width - 1, y), first_tile)
-                self.assertNotEqual(image.pixelColor(x + tile_width, y), first_tile)
+                x = round(rect.center().x())
+                y = round(rect.center().y())
+                if tile_width >= 8:
+                    row = y + tile_width // 2
+                    first_tile = image.pixelColor(x + 2, row)
+                    self.assertEqual(image.pixelColor(x + tile_width - 2, row), first_tile)
+                    self.assertNotEqual(image.pixelColor(x + tile_width + 2, row), first_tile)
+                    self.assertEqual(image.pixelColor(x - tile_width // 2, y - tile_width // 2),
+                                     image.pixelColor(x + tile_width // 2, y + tile_width // 2))
+                    self.assertNotEqual(image.pixelColor(x - tile_width // 2, y - tile_width // 2),
+                                        image.pixelColor(x + tile_width // 2, y - tile_width // 2))
+                else:
+                    self.assertNotEqual(image.pixelColor(x + 1, y + 3),
+                                        image.pixelColor(x + 3, y + 3))
             self.assertFalse(canvas.document.dirty)
         finally:
             canvas.close()

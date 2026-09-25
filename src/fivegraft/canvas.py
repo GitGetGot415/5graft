@@ -258,7 +258,7 @@ class CanvasWidget(QWidget):
         tile = CHECKER_TILE_PIXELS * self.zoom
         checker_brush = QBrush(self._checker_texture)
         checker_brush.setTransform(QTransform.fromScale(tile, tile))
-        painter.setBrushOrigin(rect.topLeft())
+        painter.setBrushOrigin(rect.center())
         painter.fillRect(rect, checker_brush)
         display_image = image_for(self.document)
         if self.selection and (self._floating_block or self._moving_selection or
