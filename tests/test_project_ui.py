@@ -7,6 +7,7 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtGui import QColor, QPalette
 from PIL import Image
 
 from fivegraft.main_window import MainWindow, SettingsDialog
@@ -127,6 +128,20 @@ class ProjectUiTests(unittest.TestCase):
                     browser.open_selected()
                 self.assertEqual(opened.call_args.args[0].name, "Browser project")
                 self.assertEqual(opened.call_args.args[1], path)
+            finally:
+                browser.close()
+
+    def test_browser_uses_saved_interface_colors_before_opening_editor(self):
+        with tempfile.TemporaryDirectory() as folder:
+            browser = ProjectBrowser(AppSettings(project_folder=folder, appearance="Dark",
+                                                 accent="#123456", secondary="#E877AD"))
+            try:
+                palette = self.app.palette()
+                self.assertEqual(palette.color(QPalette.ColorRole.Highlight), QColor("#123456"))
+                self.assertEqual(palette.color(QPalette.ColorRole.Accent), QColor("#E877AD"))
+                icon = browser.windowIcon().pixmap(60, 60).toImage()
+                self.assertTrue(any(icon.pixelColor(x, y) == QColor("#123456")
+                                    for y in range(icon.height()) for x in range(icon.width())))
             finally:
                 browser.close()
 

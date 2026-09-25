@@ -8,12 +8,14 @@ from pathlib import Path
 import re
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
     QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPushButton,
     QVBoxLayout, QWidget,
 )
 
+from .appearance import apply_palette, apply_window_icon
 from .main_window import CanvasSizeDialog, MainWindow
 from .model import DEFAULT_SIZE
 from .project import Project
@@ -75,6 +77,8 @@ class ProjectBrowser(QMainWindow):
     def __init__(self, settings: AppSettings | None = None):
         super().__init__()
         self.settings = settings or load_settings()
+        self._apply_appearance()
+        QGuiApplication.styleHints().colorSchemeChanged.connect(self._system_appearance_changed)
         self.editor: MainWindow | None = None
         self.setWindowTitle("5graft Projects")
         self.resize(720, 500)
@@ -112,6 +116,14 @@ class ProjectBrowser(QMainWindow):
         actions.addStretch()
         layout.addLayout(actions)
         self.refresh()
+
+    def _apply_appearance(self) -> None:
+        dark = apply_palette(self.settings)
+        apply_window_icon(self, self.settings, dark)
+
+    def _system_appearance_changed(self, *_args) -> None:
+        if self.settings.appearance == "System":
+            self._apply_appearance()
 
     def refresh(self) -> None:
         folder = Path(self.settings.project_folder)
@@ -200,6 +212,7 @@ class ProjectBrowser(QMainWindow):
 
     def editor_closed(self) -> None:
         self.editor = None
+        self._apply_appearance()
         self.refresh()
         self.show()
         self.raise_()

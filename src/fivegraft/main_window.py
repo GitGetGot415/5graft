@@ -7,7 +7,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QKeySequence, QPalette, QPixmap, QPainter, QShortcut
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QKeySequence, QPixmap, QPainter, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
     QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QMainWindow,
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from .canvas import CanvasWidget, DEFAULT_DRAW_COLOR, GRID_ZOOM_THRESHOLD, image_for
+from .appearance import apply_palette, apply_window_icon
 from .color_picker import ColorPicker, color_to_hex, parse_hex
 from .model import DEFAULT_SIZE, MAX_SIZE, PixelDocument, RGBA
 from .png_io import PngError, load_png, save_png
@@ -654,20 +655,7 @@ class MainWindow(QMainWindow):
             )
 
     def _apply_appearance(self) -> None:
-        mode = self.settings.appearance
-        dark = mode == "Dark" or (mode == "System" and QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark)
-        palette = QPalette()
-        palette.setColor(QPalette.ColorRole.Window, QColor("#242429" if dark else "#F3F3F6"))
-        palette.setColor(QPalette.ColorRole.WindowText, QColor("#F5F5F7" if dark else "#202026"))
-        palette.setColor(QPalette.ColorRole.Base, QColor("#1B1B20" if dark else "#FFFFFF"))
-        palette.setColor(QPalette.ColorRole.AlternateBase, QColor("#303036" if dark else "#E8E8EE"))
-        palette.setColor(QPalette.ColorRole.Text, QColor("#F5F5F7" if dark else "#202026"))
-        palette.setColor(QPalette.ColorRole.Button, QColor("#35353C" if dark else "#E8E8EE"))
-        palette.setColor(QPalette.ColorRole.ButtonText, QColor("#F5F5F7" if dark else "#202026"))
-        palette.setColor(QPalette.ColorRole.Highlight, QColor(self.settings.accent))
-        palette.setColor(QPalette.ColorRole.Accent, QColor(self.settings.secondary))
-        palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#111111"))
-        QApplication.instance().setPalette(palette)
+        dark = apply_palette(self.settings)
         self._refresh_asset_icons(dark)
         self._style_tool_buttons()
         self._refresh_color_button()
@@ -684,13 +672,7 @@ class MainWindow(QMainWindow):
         ):
             self._set_accent_button_icon(button, CONTROL_ICONS[name], accent, 16)
         self._set_accent_button_icon(self.settings_button, CONTROL_ICONS["settings"], accent, 24)
-        icon_path = asset_path("5graft_icon_darkmode.png" if dark else "5graft_icon_lightmode.png")
-        if icon_path.is_file():
-            pixmap = recolor_accent_pixels(QPixmap(str(icon_path)), accent)
-            if not pixmap.isNull():
-                icon = QIcon(pixmap)
-                self.setWindowIcon(icon)
-                QApplication.instance().setWindowIcon(icon)
+        apply_window_icon(self, self.settings, dark)
 
     @staticmethod
     def _set_accent_button_icon(button: QToolButton, filename: str, accent: QColor, size: int) -> None:
