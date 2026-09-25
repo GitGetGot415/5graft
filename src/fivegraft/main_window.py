@@ -1002,6 +1002,7 @@ class MainWindow(QMainWindow):
         self._animation_undo = self._animation_undo[-12:]
         self._animation_redo.clear()
         self._animation_checkpoint = self._animation_state()
+        self._hover_tick = None
         self._refresh()
 
     def _canvas_edited(self) -> None:
@@ -1051,6 +1052,7 @@ class MainWindow(QMainWindow):
             index = animation.shots.index(animation.active_shot)
             if index > 0:
                 tick = animation.shot_start(animation.shots[index - 1].id)
+        tick = max(0, min(tick, animation.total_ticks - 1))
         return animation.render(self.project, tick,
                                 preview_instance_id=self._selected_instance_id if self.stage_mode.isChecked() else None,
                                 preview_offset=(dx, dy))
@@ -2411,6 +2413,10 @@ class MainWindow(QMainWindow):
 
     def _refresh(self) -> None:
         animation = self.project.active_animation if self.in_animation else None
+        if animation is not None:
+            self._play_tick = max(0, min(self._play_tick, animation.total_ticks - 1))
+            if self._hover_tick is not None and not 0 <= self._hover_tick < animation.total_ticks:
+                self._hover_tick = None
         empty_animation = self.workspace_tabs.currentIndex() == 1 and animation is None
         context = (f" · {animation.name} / " +
                    (f"source {self._editing_source_id[:8]}" if self._editing_source_id else

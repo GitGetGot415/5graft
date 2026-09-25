@@ -113,6 +113,50 @@ class AnimationUiTests(unittest.TestCase):
             with patch.object(window, "_confirm_unsaved", return_value=True):
                 window.close()
 
+    def test_deleting_last_shot_keeps_playhead_inside_shorter_timeline(self):
+        project = Project.create(width=2, height=2, initially_saved=True)
+        animation = project.add_animation(width=2, height=2)
+        animation.set_hold(animation.active_shot_id, 24)
+        animation.add_shot()
+        with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
+            window = MainWindow(project)
+        try:
+            self.assertEqual(window._play_tick, 24)
+            window._hover_tick = 24
+            window.delete_shot()
+            self.assertEqual(animation.total_ticks, 24)
+            self.assertEqual(window._play_tick, 0)
+            self.assertIsNone(window._hover_tick)
+            self.assertEqual(window.scrubber.maximum(), 23)
+            self.assertEqual(window.scrubber.value(), 0)
+            self.assertIs(window.document, animation.active_shot.drawing)
+            window._stage_display(0, 0)
+            window.undo()
+            self.assertEqual(project.active_animation.total_ticks, 25)
+        finally:
+            with patch.object(window, "_confirm_unsaved", return_value=True):
+                window.close()
+
+    def test_shortening_hold_clamps_scrubber_preview_and_hover(self):
+        project = Project.create(width=2, height=2, initially_saved=True)
+        animation = project.add_animation(width=2, height=2)
+        animation.set_hold(animation.active_shot_id, 24)
+        with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
+            window = MainWindow(project)
+        try:
+            window.scrubber.setValue(23)
+            window._hover_tick = 23
+            window.hold_control.setValue(12)
+            self.assertEqual(animation.total_ticks, 12)
+            self.assertEqual(window._play_tick, 11)
+            self.assertIsNone(window._hover_tick)
+            self.assertEqual(window.scrubber.maximum(), 11)
+            self.assertEqual(window.scrubber.value(), 11)
+            window._stage_display(0, 0)
+        finally:
+            with patch.object(window, "_confirm_unsaved", return_value=True):
+                window.close()
+
     def test_onion_tint_preserves_alpha_and_source_pixels(self):
         source = PixelDocument(1, 1, bytes((12, 34, 56, 128)))
         tinted = CanvasWidget._onion_image(source, QColor("#FF0000"))
