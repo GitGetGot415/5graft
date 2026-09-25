@@ -64,6 +64,7 @@ class CanvasWidget(QWidget):
         self.onion_documents: list[PixelDocument] = []
         self.onion_documents_front: list[PixelDocument] = []
         self.onion_opacity = 0.35
+        self.onion_alignment = "top left"
         self.zoom = 16.0
         self.fit_mode = False
         self.pan_x = 0.0
@@ -115,12 +116,25 @@ class CanvasWidget(QWidget):
         self.fit_to_window()
 
     def set_onion_documents(self, documents: list[PixelDocument], opacity: float,
-                            front_documents: list[PixelDocument] | None = None) -> None:
+                            front_documents: list[PixelDocument] | None = None,
+                            alignment: str = "top left") -> None:
         """Set translucent reference images; they are only used while painting."""
         self.onion_documents = list(documents)
         self.onion_documents_front = list(front_documents or [])
         self.onion_opacity = max(0.0, min(1.0, opacity))
+        if alignment not in ("top left", "top right", "bottom left", "bottom right"):
+            raise ValueError("Invalid onion alignment")
+        self.onion_alignment = alignment
         self.update()
+
+    def _onion_rect(self, canvas_rect: QRectF, document: PixelDocument) -> QRectF:
+        x = canvas_rect.x()
+        y = canvas_rect.y()
+        if self.onion_alignment.endswith("right"):
+            x += (self.document.width - document.width) * self.zoom
+        if self.onion_alignment.startswith("bottom"):
+            y += (self.document.height - document.height) * self.zoom
+        return QRectF(x, y, document.width * self.zoom, document.height * self.zoom)
 
     def document_resized(self) -> None:
         """Refresh geometry after the current document changes dimensions."""
@@ -291,14 +305,14 @@ class CanvasWidget(QWidget):
             painter.save()
             painter.setOpacity(self.onion_opacity)
             for onion_document in self.onion_documents:
-                painter.drawImage(rect, image_for(onion_document))
+                painter.drawImage(self._onion_rect(rect, onion_document), image_for(onion_document))
             painter.restore()
         painter.drawImage(rect, display_image)
         if self.onion_documents_front and self.onion_opacity > 0:
             painter.save()
             painter.setOpacity(self.onion_opacity)
             for onion_document in self.onion_documents_front:
-                painter.drawImage(rect, image_for(onion_document))
+                painter.drawImage(self._onion_rect(rect, onion_document), image_for(onion_document))
             painter.restore()
         if self._drawing and self.tool in ("line", "rectangle", "outlined_rectangle",
                                           "filled_ellipse", "outlined_ellipse") and self._start and self._end:

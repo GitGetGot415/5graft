@@ -6,13 +6,14 @@ from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QKeySequence, QPixmap, QPainter, QShortcut
+from PySide6.QtCore import QRect, QSize, Qt
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QKeySequence, QPalette, QPixmap, QPainter, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
     QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QMainWindow,
     QMessageBox, QPushButton, QDoubleSpinBox, QSpinBox, QToolButton, QVBoxLayout, QWidget,
-    QInputDialog, QListWidget, QListWidgetItem, QSlider, QGroupBox,
+    QInputDialog, QListWidget, QListWidgetItem, QSlider, QGroupBox, QStyle,
+    QStyledItemDelegate, QStyleOptionViewItem,
 )
 
 from .canvas import CanvasWidget, DEFAULT_DRAW_COLOR, GRID_ZOOM_THRESHOLD, image_for
@@ -36,6 +37,53 @@ CONTROL_ICONS = {
 
 
 ZOOM_BUTTON_SIZE = 30
+IMAGE_NAME_ROLE = int(Qt.ItemDataRole.UserRole) + 1
+IMAGE_SIZE_ROLE = int(Qt.ItemDataRole.UserRole) + 2
+
+
+class ImageListDelegate(QStyledItemDelegate):
+    """Draw names and bracketed dimensions in separate list columns."""
+
+    def __init__(self, parent: QWidget):
+        super().__init__(parent)
+        self.size_column_width = 0
+
+    def sizeHint(self, option: QStyleOptionViewItem, index) -> QSize:  # noqa: N802 - Qt method
+        hint = super().sizeHint(option, index)
+        hint.setWidth(0)
+        return hint
+
+    def _column_rects(self, option: QStyleOptionViewItem) -> tuple[QRect, QRect]:
+        style = option.widget.style() if option.widget else QApplication.style()
+        text_rect = style.subElementRect(QStyle.SubElement.SE_ItemViewItemText, option, option.widget)
+        size_left = text_rect.right() - self.size_column_width + 1
+        name_width = max(0, size_left - 8 - text_rect.left())
+        return (QRect(text_rect.left(), text_rect.top(), name_width, text_rect.height()),
+                QRect(size_left, text_rect.top(), self.size_column_width, text_rect.height()))
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
+        name = index.data(IMAGE_NAME_ROLE)
+        size = index.data(IMAGE_SIZE_ROLE)
+        if name is None or size is None:
+            super().paint(painter, option, index)
+            return
+        display = QStyleOptionViewItem(option)
+        self.initStyleOption(display, index)
+        display.text = ""
+        style = display.widget.style() if display.widget else QApplication.style()
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, display, painter, display.widget)
+        name_rect, size_rect = self._column_rects(display)
+        painter.save()
+        painter.setFont(display.font)
+        color_role = (QPalette.ColorRole.HighlightedText if
+                      display.state & QStyle.StateFlag.State_Selected else QPalette.ColorRole.Text)
+        painter.setPen(display.palette.color(color_role))
+        painter.drawText(name_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                         display.fontMetrics.elidedText(name, Qt.TextElideMode.ElideRight,
+                                                        name_rect.width()))
+        painter.drawText(size_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                         size)
+        painter.restore()
 
 
 class CanvasSizeDialog(QDialog):
@@ -413,6 +461,8 @@ class MainWindow(QMainWindow):
         layout.addWidget(QLabel("Images"))
         self.image_list = QListWidget()
         self.image_list.setAccessibleName("Project images")
+        self.image_list_delegate = ImageListDelegate(self.image_list)
+        self.image_list.setItemDelegate(self.image_list_delegate)
         self.image_list.currentItemChanged.connect(self._active_image_changed)
         self.image_list.itemChanged.connect(self._image_item_changed)
         layout.addWidget(self.image_list, 1)
@@ -472,6 +522,10 @@ class MainWindow(QMainWindow):
         self.onion_previous.setChecked(self.settings.onion_previous)
         self.onion_next = QCheckBox("Next image (front)")
         self.onion_next.setChecked(self.settings.onion_next)
+        self.onion_alignment = QComboBox()
+        self.onion_alignment.addItems(["Top left", "Top right", "Bottom left", "Bottom right"])
+        self.onion_alignment.setCurrentText(self.settings.onion_alignment.title())
+        self.onion_alignment.setAccessibleName("Onion skin alignment")
         self.onion_opacity = QSlider(Qt.Orientation.Horizontal)
         self.onion_opacity.setRange(5, 90)
         self.onion_opacity.setValue(self.settings.onion_opacity)
@@ -479,11 +533,14 @@ class MainWindow(QMainWindow):
         onion_layout.addWidget(self.onion_enabled)
         onion_layout.addWidget(self.onion_previous)
         onion_layout.addWidget(self.onion_next)
+        onion_layout.addWidget(QLabel("Align reference images"))
+        onion_layout.addWidget(self.onion_alignment)
         onion_layout.addWidget(QLabel("Opacity"))
         onion_layout.addWidget(self.onion_opacity)
         for control in (self.onion_enabled, self.onion_previous, self.onion_next):
             control.toggled.connect(self._onion_settings_changed)
         self.onion_opacity.valueChanged.connect(self._onion_settings_changed)
+        self.onion_alignment.currentTextChanged.connect(self._onion_settings_changed)
         layout.addWidget(onion_group)
         body.addWidget(panel)
 
@@ -493,15 +550,23 @@ class MainWindow(QMainWindow):
         try:
             self.image_list.clear()
             active_row = 0
+            size_column_width = 0
             for index, image in enumerate(self.project.images):
-                item = QListWidgetItem(image.name)
+                size = f"[{image.document.width} × {image.document.height}]"
+                size_column_width = max(size_column_width,
+                                        self.image_list.fontMetrics().horizontalAdvance(size))
+                item = QListWidgetItem(f"{image.name} {size}")
                 item.setData(Qt.ItemDataRole.UserRole, image.id)
+                item.setData(IMAGE_NAME_ROLE, image.name)
+                item.setData(IMAGE_SIZE_ROLE, size)
                 item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                 item.setCheckState(Qt.CheckState.Checked if image.visible else Qt.CheckState.Unchecked)
-                item.setToolTip("Checked images can appear as onion-skin references")
+                item.setToolTip(f"{image.name} — {image.document.width} × {image.document.height} pixels. "
+                                "Checked images can appear as onion-skin references")
                 self.image_list.addItem(item)
                 if image.id == self.project.active_image_id:
                     active_row = index
+            self.image_list_delegate.size_column_width = size_column_width
             self.image_list.setCurrentRow(active_row)
             row = self.image_list.currentRow()
             self.image_up_button.setEnabled(row > 0)
@@ -544,13 +609,14 @@ class MainWindow(QMainWindow):
                 if next_image.visible:
                     front_documents.append(next_image.document)
         self.canvas.set_onion_documents(documents, self.onion_opacity.value() / 100,
-                                        front_documents)
+                                        front_documents, self.onion_alignment.currentText().lower())
 
     def _onion_settings_changed(self, *_args) -> None:
         self.settings.onion_enabled = self.onion_enabled.isChecked()
         self.settings.onion_previous = self.onion_previous.isChecked()
         self.settings.onion_next = self.onion_next.isChecked()
         self.settings.onion_opacity = self.onion_opacity.value()
+        self.settings.onion_alignment = self.onion_alignment.currentText().lower()
         self._update_onion_documents()
         try:
             save_settings(self.settings)
@@ -747,8 +813,8 @@ class MainWindow(QMainWindow):
     def _refresh(self) -> None:
         self.setWindowTitle(f"{'*' if self.project.dirty else ''}{self.project.name} - 5graft")
         self.dimensions.setText(f"{self.project.width} x {self.project.height}")
-        self.undo_button.setEnabled(self.document.can_undo or self.project.can_undo_shared_resize())
-        self.redo_button.setEnabled(self.document.can_redo or self.project.can_redo_shared_resize())
+        self.undo_button.setEnabled(self.document.can_undo)
+        self.redo_button.setEnabled(self.document.can_redo)
         self._update_zoom_label(self.canvas.zoom)
         self._refresh_color_button()
         preview = QPixmap(96, 96)
@@ -810,18 +876,12 @@ class MainWindow(QMainWindow):
         if self.canvas.has_floating_selection:
             self.canvas.clear_selection(commit_floating=False)
             return
-        if self.project.can_undo_shared_resize():
-            self._restore_history(self.project.undo_shared_resize)
-        else:
-            self._restore_history(self.document.undo)
+        self._restore_history(self.document.undo)
 
     def redo(self) -> None:
         if self.canvas.has_floating_selection:
             return
-        if self.project.can_redo_shared_resize():
-            self._restore_history(self.project.redo_shared_resize)
-        else:
-            self._restore_history(self.document.redo)
+        self._restore_history(self.document.redo)
 
     def _restore_history(self, operation: Callable[[], bool]) -> None:
         old_size = self.document.width, self.document.height
@@ -1014,23 +1074,6 @@ class MainWindow(QMainWindow):
                     self, "PNG images could not be imported", f"{path.name}: {error}"
                 )
                 return
-            if document.width > self.project.width or document.height > self.project.height:
-                QMessageBox.warning(
-                    self, "PNG images could not be imported",
-                    f"{path.name} is {document.width} x {document.height}; this project is "
-                    f"{self.project.width} x {self.project.height}. Each image must fit the project canvas.",
-                )
-                return
-            if (document.width, document.height) != (self.project.width, self.project.height):
-                pixels = bytearray(self.project.width * self.project.height * 4)
-                for y in range(document.height):
-                    source_start = y * document.width * 4
-                    target_start = y * self.project.width * 4
-                    row_bytes = document.width * 4
-                    pixels[target_start:target_start + row_bytes] = document.pixels[
-                        source_start:source_start + row_bytes
-                    ]
-                document = PixelDocument(self.project.width, self.project.height, bytes(pixels))
             imported.append((path, document))
 
         self.canvas.commit_floating()
@@ -1074,13 +1117,15 @@ class MainWindow(QMainWindow):
             self.canvas.rotation_snap_enabled = self.settings.rotation_snap_enabled
             self.canvas.rotation_snap_range = self.settings.rotation_snap_range
             self.canvas.rotation_handle_placement = self.settings.rotation_handle_placement
-            controls = (self.onion_enabled, self.onion_previous, self.onion_next, self.onion_opacity)
+            controls = (self.onion_enabled, self.onion_previous, self.onion_next,
+                        self.onion_opacity, self.onion_alignment)
             for control in controls:
                 control.blockSignals(True)
             self.onion_enabled.setChecked(self.settings.onion_enabled)
             self.onion_previous.setChecked(self.settings.onion_previous)
             self.onion_next.setChecked(self.settings.onion_next)
             self.onion_opacity.setValue(self.settings.onion_opacity)
+            self.onion_alignment.setCurrentText(self.settings.onion_alignment.title())
             for control in controls:
                 control.blockSignals(False)
             self._bind_shortcuts()

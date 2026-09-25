@@ -16,7 +16,7 @@ from .model import MAX_SIZE, PixelDocument
 from .project import IMAGE_ID_PATTERN, MAX_IMAGES, Project, ProjectImage, utc_timestamp
 
 FORMAT_ID = "5graft-project"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 MANIFEST_NAME = "manifest.json"
 MAX_MANIFEST_BYTES = 1_000_000
 MAX_PNG_BYTES = 128 * 1024 * 1024
@@ -63,7 +63,7 @@ def _decode_rgba_png(payload: bytes, width: int, height: int, label: str) -> Pix
         raise ProjectFormatError(f"{label} is not a valid PNG image.")
     png_width, png_height = struct.unpack(">II", payload[16:24])
     if (png_width, png_height) != (width, height):
-        raise ProjectFormatError(f"{label} does not match the project canvas dimensions.")
+        raise ProjectFormatError(f"{label} does not match its declared dimensions.")
     if payload[24] != 8 or payload[25] != 6:
         raise ProjectFormatError(f"{label} must be an 8-bit RGBA PNG image.")
     try:
@@ -87,12 +87,13 @@ def _validate_manifest(value: object) -> tuple[dict[str, object], list[dict[str,
     version = value.get("schema_version")
     if not isinstance(version, int) or isinstance(version, bool):
         raise ProjectFormatError("The project schema version is missing or invalid.")
-    if version != SCHEMA_VERSION:
+    if version not in (1, SCHEMA_VERSION):
         qualifier = "newer " if version > SCHEMA_VERSION else ""
         raise ProjectFormatError(f"This project uses an unsupported {qualifier}schema version ({version}).")
     _required_name(value, "name")
-    _required_int(value, "width", 1, MAX_SIZE)
-    _required_int(value, "height", 1, MAX_SIZE)
+    if version == 1:
+        _required_int(value, "width", 1, MAX_SIZE)
+        _required_int(value, "height", 1, MAX_SIZE)
     images = value.get("images")
     if not isinstance(images, list) or not 1 <= len(images) <= MAX_IMAGES:
         raise ProjectFormatError(f"A project must contain from 1 to {MAX_IMAGES} images.")
@@ -130,8 +131,10 @@ def load_project(path: str | Path) -> Project:
             except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as error:
                 raise ProjectFormatError(f"The project manifest is invalid JSON: {error}") from error
             manifest, image_entries = _validate_manifest(manifest_value)
-            width = _required_int(manifest, "width", 1, MAX_SIZE)
-            height = _required_int(manifest, "height", 1, MAX_SIZE)
+            legacy_size = None
+            if manifest["schema_version"] == 1:
+                legacy_size = (_required_int(manifest, "width", 1, MAX_SIZE),
+                               _required_int(manifest, "height", 1, MAX_SIZE))
             image_ids: set[str] = set()
             image_paths: set[str] = set()
             images: list[ProjectImage] = []
@@ -156,6 +159,8 @@ def load_project(path: str | Path) -> Project:
                 if image_path not in names:
                     raise ProjectFormatError(f"The project is missing image data for '{name}'.")
                 payload = archive.read(image_path)
+                width, height = legacy_size or (_required_int(entry, "width", 1, MAX_SIZE),
+                                                _required_int(entry, "height", 1, MAX_SIZE))
                 document = _decode_rgba_png(payload, width, height, f"Image '{name}'")
                 images.append(ProjectImage(image_id, name, visible, document))
             expected_members = {MANIFEST_NAME, *image_paths}
@@ -164,7 +169,9 @@ def load_project(path: str | Path) -> Project:
             active_id = manifest.get("active_image_id")
             if not isinstance(active_id, str) or active_id not in image_ids:
                 raise ProjectFormatError("The active image ID does not identify a project image.")
-            project = Project(_required_name(manifest, "name"), width, height, images, active_id,
+            active_document = next(image.document for image in images if image.id == active_id)
+            project = Project(_required_name(manifest, "name"), active_document.width,
+                              active_document.height, images, active_id,
                               manifest.get("created_at") if isinstance(manifest.get("created_at"), str) else None,
                               manifest.get("modified_at") if isinstance(manifest.get("modified_at"), str) else None,
                               initially_saved=True)
@@ -186,13 +193,12 @@ def _manifest(project: Project, modified_at: str) -> dict[str, object]:
         "format": FORMAT_ID,
         "schema_version": SCHEMA_VERSION,
         "name": project.name,
-        "width": project.width,
-        "height": project.height,
         "active_image_id": project.active_image_id,
         "created_at": project.created_at,
         "modified_at": modified_at,
         "images": [
             {"id": image.id, "name": image.name, "visible": image.visible,
+             "width": image.document.width, "height": image.document.height,
              "path": f"images/{image.id}.png"}
             for image in project.images
         ],
@@ -202,18 +208,16 @@ def _manifest(project: Project, modified_at: str) -> dict[str, object]:
 def _validate_project_for_save(project: Project) -> None:
     if not 1 <= len(project.images) <= MAX_IMAGES:
         raise ProjectSaveError(f"A project must contain from 1 to {MAX_IMAGES} images.")
-    try:
-        PixelDocument._validate_size(project.width, project.height)
-    except ValueError as error:
-        raise ProjectSaveError(str(error)) from error
     ids: set[str] = set()
     for image in project.images:
         if not IMAGE_ID_PATTERN.fullmatch(image.id) or image.id in ids:
             raise ProjectSaveError("Every image must have a unique, valid ID.")
         ids.add(image.id)
-        if (image.document.width, image.document.height) != (project.width, project.height):
-            raise ProjectSaveError(f"Image '{image.name}' does not match the project canvas dimensions.")
-        if len(image.document.pixels) != project.width * project.height * 4:
+        try:
+            PixelDocument._validate_size(image.document.width, image.document.height)
+        except ValueError as error:
+            raise ProjectSaveError(str(error)) from error
+        if len(image.document.pixels) != image.document.width * image.document.height * 4:
             raise ProjectSaveError(f"Image '{image.name}' has an invalid RGBA pixel payload.")
     if project.active_image_id not in ids:
         raise ProjectSaveError("The active image ID does not identify a project image.")

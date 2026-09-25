@@ -14,6 +14,7 @@ class SettingsTests(unittest.TestCase):
                                    rotation_snap_enabled=False, rotation_snap_range=10.5,
                                    project_folder=str(Path(folder)), onion_enabled=False,
                                    onion_previous=False, onion_next=True, onion_opacity=62,
+                                   onion_alignment="bottom right",
                                    recent_colors=["#ABCDEF80"])
             save_settings(settings, path)
             loaded = load_settings(path)
@@ -28,6 +29,7 @@ class SettingsTests(unittest.TestCase):
             self.assertFalse(loaded.onion_previous)
             self.assertTrue(loaded.onion_next)
             self.assertEqual(loaded.onion_opacity, 62)
+            self.assertEqual(loaded.onion_alignment, "bottom right")
             self.assertEqual(loaded.recent_colors, ["#ABCDEF80"])
             self.assertEqual(loaded.shortcuts, default_shortcuts())
 

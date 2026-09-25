@@ -43,7 +43,7 @@ class ProjectImage:
 
 
 class Project:
-    """An ordered group of same-sized images and its complete save state."""
+    """An ordered group of independently sized images and its save state."""
 
     def __init__(self, name: str, width: int, height: int,
                  images: list[ProjectImage], active_image_id: str,
@@ -60,10 +60,9 @@ class Project:
             raise ValueError("Image IDs must be unique")
         if active_image_id not in ids:
             raise ValueError("The active image ID does not exist")
-        if any((image.document.width, image.document.height) != (width, height) for image in images):
-            raise ValueError("Every image must match the project canvas size")
-        self.width = width
-        self.height = height
+        active_document = next(image.document for image in images if image.id == active_image_id)
+        if (active_document.width, active_document.height) != (width, height):
+            raise ValueError("Initial dimensions must match the active image")
         self.images = list(images)
         self.active_image_id = active_image_id
         self.created_at = created_at or utc_timestamp()
@@ -87,12 +86,20 @@ class Project:
         return self.active_image.document
 
     @property
+    def width(self) -> int:
+        return self.active_document.width
+
+    @property
+    def height(self) -> int:
+        return self.active_document.height
+
+    @property
     def dirty(self) -> bool:
         return (self._saved_structure is None or self._structure() != self._saved_structure or
                 any(image.document.dirty for image in self.images))
 
     def _structure(self) -> tuple[object, ...]:
-        return (self.name, self.width, self.height, self.active_image_id,
+        return (self.name, self.active_image_id,
                 tuple((image.id, image.name, image.visible) for image in self.images))
 
     def mark_saved(self) -> None:
@@ -114,8 +121,6 @@ class Project:
             raise ValueError(f"A project cannot contain more than {MAX_IMAGES} images")
         if document is None:
             document = PixelDocument(self.width, self.height)
-        if (document.width, document.height) != (self.width, self.height):
-            raise ValueError("Imported image dimensions must match the project canvas")
         image = ProjectImage(uuid4().hex, name or f"Image {len(self.images) + 1}", True, document)
         self.images.append(image)
         if make_active:
@@ -124,7 +129,8 @@ class Project:
 
     def duplicate_image(self, image_id: str | None = None) -> ProjectImage:
         source = self.image_by_id(image_id or self.active_image_id)
-        document = PixelDocument(self.width, self.height, bytes(source.document.pixels))
+        document = PixelDocument(source.document.width, source.document.height,
+                                 bytes(source.document.pixels))
         duplicate = self.add_image(f"{source.name} copy", document)
         duplicate.visible = source.visible
         return duplicate
@@ -171,43 +177,5 @@ class Project:
         raise ValueError("Image does not belong to this project")
 
     def resize_canvas(self, width: int, height: int) -> bool:
-        PixelDocument._validate_size(width, height)
-        if (width, height) == (self.width, self.height):
-            return False
-        for image in self.images:
-            image.document.resize_canvas(width, height)
-        self.width, self.height = width, height
-        return True
-
-    def can_undo_shared_resize(self) -> bool:
-        if not all(image.document.undo_stack for image in self.images):
-            return False
-        sizes = {(image.document.undo_stack[-1][0], image.document.undo_stack[-1][1])
-                 for image in self.images}
-        return len(sizes) == 1 and next(iter(sizes)) != (self.width, self.height)
-
-    def can_redo_shared_resize(self) -> bool:
-        if not all(image.document.redo_stack for image in self.images):
-            return False
-        sizes = {(image.document.redo_stack[-1][0], image.document.redo_stack[-1][1])
-                 for image in self.images}
-        return len(sizes) == 1 and next(iter(sizes)) != (self.width, self.height)
-
-    def undo_shared_resize(self) -> bool:
-        if not self.can_undo_shared_resize():
-            return False
-        for image in self.images:
-            image.document.undo()
-        self.width = self.active_document.width
-        self.height = self.active_document.height
-        return True
-
-    def redo_shared_resize(self) -> bool:
-        if not self.can_redo_shared_resize():
-            return False
-        for image in self.images:
-            image.document.redo()
-        self.width = self.active_document.width
-        self.height = self.active_document.height
-        return True
+        return self.active_document.resize_canvas(width, height)
 

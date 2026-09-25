@@ -79,6 +79,7 @@ class AppSettings:
     onion_previous: bool = True
     onion_next: bool = False
     onion_opacity: int = 35
+    onion_alignment: str = "top left"
     recent_colors: list[str] = field(default_factory=list)
     shortcuts: dict[str, str] = field(default_factory=default_shortcuts)
 
@@ -117,6 +118,9 @@ class AppSettings:
         onion_opacity = data.get("onion_opacity")
         if isinstance(onion_opacity, int) and not isinstance(onion_opacity, bool) and 1 <= onion_opacity <= 100:
             settings.onion_opacity = onion_opacity
+        alignment = data.get("onion_alignment")
+        if alignment in ("top left", "top right", "bottom left", "bottom right"):
+            settings.onion_alignment = alignment
         recents = data.get("recent_colors")
         if isinstance(recents, list):
             settings.recent_colors = [value.upper() for value in recents[:RECENT_COLOR_LIMIT]

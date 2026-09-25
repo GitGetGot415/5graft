@@ -38,7 +38,7 @@ class ProjectTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "final image"):
             project.delete_image()
 
-    def test_resize_all_images_and_shared_undo(self):
+    def test_resize_only_active_image_and_independent_undo(self):
         project = Project.create("Resize", 2, 2, initially_saved=True)
         first = project.active_document
         first.set_pixel(1, 1, (10, 20, 30, 40))
@@ -46,21 +46,25 @@ class ProjectTests(unittest.TestCase):
         second = project.add_image("Other", PixelDocument(2, 2), make_active=False)
         project.mark_saved()
         self.assertTrue(project.resize_canvas(4, 3))
-        self.assertEqual({(item.document.width, item.document.height) for item in project.images}, {(4, 3)})
+        self.assertEqual((first.width, first.height), (4, 3))
+        self.assertEqual((second.document.width, second.document.height), (2, 2))
         self.assertEqual(first.pixel(1, 1), (10, 20, 30, 40))
-        self.assertTrue(project.undo_shared_resize())
+        self.assertTrue(first.undo())
         self.assertEqual((project.width, project.height), (2, 2))
         self.assertEqual((second.document.width, second.document.height), (2, 2))
         self.assertFalse(project.dirty)
-        self.assertTrue(project.redo_shared_resize())
+        self.assertTrue(first.redo())
         self.assertEqual((project.width, project.height), (4, 3))
 
     def test_dimension_and_document_validation(self):
         with self.assertRaises(ValueError):
             Project.create("Bad", 0, 1)
         project = Project.create("Good", 2, 2)
-        with self.assertRaisesRegex(ValueError, "dimensions"):
-            project.add_image(document=PixelDocument(1, 2))
+        smaller = project.add_image(document=PixelDocument(1, 2))
+        self.assertEqual((project.width, project.height), (1, 2))
+        self.assertEqual((smaller.document.width, smaller.document.height), (1, 2))
+        duplicate = project.duplicate_image()
+        self.assertEqual((duplicate.document.width, duplicate.document.height), (1, 2))
 
 
 if __name__ == "__main__":

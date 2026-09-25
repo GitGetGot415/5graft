@@ -7,10 +7,12 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtWidgets import QStyleOptionViewItem
 from PySide6.QtGui import QColor, QPalette
 from PIL import Image
 
 from fivegraft.main_window import MainWindow, SettingsDialog
+from fivegraft.model import PixelDocument
 from fivegraft.project import Project
 from fivegraft.project_browser import ProjectBrowser, discover_projects
 from fivegraft.project_io import load_project, save_project
@@ -58,6 +60,56 @@ class ProjectUiTests(unittest.TestCase):
         self.window.image_list.setCurrentRow(0)
         self.assertIs(self.window.document, first.document)
         self.assertIs(self.window.canvas.document, first.document)
+
+    def test_mixed_sizes_and_four_onion_corner_alignments(self):
+        first = self.project.active_document
+        second = self.project.add_image("Narrow", PixelDocument(1, 2))
+        self.window._adopt_active_image()
+        self.assertEqual(self.window.dimensions.text(), "1 x 2")
+        self.assertEqual([self.window.image_list.item(row).text() for row in range(2)],
+                         ["Image 1 [3 × 3]", "Narrow [1 × 2]"])
+        self.assertEqual(self.window.canvas.onion_documents, [first])
+        self.project.mark_saved()
+        rect = self.window.canvas._image_rect()
+        for name, x, y in (("Top left", 0, 0), ("Top right", -2, 0),
+                           ("Bottom left", 0, -1), ("Bottom right", -2, -1)):
+            self.window.onion_alignment.setCurrentText(name)
+            onion_rect = self.window.canvas._onion_rect(rect, first)
+            self.assertEqual((onion_rect.x(), onion_rect.y()),
+                             (rect.x() + x * self.window.canvas.zoom,
+                              rect.y() + y * self.window.canvas.zoom))
+            self.assertIs(self.project.active_document, second.document)
+            self.assertFalse(self.project.dirty)
+        self.window.image_list.setCurrentRow(0)
+        self.assertEqual(self.window.dimensions.text(), "3 x 3")
+
+    def test_image_list_sizes_refresh_after_resize_and_undo(self):
+        self.window.add_image()
+        self.window.document.resize_canvas(4, 2)
+        self.window.canvas.document_resized()
+        self.window._refresh()
+        self.assertEqual([self.window.image_list.item(row).text() for row in range(2)],
+                         ["Image 1 [3 × 3]", "Image 2 [4 × 2]"])
+        self.window.undo()
+        self.assertEqual(self.window.image_list.item(1).text(), "Image 2 [3 × 3]")
+
+    def test_image_sizes_share_a_right_side_column(self):
+        self.project.rename_image(self.project.active_image_id, "Long image name " * 12)
+        self.project.add_image("Wide", PixelDocument(1024, 12))
+        self.window._adopt_active_image()
+        positions = []
+        for row in range(2):
+            item = self.window.image_list.item(row)
+            option = QStyleOptionViewItem()
+            option.rect = self.window.image_list.visualItemRect(item)
+            option.widget = self.window.image_list
+            self.window.image_list_delegate.initStyleOption(
+                option, self.window.image_list.model().index(row, 0))
+            _name_rect, size_rect = self.window.image_list_delegate._column_rects(option)
+            positions.append(size_rect.x())
+            self.assertLess(size_rect.right(), self.window.image_list.viewport().width())
+        self.assertEqual(positions[0], positions[1])
+        self.assertEqual(self.window.image_list.item(1).text(), "Wide [1024 × 12]")
 
     def test_center_image_button_changes_only_active_image(self):
         first = self.project.active_document
@@ -156,6 +208,18 @@ class ProjectUiTests(unittest.TestCase):
         self.assertEqual(self.project.active_document.pixel(0, 0), (7, 8, 9, 10))
         self.window._refresh()
         self.assertTrue(self.window.windowTitle().startswith("*"))
+
+    def test_png_import_keeps_individual_dimensions(self):
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [Path(folder) / "small.png", Path(folder) / "large.png"]
+            Image.new("RGBA", (1, 2), (1, 2, 3, 4)).save(paths[0])
+            Image.new("RGBA", (4, 5), (5, 6, 7, 8)).save(paths[1])
+            with patch("fivegraft.main_window.QFileDialog.getOpenFileNames",
+                       return_value=([str(path) for path in paths], "")):
+                self.window.open_png()
+        self.assertEqual([(image.document.width, image.document.height)
+                          for image in self.project.images], [(3, 3), (1, 2), (4, 5)])
+        self.assertEqual(self.window.dimensions.text(), "4 x 5")
 
     def test_discovery_keeps_malformed_item_separate(self):
         with tempfile.TemporaryDirectory() as folder:

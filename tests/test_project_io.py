@@ -9,6 +9,7 @@ import zipfile
 
 from PIL import Image
 
+from fivegraft.model import PixelDocument
 from fivegraft.project import Project
 from fivegraft.project_io import (FORMAT_ID, SCHEMA_VERSION, ProjectFormatError,
                                   ProjectSaveError, load_project, save_project)
@@ -25,10 +26,9 @@ def manifest(image_id="image_one", path="images/image_one.png", **updates):
         "format": FORMAT_ID,
         "schema_version": SCHEMA_VERSION,
         "name": "Fixture",
-        "width": 2,
-        "height": 2,
         "active_image_id": image_id,
-        "images": [{"id": image_id, "name": "Image", "visible": True, "path": path}],
+        "images": [{"id": image_id, "name": "Image", "visible": True,
+                    "width": 2, "height": 2, "path": path}],
     }
     value.update(updates)
     return value
@@ -42,9 +42,9 @@ class ProjectIoTests(unittest.TestCase):
             project.active_image.name = "Front"
             project.active_document.set_pixel(0, 0, (0, 1, 254, 255))
             project.active_document.set_pixel(1, 1, (255, 0, 127, 3))
-            back = project.add_image("Back")
+            back = project.add_image("Back", PixelDocument(1, 3))
             back.visible = False
-            back.document.set_pixel(1, 0, (11, 22, 33, 44))
+            back.document.set_pixel(0, 2, (11, 22, 33, 44))
             save_project(path, project)
             self.assertFalse(project.dirty)
             with zipfile.ZipFile(path) as archive:
@@ -53,12 +53,31 @@ class ProjectIoTests(unittest.TestCase):
             loaded = load_project(path)
             self.assertEqual(loaded.name, "Exact pixels")
             self.assertEqual([image.name for image in loaded.images], ["Front", "Back"])
+            self.assertEqual([(image.document.width, image.document.height) for image in loaded.images],
+                             [(2, 2), (1, 3)])
             self.assertFalse(loaded.images[1].visible)
             self.assertEqual(bytes(loaded.images[0].document.pixels),
                              bytes(project.images[0].document.pixels))
             self.assertEqual(bytes(loaded.images[1].document.pixels),
                              bytes(project.images[1].document.pixels))
             self.assertFalse(loaded.dirty)
+
+    def test_legacy_same_size_project_opens_and_saves_as_new_schema(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "legacy.5graft"
+            data = manifest(schema_version=1, width=2, height=2)
+            del data["images"][0]["width"]
+            del data["images"][0]["height"]
+            self._write_archive(path, data, {"images/image_one.png": png_bytes()})
+            project = load_project(path)
+            self.assertEqual((project.width, project.height), (2, 2))
+            project.add_image("Different", PixelDocument(3, 1))
+            save_project(path, project)
+            with zipfile.ZipFile(path) as archive:
+                saved = json.loads(archive.read("manifest.json"))
+            self.assertEqual(saved["schema_version"], SCHEMA_VERSION)
+            self.assertEqual([(entry["width"], entry["height"]) for entry in saved["images"]],
+                             [(2, 2), (3, 1)])
 
     def test_failed_atomic_replace_keeps_old_file_and_project_dirty(self):
         with tempfile.TemporaryDirectory() as folder:
