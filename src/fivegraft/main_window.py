@@ -671,7 +671,6 @@ class MainWindow(QMainWindow):
 
     def _refresh_asset_icons(self, dark: bool) -> None:
         accent = QColor(self.settings.accent)
-        self.canvas.set_accent_color(accent)
         for tool, button in self.tool_buttons.items():
             self._set_accent_button_icon(button, TOOL_INFO[tool].icon, accent, 22)
         for name, button in (

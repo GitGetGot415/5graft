@@ -6,12 +6,11 @@ import math
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import (QColor, QImage, QKeyEvent, QMouseEvent, QPainter, QPen,
-                           QPixmap, QPolygonF, QWheelEvent)
+                           QPolygonF, QWheelEvent)
 from PySide6.QtWidgets import QWidget
 
 from .model import (PixelBlock, PixelDocument, RGBA, TRANSPARENT, thick_line_points,
                     outlined_rectangle_points, ellipse_points)
-from .resources import asset_path, recolor_accent_pixels
 from .settings import DEFAULT_ROTATION_SNAP_RANGE
 from .tools import TOOLS
 
@@ -95,23 +94,12 @@ class CanvasWidget(QWidget):
         self._rotation_preview_block: PixelBlock | None = None
         self._rotation_bounds: tuple[int, int, int, int] | None = None
         self._rotation_fits = True
-        self._rotation_icon_source = QPixmap(str(asset_path("Rotate.png")))
-        self._rotation_icon = QPixmap()
-        self.set_accent_color(self.palette().highlight().color())
         self._pan_mouse = QPointF()
         self._pan_before = (0.0, 0.0)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMouseTracking(True)
         self.setMinimumSize(260, 250)
         self.setAccessibleName("Pixel canvas")
-
-    def set_accent_color(self, accent: QColor) -> None:
-        self._rotation_icon = recolor_accent_pixels(self._rotation_icon_source, accent)
-        if not self._rotation_icon.isNull():
-            self._rotation_icon = self._rotation_icon.scaled(
-                ROTATION_ICON_SIZE, ROTATION_ICON_SIZE, Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.FastTransformation)
-        self.update()
 
     def set_document(self, document: PixelDocument) -> None:
         self.document = document
@@ -385,8 +373,7 @@ class CanvasWidget(QWidget):
         placement = placement or self._selection_handle_placement or "bottom"
         edge = self._handle_positions(rect)[placement]
         dx, dy, _ = ROTATION_HANDLE_DIRECTIONS[placement]
-        icon_depth = self._rotation_icon.height() or 20
-        offset = icon_depth / 2 + ROTATION_HANDLE_GAP
+        offset = ROTATION_ICON_SIZE / 2 + ROTATION_HANDLE_GAP
         return QPointF(edge.x() + dx * offset, edge.y() + dy * offset)
 
     def _nearest_rotation_handle_placement(self, rect: QRectF, pointer: QPointF) -> str:
@@ -421,9 +408,8 @@ class CanvasWidget(QWidget):
         placement = self._selection_handle_placement or "bottom"
         dx, dy, start_angle = ROTATION_HANDLE_DIRECTIONS[placement]
         edge = self._handle_positions(rect)[placement]
-        icon_depth = self._rotation_icon.height() or 20
-        icon_edge = QPointF(handle.x() - dx * icon_depth / 2,
-                            handle.y() - dy * icon_depth / 2)
+        icon_edge = QPointF(handle.x() - dx * ROTATION_ICON_SIZE / 2,
+                            handle.y() - dy * ROTATION_ICON_SIZE / 2)
         handle = self._rotated_point(handle, center, degrees)
         edge = self._rotated_point(edge, center, degrees)
         icon_edge = self._rotated_point(icon_edge, center, degrees)
@@ -433,13 +419,18 @@ class CanvasWidget(QWidget):
         painter.save()
         painter.translate(handle)
         painter.rotate(start_angle + degrees)
-        if self._rotation_icon.isNull():
-            painter.setBrush(QColor("#FFFFFF"))
-            painter.drawRect(QRectF(-10, -10, 20, 20))
-            painter.drawText(QRectF(-10, -10, 20, 20), Qt.AlignmentFlag.AlignCenter, "R")
-        else:
-            painter.drawPixmap(-self._rotation_icon.width() // 2, -self._rotation_icon.height() // 2,
-                               self._rotation_icon)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setBrush(QColor("#FFFFFF"))
+        painter.setPen(QPen(QColor("#111111"), 1))
+        painter.drawEllipse(QRectF(-12, -12, 24, 24))
+        arrow_pen = QPen(QColor("#111111"), 2.2)
+        arrow_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(arrow_pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawArc(QRectF(-7, -7, 14, 14), -70 * 16, -300 * 16)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#111111"))
+        painter.drawPolygon(QPolygonF([QPointF(7, 4), QPointF(3, -2), QPointF(10, -2)]))
         painter.restore()
 
     def _selection_screen_rect(self) -> QRectF | None:
@@ -456,12 +447,8 @@ class CanvasWidget(QWidget):
         rect = self._selection_screen_rect()
         assert rect is not None
         handle = self._rotation_handle_position(rect)
-        icon_width = self._rotation_icon.width() or 20
-        icon_depth = self._rotation_icon.height() or 20
-        if (self._selection_handle_placement or "bottom") in ("left", "right"):
-            icon_width, icon_depth = icon_depth, icon_width
-        if (abs(position.x() - handle.x()) <= icon_width / 2 + ROTATION_HIT_PADDING and
-                abs(position.y() - handle.y()) <= icon_depth / 2 + ROTATION_HIT_PADDING):
+        if (abs(position.x() - handle.x()) <= ROTATION_ICON_SIZE / 2 + ROTATION_HIT_PADDING and
+                abs(position.y() - handle.y()) <= ROTATION_ICON_SIZE / 2 + ROTATION_HIT_PADDING):
             return "rotate"
         for name, center in self._handle_positions(rect).items():
             if abs(position.x() - center.x()) <= 5 and abs(position.y() - center.y()) <= 5:
