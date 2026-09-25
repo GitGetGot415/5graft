@@ -12,7 +12,7 @@ A `.5graft` file is self-contained: it stores project metadata, every image and 
 
 ## Compact editor panels
 
-Click a section header or focus it and press Space to expand or collapse its controls. The triangle points down when open and right when closed. The image list, drawing tools, and animation list stay available; alignment, image references, selection actions, stage settings, sprite controls, keyframes, frame onion skins, import/export, audio, and the timeline start collapsed. The animation list starts open. Scroll the side panels or tool rail if expanded controls exceed the window height. Panel choices are remembered in local application settings and do not change the project or its exported images.
+Click a section header or focus it and press Space to expand or collapse its controls. The triangle points down when open and right when closed. The image list, drawing tools, and animation list stay available; alignment, image references, selection actions, stage settings, sprite controls, keyframes, frame onion skins, import/export, audio, and the timeline start collapsed. The animation list starts open. Until an animation is selected, animation-only sections and the timeline are gray and cannot be opened; **+** remains available to create one. Scroll the side panels or tool rail if expanded controls exceed the window height. Panel choices are remembered in local application settings and do not change the project or its exported images.
 
 ## Images, canvas size, and PNG exchange
 

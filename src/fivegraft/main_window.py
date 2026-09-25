@@ -132,9 +132,21 @@ class CollapsibleSection(QWidget):
     def set_expanded(self, expanded: bool) -> None:
         self.header.setChecked(expanded)
 
+    def set_available(self, available: bool) -> None:
+        self.setEnabled(available)
+        if available:
+            self.header.setToolTip(("Collapse " if self.is_expanded() else "Expand ") + self.title)
+            self.header.setAccessibleDescription("")
+        else:
+            self.header.setToolTip("Create or select an animation to use this section")
+            self.header.setAccessibleDescription("Create or select an animation first")
+
     def set_accent(self, accent: str, dark: bool) -> None:
         background = "#414147" if dark else "#F1F1F5"
         border = "#5B5B64" if dark else "#BFC0C9"
+        disabled_background = "#303035" if dark else "#E5E5E9"
+        disabled_border = "#45454B" if dark else "#D0D0D5"
+        disabled_text = "#777780" if dark else "#8A8A91"
         selected = QColor(accent)
         brightness = (299 * selected.red() + 587 * selected.green() + 114 * selected.blue()) / 1000
         if brightness < 145:
@@ -153,6 +165,10 @@ class CollapsibleSection(QWidget):
             "color: #000000; }"
             f"QToolButton:checked:hover {{ background-color: {hover_color}; "
             f"border-color: {hover_color}; color: #000000; }}"
+            "QToolButton:disabled, QToolButton:disabled:hover, "
+            "QToolButton:checked:disabled, QToolButton:checked:disabled:hover { "
+            f"background-color: {disabled_background}; border-color: {disabled_border}; "
+            f"color: {disabled_text}; }}"
         )
 
 
@@ -705,6 +721,7 @@ class MainWindow(QMainWindow):
         root_layout = QVBoxLayout(panel)
         root_layout.setContentsMargins(4, 4, 4, 4)
         layout = self._add_section(root_layout, "animations", "Animations (32 max)").content_layout
+        self.animation_selection_buttons: list[QPushButton] = []
         self.animation_list = QListWidget()
         self.animation_list.setAccessibleName("Project animations")
         self.animation_list.currentItemChanged.connect(self._animation_selected)
@@ -719,12 +736,15 @@ class MainWindow(QMainWindow):
             button = QPushButton(label)
             button.clicked.connect(callback)
             row.addWidget(button, index // 2, index % 2)
+            if label != "+":
+                self.animation_selection_buttons.append(button)
         layout.addLayout(row)
         order = QHBoxLayout()
         for label, offset in (("Up", -1), ("Down", 1)):
             button = QPushButton(label)
             button.clicked.connect(lambda checked=False, step=offset: self.move_animation(step))
             order.addWidget(button)
+            self.animation_selection_buttons.append(button)
         layout.addLayout(order)
         layout = self._add_section(root_layout, "animation_stage", "Stage and timing").content_layout
         form = QFormLayout()
@@ -1051,6 +1071,11 @@ class MainWindow(QMainWindow):
                     self.animation_list.setCurrentItem(entry)
             self.animation_list.blockSignals(False)
             enabled = animation is not None
+            for key in ("animation_stage", "sprite_sources", "sprite_instances", "keyframes",
+                        "frame_onion", "animation_exchange", "audio", "timeline"):
+                self.sections[key].set_available(enabled)
+            for button in self.animation_selection_buttons:
+                button.setEnabled(enabled)
             for control in (self.animation_fps, self.animation_loop, self.hold_control):
                 control.blockSignals(True)
             self.animation_fps.setEnabled(enabled)
@@ -2310,6 +2335,14 @@ class MainWindow(QMainWindow):
         dark = apply_palette(self.settings)
         for section in self.sections.values():
             section.set_accent(self.settings.accent, dark)
+        disabled_background = "#303035" if dark else "#E5E5E9"
+        disabled_border = "#45454B" if dark else "#D0D0D5"
+        disabled_text = "#777780" if dark else "#8A8A91"
+        for button in self.animation_selection_buttons:
+            button.setStyleSheet(
+                f"QPushButton:disabled {{ background-color: {disabled_background}; "
+                f"border: 1px solid {disabled_border}; color: {disabled_text}; }}"
+            )
         self._style_zoom_controls(dark)
         self._refresh_asset_icons(dark)
         self._style_tool_buttons()
