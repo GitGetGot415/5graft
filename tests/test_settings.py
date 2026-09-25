@@ -39,10 +39,13 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(settings.rotation_snap_range, DEFAULT_ROTATION_SNAP_RANGE)
 
     def test_secondary_color_defaults_for_existing_settings_and_rejects_invalid_values(self):
-        self.assertEqual(AppSettings.from_json({"version": 1, "accent": "#123456"}).secondary, "#FF66B2")
+        self.assertEqual(AppSettings().accent, "#AA7FFF")
+        self.assertEqual(AppSettings().secondary, "#D47FFF")
+        self.assertEqual(AppSettings.from_json({"version": 1}).accent, "#AA7FFF")
+        self.assertEqual(AppSettings.from_json({"version": 1, "accent": "#123456"}).secondary, "#D47FFF")
         self.assertEqual(AppSettings.from_json({"version": 1, "secondary": "#a1b2c3"}).secondary, "#A1B2C3")
         for value in ("green", "#1234", "#12345678", None, 123):
-            self.assertEqual(AppSettings.from_json({"version": 1, "secondary": value}).secondary, "#FF66B2")
+            self.assertEqual(AppSettings.from_json({"version": 1, "secondary": value}).secondary, "#D47FFF")
 
     def test_duplicate_shortcut_rejected(self):
         settings = AppSettings()

@@ -145,6 +145,22 @@ class ProjectUiTests(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_browser_heading_updates_on_appearance_change(self):
+        with tempfile.TemporaryDirectory() as folder:
+            browser = ProjectBrowser(AppSettings(project_folder=folder, appearance="Dark"))
+            try:
+                browser.show()
+                self.app.processEvents()
+                self.assertEqual(browser.heading.palette().color(QPalette.ColorRole.WindowText),
+                                 QColor("#F5F5F7"))
+                browser.settings.appearance = "Light"
+                browser._apply_appearance()
+                self.app.processEvents()
+                self.assertEqual(browser.heading.palette().color(QPalette.ColorRole.WindowText),
+                                 QColor("#202026"))
+            finally:
+                browser.close()
+
     def test_editor_settings_remain_current_in_project_browser(self):
         with tempfile.TemporaryDirectory() as folder:
             browser = ProjectBrowser(AppSettings(project_folder=folder))

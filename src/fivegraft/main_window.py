@@ -269,17 +269,8 @@ class MainWindow(QMainWindow):
         top.addWidget(self.redo_button)
         top.addStretch()
 
-        zoom_controls = QWidget()
-        zoom_controls.setStyleSheet(
-            "QToolButton { border: 1px solid palette(mid); border-radius: 0; "
-            "background: palette(button); }"
-            "QToolButton:hover { background: palette(light); }"
-            "QToolButton:pressed { background: palette(dark); }"
-            "QToolButton#zoomOut { border-top-left-radius: 5px; border-bottom-left-radius: 5px; }"
-            "QToolButton#zoomFit, QToolButton#zoomIn { border-left: 0; }"
-            "QToolButton#zoomIn { border-top-right-radius: 5px; border-bottom-right-radius: 5px; }"
-        )
-        zoom_stack = QVBoxLayout(zoom_controls)
+        self.zoom_controls = QWidget()
+        zoom_stack = QVBoxLayout(self.zoom_controls)
         zoom_stack.setContentsMargins(0, 0, 0, 0)
         zoom_stack.setSpacing(2)
         zoom_buttons = QHBoxLayout()
@@ -304,7 +295,7 @@ class MainWindow(QMainWindow):
         self.zoom_label.setAccessibleName("Current zoom")
         self.zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         zoom_stack.addWidget(self.zoom_label)
-        top.addWidget(zoom_controls, alignment=Qt.AlignmentFlag.AlignTop)
+        top.addWidget(self.zoom_controls, alignment=Qt.AlignmentFlag.AlignTop)
 
         self.settings_button = QToolButton()
         self.settings_button.setText("S")
@@ -654,8 +645,25 @@ class MainWindow(QMainWindow):
                 if button.isChecked() else ""
             )
 
+    def _style_zoom_controls(self, dark: bool) -> None:
+        border = "#55555F" if dark else "#BFC0C9"
+        background = "#35353C" if dark else "#E8E8EE"
+        hover = "#464650" if dark else "#F5F5F8"
+        pressed = "#25252B" if dark else "#D5D5DE"
+        text = "#F5F5F7" if dark else "#202026"
+        self.zoom_controls.setStyleSheet(
+            f"QToolButton {{ border: 1px solid {border}; border-radius: 0; "
+            f"background: {background}; color: {text}; }}"
+            f"QToolButton:hover {{ background: {hover}; }}"
+            f"QToolButton:pressed {{ background: {pressed}; }}"
+            "QToolButton#zoomOut { border-top-left-radius: 5px; border-bottom-left-radius: 5px; }"
+            "QToolButton#zoomFit, QToolButton#zoomIn { border-left: 0; }"
+            "QToolButton#zoomIn { border-top-right-radius: 5px; border-bottom-right-radius: 5px; }"
+        )
+
     def _apply_appearance(self) -> None:
         dark = apply_palette(self.settings)
+        self._style_zoom_controls(dark)
         self._refresh_asset_icons(dark)
         self._style_tool_buttons()
         self._refresh_color_button()

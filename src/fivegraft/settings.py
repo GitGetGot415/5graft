@@ -68,8 +68,8 @@ def shortcut_conflict(shortcuts: dict[str, str]) -> tuple[str, str] | None:
 class AppSettings:
     version: int = SETTING_VERSION
     appearance: str = "System"
-    accent: str = "#9966FF"
-    secondary: str = "#FF66B2"
+    accent: str = "#AA7FFF"
+    secondary: str = "#D47FFF"
     grid_enabled: bool = True
     rotation_snap_enabled: bool = True
     rotation_snap_range: float = DEFAULT_ROTATION_SNAP_RANGE

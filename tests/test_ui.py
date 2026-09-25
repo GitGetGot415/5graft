@@ -131,7 +131,8 @@ class EditorSmokeTests(unittest.TestCase):
 
     def test_secondary_color_can_be_chosen_and_restored(self):
         dialog = SettingsDialog(self.window.settings, self.window)
-        self.assertEqual(dialog.secondary.text(), "#FF66B2")
+        self.assertEqual(dialog.accent.text(), "#AA7FFF")
+        self.assertEqual(dialog.secondary.text(), "#D47FFF")
 
         def choose_color(picker):
             picker.current = (18, 52, 86, 128)
@@ -142,9 +143,28 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(dialog.draft.secondary, "#123456")
         self.assertEqual(dialog.secondary.text(), "#123456")
         dialog._restore_defaults()
-        self.assertEqual(dialog.draft.secondary, "#FF66B2")
-        self.assertEqual(dialog.secondary.text(), "#FF66B2")
+        self.assertEqual(dialog.draft.accent, "#AA7FFF")
+        self.assertEqual(dialog.draft.secondary, "#D47FFF")
+        self.assertEqual(dialog.secondary.text(), "#D47FFF")
         dialog.close()
+
+    def test_zoom_button_background_updates_when_appearance_changes(self):
+        self.window.settings.appearance = "Dark"
+        self.window._apply_appearance()
+        self.app.processEvents()
+        dark = self.window.zoom_out_button.grab().toImage().pixelColor(5, 5)
+        self.assertEqual(dark, QColor("#35353C"))
+
+        self.window.settings.appearance = "Light"
+        self.window._apply_appearance()
+        self.app.processEvents()
+        light = self.window.zoom_out_button.grab().toImage().pixelColor(5, 5)
+        self.assertEqual(light, QColor("#E8E8EE"))
+
+        self.window.settings.appearance = "Dark"
+        self.window._apply_appearance()
+        self.app.processEvents()
+        self.assertEqual(self.window.zoom_out_button.grab().toImage().pixelColor(5, 5), dark)
 
     def test_zoom_and_settings_controls_use_square_icon_layout(self):
         controls = (self.window.zoom_out_button, self.window.fit_button,

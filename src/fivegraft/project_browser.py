@@ -77,8 +77,6 @@ class ProjectBrowser(QMainWindow):
     def __init__(self, settings: AppSettings | None = None):
         super().__init__()
         self.settings = settings or load_settings()
-        self._apply_appearance()
-        QGuiApplication.styleHints().colorSchemeChanged.connect(self._system_appearance_changed)
         self.editor: MainWindow | None = None
         self.setWindowTitle("5graft Projects")
         self.resize(720, 500)
@@ -86,9 +84,8 @@ class ProjectBrowser(QMainWindow):
         central = QWidget()
         self.setCentralWidget(central)
         layout = QVBoxLayout(central)
-        heading = QLabel("Projects")
-        heading.setStyleSheet("font-size: 20px; font-weight: bold;")
-        layout.addWidget(heading)
+        self.heading = QLabel("Projects")
+        layout.addWidget(self.heading)
         self.folder_label = QLabel()
         self.folder_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.folder_label)
@@ -115,10 +112,15 @@ class ProjectBrowser(QMainWindow):
         actions.addWidget(refresh)
         actions.addStretch()
         layout.addLayout(actions)
+        self._apply_appearance()
+        QGuiApplication.styleHints().colorSchemeChanged.connect(self._system_appearance_changed)
         self.refresh()
 
     def _apply_appearance(self) -> None:
         dark = apply_palette(self.settings)
+        self.heading.setStyleSheet(
+            f"font-size: 20px; font-weight: bold; color: {'#F5F5F7' if dark else '#202026'};"
+        )
         apply_window_icon(self, self.settings, dark)
 
     def _system_appearance_changed(self, *_args) -> None:
