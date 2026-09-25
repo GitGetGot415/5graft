@@ -34,7 +34,7 @@ After creating `.venv` and installing the dependencies above, open this reposito
 
 ## Use
 
-On startup, choose or create a project in the local project browser. The project name follows its `.5graft` filename. In the editor, select an animation in the right panel and a frame in the timeline. Add blank frames, duplicate frames, or import PNGs. **Export Frame PNG** writes the selected frame. **Resize Animation** changes the stage size for every frame, and **Crop to visible pixels** trims transparent borders around the visible content of all frames. See the [user guide](docs/USAGE.md) for timing, onion skins, APNG/MP4 exchange, drawing tools, and shortcuts.
+On startup, choose or create a project in the local project browser. You can rename or delete a selected project there. The project name follows its `.5graft` filename. In the editor, select an animation in the right panel and a frame in the timeline. Add blank frames, duplicate frames, or import PNGs. **Export Frame PNG** writes the selected frame. **Resize Animation** changes the stage size for every frame, and **Crop to visible pixels** trims transparent borders around the visible content of all frames. See the [user guide](docs/USAGE.md) for timing, onion skins, APNG/MP4 exchange, drawing tools, and shortcuts.
 
 ## Changing the app
 

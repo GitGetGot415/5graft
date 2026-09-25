@@ -6,7 +6,8 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 from PySide6.QtGui import QColor, QPalette
 
 from fivegraft.main_window import MainWindow, SettingsDialog
@@ -84,6 +85,57 @@ class ProjectUiTests(unittest.TestCase):
                     browser.open_selected()
                 self.assertEqual(opened.call_args.args[0].name, "Renamed in Explorer")
                 self.assertEqual(opened.call_args.args[1], renamed)
+            finally:
+                browser.close()
+
+    def test_browser_renames_selected_project_without_replacing_another(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "first.5graft"
+            occupied = Path(folder) / "taken.5graft"
+            save_project(source, Project.create(width=2, height=2))
+            save_project(occupied, Project.create(width=3, height=3))
+            browser = ProjectBrowser(AppSettings(project_folder=folder))
+            try:
+                browser.project_list.setCurrentRow(next(
+                    index for index in range(browser.project_list.count())
+                    if browser.project_list.item(index).data(Qt.ItemDataRole.UserRole) == str(source)))
+                self.assertTrue(browser.rename_button.isEnabled())
+                with (patch("fivegraft.project_browser.QInputDialog.getText",
+                            return_value=("taken", True)),
+                      patch("fivegraft.project_browser.QMessageBox.warning") as warning):
+                    browser.rename_selected()
+                warning.assert_called_once()
+                self.assertTrue(source.exists())
+                self.assertEqual(load_project(occupied).width, 3)
+                with patch("fivegraft.project_browser.QInputDialog.getText",
+                           return_value=("renamed", True)):
+                    browser.rename_button.click()
+                destination = Path(folder) / "renamed.5graft"
+                self.assertFalse(source.exists())
+                self.assertEqual(load_project(destination).name, "renamed")
+                self.assertEqual(browser.project_list.currentItem().data(Qt.ItemDataRole.UserRole),
+                                 str(destination))
+            finally:
+                browser.close()
+
+    def test_browser_delete_requires_confirmation_and_updates_list(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "remove.5graft"
+            save_project(path, Project.create(width=2, height=2))
+            browser = ProjectBrowser(AppSettings(project_folder=folder))
+            try:
+                self.assertTrue(browser.delete_button.isEnabled())
+                with patch("fivegraft.project_browser.QMessageBox.question",
+                           return_value=QMessageBox.StandardButton.No):
+                    browser.delete_button.click()
+                self.assertTrue(path.exists())
+                with patch("fivegraft.project_browser.QMessageBox.question",
+                           return_value=QMessageBox.StandardButton.Yes):
+                    browser.delete_button.click()
+                self.assertFalse(path.exists())
+                self.assertEqual(browser.project_list.count(), 0)
+                self.assertFalse(browser.rename_button.isEnabled())
+                self.assertFalse(browser.delete_button.isEnabled())
             finally:
                 browser.close()
 

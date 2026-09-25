@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from pathlib import Path
+from typing import Callable
 
 from PySide6.QtCore import QRect, QSize, Qt, QTimer, QUrl, QElapsedTimer, QEvent
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QKeySequence, QPixmap, QPainter, QShortcut, QPen

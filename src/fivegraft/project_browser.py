@@ -11,7 +11,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
-    QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPushButton,
+    QInputDialog, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPushButton,
     QVBoxLayout, QWidget,
 )
 
@@ -101,6 +101,14 @@ class ProjectBrowser(QMainWindow):
         self.open_button = QPushButton("Open Selected")
         self.open_button.clicked.connect(self.open_selected)
         actions.addWidget(self.open_button)
+        self.rename_button = QPushButton("Rename")
+        self.rename_button.setAccessibleName("Rename selected project")
+        self.rename_button.clicked.connect(self.rename_selected)
+        actions.addWidget(self.rename_button)
+        self.delete_button = QPushButton("Delete")
+        self.delete_button.setAccessibleName("Delete selected project")
+        self.delete_button.clicked.connect(self.delete_selected)
+        actions.addWidget(self.delete_button)
         create = QPushButton("Create Project")
         create.clicked.connect(self.create_project)
         actions.addWidget(create)
@@ -108,7 +116,7 @@ class ProjectBrowser(QMainWindow):
         choose.clicked.connect(self.choose_folder)
         actions.addWidget(choose)
         refresh = QPushButton("Refresh")
-        refresh.clicked.connect(self.refresh)
+        refresh.clicked.connect(lambda: self.refresh())
         actions.addWidget(refresh)
         actions.addStretch()
         layout.addLayout(actions)
@@ -127,7 +135,7 @@ class ProjectBrowser(QMainWindow):
         if self.settings.appearance == "System":
             self._apply_appearance()
 
-    def refresh(self) -> None:
+    def refresh(self, select_path: Path | None = None) -> None:
         folder = Path(self.settings.project_folder)
         self.folder_label.setText(str(folder))
         listings, folder_error = discover_projects(folder)
@@ -145,12 +153,16 @@ class ProjectBrowser(QMainWindow):
                 item.setToolTip(listing.error)
             self.project_list.addItem(item)
         if self.project_list.count():
-            self.project_list.setCurrentRow(0)
+            selected = next((index for index, listing in enumerate(listings)
+                             if listing.path == select_path), 0)
+            self.project_list.setCurrentRow(selected)
         self._refresh_open_state()
 
     def _refresh_open_state(self) -> None:
         item = self.project_list.currentItem()
         self.open_button.setEnabled(item is not None and not item.data(ERROR_ROLE))
+        self.rename_button.setEnabled(item is not None)
+        self.delete_button.setEnabled(item is not None)
 
     def choose_folder(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, "Choose projects folder", self.settings.project_folder)
@@ -167,6 +179,50 @@ class ProjectBrowser(QMainWindow):
     def _filename_for(name: str) -> str:
         filename = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .")
         return (filename or "Untitled") + ".5graft"
+
+    def rename_selected(self) -> None:
+        item = self.project_list.currentItem()
+        if item is None:
+            return
+        source = Path(item.data(PATH_ROLE))
+        name, accepted = QInputDialog.getText(self, "Rename project", "Project name", text=source.stem)
+        if not accepted:
+            return
+        name = name.strip()
+        if not name:
+            QMessageBox.warning(self, "Project name required", "Enter a project name.")
+            return
+        destination = source.with_name(self._filename_for(name))
+        if destination.name == source.name:
+            return
+        if destination.exists() and not destination.samefile(source):
+            QMessageBox.warning(self, "Project already exists", f"{destination.name} already exists.")
+            return
+        try:
+            source.rename(destination)
+        except OSError as error:
+            QMessageBox.warning(self, "Project could not be renamed", str(error))
+            return
+        self.refresh(destination)
+
+    def delete_selected(self) -> None:
+        item = self.project_list.currentItem()
+        if item is None:
+            return
+        path = Path(item.data(PATH_ROLE))
+        choice = QMessageBox.question(
+            self, "Delete project?", f"Permanently delete {path.name}?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if choice != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            path.unlink()
+        except OSError as error:
+            QMessageBox.warning(self, "Project could not be deleted", str(error))
+            return
+        self.refresh()
 
     def create_project(self) -> None:
         dialog = ProjectCreateDialog(self)
