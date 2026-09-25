@@ -6,7 +6,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from fivegraft.app import apply_app_font
 from fivegraft.main_window import MainWindow
@@ -57,6 +57,27 @@ class CollapsibleUiTests(unittest.TestCase):
                     self.assertTrue(window.resize_button.isEnabled())
                 finally:
                     window.close()
+
+    def test_sections_stay_open_after_deleting_another_animation(self):
+        project = Project.create(initially_saved=True)
+        project.add_animation("Temporary")
+        with (patch("fivegraft.main_window.load_settings", return_value=AppSettings()),
+              patch("fivegraft.main_window.save_settings")):
+            window = MainWindow(project)
+            try:
+                stage = window.sections["animation_stage"]
+                stage.set_expanded(True)
+                with patch("fivegraft.main_window.QMessageBox.question",
+                           return_value=QMessageBox.StandardButton.Yes):
+                    window.delete_animation()
+                self.assertEqual(len(project.animations), 1)
+                self.assertTrue(stage.header.isEnabled())
+                self.assertTrue(stage.is_expanded())
+                self.assertTrue(window.sections["timeline"].header.isEnabled())
+                self.assertEqual(window.timeline_list.count(), 1)
+            finally:
+                project.mark_saved()
+                window.close()
 
     def test_closed_and_open_headers_have_hover_style(self):
         with patch("fivegraft.main_window.load_settings",
