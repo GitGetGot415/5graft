@@ -765,6 +765,9 @@ class _BaseMainWindow(QMainWindow):
         rail.addStretch()
         self.frame_browser = FrameBrowser()
         self.frame_browser.frame_selected.connect(self._select_frame)
+        self.frame_browser.frame_menu_requested.connect(
+            lambda tid, fid, tick, position: self._show_frame_menu(
+                self.frame_browser.viewport(), tid, fid, tick, position))
         self.stage_editor_splitter.addWidget(self.frame_browser)
         self.stage_editor_splitter.addWidget(self.controls_tray)
         self.stage_editor_splitter.addWidget(self.canvas_panel)

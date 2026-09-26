@@ -109,6 +109,25 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
+    def test_frame_browser_context_menu_targets_clicked_card(self):
+        window = self.make_window()
+        try:
+            window.add_frame()
+            window.show()
+            self.app.processEvents()
+            browser = window.frame_browser
+            first = browser.item(0)
+            position = browser.visualItemRect(first).center()
+            with patch.object(window, "_show_frame_menu") as show_menu:
+                browser.customContextMenuRequested.emit(position)
+                show_menu.assert_called_once_with(
+                    browser.viewport(), *first.data(Qt.ItemDataRole.UserRole), position)
+            with patch.object(window, "_show_frame_menu") as show_menu:
+                browser.customContextMenuRequested.emit(QPoint(-1, -1))
+                show_menu.assert_not_called()
+        finally:
+            self.close_window(window)
+
     def test_timeline_edge_resizes_track_area(self):
         window = self.make_window()
         try:

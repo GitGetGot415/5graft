@@ -1,6 +1,6 @@
 """Scrollable thumbnail cards for the selected animation's frames."""
 
-from PySide6.QtCore import QRect, QSize, Qt, QSignalBlocker, Signal
+from PySide6.QtCore import QPoint, QRect, QSize, Qt, QSignalBlocker, Signal
 from PySide6.QtGui import QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QListWidget, QListWidgetItem, QStyledItemDelegate, QStyle
 
@@ -35,6 +35,7 @@ class FrameCardDelegate(QStyledItemDelegate):
 
 class FrameBrowser(QListWidget):
     frame_selected = Signal(str, str, int)
+    frame_menu_requested = Signal(str, str, int, QPoint)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -45,6 +46,13 @@ class FrameBrowser(QListWidget):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollMode(self.ScrollMode.ScrollPerPixel)
         self.currentItemChanged.connect(self._select_item)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._request_frame_menu)
+
+    def _request_frame_menu(self, position):
+        item = self.itemAt(position)
+        if item is not None:
+            self.frame_menu_requested.emit(*item.data(Qt.ItemDataRole.UserRole), position)
 
     def _select_item(self, item, previous):
         if item is not None:
