@@ -58,7 +58,7 @@ Limits: 64 visual rows, 64 audio rows, 4096 frames and 512 MiB of RGBA per anima
 
 ## Drawing tools
 
-The tool rail sits between the Stage pane and the drawing canvas. It has the selected animation dimensions, color and size controls, a two-column tool grid, and selection actions. Its drawing tools are Brush, Eraser, Fill, Eyedropper, Straight Line, Filled Rectangle, Outlined Rectangle, Filled Ellipse, and Outlined Ellipse.
+The tool rail sits between the Stage pane and the drawing canvas. It has color and size controls, a two-column tool grid, and selection actions. The selected animation dimensions are centered above the drawing canvas, matching the stage dimensions above the Stage pane. Its drawing tools are Brush, Eraser, Fill, Eyedropper, Straight Line, Filled Rectangle, Outlined Rectangle, Filled Ellipse, and Outlined Ellipse.
 
 Hover over the canvas with Brush, Eraser, Line, Rectangle, or Ellipse to see the starting pixel footprint before drawing. Brush and Line show their current square stroke size; Rectangle and Ellipse show their starting pixel. These tools use a translucent color preview, while Eraser outlines the pixels it will clear. Drag Brush or Eraser for a continuous stroke. Drag Line, Rectangle, or Ellipse for a full-shape preview before release. The numeric size control beneath the color button sets the Brush and Eraser tip size, Line thickness, and outlined shape border thickness from 1 to 32 pixels. It shows X for tools that do not use stroke size, then restores your size when you return to a sized tool. Outlined borders stay inside the shape.
 
