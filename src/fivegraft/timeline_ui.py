@@ -12,7 +12,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
                                QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea,
-                               QSlider, QSpinBox, QVBoxLayout, QWidget)
+                               QSlider, QSpinBox, QSizePolicy, QVBoxLayout, QWidget)
 
 from .animation import AudioClip, MAX_ANIMATION_RGBA_BYTES, MAX_FRAMES, ProjectAnimation, new_id
 from .animation_io import AnimationIoError, load_apng
@@ -108,6 +108,7 @@ class TimelineMixin:
 
     def _build_timeline(self, outer):
         self.timeline_section = self._add_section(outer, "timeline", "Multitrack timeline")
+        self.timeline_section.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.timeline_panel = QWidget()
         layout = QVBoxLayout(self.timeline_panel)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -148,11 +149,11 @@ class TimelineMixin:
         self.track_scroll = QScrollArea()
         self.track_scroll.setWidgetResizable(True)
         self.track_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
-        self.track_scroll.setMaximumHeight(280)
+        self.track_scroll.setMinimumHeight(60)
         layout.addWidget(self.track_scroll)
         self.time_label = QLabel("0 / 0")
         layout.addWidget(self.time_label)
-        self.timeline_section.content_layout.addWidget(self.timeline_panel)
+        self.timeline_section.content_layout.addWidget(self.timeline_panel, 1)
 
     def _timeline_zoom_changed(self, scale):
         self._zoom_requested = scale

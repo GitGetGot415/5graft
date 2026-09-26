@@ -1,6 +1,6 @@
 # 5graft
 
-5graft (GitGetGot's Grid Grafter) is a small, offline desktop pixel-art editor. A portable `.5graft` project has a fixed stage and a timeline with editable visual rows and independent audio rows. Visual rows composite from bottom to top, and every frame keeps its exact 8-bit RGBA pixels. A new project starts with one blank visual row. You can draw, import PNG frames, append APNG or MP4 rows, play several rows together, use onion skins, and export the selected visual row. There are no accounts or network features.
+5graft (GitGetGot's Grid Grafter) is a small, offline desktop pixel-art editor. A portable `.5graft` project has a fixed stage and a timeline with editable visual rows and independent audio rows. Visual rows composite from bottom to top, and every frame keeps its exact 8-bit RGBA pixels. A new project starts with one blank visual row. You can draw, import PNG frames, append APNG or MP4 rows, play several rows together, use onion skins, and export the selected visual row. Drag the edge above the multitrack timeline up or down to adjust its height. There are no accounts or network features.
 
 ## Requirements
 

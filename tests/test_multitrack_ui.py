@@ -38,6 +38,23 @@ class MultitrackUiTests(unittest.TestCase):
         with patch.object(window, "_confirm_unsaved", return_value=True):
             window.close()
 
+    def test_timeline_edge_resizes_track_area(self):
+        window = self.make_window()
+        try:
+            window.show()
+            self.app.processEvents()
+            splitter = window.workspace_splitter
+            original = window.track_scroll.height()
+            splitter.moveSplitter(splitter.sizes()[0] - 80, 1)
+            self.app.processEvents()
+            self.assertGreater(window.track_scroll.height(), original)
+            self.assertGreater(window.canvas.height(), 0)
+            splitter.moveSplitter(splitter.sizes()[0] + 80, 1)
+            self.app.processEvents()
+            self.assertLess(window.track_scroll.height(), original + 80)
+        finally:
+            self.close_window(window)
+
     def test_row_selection_composite_visibility_reorder_and_undo(self):
         project = Project.create(width=1, height=1, initially_saved=True)
         bottom = project.active_track

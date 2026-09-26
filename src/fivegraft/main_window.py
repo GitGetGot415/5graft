@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QMainWindow,
     QMessageBox, QPushButton, QDoubleSpinBox, QSpinBox, QToolButton, QVBoxLayout, QWidget,
     QInputDialog, QSlider,
-    QScrollArea,
+    QScrollArea, QSplitter,
     QProgressDialog, QColorDialog, QSizePolicy,
 )
 
@@ -488,9 +488,15 @@ class _BaseMainWindow(QMainWindow):
         self.settings_button.clicked.connect(self.open_settings)
         top.addWidget(self.settings_button, alignment=Qt.AlignmentFlag.AlignTop)
 
-        body = QHBoxLayout()
+        self.workspace_splitter = QSplitter(Qt.Orientation.Vertical)
+        self.workspace_splitter.setHandleWidth(8)
+        self.workspace_splitter.setChildrenCollapsible(False)
+        outer.addWidget(self.workspace_splitter, 1)
+        body_widget = QWidget()
+        body = QHBoxLayout(body_widget)
+        body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(9)
-        outer.addLayout(body, 1)
+        self.workspace_splitter.addWidget(body_widget)
         rail_panel = QWidget()
         rail_panel.setFixedWidth(170)
         rail = QVBoxLayout(rail_panel)
@@ -618,7 +624,14 @@ class _BaseMainWindow(QMainWindow):
         self.canvas.operation_rejected.connect(lambda message: self.statusBar().showMessage(message, 3500))
         body.addWidget(self.canvas, 1)
         self._build_animation_panel(body)
-        self._build_timeline(outer)
+        timeline_widget = QWidget()
+        timeline_layout = QVBoxLayout(timeline_widget)
+        timeline_layout.setContentsMargins(0, 0, 0, 0)
+        self._build_timeline(timeline_layout)
+        self.workspace_splitter.addWidget(timeline_widget)
+        self.workspace_splitter.setStretchFactor(0, 1)
+        self.workspace_splitter.setStretchFactor(1, 0)
+        self.workspace_splitter.handle(1).setToolTip("Drag to resize the multitrack timeline")
 
     def _build_onion_section(self, rail: QVBoxLayout) -> None:
         layout = self._add_section(rail, "onion_skins", "Onion skins").content_layout
