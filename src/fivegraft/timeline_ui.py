@@ -237,7 +237,7 @@ class TimeLane(QWidget):
                 if tick % label_step == 0:
                     painter.drawText(x + 3, 15, str(tick))
         x = round(self.editor._play_tick * scale)
-        painter.setPen(QPen(QColor("#E02020"), 2))
+        painter.setPen(QPen(QColor(self.editor.settings.secondary), 2))
         painter.drawLine(x, 0, x, self.height())
         painter.end()
 
@@ -386,7 +386,7 @@ class TimelineMixin:
         marker = QWidget(lane)
         marker.setFixedSize(2, lane.height())
         marker.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        marker.setStyleSheet(f"background: {self.settings.accent}")
+        marker.setStyleSheet(f"background: {self.settings.secondary}")
         marker.move(round(self._play_tick * self._tick_scale), 0)
         marker.show()
         marker.raise_()
