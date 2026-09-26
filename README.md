@@ -24,6 +24,8 @@ The image-editing canvas and Stage each have independent zoom controls in their 
 
 Undo and redo preserve the current zoom and pan in both views, including when restoring canvas or stage dimensions.
 
+Undo and Redo share a slim, joined control in the top bar, with a separate clickable half for each action.
+
 Switching frames within an animation preserves the editing canvas zoom and pan, including timeline seeking, playback, and frame additions or deletions.
 
 The selected animation's dimensions are centered above its editing canvas, matching the stage dimensions above the Stage pane.

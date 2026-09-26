@@ -483,12 +483,20 @@ class _BaseMainWindow(QMainWindow):
             elif label == "Export Frame PNG":
                 self.save_button = button
         top.addSpacing(8)
-        self.undo_button = QPushButton("Undo")
-        self.undo_button.clicked.connect(self.undo)
-        self.redo_button = QPushButton("Redo")
-        self.redo_button.clicked.connect(self.redo)
-        top.addWidget(self.undo_button)
-        top.addWidget(self.redo_button)
+        self.history_controls = QWidget()
+        history_layout = QHBoxLayout(self.history_controls)
+        history_layout.setContentsMargins(0, 0, 0, 0)
+        history_layout.setSpacing(0)
+        for name, label, handler in (("undo", "Undo", self.undo), ("redo", "Redo", self.redo)):
+            button = QToolButton()
+            button.setObjectName(name)
+            button.setText(label)
+            button.setAccessibleName(label)
+            button.setFixedSize(48, 26)
+            button.clicked.connect(handler)
+            history_layout.addWidget(button)
+            setattr(self, f"{name}_button", button)
+        top.addWidget(self.history_controls, alignment=Qt.AlignmentFlag.AlignVCenter)
         top.addStretch()
 
         self.zoom_controls = QWidget()
@@ -1053,6 +1061,15 @@ class _BaseMainWindow(QMainWindow):
             f"QToolButton#checkerToggle:checked {{ background: {self.settings.secondary}; color: #111111; }}"
         )
         self.stage_zoom_controls.setStyleSheet(self.zoom_controls.styleSheet())
+        self.history_controls.setStyleSheet(
+            f"QToolButton {{ border: 1px solid {border}; border-radius: 0; "
+            f"background: {background}; color: {text}; }}"
+            f"QToolButton:hover {{ background: {hover}; }}"
+            f"QToolButton:pressed {{ background: {pressed}; }}"
+            f"QToolButton:disabled {{ color: {border}; }}"
+            "QToolButton#undo { border-top-left-radius: 5px; border-bottom-left-radius: 5px; }"
+            "QToolButton#redo { border-left: 0; border-top-right-radius: 5px; border-bottom-right-radius: 5px; }"
+        )
 
     def _apply_appearance(self) -> None:
         dark = apply_palette(self.settings)
