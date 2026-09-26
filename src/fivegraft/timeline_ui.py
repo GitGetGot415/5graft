@@ -19,7 +19,7 @@ from .animation import (AudioClip, MAX_ANIMATION_RGBA_BYTES, MAX_FRAMES, MAX_FRA
 from .animation_io import AnimationIoError, load_apng
 from .canvas import image_for
 from .media_io import MediaError, load_mp4, probe_mp4, verify_audio
-from .model import DEFAULT_SIZE, MAX_SIZE, PixelDocument
+from .model import DEFAULT_SIZE, PixelDocument
 from .menu_button import MenuButton
 from .png_io import PngError, load_png
 from .project import (AnimationTrack, AudioTrack, CLOCK_FPS, MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_RGBA_BYTES,
@@ -267,8 +267,6 @@ class TimelineMixin:
             lambda value: self._set_track_fps(self.project.active_visual_track_id, value))
         form.addRow("FPS", self.animation_fps)
         for field, label, low, high, tooltip in (
-                ("width", "Width", 1, MAX_SIZE, "Animation width in pixels; pads or crops every frame without scaling"),
-                ("height", "Height", 1, MAX_SIZE, "Animation height in pixels; pads or crops every frame without scaling"),
                 ("x", "X", MIN_POSITION, MAX_POSITION, "Top-left X on the stage; negative and offstage positions are allowed"),
                 ("y", "Y", MIN_POSITION, MAX_POSITION, "Top-left Y on the stage; negative and offstage positions are allowed")):
             control = QSpinBox()
@@ -290,9 +288,6 @@ class TimelineMixin:
         self.duplicate_animation_button.setToolTip("Copy this animation and all its frames into a new row")
         self.duplicate_animation_button.clicked.connect(self.duplicate_animation)
         layout.addWidget(self.duplicate_animation_button)
-        resize = QPushButton("Resize project stage")
-        resize.clicked.connect(self.resize_animation_stage)
-        layout.addWidget(resize)
         self._build_onion_section(root)
         exchange = self._add_section(root, "animation_exchange", "Export").content_layout
         for label, callback in (("Export selected frame PNG", self.export_frame_png),
@@ -465,7 +460,7 @@ class TimelineMixin:
         self._refreshing_animations = True
         try:
             animation = self.project.active_track.animation
-            for field in ("fps", "width", "height", "x", "y"):
+            for field in ("fps", "x", "y"):
                 control = getattr(self, f"animation_{field}")
                 control.blockSignals(True)
                 control.setValue(getattr(animation, field))
@@ -1034,14 +1029,8 @@ class TimelineMixin:
         self.stop_playback()
         self.canvas.commit_floating()
         try:
-            if field in ("width", "height"):
-                width = value if field == "width" else animation.width
-                height = value if field == "height" else animation.height
-                self.project.resize_animation(self.project.active_visual_track_id, width, height)
-                self.canvas.document_resized()
-            else:
-                animation.set_position(value if field == "x" else animation.x,
-                                       value if field == "y" else animation.y)
+            animation.set_position(value if field == "x" else animation.x,
+                                   value if field == "y" else animation.y)
         except ValueError as error:
             QMessageBox.warning(self, "Animation could not be changed", str(error))
             self._refresh_animation_ui()
@@ -1098,6 +1087,27 @@ class TimelineMixin:
         self._animation_checkpoint = self._animation_state()
         self._sync_audio()
         self._refresh(preserve_view=True)
+
+    def resize_animation_canvas(self):
+        from .main_window import CanvasResizeDialog
+        self.stop_playback()
+        self.canvas.commit_floating()
+        animation = self.project.active_track.animation
+        dialog = CanvasResizeDialog(
+            animation.width, animation.height, self,
+            explanation="Resize every frame of the selected animation without scaling. "
+                        "Growing adds transparency; shrinking crops the right or bottom edge.")
+        if dialog.exec() != dialog.DialogCode.Accepted:
+            return
+        try:
+            changed = self.project.resize_animation(
+                self.project.active_visual_track_id, dialog.width_input.value(), dialog.height_input.value())
+        except ValueError as error:
+            QMessageBox.warning(self, "Animation could not be resized", str(error))
+            return
+        if changed:
+            self.canvas.document_resized()
+            self._animation_edited()
 
     def resize_animation_stage(self):
         from .main_window import CanvasResizeDialog

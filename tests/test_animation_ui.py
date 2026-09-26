@@ -321,31 +321,38 @@ class AnimationUiTests(unittest.TestCase):
         project.mark_saved()
         window = self.window_for(project)
         try:
-            self.assertEqual([c.value() for c in (window.animation_width, window.animation_height,
-                                                 window.animation_x, window.animation_y)], [2, 2, 1, -1])
-            window.animation_width.setValue(3)
-            window.animation_height.setValue(1)
+            self.assertEqual(window.dimensions.text(), "2 x 2")
+            self.assertEqual([c.value() for c in (window.animation_x, window.animation_y)], [1, -1])
+
+            def resize(dialog):
+                self.assertEqual((dialog.width_input.value(), dialog.height_input.value()), (2, 2))
+                dialog.width_input.setValue(3)
+                dialog.height_input.setValue(1)
+                return QDialog.DialogCode.Accepted
+
+            with patch.object(CanvasResizeDialog, "exec", resize):
+                window.canvas_resize_button.click()
             window.animation_x.setValue(-5)
             window.animation_y.setValue(6)
-            self.assertEqual(len(window._animation_undo), 4)
+            self.assertEqual(len(window._animation_undo), 3)
             self.assertTrue(project.dirty)
             self.assertEqual((project.width, project.height), (4, 3))
             self.assertEqual((original.animation.width, original.animation.height), (4, 3))
             self.assertEqual((animation.width, animation.height, animation.x, animation.y), (3, 1, -5, 6))
             self.assertEqual(window.dimensions.text(), "3 x 1")
-            for _ in range(4):
+            for _ in range(3):
                 window.undo()
             restored = project.active_track.animation
             self.assertEqual((restored.width, restored.height, restored.x, restored.y), (2, 2, 1, -1))
             self.assertTrue(all(f.drawing.pixel(1, 1) == (7, 8, 9, 10) for f in restored.frames))
             self.assertFalse(project.dirty)
-            for _ in range(4):
+            for _ in range(3):
                 window.redo()
-            self.assertEqual([c.value() for c in (window.animation_width, window.animation_height,
-                                                 window.animation_x, window.animation_y)], [3, 1, -5, 6])
+            self.assertEqual(window.dimensions.text(), "3 x 1")
+            self.assertEqual([c.value() for c in (window.animation_x, window.animation_y)], [-5, 6])
             history = len(window._animation_undo)
             window._select_frame(original.id, original.animation.active_frame_id, 0)
-            self.assertEqual((window.animation_width.value(), window.animation_height.value()), (4, 3))
+            self.assertEqual(window.dimensions.text(), "4 x 3")
             self.assertEqual((window.animation_x.value(), window.animation_y.value()), (0, 0))
             self.assertEqual(len(window._animation_undo), history)
         finally:
@@ -399,10 +406,15 @@ class AnimationUiTests(unittest.TestCase):
                 self.assertEqual(animation.frame_count, 2)
             window._select_frame(small.id, animation.active_frame_id, 0)
             history = len(window._animation_undo)
-            with patch("fivegraft.project.MAX_PROJECT_RGBA_BYTES", 96), patch.object(QMessageBox, "warning") as warning:
-                window.animation_width.setValue(3)
+            def resize(dialog):
+                dialog.width_input.setValue(3)
+                return QDialog.DialogCode.Accepted
+
+            with patch("fivegraft.project.MAX_PROJECT_RGBA_BYTES", 96), patch.object(
+                    QMessageBox, "warning") as warning, patch.object(CanvasResizeDialog, "exec", resize):
+                window.canvas_resize_button.click()
                 warning.assert_called_once()
-            self.assertEqual(window.animation_width.value(), 2)
+            self.assertEqual(window.dimensions.text(), "2 x 1")
             self.assertEqual(len(window._animation_undo), history)
         finally:
             self.close_window(window)

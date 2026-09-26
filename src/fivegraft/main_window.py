@@ -469,16 +469,13 @@ class _BaseMainWindow(QMainWindow):
         self.projects_button.setMenu(projects_menu)
         top.addWidget(self.projects_button)
         for label, method in (
-            ("Resize Stage", self.resize_animation_stage),
             ("Import PNGs", self.import_png_frames), ("Export Frame PNG", self.export_frame_png),
         ):
             button = QPushButton(label)
             button.setAccessibleName(label)
             button.clicked.connect(method)
             top.addWidget(button)
-            if label == "Resize Stage":
-                self.resize_button = button
-            elif label == "Import PNGs":
+            if label == "Import PNGs":
                 self.open_button = button
             elif label == "Export Frame PNG":
                 self.save_button = button
@@ -550,7 +547,8 @@ class _BaseMainWindow(QMainWindow):
         stage_layout.setContentsMargins(0, 0, 0, 0)
         self.stage_dimensions = QLabel()
         self.stage_dimensions.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        stage_layout.addWidget(self.stage_dimensions)
+        self.resize_button = self._add_resize_header(
+            stage_layout, self.stage_dimensions, "Resize project stage", self.resize_animation_stage)
         self.preview = StagePreviewWidget()
         self.preview.pick_animation = self._pick_stage_animation
         self.preview.move_preview.connect(self._preview_stage_move)
@@ -750,7 +748,8 @@ class _BaseMainWindow(QMainWindow):
         self.dimensions = QLabel()
         self.dimensions.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.dimensions.setAccessibleName("Selected animation dimensions")
-        canvas_layout.addWidget(self.dimensions)
+        self.canvas_resize_button = self._add_resize_header(
+            canvas_layout, self.dimensions, "Resize selected animation canvas", self.resize_animation_canvas)
         canvas_layout.addWidget(self.canvas, 1)
         body.addWidget(self.canvas_panel, 1)
         self._build_animation_panel(body)
@@ -1089,6 +1088,21 @@ class _BaseMainWindow(QMainWindow):
         self._refresh_color_button()
         self.canvas.update()
 
+    def _add_resize_header(self, layout, label, name, handler):
+        header = QHBoxLayout()
+        header.addStretch()
+        header.addWidget(label)
+        button = QToolButton()
+        button.setText("R")
+        button.setAccessibleName(name)
+        button.setToolTip(name)
+        button.setFixedSize(26, 26)
+        button.clicked.connect(handler)
+        header.addWidget(button)
+        header.addStretch()
+        layout.addLayout(header)
+        return button
+
     def _refresh_asset_icons(self, dark: bool) -> None:
         accent = QColor(self.settings.accent)
         for tool, button in self.tool_buttons.items():
@@ -1101,6 +1115,8 @@ class _BaseMainWindow(QMainWindow):
         ):
             self._set_accent_button_icon(button, CONTROL_ICONS[name], accent, 16)
         self._set_accent_button_icon(self.settings_button, CONTROL_ICONS["settings"], accent, 24)
+        for button in (self.resize_button, self.canvas_resize_button):
+            self._set_accent_button_icon(button, "Resize.png", accent, 22)
         for button in (self.canvas_checker_button, self.stage_checker_button):
             self._refresh_checker_icon(button)
         apply_window_icon(self, self.settings, dark)

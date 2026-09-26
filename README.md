@@ -6,7 +6,7 @@ Click or drag the timeline ruler to move the playhead (shown in your configured 
 
 Collapsing **Multitrack timeline** releases its space to the stage and canvas, leaving only its header visible. Reopening it restores the height you set before collapsing it.
 
-Set the selected animation's **FPS** (1–120) in **Selected row and stage**, alongside its size and position controls. FPS changes support undo/redo. Animation timeline rows are roughly one-third shorter, with compact frame thumbnails and buttons; frame-order arrows and duration grips remain available.
+Set the selected animation's **FPS** (1–120) in **Selected row and stage**, alongside its position controls. FPS changes support undo/redo. Animation timeline rows are roughly one-third shorter, with compact frame thumbnails and buttons; frame-order arrows and duration grips remain available.
 
 Drag the white square grip on the right edge of a selected timeline frame to hold that image for multiple frame intervals at its row FPS. Later frames move with the boundary; dragging left shortens the hold to a minimum of one interval. The preview commits as one undo step on release, and Escape cancels. Holds remain one editable frame and are preserved in playback, project saves, and APNG/MP4 exports.
 
@@ -28,7 +28,7 @@ Undo and Redo share a slim, joined control in the top bar, with a separate click
 
 Switching frames within an animation preserves the editing canvas zoom and pan, including timeline seeking, playback, and frame additions or deletions.
 
-The selected animation's dimensions are centered above its editing canvas, matching the stage dimensions above the Stage pane.
+The selected animation's dimensions and a resize icon are centered above its editing canvas, matching the stage header. Each resize button sits immediately to the right of its size label and uses `assets/Resize.png`, recolored to the project accent.
 
 The **Onion skins** menu is in the right tray, between **Selected row and stage** and **Export**.
 
@@ -40,7 +40,7 @@ Use **Duplicate animation** in **Selected row and stage** to copy the selected a
 
 When playback stops at the project end, the stage keeps showing the final timeline image. Seeking to the end shows the same image; pressing Play again restarts from the beginning. Rows that finish earlier still disappear at their own end times.
 
-Each animation has its own canvas size and stage position. Expand **Selected row and stage** to edit **Width**, **Height**, **X**, and **Y** for the selected animation, with undo/redo. Size changes pad or crop all of its frames at the right and bottom without scaling; X and Y place its top-left corner on the stage and may be negative or entirely offstage. The drawing canvas edits the animation at its own size, including offstage pixels; the **Stage** preview shows enabled rows clipped to the project output area. New projects default to a 512 x 512 stage, and new animation rows use a 256 x 256 canvas at `(0, 0)`; imported APNG/MP4 rows retain their source dimensions at `(0, 0)`. Selected-frame and selected-row exports use the animation size; timeline exports use the stage size.
+Each animation has its own canvas size and stage position. Use the resize button beside the canvas dimensions to edit **Width** and **Height** together in one dialog and one undo step. Expand **Selected row and stage** to edit **X** and **Y** for the selected animation, with undo/redo. Size changes pad or crop all of its frames at the right and bottom without scaling; X and Y place its top-left corner on the stage and may be negative or entirely offstage. The drawing canvas edits the animation at its own size, including offstage pixels; the **Stage** preview shows enabled rows clipped to the project output area. New projects default to a 512 x 512 stage, and new animation rows use a 256 x 256 canvas at `(0, 0)`; imported APNG/MP4 rows retain their source dimensions at `(0, 0)`. Selected-frame and selected-row exports use the animation size; timeline exports use the stage size.
 
 The interface uses the bundled W95F font, including the Projects and Add row dropdown buttons and menu items. Dropdown button labels retain this font with the Windows 11 appearance as well.
 
@@ -78,7 +78,7 @@ After creating `.venv` and installing the dependencies above, open this reposito
 
 ## Use
 
-On startup, choose or create a project in the local project browser. You can rename or delete a selected project there. The project name follows its `.5graft` filename. In the editor, select a visual row and frame to draw. Add blank frames or rows, import PNGs into the selected row, and append APNG, MP4, or audio rows. **Export Frame PNG** writes the selected frame. **Resize project stage** changes only the output area. **Crop to visible pixels** trims stage borders using all frames and shifts row positions together, preserving each animation's dimensions and pixels. See the [user guide](docs/USAGE.md) for timing, layering, audio mixing, imports, exports, drawing tools, and shortcuts.
+On startup, choose or create a project in the local project browser. You can rename or delete a selected project there. The project name follows its `.5graft` filename. In the editor, select a visual row and frame to draw. Add blank frames or rows, import PNGs into the selected row, and append APNG, MP4, or audio rows. **Export Frame PNG** writes the selected frame. The resize button beside the stage dimensions changes only the output area. **Crop to visible pixels** trims stage borders using all frames and shifts row positions together, preserving each animation's dimensions and pixels. See the [user guide](docs/USAGE.md) for timing, layering, audio mixing, imports, exports, drawing tools, and shortcuts.
 
 ## Changing the app
 
