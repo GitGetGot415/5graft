@@ -44,6 +44,47 @@ def image_for_block(block: PixelBlock) -> QImage:
                   QImage.Format.Format_RGBA8888).copy()
 
 
+class StagePreviewWidget(QWidget):
+    """Read-only stage display that fits the composite to its available pane."""
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setMinimumSize(280, 250)
+        self.setAccessibleName("Project stage preview")
+        self.image = QImage()
+        self._checker = QImage(2, 2, QImage.Format.Format_RGB32)
+        for y in range(2):
+            for x in range(2):
+                self._checker.setPixelColor(x, y, QColor("#DBDBDF" if x == y else "#F3F3F5"))
+
+    def set_image(self, image: QImage) -> None:
+        self.image = image
+        self.update()
+
+    def image_rect(self) -> QRectF:
+        if self.image.isNull():
+            return QRectF()
+        scale = min(max(1, self.width() - 24) / self.image.width(),
+                    max(1, self.height() - 24) / self.image.height())
+        width, height = self.image.width() * scale, self.image.height() * scale
+        return QRectF((self.width() - width) / 2, (self.height() - height) / 2, width, height)
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), self.palette().base())
+        if self.image.isNull():
+            return
+        rect = self.image_rect()
+        checker = QBrush(self._checker)
+        checker.setTransform(QTransform.fromScale(8, 8))
+        painter.setBrushOrigin(rect.topLeft())
+        painter.fillRect(rect, checker)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
+        painter.drawImage(rect, self.image)
+        painter.setPen(self.palette().mid().color())
+        painter.drawRect(rect)
+
+
 class CanvasWidget(QWidget):
     edited = Signal()
     color_picked = Signal(tuple)

@@ -10,6 +10,8 @@ Drag the white square grip on the right edge of a selected timeline frame to hol
 
 Canvas selections have side and corner resize handles. Drag a corner to scale width and height together, or a side to change just one dimension. Resizing uses nearest-neighbor scaling and commits once on release.
 
+The **Stage** has a large, separate preview pane to the left of the pixel-art tools. Drag the vertical divider to adjust its width; the preview fits the whole stage, keeps pixels crisp, and shows transparency with a checkerboard. The multitrack timeline spans the full width beneath both the stage and pixel editor.
+
 Each animation has its own canvas size and stage position. Expand **Selected row and stage** to edit **Width**, **Height**, **X**, and **Y** for the selected animation, with undo/redo. Size changes pad or crop all of its frames at the right and bottom without scaling; X and Y place its top-left corner on the stage and may be negative or entirely offstage. The drawing canvas edits the animation at its own size, including offstage pixels; the **Stage** preview shows enabled rows clipped to the project output area. New rows use the stage size at `(0, 0)`; imported APNG/MP4 rows retain their source dimensions at `(0, 0)`. Selected-frame and selected-row exports use the animation size; timeline exports use the stage size.
 
 The interface uses the bundled W95F font, including the Projects and Add row dropdown buttons and menu items. Dropdown button labels retain this font with the Windows 11 appearance as well.

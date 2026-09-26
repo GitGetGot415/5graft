@@ -991,16 +991,7 @@ class TimelineMixin:
 
     def _refresh_stage_preview(self):
         self.stage_dimensions.setText(f"Stage {self.project.width} x {self.project.height}")
-        preview = QPixmap(96, 96)
-        preview.fill(QColor("#DBDBDF"))
-        painter = QPainter(preview)
-        image = image_for(self._stage_display())
-        scaled = image.scaled(92, 92, Qt.AspectRatioMode.KeepAspectRatio,
-                              Qt.TransformationMode.FastTransformation)
-        painter.drawImage((96 - scaled.width()) // 2, (96 - scaled.height()) // 2, scaled)
-        painter.end()
-        self.preview.setPixmap(preview)
-        self.preview.setAccessibleName("Project stage preview")
+        self.preview.set_image(image_for(self._stage_display()))
         self.preview.setToolTip(f"Project stage: {self.project.width} x {self.project.height}; all enabled rows")
 
     def _restore_animation_history(self, source, destination):

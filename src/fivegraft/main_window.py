@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QProgressDialog, QColorDialog, QSizePolicy,
 )
 
-from .canvas import CanvasWidget, DEFAULT_DRAW_COLOR, GRID_ZOOM_THRESHOLD, image_for
+from .canvas import CanvasWidget, StagePreviewWidget, DEFAULT_DRAW_COLOR, GRID_ZOOM_THRESHOLD, image_for
 from .appearance import apply_palette, apply_window_icon
 from .color_picker import ColorPicker, color_to_hex, parse_hex
 from .model import DEFAULT_SIZE, MAX_SIZE, PixelDocument, RGBA
@@ -511,11 +511,28 @@ class _BaseMainWindow(QMainWindow):
         self.workspace_splitter.setHandleWidth(8)
         self.workspace_splitter.setChildrenCollapsible(False)
         outer.addWidget(self.workspace_splitter, 1)
+        self.stage_editor_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.stage_editor_splitter.setHandleWidth(8)
+        self.stage_editor_splitter.setChildrenCollapsible(False)
+        self.workspace_splitter.addWidget(self.stage_editor_splitter)
+        self.stage_panel = QWidget()
+        stage_layout = QVBoxLayout(self.stage_panel)
+        stage_layout.setContentsMargins(0, 0, 0, 0)
+        self.stage_dimensions = QLabel()
+        self.stage_dimensions.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        stage_layout.addWidget(self.stage_dimensions)
+        self.preview = StagePreviewWidget()
+        stage_layout.addWidget(self.preview, 1)
+        self.stage_editor_splitter.addWidget(self.stage_panel)
         body_widget = QWidget()
         body = QHBoxLayout(body_widget)
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(9)
-        self.workspace_splitter.addWidget(body_widget)
+        self.stage_editor_splitter.addWidget(body_widget)
+        self.stage_editor_splitter.setStretchFactor(0, 1)
+        self.stage_editor_splitter.setStretchFactor(1, 1)
+        self.stage_editor_splitter.setSizes([420, 820])
+        self.stage_editor_splitter.handle(1).setToolTip("Drag to resize the stage and pixel editor panes")
         rail_panel = QWidget()
         rail_panel.setFixedWidth(170)
         rail = QVBoxLayout(rail_panel)
@@ -527,14 +544,6 @@ class _BaseMainWindow(QMainWindow):
         rail_scroll.setFixedWidth(190)
         rail_scroll.setWidget(rail_panel)
         body.addWidget(rail_scroll)
-        self.stage_dimensions = QLabel()
-        self.stage_dimensions.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        rail.addWidget(self.stage_dimensions)
-        self.preview = QLabel()
-        self.preview.setFixedSize(98, 98)
-        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview.setAccessibleName("Project stage preview")
-        rail.addWidget(self.preview, alignment=Qt.AlignmentFlag.AlignHCenter)
         self.dimensions = QLabel()
         self.dimensions.setAlignment(Qt.AlignmentFlag.AlignCenter)
         rail.addWidget(self.dimensions)
