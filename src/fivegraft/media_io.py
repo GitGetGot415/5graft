@@ -208,7 +208,8 @@ def save_mp4(path: str | Path, animation: ProjectAnimation,
              enlarge: int = 1,
              progress: Callable[[int, int], bool] | None = None) -> tuple[int, int]:
     return _save_mp4_frames(path, animation.width, animation.height, animation.fps,
-                            animation.frame_count, (frame.drawing for frame in animation.frames),
+                            animation.duration_frames,
+                            (frame.drawing for frame in animation.frames for _ in range(frame.duration_frames)),
                             animation.duration, background=background, enlarge=enlarge, progress=progress)
 
 

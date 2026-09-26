@@ -29,7 +29,8 @@ def manifest(**updates):
         "active_frame_id": "frame_one", "playhead_tick": 0,
         "visual_tracks": [{"id": "track_one", "name": "One",
                            "enabled": True, "start_tick": 0, "fps": 12, "loop": 0,
-                           "frames": [{"id": "frame_one", "path": "tracks/track_one/frames/frame_one.png"}]}],
+                           "frames": [{"id": "frame_one", "path": "tracks/track_one/frames/frame_one.png",
+                                       "duration_frames": 1}]}],
         "audio_tracks": [],
     }
     value.update(updates)
@@ -43,7 +44,7 @@ class ProjectIoTests(unittest.TestCase):
             for name, payload in members.items():
                 archive.writestr(name, payload)
 
-    def test_schema_seven_round_trip_multiple_rows_and_audio(self):
+    def test_schema_eight_round_trip_multiple_rows_and_audio(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "roundtrip.5graft"
             project = Project.create("Exact pixels", 2, 2)
@@ -63,7 +64,7 @@ class ProjectIoTests(unittest.TestCase):
             self.assertFalse(project.dirty)
             with zipfile.ZipFile(path) as archive:
                 saved = json.loads(archive.read("manifest.json"))
-                self.assertEqual(saved["schema_version"], 7)
+                self.assertEqual(saved["schema_version"], 8)
                 self.assertEqual(len(saved["visual_tracks"]), 3)
                 for row in saved["visual_tracks"]:
                     self.assertNotIn("source_kind", row)
@@ -78,6 +79,30 @@ class ProjectIoTests(unittest.TestCase):
             self.assertEqual(loaded.playhead_tick, 19)
             self.assertEqual(loaded.active_visual_track_id, project.active_visual_track_id)
             self.assertFalse(loaded.dirty)
+
+    def test_frame_durations_persist_and_schema_seven_starts_with_single_intervals(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "held.5graft"
+            project = Project.create(width=2, height=2)
+            frame = project.active_track.animation.active_frame
+            project.active_track.animation.set_frame_duration(frame.id, 5)
+            save_project(path, project)
+            loaded = load_project(path)
+            self.assertEqual(loaded.active_track.animation.active_frame.duration_frames, 5)
+            self.assertEqual(loaded.duration_ticks, 50)
+            self.assertFalse(loaded.dirty)
+
+            data = manifest(schema_version=7)
+            del data["visual_tracks"][0]["frames"][0]["duration_frames"]
+            frame_path = "tracks/track_one/frames/frame_one.png"
+            self._write_archive(path, data, {frame_path: png_bytes()})
+            self.assertEqual(load_project(path).active_track.animation.active_frame.duration_frames, 1)
+            for value in (0, -1, 4097, True, 1.5, None):
+                data = manifest()
+                data["visual_tracks"][0]["frames"][0]["duration_frames"] = value
+                self._write_archive(path, data, {frame_path: png_bytes()})
+                with self.assertRaisesRegex(ProjectFormatError, "duration_frames"):
+                    load_project(path)
 
     def test_failed_atomic_replace_keeps_old_file_and_project_dirty(self):
         with tempfile.TemporaryDirectory() as folder:

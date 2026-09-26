@@ -6,6 +6,35 @@ from fivegraft.project import (AnimationTrack, AudioTrack, Project, frame_at_tic
 
 
 class ProjectTests(unittest.TestCase):
+    def test_held_frames_use_cumulative_intervals_at_every_row_fps(self):
+        for fps in (1, 7, 12, 24, 60, 120):
+            project = Project.create(width=1, height=1)
+            track = project.active_track
+            track.start_tick = 3
+            animation = track.animation
+            animation.fps = fps
+            first = animation.active_frame
+            second = animation.add_frame()
+            project.mark_saved()
+            animation.set_frame_duration(first.id, 3)
+            animation.set_frame_duration(second.id, 2)
+            self.assertTrue(project.dirty)
+            self.assertEqual(animation.duration_frames, 5)
+            self.assertEqual(animation.frame_start(1), 3)
+            self.assertEqual(animation.duration, 5 / fps)
+            for tick in range(track.duration_ticks):
+                expected = first if tick * fps // 120 < 3 else second
+                self.assertIs(track.frame_at_tick(track.start_tick + tick), expected)
+            self.assertIsNone(track.frame_at_tick(track.start_tick + track.duration_ticks))
+            for value in (0, -1, 4097, True, 1.5):
+                with self.assertRaises(ValueError):
+                    animation.set_frame_duration(first.id, value)
+            animation.active_frame_id = first.id
+            duplicate = animation.add_frame(duplicate=True)
+            self.assertEqual(duplicate.duration_frames, 3)
+            duplicate.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+            self.assertNotEqual(duplicate.drawing.pixel(0, 0), first.drawing.pixel(0, 0))
+
     def test_audio_crossing_visual_rows_is_dirty_and_preserves_pixels(self):
         project = Project.create(width=1, height=1)
         project.active_document.set_pixel(0, 0, (1, 2, 3, 255))

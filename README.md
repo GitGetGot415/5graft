@@ -6,6 +6,8 @@ Click or drag the timeline ruler to move the red playhead. Dragging continues ac
 
 Set an animation's **FPS** (1–120) directly below its name in the timeline. Each control changes only its own row, preserves the selected drawing row, and supports undo/redo.
 
+Drag the right edge of a selected timeline frame to hold that image for multiple frame intervals at its row FPS. Later frames move with the boundary; dragging left shortens the hold to a minimum of one interval. The preview commits as one undo step on release, and Escape cancels. Holds remain one editable frame and are preserved in playback, project saves, and APNG/MP4 exports.
+
 The interface uses the bundled W95F font, including the Projects and Add row dropdown buttons and menu items. Dropdown button labels retain this font with the Windows 11 appearance as well.
 
 **Export** contains selected-frame PNG, selected-row APNG/MP4, and **Export entire timeline APNG/MP4**. Timeline exports composite enabled animation rows from tick zero to the project end, preserving offsets and gaps. APNG keeps transparency and exact tick timing, plays once, and omits audio. MP4 includes enabled audio rows with their offsets, trim, and volume, and asks for export FPS, enlargement, and an opaque background. Choose 120 FPS to retain every timeline tick; lower rates sample the timeline. Add animations, audio, APNG, and MP4 through **Add row**.
@@ -68,4 +70,4 @@ or run `sh scripts/build_macos.sh`. The app is `dist/5graft.app`. Build separate
 
 ## Files and license
 
-`.5graft` files are ZIP containers with a schema 7 JSON manifest, one lossless 8-bit RGBA PNG per frame, and embedded bytes for each audio row. The manifest stores stage dimensions, visual layer order, mixed timeline row order, row settings, and the selected visual frame. Earlier schema versions are unsupported. Preferences and the remembered project-browser folder are stored locally in the operating system's application configuration folder. 5graft has no project license yet; all rights reserved. Packaged MP4 support includes a separately licensed FFmpeg binary. See [third-party notices](docs/THIRD_PARTY_NOTICES.md).
+`.5graft` files are ZIP containers with a schema 8 JSON manifest, one lossless 8-bit RGBA PNG per frame, and embedded bytes for each audio row. The manifest stores stage dimensions, visual layer order, mixed timeline row order, row settings, per-frame durations, and the selected visual frame. Existing schema 7 projects open with one interval per frame; saves use schema 8. Older versions are unsupported. Preferences and the remembered project-browser folder are stored locally in the operating system's application configuration folder. 5graft has no project license yet; all rights reserved. Packaged MP4 support includes a separately licensed FFmpeg binary. See [third-party notices](docs/THIRD_PARTY_NOTICES.md).

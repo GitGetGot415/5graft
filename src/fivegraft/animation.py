@@ -10,6 +10,7 @@ from .model import PixelDocument
 
 ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
 MAX_FRAMES = 4096
+MAX_FRAME_DURATION = 4096
 MAX_AUDIO_BYTES = 64 * 1024 * 1024
 MAX_ANIMATION_RGBA_BYTES = 512 * 1024 * 1024
 
@@ -33,9 +34,11 @@ def _integer(value: object, label: str, low: int, high: int) -> int:
 class Frame:
     id: str
     drawing: PixelDocument
+    duration_frames: int = 1
 
     def __post_init__(self) -> None:
         _id(self.id, "Frame")
+        _integer(self.duration_frames, "Frame duration", 1, MAX_FRAME_DURATION)
 
 
 @dataclass
@@ -114,7 +117,33 @@ class ProjectAnimation:
 
     @property
     def duration(self) -> float:
-        return self.frame_count / self.fps
+        return self.duration_frames / self.fps
+
+    @property
+    def duration_frames(self) -> int:
+        return sum(frame.duration_frames for frame in self.frames)
+
+    def frame_start(self, index: int) -> int:
+        """Start in row-FPS intervals, including the end boundary at frame_count."""
+        _integer(index, "Frame boundary", 0, self.frame_count)
+        return sum(frame.duration_frames for frame in self.frames[:index])
+
+    def frame_at_interval(self, interval: int) -> Frame | None:
+        if interval < 0:
+            return None
+        for frame in self.frames:
+            if interval < frame.duration_frames:
+                return frame
+            interval -= frame.duration_frames
+        return None
+
+    def set_frame_duration(self, frame_id: str, duration: int) -> bool:
+        _integer(duration, "Frame duration", 1, MAX_FRAME_DURATION)
+        frame = self.frames[self.frame_index(frame_id)]
+        if frame.duration_frames == duration:
+            return False
+        frame.duration_frames = duration
+        return True
 
     @property
     def active_frame(self) -> Frame:
@@ -148,7 +177,7 @@ class ProjectAnimation:
             drawing = PixelDocument(self.width, self.height, bytes(self.active_frame.drawing.pixels))
         else:
             drawing = PixelDocument(self.width, self.height)
-        frame = Frame(new_id(), drawing)
+        frame = Frame(new_id(), drawing, self.active_frame.duration_frames if duplicate else 1)
         self.frames.insert(index, frame)
         self.active_frame_id = frame.id
         return frame

@@ -14,7 +14,8 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFormLayout
                                QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea,
                                QSlider, QSpinBox, QSizePolicy, QVBoxLayout, QWidget)
 
-from .animation import AudioClip, MAX_ANIMATION_RGBA_BYTES, MAX_FRAMES, ProjectAnimation, new_id
+from .animation import (AudioClip, MAX_ANIMATION_RGBA_BYTES, MAX_FRAMES, MAX_FRAME_DURATION,
+                        ProjectAnimation, new_id)
 from .animation_io import AnimationIoError, load_apng
 from .canvas import image_for
 from .media_io import MediaError, load_mp4, probe_mp4, verify_audio
@@ -91,6 +92,100 @@ class TrackButton(QPushButton):
                 event.accept()
                 return
         super().mouseReleaseEvent(event)
+
+
+class FrameDurationHandle(QWidget):
+    """Resize a selected frame's hold; only the widget geometry changes during a drag."""
+
+    def __init__(self, lane, cell, track, index):
+        super().__init__(lane)
+        self.editor = lane.editor
+        self.cell = cell
+        self.track_id = track.id
+        self.frame_id = track.animation.frames[index].id
+        self.index = index
+        self._press = None
+        self.setCursor(Qt.CursorShape.SizeHorCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName(f"Resize duration of {track.name} frame {index + 1}")
+        self.setToolTip("Drag to change this frame's duration in whole frame intervals; Escape cancels")
+        self.setGeometry(cell.geometry().right() - 3, FRAME_TOP, 7, cell.height())
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setPen(QPen(QColor(self.editor.settings.accent), 1))
+        painter.drawLine(3, 4, 3, self.height() - 5)
+
+    def mousePressEvent(self, event):
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        self.editor.stop_playback()
+        self.setFocus()
+        track = self.editor._visual_track(self.track_id)
+        self._original_duration = track.animation.frames[self.index].duration_frames
+        self._preview_duration = self._original_duration
+        self._start_interval = track.animation.frame_start(self.index)
+        self._fps = track.animation.fps
+        self._start_tick = track.start_tick
+        self._press = event.globalPosition().toPoint()
+        self._scroll_start = self.editor._timeline_offset
+        self._geometry = self.cell.geometry()
+        self._positions = [(widget, widget.pos()) for widget in self.parentWidget().moving_widgets
+                           if widget not in (self, self.cell)]
+        self.editor._hover_tick = None
+        self.editor.canvas.update()
+        event.accept()
+
+    def mouseMoveEvent(self, event):
+        if self._press is None or not event.buttons() & Qt.MouseButton.LeftButton:
+            return
+        lane = self.parentWidget()
+        viewport = lane.parentWidget()
+        pointer_x = viewport.mapFromGlobal(event.globalPosition().toPoint()).x()
+        scroll = self.editor._timeline_scrolls[0].horizontalScrollBar()
+        if pointer_x < 20:
+            scroll.setValue(scroll.value() - 20)
+        elif pointer_x > viewport.width() - 20:
+            scroll.setValue(scroll.value() + 20)
+        pixels = (event.globalPosition().toPoint().x() - self._press.x()
+                  + self.editor._timeline_offset - self._scroll_start)
+        scale = self.editor._tick_scale
+        intervals = round(pixels * self._fps / (scale * CLOCK_FPS))
+        self._preview_duration = max(1, min(MAX_FRAME_DURATION, self._original_duration + intervals))
+        end_tick = self._start_tick + frame_start_tick(self._start_interval + self._preview_duration, self._fps)
+        width = max(1, round(end_tick * scale) - self._geometry.x())
+        shift = width - self._geometry.width()
+        self.cell.resize(width, self.cell.height())
+        self.move(self.cell.geometry().right() - 3, FRAME_TOP)
+        for widget, position in self._positions:
+            if position.x() > self._geometry.right():
+                widget.move(position.x() + shift, position.y())
+            elif position.y() < FRAME_TOP:
+                widget.move(max(0, self._geometry.x() + (width - widget.width()) // 2), position.y())
+        needed = max(widget.geometry().right() for widget in lane.moving_widgets) + 180
+        for other in self.editor._timeline_lanes:
+            other.setMinimumWidth(max(other.minimumWidth(), needed))
+        self.editor.statusBar().showMessage(f"Frame duration: {self._preview_duration} frame intervals")
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self._press is not None:
+            self._press = None
+            if self._preview_duration != self._original_duration:
+                self.editor._set_frame_duration(self.track_id, self.frame_id, self._preview_duration)
+            else:
+                self.editor._refresh_animation_ui()
+            event.accept()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape and self._press is not None:
+            self._press = None
+            self.releaseMouse()
+            self.editor._refresh_animation_ui()
+            self.editor.statusBar().clearMessage()
+            event.accept()
+        else:
+            super().keyPressEvent(event)
 
 
 class TimeLane(QWidget):
@@ -405,9 +500,11 @@ class TimelineMixin:
                 lane = TimeLane(self, length)
                 lane.setAccessibleName(f"Frames for {track.name}")
                 frame_end = round(track.start_tick * self._tick_scale)
+                interval = 0
+                selected_cell = None
                 for index, frame in enumerate(track.animation.frames):
-                    start = track.start_tick + frame_start_tick(index, track.animation.fps)
-                    end = track.start_tick + frame_start_tick(index + 1, track.animation.fps)
+                    start = track.start_tick + frame_start_tick(interval, track.animation.fps)
+                    end = track.start_tick + frame_start_tick(interval + frame.duration_frames, track.animation.fps)
                     x = round(start * self._tick_scale)
                     if x > length:
                         break
@@ -417,19 +514,21 @@ class TimelineMixin:
                     button.setGeometry(x, FRAME_TOP, width, 42)
                     frame_end = max(frame_end, x + width)
                     button.setAccessibleName(f"{track.name} frame {index + 1} at {start / CLOCK_FPS:.3f} seconds")
-                    button.setToolTip(button.accessibleName())
+                    button.setToolTip(f"{button.accessibleName()}; duration {frame.duration_frames} frame intervals")
                     button.setMouseTracking(True)
                     button.installEventFilter(self)
                     button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
                     button.customContextMenuRequested.connect(
                         lambda position, cell=button, tid=track.id, fid=frame.id, tick=start:
                         self._show_frame_menu(cell, tid, fid, tick, position))
-                    first_visible = track.start_tick + (index * CLOCK_FPS + track.animation.fps - 1) // track.animation.fps
+                    first_visible = track.start_tick + (interval * CLOCK_FPS + track.animation.fps - 1) // track.animation.fps
+                    interval += frame.duration_frames
                     self._frame_hover_ticks[button] = first_visible
                     selected = (frame.id == track.animation.active_frame_id
                                 and track.id == self.project.active_visual_track_id)
                     self._style_segment(button, index, track.animation.frame_count + 1, selected=selected)
                     if selected:
+                        selected_cell = (button, index)
                         self._add_frame_order_controls(lane, x, width, index, track.animation.frame_count)
                     if width >= 35:
                         image = image_for(frame.drawing).scaled(32, 32, Qt.AspectRatioMode.KeepAspectRatio,
@@ -452,6 +551,11 @@ class TimelineMixin:
                 add_png.clicked.connect(
                     lambda checked=False, tid=track.id: self.import_png_frames(track_id=tid))
                 lane.moving_widgets.append(add_png)
+                if selected_cell is not None:
+                    cell, index = selected_cell
+                    handle = FrameDurationHandle(lane, cell, track, index)
+                    lane.moving_widgets.append(handle)
+                    handle.raise_()
                 self._mark_playhead(lane)
                 line.addWidget(self._make_scroll(lane), 1)
                 track_rows[track.id] = row
@@ -546,7 +650,7 @@ class TimelineMixin:
         visible = track.frame_at_tick(self._play_tick)
         if visible is None or visible.id != track.animation.active_frame_id:
             index = track.animation.frame_index(track.animation.active_frame_id)
-            first_visible_tick = (index * CLOCK_FPS + track.animation.fps - 1) // track.animation.fps
+            first_visible_tick = (track.animation.frame_start(index) * CLOCK_FPS + track.animation.fps - 1) // track.animation.fps
             self.seek(track.start_tick + first_visible_tick, keep_frame=True)
 
     def _adopt_workspace_document(self):
@@ -732,7 +836,7 @@ class TimelineMixin:
     def _frame_list_changed(self):
         track = self.project.active_track
         index = track.animation.frame_index(track.animation.active_frame_id)
-        tick = track.start_tick + frame_start_tick(index, track.animation.fps)
+        tick = track.start_tick + frame_start_tick(track.animation.frame_start(index), track.animation.fps)
         self.document = self.project.active_document
         self.canvas.set_document(self.document)
         self._play_tick = tick
@@ -775,6 +879,12 @@ class TimelineMixin:
         if animation.fps != value:
             self.stop_playback()
             animation.fps = value
+            self._animation_edited()
+
+    def _set_frame_duration(self, track_id, frame_id, duration):
+        self.stop_playback()
+        animation = self._visual_track(track_id).animation
+        if animation.set_frame_duration(frame_id, duration):
             self._animation_edited()
 
     def _loop_changed(self, value):
@@ -1130,7 +1240,7 @@ class TimelineMixin:
         self._animation_edited()
         if track.id == self.project.active_visual_track_id:
             self._select_frame(track.id, animation.active_frame_id,
-                               track.start_tick + frame_start_tick(insert - 1, animation.fps))
+                               track.start_tick + frame_start_tick(animation.frame_start(insert - 1), animation.fps))
 
     def export_mp4(self):
         from .main_window import QColorDialog
@@ -1146,7 +1256,7 @@ class TimelineMixin:
         destination = self._choose_animation_export("Export selected row MP4", ".mp4")
         if destination is None:
             return
-        progress, update = self._progress_callback("Encoding selected row MP4", animation.frame_count)
+        progress, update = self._progress_callback("Encoding selected row MP4", animation.duration_frames)
         try:
             save_mp4(destination, animation, background=(color.red(), color.green(), color.blue()),
                      enlarge=enlarge, progress=update)

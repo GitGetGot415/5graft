@@ -88,13 +88,13 @@ def load_apng(path: str | Path) -> tuple[ProjectAnimation, float]:
 
 def save_apng(path: str | Path, animation: ProjectAnimation,
               *, loop: int | None = None) -> None:
-    """Export each editable frame with a 1/FPS delay."""
+    """Export each editable frame with its duration in row-FPS intervals."""
     if animation.frame_count > 4096:
         raise AnimationIoError("APNG export is limited to 4096 frames")
     if loop is None:
         loop = animation.loop
     _save_apng_frames(path, animation.width, animation.height, animation.frame_count,
-                      ((frame.drawing, 1, animation.fps) for frame in animation.frames), loop=loop)
+                      ((frame.drawing, frame.duration_frames, animation.fps) for frame in animation.frames), loop=loop)
 
 
 def _save_apng_frames(path: str | Path, width: int, height: int, frame_count: int,

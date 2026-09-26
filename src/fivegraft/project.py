@@ -48,7 +48,7 @@ def frame_at_tick(tick: int, fps: int) -> int:
 
 
 def animation_duration_ticks(animation: ProjectAnimation) -> int:
-    return (animation.frame_count * CLOCK_FPS + animation.fps - 1) // animation.fps
+    return (animation.duration_frames * CLOCK_FPS + animation.fps - 1) // animation.fps
 
 
 @dataclass
@@ -74,7 +74,7 @@ class AnimationTrack:
         if local < 0 or local >= self.duration_ticks:
             return None
         index = frame_at_tick(local, self.animation.fps)
-        return self.animation.frames[index] if index < self.animation.frame_count else None
+        return self.animation.frame_at_interval(index)
 
 
 @dataclass
@@ -339,7 +339,7 @@ class Project:
         return (self.name, self.width, self.height,
                 tuple((t.id, t.name, t.enabled, t.start_tick,
                        t.animation.id, t.animation.fps, t.animation.loop,
-                       tuple((f.id, bytes(f.drawing.pixels)) for f in t.animation.frames))
+                       tuple((f.id, f.duration_frames, bytes(f.drawing.pixels)) for f in t.animation.frames))
                       for t in self.visual_tracks),
                 tuple((t.id, t.name, t.enabled, t.start_tick, t.clip.id,
                        t.clip.media_type, t.clip.data, t.clip.duration_ms,

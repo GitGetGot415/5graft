@@ -1,4 +1,4 @@
-"""Validated, atomic schema 7 persistence for portable .5graft projects."""
+"""Validated, atomic schema 8 persistence for portable .5graft projects."""
 
 from __future__ import annotations
 
@@ -12,14 +12,15 @@ import zipfile
 
 from PIL import Image, UnidentifiedImageError
 
-from .animation import AudioClip, Frame, ID_PATTERN, MAX_AUDIO_BYTES, MAX_FRAMES, ProjectAnimation, new_id
+from .animation import (AudioClip, Frame, ID_PATTERN, MAX_AUDIO_BYTES, MAX_FRAMES,
+                        MAX_FRAME_DURATION, ProjectAnimation, new_id)
 from .model import MAX_SIZE, PixelDocument
-from .project import (AnimationTrack, AudioTrack, MAX_AUDIO_TRACKS, MAX_PROJECT_AUDIO_BYTES,
+from .project import (AnimationTrack, AudioTrack, CLOCK_FPS, MAX_AUDIO_TRACKS, MAX_PROJECT_AUDIO_BYTES,
                       MAX_PROJECT_RGBA_BYTES, MAX_START_TICK, MAX_VISUAL_TRACKS, Project,
                       utc_timestamp)
 
 FORMAT_ID = "5graft-project"
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 MANIFEST_NAME = "manifest.json"
 MAX_MANIFEST_BYTES = 1_000_000
 MAX_PNG_BYTES = 128 * 1024 * 1024
@@ -117,7 +118,7 @@ def _manifest_root(value: object) -> dict:
     version = value.get("schema_version")
     if type(version) is not int:
         raise ProjectFormatError("The project schema version is missing or invalid.")
-    if version != SCHEMA_VERSION:
+    if version not in (7, SCHEMA_VERSION):
         qualifier = "newer " if version > SCHEMA_VERSION else ""
         raise ProjectFormatError(f"This project uses an unsupported {qualifier}schema version ({version}).")
     _required_name(value, "name")
@@ -205,6 +206,9 @@ def load_project(path: str | Path) -> Project:
                     if not isinstance(frame, dict):
                         raise ProjectFormatError("Frame entry is invalid.")
                     frame_id = _required_id(frame, "id")
+                    if manifest["schema_version"] == 7:
+                        frame["duration_frames"] = 1
+                    _required_int(frame, "duration_frames", 1, MAX_FRAME_DURATION)
                     claim_id(frame_id)
                     member = frame.get("path")
                     claim_path(member, f"tracks/{track_id}/frames/{frame_id}.png")
@@ -233,7 +237,8 @@ def load_project(path: str | Path) -> Project:
             visual_tracks = []
             for row in frame_specs:
                 frames = [Frame(frame["id"], _decode_rgba_png(archive.read(frame["path"]), width, height,
-                                                               f"Frame {frame['id']}")) for frame in row["frames"]]
+                                                               f"Frame {frame['id']}"), frame["duration_frames"])
+                          for frame in row["frames"]]
                 animation = ProjectAnimation(new_id(), row["name"], width, height, row["fps"],
                                              row["loop"], frames, frames[0].id)
                 visual_tracks.append(AnimationTrack(row["id"], row["name"], animation,
@@ -257,7 +262,8 @@ def load_project(path: str | Path) -> Project:
             if "timeline_order" in manifest and not isinstance(timeline_order, list):
                 raise ProjectFormatError("Timeline order must be a list.")
             project = Project(project_name, width, height, visual_tracks, audio_tracks, active_id,
-                              _required_int(manifest, "playhead_tick", 0, MAX_START_TICK + 86_400_000),
+                              _required_int(manifest, "playhead_tick", 0,
+                                            MAX_START_TICK + MAX_FRAMES * MAX_FRAME_DURATION * CLOCK_FPS),
                               manifest.get("created_at"), manifest.get("modified_at"),
                               initially_saved=True, timeline_order=timeline_order)
             return project
@@ -287,7 +293,8 @@ def _manifest(project: Project, modified_at: str, project_name: str) -> dict:
             {"id": track.id, "name": track.name,
              "enabled": track.enabled, "start_tick": track.start_tick,
              "fps": track.animation.fps, "loop": track.animation.loop,
-             "frames": [{"id": frame.id, "path": f"tracks/{track.id}/frames/{frame.id}.png"}
+             "frames": [{"id": frame.id, "path": f"tracks/{track.id}/frames/{frame.id}.png",
+                         "duration_frames": frame.duration_frames}
                         for frame in track.animation.frames]}
             for track in project.visual_tracks],
         "audio_tracks": [

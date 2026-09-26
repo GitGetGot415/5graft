@@ -12,9 +12,12 @@ def _visual_spans(project: Project) -> list[tuple[int, int]]:
     boundaries = {0, duration}
     for track in project.visual_tracks:
         if track.enabled:
-            boundaries.update(track.start_tick + (index * CLOCK_FPS + track.animation.fps - 1)
-                              // track.animation.fps
-                              for index in range(track.animation.frame_count + 1))
+            interval = 0
+            boundaries.add(track.start_tick)
+            for frame in track.animation.frames:
+                interval += frame.duration_frames
+                boundaries.add(track.start_tick + (interval * CLOCK_FPS + track.animation.fps - 1)
+                               // track.animation.fps)
     ordered = sorted(boundaries)
     spans = []
     for start, end in zip(ordered, ordered[1:]):

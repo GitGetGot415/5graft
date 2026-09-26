@@ -15,6 +15,7 @@ from fivegraft.main_window import MainWindow
 from fivegraft.model import PixelDocument
 from fivegraft.project import AnimationTrack, AudioTrack, Project
 from fivegraft.settings import AppSettings
+from fivegraft.timeline_ui import FrameDurationHandle
 
 
 class FakeClock:
@@ -220,6 +221,83 @@ class MultitrackUiTests(unittest.TestCase):
             before_release()
         QTest.mouseRelease(cell, Qt.MouseButton.LeftButton, pos=cell.mapFromGlobal(end))
         self.app.processEvents()
+
+    def test_frame_duration_drag_previews_then_commits_once_and_undoes(self):
+        project = Project.create(width=1, height=1, initially_saved=True)
+        animation = project.active_track.animation
+        first = animation.active_frame
+        first.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+        second = animation.add_frame()
+        second.drawing.set_pixel(0, 0, (0, 0, 255, 255))
+        animation.active_frame_id = first.id
+        window = self.make_window(project)
+        try:
+            window.show()
+            self.app.processEvents()
+            handle = window.track_scroll.widget().findChild(FrameDurationHandle)
+            cells = list(window._frame_hover_ticks)
+            history = len(window._animation_undo)
+
+            def preview():
+                self.assertEqual(first.duration_frames, 1)
+                self.assertEqual(animation.frame_count, 2)
+                self.assertEqual(len(window._animation_undo), history)
+                self.assertEqual(cells[0].width(), 120)
+                self.assertEqual(cells[1].x(), 120)
+                self.assertEqual(first.drawing.pixel(0, 0), (255, 0, 0, 255))
+                self.assertEqual(second.drawing.pixel(0, 0), (0, 0, 255, 255))
+
+            self.drag_cell(handle, 80, preview)
+            self.assertEqual(first.duration_frames, 3)
+            self.assertEqual(animation.frame_count, 2)
+            self.assertEqual(project.duration_ticks, 40)
+            self.assertEqual(project.active_track.start_tick, 0)
+            self.assertEqual(len(window._animation_undo), history + 1)
+            self.assertEqual(project.active_track.frame_at_tick(29).id, first.id)
+            self.assertEqual(project.active_track.frame_at_tick(30).id, second.id)
+            window.undo()
+            self.assertEqual(project.active_track.animation.frames[0].duration_frames, 1)
+            window.redo()
+            self.assertEqual(project.active_track.animation.frames[0].duration_frames, 3)
+            self.app.processEvents()
+            handle = window.track_scroll.widget().findChild(FrameDurationHandle)
+            self.drag_cell(handle, -200)
+            self.assertEqual(project.active_track.animation.frames[0].duration_frames, 1)
+            self.assertEqual(project.duration_ticks, 20)
+        finally:
+            self.close_window(window)
+
+    def test_last_frame_duration_drag_and_escape_cancel(self):
+        project = Project.create(width=1, height=1, initially_saved=True)
+        window = self.make_window(project)
+        try:
+            window.show()
+            self.app.processEvents()
+            handle = window.track_scroll.widget().findChild(FrameDurationHandle)
+            self.drag_cell(handle, 40)
+            self.assertEqual(project.active_track.animation.active_frame.duration_frames, 2)
+            history = len(window._animation_undo)
+            handle = window.track_scroll.widget().findChild(FrameDurationHandle)
+            local = handle.rect().center()
+            end = handle.mapToGlobal(local) + QPoint(80, 0)
+            QTest.mousePress(handle, Qt.MouseButton.LeftButton, pos=local)
+            event = QMouseEvent(QEvent.Type.MouseMove, handle.mapFromGlobal(end), end,
+                                Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton,
+                                Qt.KeyboardModifier.NoModifier)
+            self.app.sendEvent(handle, event)
+            QTest.keyClick(handle, Qt.Key.Key_Escape)
+            self.app.processEvents()
+            self.assertEqual(project.active_track.animation.active_frame.duration_frames, 2)
+            self.assertEqual(len(window._animation_undo), history)
+            cell = next(iter(window._frame_hover_ticks))
+            self.assertEqual(cell.width(), 80)
+            plus = next(button for button in cell.parentWidget().findChildren(QPushButton) if button.text() == "+")
+            self.assertEqual(plus.x(), cell.geometry().right() + 1)
+            handle = window.track_scroll.widget().findChild(FrameDurationHandle)
+            QTest.mouseClick(handle, Qt.MouseButton.LeftButton)
+            self.assertEqual(len(window._animation_undo), history)
+        finally:
+            self.close_window(window)
 
     def test_animation_drag_previews_whole_row_and_commits_once(self):
         project = Project.create(width=1, height=1, initially_saved=True)

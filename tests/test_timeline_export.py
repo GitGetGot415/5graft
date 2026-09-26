@@ -11,14 +11,41 @@ import wave
 from PIL import Image
 
 from fivegraft.animation import AudioClip, ProjectAnimation, new_id
-from fivegraft.animation_io import AnimationIoError
-from fivegraft.media_io import MediaError, ffmpeg_executable, load_mp4, probe_mp4
+from fivegraft.animation_io import AnimationIoError, save_apng
+from fivegraft.media_io import MediaError, ffmpeg_executable, load_mp4, probe_mp4, save_mp4
 from fivegraft.model import PixelDocument
 from fivegraft.project import AnimationTrack, AudioTrack, Project
 from fivegraft.timeline_export import save_timeline_apng, save_timeline_mp4, timeline_mp4_frame_count
 
 
 class TimelineExportTests(unittest.TestCase):
+    def test_selected_row_and_timeline_exports_keep_frame_holds(self):
+        project = Project.create(width=4, height=4)
+        animation = project.active_track.animation
+        animation.fps = 12
+        first = animation.active_frame
+        first.drawing = PixelDocument(4, 4, bytes((255, 0, 0, 255)) * 16)
+        animation.add_frame(PixelDocument(4, 4, bytes((0, 0, 255, 255)) * 16))
+        animation.set_frame_duration(first.id, 3)
+        with tempfile.TemporaryDirectory() as folder:
+            for name, exporter, source in (("row", save_apng, animation), ("timeline", save_timeline_apng, project)):
+                path = Path(folder) / f"{name}.png"
+                exporter(path, source)
+                with Image.open(path) as image:
+                    self.assertEqual(image.n_frames, 2)
+                    self.assertAlmostEqual(image.info["duration"], 250)
+                    self.assertEqual(image.convert("RGBA").getpixel((0, 0)), (255, 0, 0, 255))
+                    image.seek(1)
+                    self.assertAlmostEqual(image.info["duration"], 1000 / 12)
+                    self.assertEqual(image.convert("RGBA").getpixel((0, 0)), (0, 0, 255, 255))
+            for name, exporter, source in (("row", save_mp4, animation), ("timeline", save_timeline_mp4, project)):
+                path = Path(folder) / f"{name}.mp4"
+                exporter(path, source)
+                decoded, _ = load_mp4(path, fps=12)
+                self.assertEqual(decoded.frame_count, 4)
+                self.assertTrue(all(frame.drawing.pixel(0, 0)[0] > 230 for frame in decoded.frames[:3]))
+                self.assertGreater(decoded.frames[3].drawing.pixel(0, 0)[2], 230)
+
     def test_apng_matches_every_playback_tick_including_gaps_layers_and_audio_tail(self):
         project = Project.create(width=2, height=2)
         bottom = project.active_track
