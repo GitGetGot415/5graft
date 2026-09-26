@@ -89,6 +89,31 @@ class CollapsibleUiTests(unittest.TestCase):
         finally:
             window.close()
 
+    def test_timeline_collapse_releases_space_and_restores_resized_height(self):
+        with (patch("fivegraft.main_window.load_settings", return_value=AppSettings()),
+              patch("fivegraft.main_window.save_settings")):
+            window = MainWindow(Project.create(initially_saved=True))
+            try:
+                window.show()
+                QApplication.processEvents()
+                splitter = window.workspace_splitter
+                section = window.sections["timeline"]
+                section.set_expanded(True)
+                splitter.setSizes([250, 400])
+                QApplication.processEvents()
+                before = splitter.sizes()
+                for _ in range(2):
+                    section.header.click()
+                    QApplication.processEvents()
+                    collapsed = splitter.sizes()
+                    self.assertEqual(collapsed[1], section.header.height())
+                    self.assertGreater(collapsed[0], before[0])
+                    section.header.click()
+                    QApplication.processEvents()
+                    self.assertEqual(splitter.sizes(), before)
+            finally:
+                window.close()
+
 
 if __name__ == "__main__":
     unittest.main()

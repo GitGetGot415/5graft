@@ -4,6 +4,8 @@
 
 Click or drag the timeline ruler to move the red playhead. Dragging continues across frame boundaries until you release the mouse, while the canvas and selected frame update along the way. The ruler shows short tick marks, medium marks every fifth division, and tall marks every tenth division, with numbers in ticks (120 ticks per second). Time zoom reveals individual ticks or groups them into readable intervals; number spacing adapts to avoid crowding.
 
+Collapsing **Multitrack timeline** releases its space to the stage and canvas, leaving only its header visible. Reopening it restores the height you set before collapsing it.
+
 Set the selected animation's **FPS** (1–120) in **Selected row and stage**, alongside its size and position controls. FPS changes support undo/redo. Animation timeline rows are roughly one-third shorter, with compact frame thumbnails and buttons; frame-order arrows and duration grips remain available.
 
 Drag the white square grip on the right edge of a selected timeline frame to hold that image for multiple frame intervals at its row FPS. Later frames move with the boundary; dragging left shortens the hold to a minimum of one interval. The preview commits as one undo step on release, and Escape cancels. Holds remain one editable frame and are preserved in playback, project saves, and APNG/MP4 exports.

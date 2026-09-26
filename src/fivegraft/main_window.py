@@ -415,10 +415,29 @@ class _BaseMainWindow(QMainWindow):
 
     def _section_toggled(self, key: str, expanded: bool) -> None:
         self.settings.section_expanded[key] = expanded
+        if key == "timeline":
+            self._set_timeline_expanded(expanded)
         try:
             save_settings(self.settings)
         except OSError as error:
             self.statusBar().showMessage(f"Panel layout could not be saved: {error}", 5000)
+
+    def _set_timeline_expanded(self, expanded: bool) -> None:
+        pane = self.workspace_splitter.widget(1)
+        sizes = self.workspace_splitter.sizes()
+        total = sum(sizes)
+        if expanded:
+            pane.setMaximumHeight(16777215)
+            pane.layout().activate()
+            height = self._expanded_timeline_height or pane.sizeHint().height()
+        else:
+            if self._expanded_timeline_height is None or pane.maximumHeight() == 16777215:
+                self._expanded_timeline_height = sizes[1] if pane.isVisible() else None
+            height = self.timeline_section.header.sizeHint().expandedTo(
+                self.timeline_section.header.minimumSize()).height()
+            pane.setMaximumHeight(height)
+        self.workspace_splitter.handle(1).setEnabled(expanded)
+        self.workspace_splitter.setSizes([max(0, total - height), height])
 
     def _build_ui(self) -> None:
         self.setWindowTitle("5graft")
@@ -736,6 +755,9 @@ class _BaseMainWindow(QMainWindow):
         self.workspace_splitter.setStretchFactor(0, 1)
         self.workspace_splitter.setStretchFactor(1, 0)
         self.workspace_splitter.handle(1).setToolTip("Drag to resize the multitrack timeline")
+        self._expanded_timeline_height = None
+        if not self.timeline_section.is_expanded():
+            self._set_timeline_expanded(False)
 
     @staticmethod
     def _attach_zoom_controls(view: QWidget, controls: QWidget) -> None:
