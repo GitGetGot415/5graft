@@ -1116,7 +1116,7 @@ class _BaseMainWindow(QMainWindow):
             self._set_accent_button_icon(button, CONTROL_ICONS[name], accent, 16)
         self._set_accent_button_icon(self.settings_button, CONTROL_ICONS["settings"], accent, 24)
         for button in (self.resize_button, self.canvas_resize_button):
-            self._set_accent_button_icon(button, "Resize.png", accent, 22)
+            self._set_accent_button_icon(button, "Resize.png", accent, 16)
         for button in (self.canvas_checker_button, self.stage_checker_button):
             self._refresh_checker_icon(button)
         apply_window_icon(self, self.settings, dark)
