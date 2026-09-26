@@ -8,7 +8,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PIL import Image
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
 
 from fivegraft.animation import ProjectAnimation, new_id
@@ -30,6 +31,61 @@ class AnimationUiTests(unittest.TestCase):
     def close_window(self, window):
         with patch.object(window, "_confirm_unsaved", return_value=True):
             window.close()
+
+    def test_stage_navigation_is_independent_and_dragging_uses_zoomed_coordinates(self):
+        project = Project.create(width=16, height=16, initially_saved=True)
+        project.active_document.set_pixel(8, 8, (255, 0, 0, 255))
+        project.mark_saved()
+        window = self.window_for(project)
+        try:
+            window.show()
+            self.app.processEvents()
+            stage = window.preview
+            for view, controls in ((stage, window.stage_zoom_controls), (window.canvas, window.zoom_controls)):
+                self.assertIs(controls.parentWidget(), view)
+                self.assertEqual(controls.geometry().right(), view.width() - 9)
+                self.assertEqual(controls.geometry().bottom(), view.height() - 9)
+            canvas_zoom = window.canvas.zoom
+            before = stage.zoom
+            window.stage_zoom_in_button.click()
+            self.assertGreater(stage.zoom, before)
+            self.assertEqual(window.canvas.zoom, canvas_zoom)
+            point = QPoint(100, 100)
+            for button, space in ((Qt.MouseButton.MiddleButton, False), (Qt.MouseButton.LeftButton, True)):
+                stage.setFocus()
+                if space:
+                    QTest.keyPress(stage, Qt.Key.Key_Space)
+                old_pan = stage.pan_x, stage.pan_y
+                QTest.mousePress(stage, button, pos=point)
+                QTest.mouseMove(stage, point + QPoint(20, 10))
+                QTest.mouseRelease(stage, button, pos=point + QPoint(20, 10))
+                if space:
+                    QTest.keyRelease(stage, Qt.Key.Key_Space)
+                self.assertEqual((stage.pan_x, stage.pan_y), (old_pan[0] + 20, old_pan[1] + 10))
+            self.assertFalse(project.dirty)
+            before = stage.zoom
+            wheel = QWheelEvent(QPointF(point), QPointF(stage.mapToGlobal(point)), QPoint(), QPoint(0, -120),
+                                Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+                                Qt.ScrollPhase.NoScrollPhase, False)
+            QApplication.sendEvent(stage, wheel)
+            self.assertLess(stage.zoom, before)
+            self.assertEqual(window.stage_zoom_label.text(), f"{round(stage.zoom * 100)}%")
+            rect = stage.image_rect()
+            start = QPoint(round(rect.x() + 8.5 * stage.zoom), round(rect.y() + 8.5 * stage.zoom))
+            end = start + QPoint(round(stage.zoom * 2), round(stage.zoom))
+            QTest.mousePress(stage, Qt.MouseButton.LeftButton, pos=start)
+            QTest.mouseMove(stage, end)
+            QTest.mouseRelease(stage, Qt.MouseButton.LeftButton, pos=end)
+            self.assertEqual((project.active_track.animation.x, project.active_track.animation.y), (2, 1))
+            self.assertEqual(len(window._animation_undo), 1)
+            zoom, pan = stage.zoom, (stage.pan_x, stage.pan_y)
+            window.seek(project.duration_ticks)
+            self.assertEqual((stage.zoom, (stage.pan_x, stage.pan_y)), (zoom, pan))
+            window.stage_fit_button.click()
+            self.assertTrue(stage.fit_mode)
+            self.assertEqual((stage.pan_x, stage.pan_y), (0, 0))
+        finally:
+            self.close_window(window)
 
     def test_duplicate_animation_button_selects_copy_and_supports_undo_redo_and_save(self):
         project = Project.create(width=3, height=2, initially_saved=True)

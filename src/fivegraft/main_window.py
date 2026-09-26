@@ -497,7 +497,6 @@ class _BaseMainWindow(QMainWindow):
         self.zoom_label.setAccessibleName("Current zoom")
         self.zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         zoom_stack.addWidget(self.zoom_label)
-        top.addWidget(self.zoom_controls, alignment=Qt.AlignmentFlag.AlignTop)
 
         self.settings_button = QToolButton()
         self.settings_button.setText("S")
@@ -525,6 +524,33 @@ class _BaseMainWindow(QMainWindow):
         self.preview.pick_animation = self._pick_stage_animation
         self.preview.move_preview.connect(self._preview_stage_move)
         self.preview.move_finished.connect(self._finish_stage_move)
+        self.stage_zoom_controls = QWidget()
+        stage_zoom_layout = QVBoxLayout(self.stage_zoom_controls)
+        stage_zoom_layout.setContentsMargins(0, 0, 0, 0)
+        stage_zoom_layout.setSpacing(2)
+        stage_buttons = QHBoxLayout()
+        stage_buttons.setSpacing(0)
+        stage_zoom_layout.addLayout(stage_buttons)
+        for attribute, object_name, text, name, handler in (
+            ("stage_zoom_out_button", "zoomOut", "-", "Zoom out stage", self.preview.zoom_out),
+            ("stage_fit_button", "zoomFit", "Fit", "Fit stage to window", self.preview.fit_to_window),
+            ("stage_zoom_in_button", "zoomIn", "+", "Zoom in stage", self.preview.zoom_in),
+        ):
+            button = QToolButton()
+            button.setObjectName(object_name)
+            button.setText(text)
+            button.setAccessibleName(name)
+            button.setToolTip(name)
+            button.setFixedSize(ZOOM_BUTTON_SIZE, ZOOM_BUTTON_SIZE)
+            button.clicked.connect(handler)
+            stage_buttons.addWidget(button)
+            setattr(self, attribute, button)
+        self.stage_zoom_label = QLabel()
+        self.stage_zoom_label.setAccessibleName("Current stage zoom")
+        self.stage_zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        stage_zoom_layout.addWidget(self.stage_zoom_label)
+        self.preview.zoom_changed.connect(lambda zoom: self.stage_zoom_label.setText(f"{round(zoom * 100)}%"))
+        self._attach_zoom_controls(self.preview, self.stage_zoom_controls)
         stage_layout.addWidget(self.preview, 1)
         self.stage_editor_splitter.addWidget(self.stage_panel)
         body_widget = QWidget()
@@ -643,6 +669,7 @@ class _BaseMainWindow(QMainWindow):
         self._build_onion_section(rail)
         rail.addStretch()
         self.canvas = CanvasWidget(self.document)
+        self._attach_zoom_controls(self.canvas, self.zoom_controls)
         self.canvas.set_color(self.active_color)
         self.stroke_size_spin.valueChanged.connect(self._set_stroke_size)
         self.canvas.grid_enabled = self.settings.grid_enabled
@@ -666,6 +693,14 @@ class _BaseMainWindow(QMainWindow):
         self.workspace_splitter.setStretchFactor(0, 1)
         self.workspace_splitter.setStretchFactor(1, 0)
         self.workspace_splitter.handle(1).setToolTip("Drag to resize the multitrack timeline")
+
+    @staticmethod
+    def _attach_zoom_controls(view: QWidget, controls: QWidget) -> None:
+        overlay = QVBoxLayout(view)
+        overlay.setContentsMargins(8, 8, 8, 8)
+        overlay.addStretch()
+        controls.setAutoFillBackground(True)
+        overlay.addWidget(controls, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom)
 
     def _build_onion_section(self, rail: QVBoxLayout) -> None:
         layout = self._add_section(rail, "onion_skins", "Onion skins").content_layout
@@ -927,6 +962,7 @@ class _BaseMainWindow(QMainWindow):
             "QToolButton#zoomFit, QToolButton#zoomIn { border-left: 0; }"
             "QToolButton#zoomIn { border-top-right-radius: 5px; border-bottom-right-radius: 5px; }"
         )
+        self.stage_zoom_controls.setStyleSheet(self.zoom_controls.styleSheet())
 
     def _apply_appearance(self) -> None:
         dark = apply_palette(self.settings)
@@ -946,6 +982,8 @@ class _BaseMainWindow(QMainWindow):
         for name, button in (
             ("zoom_out", self.zoom_out_button), ("fit", self.fit_button),
             ("zoom_in", self.zoom_in_button),
+            ("zoom_out", self.stage_zoom_out_button), ("fit", self.stage_fit_button),
+            ("zoom_in", self.stage_zoom_in_button),
         ):
             self._set_accent_button_icon(button, CONTROL_ICONS[name], accent, 16)
         self._set_accent_button_icon(self.settings_button, CONTROL_ICONS["settings"], accent, 24)

@@ -49,6 +49,7 @@ class StagePreviewWidget(QWidget):
 
     move_preview = Signal(int, int)
     move_finished = Signal(bool)
+    zoom_changed = Signal(float)
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -59,24 +60,88 @@ class StagePreviewWidget(QWidget):
         self._press = None
         self.selection_bounds = None
         self.image = QImage()
+        self.zoom = 1.0
+        self.fit_mode = True
+        self.pan_x = self.pan_y = 0.0
+        self._pan_press = None
+        self._space_pressed = False
         self._checker = QImage(2, 2, QImage.Format.Format_RGB32)
         for y in range(2):
             for x in range(2):
                 self._checker.setPixelColor(x, y, QColor("#DBDBDF" if x == y else "#F3F3F5"))
 
     def set_image(self, image: QImage) -> None:
+        resized = self.image.size() != image.size()
         self.image = image
+        if resized:
+            self.fit_to_window()
         self.update()
+
+    def fit_to_window(self) -> None:
+        self.cancel_drag()
+        self.fit_mode = True
+        self.pan_x = self.pan_y = 0.0
+        if not self.image.isNull():
+            self.zoom = max(0.01, min(32, (self.width() - 24) / self.image.width(),
+                                      (self.height() - 24) / self.image.height()))
+        self.zoom_changed.emit(self.zoom)
+        self.update()
+
+    def set_zoom(self, zoom: float) -> None:
+        self.cancel_drag()
+        old_zoom = self.zoom
+        self.zoom = max(0.01, min(32, zoom))
+        self.pan_x *= self.zoom / old_zoom
+        self.pan_y *= self.zoom / old_zoom
+        self.fit_mode = False
+        self._clamp_pan()
+        self.zoom_changed.emit(self.zoom)
+        self.update()
+
+    def zoom_in(self) -> None:
+        levels = (0.01, 0.025, 0.05, 0.1, *ZOOM_LEVELS)
+        self.set_zoom(next((value for value in levels if value > self.zoom + 0.001), levels[-1]))
+
+    def zoom_out(self) -> None:
+        levels = (0.01, 0.025, 0.05, 0.1, *ZOOM_LEVELS)
+        self.set_zoom(next((value for value in reversed(levels) if value < self.zoom - 0.001), levels[0]))
+
+    def _clamp_pan(self) -> None:
+        self.pan_x = max(-self.image.width() * self.zoom / 2, min(self.image.width() * self.zoom / 2, self.pan_x))
+        self.pan_y = max(-self.image.height() * self.zoom / 2, min(self.image.height() * self.zoom / 2, self.pan_y))
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if self.fit_mode:
+            self.fit_to_window()
+        else:
+            self._clamp_pan()
+
+    def wheelEvent(self, event) -> None:
+        if event.angleDelta().y() > 0:
+            self.zoom_in()
+        elif event.angleDelta().y() < 0:
+            self.zoom_out()
+        event.accept()
 
     def image_rect(self) -> QRectF:
         if self.image.isNull():
             return QRectF()
-        scale = min(max(1, self.width() - 24) / self.image.width(),
-                    max(1, self.height() - 24) / self.image.height())
-        width, height = self.image.width() * scale, self.image.height() * scale
-        return QRectF((self.width() - width) / 2, (self.height() - height) / 2, width, height)
+        width, height = self.image.width() * self.zoom, self.image.height() * self.zoom
+        return QRectF((self.width() - width) / 2 + self.pan_x,
+                      (self.height() - height) / 2 + self.pan_y, width, height)
 
     def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.MiddleButton or (
+                event.button() == Qt.MouseButton.LeftButton and self._space_pressed):
+            self.cancel_drag()
+            self.setFocus()
+            self.fit_mode = False
+            self._pan_press = event.position()
+            self._pan_origin = (self.pan_x, self.pan_y)
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+            return
         if event.button() != Qt.MouseButton.LeftButton or self.image.isNull():
             return
         rect = self.image_rect()
@@ -93,6 +158,13 @@ class StagePreviewWidget(QWidget):
             event.accept()
 
     def mouseMoveEvent(self, event) -> None:
+        if self._pan_press is not None:
+            delta = event.position() - self._pan_press
+            self.pan_x, self.pan_y = self._pan_origin[0] + delta.x(), self._pan_origin[1] + delta.y()
+            self._clamp_pan()
+            self.update()
+            event.accept()
+            return
         if self._press is not None:
             delta = event.position() - self._press
             self.move_preview.emit(round(delta.x() / self._drag_scale),
@@ -100,6 +172,12 @@ class StagePreviewWidget(QWidget):
             event.accept()
 
     def mouseReleaseEvent(self, event) -> None:
+        if self._pan_press is not None:
+            self.mouseMoveEvent(event)
+            self._pan_press = None
+            self.unsetCursor()
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.LeftButton and self._press is not None:
             self.mouseMoveEvent(event)
             self._press = None
@@ -114,14 +192,31 @@ class StagePreviewWidget(QWidget):
             self.move_finished.emit(False)
 
     def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key.Key_Space and not event.isAutoRepeat():
+            self._space_pressed = True
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+            event.accept()
+            return
         if event.key() == Qt.Key.Key_Escape and self._press is not None:
             self.cancel_drag()
             event.accept()
         else:
             super().keyPressEvent(event)
 
+    def keyReleaseEvent(self, event) -> None:
+        if event.key() == Qt.Key.Key_Space and not event.isAutoRepeat():
+            self._space_pressed = False
+            if self._pan_press is None:
+                self.unsetCursor()
+            event.accept()
+        else:
+            super().keyReleaseEvent(event)
+
     def focusOutEvent(self, event) -> None:
         self.cancel_drag()
+        self._space_pressed = False
+        self._pan_press = None
+        self.unsetCursor()
         super().focusOutEvent(event)
 
     def paintEvent(self, event) -> None:
