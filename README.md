@@ -10,6 +10,8 @@ Drag the white square grip on the right edge of a selected timeline frame to hol
 
 Canvas selections have side and corner resize handles. Drag a corner to scale width and height together, or a side to change just one dimension. Resizing uses nearest-neighbor scaling and commits once on release.
 
+The initial drawing color uses your configured interface accent. Creating a new project resets the drawing color to the current accent.
+
 The **Stage** has a large, separate preview pane to the left of the pixel-art tools. Drag the vertical divider to adjust its width; the preview fits the whole stage, keeps pixels crisp, and shows transparency with a checkerboard. The multitrack timeline spans the full width beneath both the stage and pixel editor.
 
 Grab visible artwork on the **Stage** to select and move its animation. Dragging snaps to whole pixels and previews the X/Y controls; release commits one undo step, and Escape cancels. Overlapping artwork selects the topmost visible pixel, while transparent pixels let you grab rows below. You can drag an animation partly or fully offstage; the numeric X/Y controls remain available to bring it back.

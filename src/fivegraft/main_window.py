@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QProgressDialog, QColorDialog, QSizePolicy,
 )
 
-from .canvas import CanvasWidget, StagePreviewWidget, DEFAULT_DRAW_COLOR, GRID_ZOOM_THRESHOLD, image_for
+from .canvas import CanvasWidget, StagePreviewWidget, GRID_ZOOM_THRESHOLD, image_for
 from .appearance import apply_palette, apply_window_icon
 from .color_picker import ColorPicker, color_to_hex, parse_hex
 from .model import DEFAULT_SIZE, MAX_SIZE, PixelDocument, RGBA
@@ -377,7 +377,7 @@ class _BaseMainWindow(QMainWindow):
         self.project = project or Project.create(initially_saved=True)
         self.project_path = Path(project_path) if project_path is not None else None
         self.document = self.project.active_document
-        self.active_color: RGBA = DEFAULT_DRAW_COLOR
+        self.active_color: RGBA = QColor(self.settings.accent).getRgb()
         self.last_folder = str(self.project_path.parent if self.project_path else Path(self.settings.project_folder))
         self._shortcuts: list[QShortcut] = []
         self._closing_to_browser = False
@@ -643,6 +643,7 @@ class _BaseMainWindow(QMainWindow):
         self._build_onion_section(rail)
         rail.addStretch()
         self.canvas = CanvasWidget(self.document)
+        self.canvas.set_color(self.active_color)
         self.stroke_size_spin.valueChanged.connect(self._set_stroke_size)
         self.canvas.grid_enabled = self.settings.grid_enabled
         self.canvas.rotation_snap_enabled = self.settings.rotation_snap_enabled
@@ -1108,6 +1109,8 @@ class _BaseMainWindow(QMainWindow):
         except ProjectError as error:
             QMessageBox.warning(self, "Project could not be created", str(error))
             return
+        self.active_color = QColor(self.settings.accent).getRgb()
+        self.canvas.set_color(self.active_color)
         self._replace_project(project, path)
 
     def open_project_dialog(self) -> None:
