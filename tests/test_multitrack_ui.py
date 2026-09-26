@@ -102,6 +102,42 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
+    def test_frame_context_menu_edits_the_clicked_frame(self):
+        project = Project.create(width=1, height=1, initially_saved=True)
+        animation = project.active_track.animation
+        first = animation.active_frame
+        first.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+        second = animation.add_frame()
+        second.drawing.set_pixel(0, 0, (0, 0, 255, 255))
+        animation.active_frame_id = first.id
+        window = self.make_window(project)
+        try:
+            bar_labels = [button.text() for button in window.timeline_panel.findChildren(QPushButton)
+                          if button.parentWidget() is window.timeline_panel]
+            self.assertNotIn("Duplicate", bar_labels)
+            self.assertNotIn("Delete frame", bar_labels)
+            cell = next(button for button in window._frame_hover_ticks
+                        if "frame 2" in button.accessibleName())
+            with patch.object(window, "_show_frame_menu") as show_menu:
+                cell.customContextMenuRequested.emit(QPoint(1, 1))
+                show_menu.assert_called_once()
+            menu = window._frame_menu(project.active_track.id, second.id, 10)
+            self.assertEqual([action.text() for action in menu.actions()],
+                             ["Duplicate frame", "Delete frame"])
+            menu.actions()[0].trigger()
+            self.assertEqual(animation.frame_count, 3)
+            self.assertEqual(animation.active_frame.drawing.pixel(0, 0), (0, 0, 255, 255))
+
+            menu = window._frame_menu(project.active_track.id, second.id, 10)
+            menu.actions()[1].trigger()
+            self.assertEqual(animation.frame_count, 2)
+            self.assertNotIn(second.id, [frame.id for frame in animation.frames])
+            remaining = next(frame for frame in animation.frames if frame.id != first.id)
+            window._frame_menu(project.active_track.id, remaining.id, 10).actions()[1].trigger()
+            self.assertFalse(window._frame_menu(project.active_track.id, first.id, 0).actions()[1].isEnabled())
+        finally:
+            self.close_window(window)
+
     def test_row_selection_composite_visibility_reorder_and_undo(self):
         project = Project.create(width=1, height=1, initially_saved=True)
         bottom = project.active_track

@@ -133,9 +133,7 @@ class TimelineMixin:
                 menu.addAction(label).triggered.connect(callback)
             button.setMenu(menu)
             commands.addWidget(button)
-        for label, callback in (("Duplicate", self.duplicate_frame),
-                                ("Delete frame", self.delete_frame),
-                                ("← Frame", lambda: self.move_frame(-1)),
+        for label, callback in (("← Frame", lambda: self.move_frame(-1)),
                                 ("Frame →", lambda: self.move_frame(1))):
             button = QPushButton(label)
             button.setAccessibleName(label)
@@ -331,6 +329,10 @@ class TimelineMixin:
                     button.setToolTip(button.accessibleName())
                     button.setMouseTracking(True)
                     button.installEventFilter(self)
+                    button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+                    button.customContextMenuRequested.connect(
+                        lambda position, cell=button, tid=track.id, fid=frame.id, tick=start:
+                        self._show_frame_menu(cell, tid, fid, tick, position))
                     first_visible = track.start_tick + (index * CLOCK_FPS + track.animation.fps - 1) // track.animation.fps
                     self._frame_hover_ticks[button] = first_visible
                     if frame.id == track.animation.active_frame_id and track.id == self.project.active_visual_track_id:
@@ -472,6 +474,27 @@ class TimelineMixin:
         track = self.project.active_track
         self.statusBar().showMessage(
             f"Editing {track.name} / frame {track.animation.frame_index(frame_id) + 1}", 4000)
+
+    def _show_frame_menu(self, cell, track_id, frame_id, tick, position):
+        menu = self._frame_menu(track_id, frame_id, tick)
+        menu.exec(cell.mapToGlobal(position))
+        menu.deleteLater()
+
+    def _frame_menu(self, track_id, frame_id, tick):
+        menu = QMenu(self)
+        duplicate = menu.addAction("Duplicate frame")
+        delete = menu.addAction("Delete frame")
+        track = next(track for track in self.project.visual_tracks if track.id == track_id)
+        delete.setEnabled(track.animation.frame_count > 1)
+        duplicate.triggered.connect(
+            lambda: self._apply_frame_menu_action(track_id, frame_id, tick, self.duplicate_frame))
+        delete.triggered.connect(
+            lambda: self._apply_frame_menu_action(track_id, frame_id, tick, self.delete_frame))
+        return menu
+
+    def _apply_frame_menu_action(self, track_id, frame_id, tick, action):
+        self._select_frame(track_id, frame_id, tick)
+        action()
 
     def seek(self, tick, *, keep_frame=False):
         self.stop_playback()
