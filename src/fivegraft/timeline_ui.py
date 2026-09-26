@@ -800,9 +800,10 @@ class TimelineMixin:
     def _select_frame(self, track_id, frame_id, tick):
         self.stop_playback()
         self.canvas.commit_floating()
+        same_animation = track_id == self.project.active_visual_track_id
         self.project.select_visual_track(track_id, frame_id)
         self.document = self.project.active_document
-        self.canvas.set_document(self.document)
+        self.canvas.set_document(self.document, preserve_view=same_animation)
         self.seek(tick, keep_frame=True)
         self._refresh()
         track = self.project.active_track
@@ -842,7 +843,7 @@ class TimelineMixin:
             if frame is not None and frame.id != self.project.active_track.animation.active_frame_id:
                 self.project.active_track.animation.active_frame_id = frame.id
                 self.document = frame.drawing
-                self.canvas.set_document(self.document)
+                self.canvas.set_document(self.document, preserve_view=True)
                 frame_changed = True
         self._seek_audio()
         if frame_changed:
@@ -970,7 +971,7 @@ class TimelineMixin:
         index = track.animation.frame_index(track.animation.active_frame_id)
         tick = track.start_tick + frame_start_tick(track.animation.frame_start(index), track.animation.fps)
         self.document = self.project.active_document
-        self.canvas.set_document(self.document)
+        self.canvas.set_document(self.document, preserve_view=True)
         self._play_tick = tick
         self.project.playhead_tick = tick
         self._animation_edited()
@@ -1154,7 +1155,7 @@ class TimelineMixin:
         if frame is not None and frame.id != self.project.active_track.animation.active_frame_id:
             self.project.active_track.animation.active_frame_id = frame.id
             self.document = frame.drawing
-            self.canvas.set_document(self.document)
+            self.canvas.set_document(self.document, preserve_view=True)
             self._update_onion_documents()
         self._seek_audio(play=True, drift_only=True)
         for lane in self._timeline_lanes:

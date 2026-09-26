@@ -108,6 +108,39 @@ class AnimationUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
+    def test_frame_navigation_preserves_canvas_view(self):
+        project = Project.create(width=32, height=32)
+        window = self.window_for(project)
+        try:
+            window.show()
+            self.app.processEvents()
+            window.add_frame()
+            track = project.active_track
+            window.canvas.set_zoom(8)
+            window.canvas.pan_x, window.canvas.pan_y = 17, -13
+
+            def view():
+                return (window.canvas.zoom, window.canvas.pan_x,
+                        window.canvas.pan_y, window.canvas.fit_mode)
+
+            expected = view()
+            window._select_frame(track.id, track.animation.frames[0].id, 0)
+            self.assertEqual(view(), expected)
+            window.seek(project.duration_ticks - 1)
+            self.assertIs(window.document, track.animation.frames[1].drawing)
+            self.assertEqual(view(), expected)
+            window.seek(0)
+            window._play_base_tick = project.duration_ticks - 1
+            with patch.object(window, "_play_clock") as clock:
+                clock.elapsed.return_value = 0
+                window._play_step()
+            self.assertIs(window.document, track.animation.frames[1].drawing)
+            self.assertEqual(view(), expected)
+            window.add_frame()
+            self.assertEqual(view(), expected)
+        finally:
+            self.close_window(window)
+
     def test_stage_navigation_is_independent_and_dragging_uses_zoomed_coordinates(self):
         project = Project.create(width=16, height=16, initially_saved=True)
         project.active_document.set_pixel(8, 8, (255, 0, 0, 255))

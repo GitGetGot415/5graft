@@ -24,6 +24,8 @@ The image-editing canvas and Stage each have independent zoom controls in their 
 
 Undo and redo preserve the current zoom and pan in both views, including when restoring canvas or stage dimensions.
 
+Switching frames within an animation preserves the editing canvas zoom and pan, including timeline seeking, playback, and frame additions or deletions.
+
 The selected animation's dimensions are centered above its editing canvas, matching the stage dimensions above the Stage pane.
 
 The crescent button to the left of each view's zoom buttons switches between a light and dark transparency checkerboard. When selected, its icon turns black for contrast against the highlighted background. The canvas and stage choices are independent of each other and the app theme, are remembered between sessions, and never affect pixels or exports.
