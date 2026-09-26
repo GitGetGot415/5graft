@@ -768,7 +768,16 @@ class _BaseMainWindow(QMainWindow):
         self.frame_browser.frame_menu_requested.connect(
             lambda tid, fid, tick, position: self._show_frame_menu(
                 self.frame_browser.viewport(), tid, fid, tick, position))
-        self.stage_editor_splitter.addWidget(self.frame_browser)
+        self.frame_browser_panel = QWidget()
+        frame_browser_layout = QVBoxLayout(self.frame_browser_panel)
+        frame_browser_layout.setContentsMargins(0, 0, 0, 0)
+        frame_browser_layout.addWidget(self.frame_browser, 1)
+        self.add_preview_frame_button = QPushButton("+ Add frame")
+        self.add_preview_frame_button.setAccessibleName("Append frame to selected animation")
+        self.add_preview_frame_button.setToolTip("Append a blank frame to the selected animation")
+        self.add_preview_frame_button.clicked.connect(lambda: self.add_frame(at_end=True))
+        frame_browser_layout.addWidget(self.add_preview_frame_button)
+        self.stage_editor_splitter.addWidget(self.frame_browser_panel)
         self.stage_editor_splitter.addWidget(self.controls_tray)
         self.stage_editor_splitter.addWidget(self.canvas_panel)
         self.stage_editor_splitter.setStretchFactor(0, 1)

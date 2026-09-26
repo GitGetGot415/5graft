@@ -50,7 +50,7 @@ class MultitrackUiTests(unittest.TestCase):
             splitter = window.stage_editor_splitter
             self.assertEqual(splitter.count(), 4)
             self.assertEqual([splitter.widget(i) for i in range(4)],
-                             [window.stage_panel, window.frame_browser, window.controls_tray, window.canvas_panel])
+                             [window.stage_panel, window.frame_browser_panel, window.controls_tray, window.canvas_panel])
             tray = window.controls_tray.widget()
             self.assertTrue(tray.isAncestorOf(window.tool_buttons["brush"]))
             self.assertTrue(tray.isAncestorOf(window.copy_selection_button))
@@ -106,6 +106,27 @@ class MultitrackUiTests(unittest.TestCase):
             window.add_animation_track()
             self.assertEqual(browser.count(), 1)
             self.assertEqual(browser.item(0).text(), "Frame 1\n256 x 256")
+        finally:
+            self.close_window(window)
+
+    def test_frame_browser_add_button_appends_and_supports_undo(self):
+        window = self.make_window()
+        try:
+            window.add_frame()
+            browser = window.frame_browser
+            browser.setCurrentRow(0)
+            history = len(window._animation_undo)
+            window.add_preview_frame_button.click()
+            self.assertEqual(browser.count(), 3)
+            self.assertEqual(browser.currentRow(), 2)
+            self.assertEqual(window.project.active_track.animation.frame_count, 3)
+            self.assertFalse(any(window.document.pixels))
+            self.assertEqual(len(window._animation_undo), history + 1)
+            window.undo()
+            self.assertEqual(browser.count(), 2)
+            window.redo()
+            self.assertEqual(browser.count(), 3)
+            self.assertEqual(browser.currentRow(), 2)
         finally:
             self.close_window(window)
 
