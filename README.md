@@ -28,7 +28,7 @@ Undo and Redo share a slim, joined control in the top bar, with a separate click
 
 Switching frames within an animation preserves the editing canvas zoom and pan, including timeline seeking, playback, and frame additions or deletions.
 
-The selected animation's dimensions and a resize icon are centered above its editing canvas, matching the stage header. Each resize button sits immediately to the right of its size label and uses `assets/Resize.png`, recolored to the project accent.
+The selected animation's dimensions and a resize icon are centered above its editing canvas, matching the stage header. Each resize button sits immediately to the right of its size label and uses `assets/Resize.png`, recolored to the project accent. The canvas resize dialog previews cropping and transparent padding on the selected frame as you change width and height. Pixels remain unchanged until you confirm; resizing then applies to every frame in the selected animation.
 
 The **Onion skins** menu is in the right tray, between **Selected row and stage** and **Export**.
 

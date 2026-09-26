@@ -1095,6 +1095,7 @@ class TimelineMixin:
         animation = self.project.active_track.animation
         dialog = CanvasResizeDialog(
             animation.width, animation.height, self,
+            canvas_document=animation.active_frame.drawing,
             explanation="Resize every frame of the selected animation without scaling. "
                         "Growing adds transparency; shrinking crops the right or bottom edge.")
         if dialog.exec() != dialog.DialogCode.Accepted:

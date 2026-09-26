@@ -587,6 +587,42 @@ class AnimationUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
+    def test_canvas_resize_preview_updates_without_mutating_frames(self):
+        project = Project.create(width=2, height=2, initially_saved=True)
+        animation = project.active_track.animation
+        animation.active_frame.drawing.set_pixel(1, 1, (255, 0, 0, 255))
+        animation.add_frame(duplicate=True)
+        project.mark_saved()
+        window = self.window_for(project)
+        original = [bytes(frame.drawing.pixels) for frame in animation.frames]
+        try:
+            def cancel_after_preview(dialog):
+                def colors():
+                    image = dialog.preview_label.pixmap().toImage()
+                    return {image.pixelColor(x, y).getRgb()
+                            for x in range(image.width()) for y in range(image.height())}
+
+                self.assertIsNone(dialog.crop_to_content_checkbox)
+                self.assertIn((255, 0, 0, 255), colors())
+                dialog.width_input.setValue(1)
+                self.assertNotIn((255, 0, 0, 255), colors())
+                dialog.width_input.setValue(4)
+                self.assertIn((255, 0, 0, 255), colors())
+                self.assertEqual(dialog.preview_label.pixmap().toImage().pixelColor(200, 40).name(), "#d0d0d0")
+                dialog.height_input.setValue(1)
+                self.assertNotIn((255, 0, 0, 255), colors())
+                self.assertEqual((animation.width, animation.height), (2, 2))
+                self.assertEqual([bytes(frame.drawing.pixels) for frame in animation.frames], original)
+                return QDialog.DialogCode.Rejected
+
+            with patch.object(CanvasResizeDialog, "exec", cancel_after_preview):
+                window.resize_animation_canvas()
+            self.assertFalse(project.dirty)
+            self.assertEqual(len(window._animation_undo), 0)
+            self.assertEqual((animation.width, animation.height), (2, 2))
+        finally:
+            self.close_window(window)
+
     def test_stage_growth_preview_reveals_offstage_pixels_without_mutating_project(self):
         project = Project.create(width=2, height=2)
         animation = project.active_track.animation

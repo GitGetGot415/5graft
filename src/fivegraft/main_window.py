@@ -177,6 +177,7 @@ class CanvasResizeDialog(CanvasSizeDialog):
                  *, crop_document: PixelDocument | None = None,
                  crop_bounds: tuple[int, int, int, int] | None = None,
                  explanation: str | None = None,
+                 canvas_document: PixelDocument | None = None,
                  preview_document: Callable[[int, int], PixelDocument] | None = None):
         super().__init__(
             "Resize canvas", width, height, parent,
@@ -230,6 +231,21 @@ class CanvasResizeDialog(CanvasSizeDialog):
             self.height_input.valueChanged.connect(update_preview)
             checkbox.toggled.connect(update_preview)
             update_preview()
+        elif canvas_document is not None:
+            self.preview_label = QLabel()
+            self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.preview_label.setAccessibleName("Canvas resize crop and padding preview")
+            self.preview_label.setToolTip("Selected frame after resizing; all frames will be resized on OK")
+            self.layout().insertWidget(self.layout().count() - 1, self.preview_label)
+            current_image = image_for(canvas_document)
+
+            def update_canvas_preview() -> None:
+                self.preview_label.setPixmap(_canvas_resize_preview(
+                    current_image, self.width_input.value(), self.height_input.value()))
+
+            self.width_input.valueChanged.connect(update_canvas_preview)
+            self.height_input.valueChanged.connect(update_canvas_preview)
+            update_canvas_preview()
 
 
 class SettingsDialog(QDialog):
