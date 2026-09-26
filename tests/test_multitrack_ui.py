@@ -211,7 +211,7 @@ class MultitrackUiTests(unittest.TestCase):
         project = Project.create(width=1, height=1, initially_saved=True)
         for kind in ("apng", "mp4"):
             project.add_visual_track(AnimationTrack(
-                new_id(), kind, ProjectAnimation(new_id(), kind, 1, 1), kind))
+                new_id(), kind, ProjectAnimation(new_id(), kind, 1, 1)))
         audio = AudioTrack(new_id(), "Sound", AudioClip(new_id(), "audio/wav", b"RIFFdata", 1000))
         project.add_audio_track(audio)
         original = list(project.timeline_order)
@@ -257,14 +257,8 @@ class MultitrackUiTests(unittest.TestCase):
                 self.close_window(window)
 
     def test_layer_arrows_step_and_shift_to_edges(self):
-        for source_kind in ("animation", "apng", "mp4"):
-            with self.subTest(source_kind=source_kind):
-                self.check_layer_arrows(source_kind)
-
-    def check_layer_arrows(self, source_kind):
         project = Project.create(width=1, height=1, initially_saved=True)
         target = project.active_track
-        target.source_kind = source_kind
         for name in ("Middle", "Top"):
             project.add_visual_track(AnimationTrack(new_id(), name, ProjectAnimation(new_id(), name, 1, 1)))
         window = self.make_window(project)
@@ -486,8 +480,8 @@ class MultitrackUiTests(unittest.TestCase):
                         return_value=("sample.png", "")),
                   patch("fivegraft.timeline_ui.load_apng", return_value=(animation, 0.0))):
                 window.import_apng()
-            self.assertEqual([t.source_kind for t in window.project.visual_tracks],
-                             ["animation", "apng"])
+            self.assertEqual(len(window.project.visual_tracks), 2)
+            self.assertIs(window.project.active_track.animation, animation)
             clip = AudioClip(new_id(), "audio/wav", b"RIFFdata", 1000)
             movie = ProjectAnimation(new_id(), "Video", 2, 2)
             with (patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName",
@@ -500,8 +494,8 @@ class MultitrackUiTests(unittest.TestCase):
                                              lambda current, total: True)),
                   patch("fivegraft.timeline_ui.load_mp4", return_value=(movie, clip))):
                 window.import_mp4()
-            self.assertEqual([t.source_kind for t in window.project.visual_tracks],
-                             ["animation", "apng", "mp4"])
+            self.assertEqual(len(window.project.visual_tracks), 3)
+            self.assertIs(window.project.active_track.animation, movie)
             self.assertEqual(len(window.project.audio_tracks), 1)
             second_movie = ProjectAnimation(new_id(), "Video two", 2, 2)
             second_clip = AudioClip(new_id(), "audio/wav", b"RIFFdata2", 1500)
@@ -515,8 +509,8 @@ class MultitrackUiTests(unittest.TestCase):
                                              lambda current, total: True)),
                   patch("fivegraft.timeline_ui.load_mp4", return_value=(second_movie, second_clip))):
                 window.import_mp4()
-            self.assertEqual([t.source_kind for t in window.project.visual_tracks],
-                             ["animation", "apng", "mp4", "mp4"])
+            self.assertEqual(len(window.project.visual_tracks), 4)
+            self.assertIs(window.project.active_track.animation, second_movie)
             self.assertEqual(len(window.project.audio_tracks), 2)
             self.assertEqual(len(window._audio_players), 2)
             before = window.project.snapshot()

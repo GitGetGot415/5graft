@@ -78,8 +78,6 @@ class ProjectTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             AnimationTrack("bad/id", "Bad", ProjectAnimation(new_id(), "A", 2, 2))
         with self.assertRaises(ValueError):
-            AnimationTrack(new_id(), "A", ProjectAnimation(new_id(), "A", 2, 2), "video")
-        with self.assertRaises(ValueError):
             AnimationTrack(new_id(), "A", ProjectAnimation(new_id(), "A", 2, 2), start_tick=-1)
         with self.assertRaises(ValueError):
             project.set_enabled(project.active_track.id, 1)
@@ -131,8 +129,8 @@ class ProjectTests(unittest.TestCase):
         second = ProjectAnimation(new_id(), "Second", 1, 1, fps=24)
         second.frames[0].drawing.set_pixel(0, 0, (0, 0, 255, 255))
         second.add_frame()
-        project.add_visual_track(AnimationTrack(new_id(), "First", first, "mp4"))
-        project.add_visual_track(AnimationTrack(new_id(), "Second", second, "mp4"))
+        project.add_visual_track(AnimationTrack(new_id(), "First", first))
+        project.add_visual_track(AnimationTrack(new_id(), "Second", second))
         self.assertEqual(project.composite(0).pixel(0, 0), (0, 0, 255, 255))
         self.assertEqual(project.composite(5).pixel(0, 0), (255, 0, 0, 255))
         self.assertEqual(project.composite(10).pixel(0, 0), (0, 255, 0, 255))

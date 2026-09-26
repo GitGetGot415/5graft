@@ -27,7 +27,7 @@ def manifest(**updates):
         "created_at": "2026-01-01T00:00:00Z", "modified_at": "2026-01-01T00:00:00Z",
         "stage": {"width": 2, "height": 2}, "active_visual_track_id": "track_one",
         "active_frame_id": "frame_one", "playhead_tick": 0,
-        "visual_tracks": [{"id": "track_one", "name": "One", "source_kind": "animation",
+        "visual_tracks": [{"id": "track_one", "name": "One",
                            "enabled": True, "start_tick": 0, "fps": 12, "loop": 0,
                            "frames": [{"id": "frame_one", "path": "tracks/track_one/frames/frame_one.png"}]}],
         "audio_tracks": [],
@@ -51,8 +51,8 @@ class ProjectIoTests(unittest.TestCase):
             for kind in ("apng", "mp4"):
                 animation = ProjectAnimation(new_id(), kind, 2, 2, fps=7)
                 animation.active_frame.drawing.set_pixel(1, 1, (255, 0, 127, 3))
-                project.add_visual_track(AnimationTrack(new_id(), kind, animation, kind,
-                                                        kind == "apng", 17))
+                project.add_visual_track(AnimationTrack(new_id(), kind, animation,
+                                                        enabled=kind == "apng", start_tick=17))
             for index in range(2):
                 clip = AudioClip(new_id(), "audio/wav", b"RIFFdata" + bytes([index]), 1000, 30, 80)
                 project.add_audio_track(AudioTrack(new_id(), f"Audio {index}", clip,
@@ -65,10 +65,12 @@ class ProjectIoTests(unittest.TestCase):
                 saved = json.loads(archive.read("manifest.json"))
                 self.assertEqual(saved["schema_version"], 7)
                 self.assertEqual(len(saved["visual_tracks"]), 3)
+                for row in saved["visual_tracks"]:
+                    self.assertNotIn("source_kind", row)
                 self.assertEqual(len(saved["audio_tracks"]), 2)
             loaded = load_project(path)
             self.assertEqual(loaded.timeline_order, project.timeline_order)
-            self.assertEqual([t.source_kind for t in loaded.visual_tracks], ["animation", "apng", "mp4"])
+            self.assertEqual([t.name for t in loaded.visual_tracks], ["Exact pixels", "apng", "mp4"])
             self.assertEqual([t.enabled for t in loaded.visual_tracks], [True, True, False])
             self.assertEqual(loaded.visual_tracks[1].animation.active_frame.drawing.pixel(1, 1),
                              (255, 0, 127, 3))

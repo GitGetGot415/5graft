@@ -1012,11 +1012,11 @@ class TimelineMixin:
         animation.validate()
         return animation
 
-    def _append_import(self, animation, source_kind, name, clip=None):
+    def _append_import(self, animation, name, clip=None):
         self.stop_playback()
         self._fit_imported_animation(animation)
         name = name[:255]
-        track = AnimationTrack(new_id(), name, animation, source_kind, start_tick=self._play_tick)
+        track = AnimationTrack(new_id(), name, animation, start_tick=self._play_tick)
         audio = (AudioTrack(new_id(), name.replace(" video", " audio")[:255], clip,
                             start_tick=self._play_tick) if clip else None)
         snapshot = self.project.snapshot()
@@ -1038,7 +1038,7 @@ class TimelineMixin:
             return
         try:
             animation, error_ms = load_apng(path)
-            self._append_import(animation, "apng", Path(path).stem or "Imported APNG")
+            self._append_import(animation, Path(path).stem or "Imported APNG")
         except (AnimationIoError, ValueError) as error:
             QMessageBox.warning(self, "APNG could not be imported", str(error))
             return
@@ -1063,7 +1063,7 @@ class TimelineMixin:
         try:
             animation, clip = load_mp4(path, fps=fps, width=self.project.width,
                                        height=self.project.height, progress=update)
-            self._append_import(animation, "mp4", f"{Path(path).stem} video", clip)
+            self._append_import(animation, f"{Path(path).stem} video", clip)
         except (MediaError, ValueError) as error:
             QMessageBox.warning(self, "MP4 could not be imported", str(error))
             return

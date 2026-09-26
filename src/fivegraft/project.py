@@ -17,7 +17,6 @@ MAX_VISUAL_TRACKS = 64
 MAX_AUDIO_TRACKS = 64
 MAX_PROJECT_RGBA_BYTES = 512 * 1024 * 1024
 MAX_PROJECT_AUDIO_BYTES = 64 * 1024 * 1024
-SOURCE_KINDS = ("animation", "apng", "mp4")
 
 
 def utc_timestamp() -> str:
@@ -57,14 +56,11 @@ class AnimationTrack:
     id: str
     name: str
     animation: ProjectAnimation
-    source_kind: str = "animation"
     enabled: bool = True
     start_tick: int = 0
 
     def __post_init__(self) -> None:
         _track_common(self, "Visual track")
-        if self.source_kind not in SOURCE_KINDS:
-            raise ValueError("Unknown visual source kind")
         if not isinstance(self.animation, ProjectAnimation):
             raise ValueError("Visual track needs an animation")
         self.animation.validate()
@@ -341,7 +337,7 @@ class Project:
 
     def _content(self):
         return (self.name, self.width, self.height,
-                tuple((t.id, t.name, t.source_kind, t.enabled, t.start_tick,
+                tuple((t.id, t.name, t.enabled, t.start_tick,
                        t.animation.id, t.animation.fps, t.animation.loop,
                        tuple((f.id, bytes(f.drawing.pixels)) for f in t.animation.frames))
                       for t in self.visual_tracks),

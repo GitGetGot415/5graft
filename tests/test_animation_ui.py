@@ -139,7 +139,7 @@ class AnimationUiTests(unittest.TestCase):
         imported.active_frame.drawing.set_pixel(0, 0, (9, 8, 7, 6))
         window = self.window_for(project)
         try:
-            window._append_import(imported, "apng", "Imported")
+            window._append_import(imported, "Imported")
             self.assertIs(project.active_track.animation, imported)
             self.assertEqual(len(project.visual_tracks), 2)
             self.assertIs(project.visual_tracks[0].animation, original)

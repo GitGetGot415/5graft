@@ -188,8 +188,6 @@ def load_project(path: str | Path) -> Project:
                 track_id = _required_id(row, "id")
                 claim_id(track_id)
                 _required_name(row, "name")
-                if row.get("source_kind") not in ("animation", "apng", "mp4"):
-                    raise ProjectFormatError("Unknown visual source kind.")
                 _required_bool(row, "enabled")
                 _required_int(row, "start_tick", 0, MAX_START_TICK)
                 _required_int(row, "fps", 1, 120)
@@ -239,7 +237,7 @@ def load_project(path: str | Path) -> Project:
                 animation = ProjectAnimation(new_id(), row["name"], width, height, row["fps"],
                                              row["loop"], frames, frames[0].id)
                 visual_tracks.append(AnimationTrack(row["id"], row["name"], animation,
-                                                    row["source_kind"], row["enabled"], row["start_tick"]))
+                                                    enabled=row["enabled"], start_tick=row["start_tick"]))
             audio_tracks = []
             for row in audio_specs:
                 data = archive.read(row["path"])
@@ -286,7 +284,7 @@ def _manifest(project: Project, modified_at: str, project_name: str) -> dict:
         "playhead_tick": project.playhead_tick,
         "timeline_order": project.timeline_order,
         "visual_tracks": [
-            {"id": track.id, "name": track.name, "source_kind": track.source_kind,
+            {"id": track.id, "name": track.name,
              "enabled": track.enabled, "start_tick": track.start_tick,
              "fps": track.animation.fps, "loop": track.animation.loop,
              "frames": [{"id": frame.id, "path": f"tracks/{track.id}/frames/{frame.id}.png"}
