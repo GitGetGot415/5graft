@@ -28,6 +28,8 @@ Switching frames within an animation preserves the editing canvas zoom and pan, 
 
 The selected animation's dimensions are centered above its editing canvas, matching the stage dimensions above the Stage pane.
 
+The **Onion skins** menu is in the right tray, between **Selected row and stage** and **Export**.
+
 The crescent button to the left of each view's zoom buttons switches between a light and dark transparency checkerboard. When selected, its icon turns black for contrast against the highlighted background. The canvas and stage choices are independent of each other and the app theme, are remembered between sessions, and never affect pixels or exports.
 
 Grab anywhere within an animation's canvas bounds on the **Stage**, including transparent pixels, to select and move it. Dragging snaps to whole pixels and previews the X/Y controls; release commits one undo step, and Escape cancels. Overlapping bounds select the topmost enabled animation present at the playhead, even if its pixels are transparent. You can drag an animation partly or fully offstage; the numeric X/Y controls remain available to bring it back.

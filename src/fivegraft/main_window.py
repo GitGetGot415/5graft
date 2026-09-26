@@ -718,7 +718,6 @@ class _BaseMainWindow(QMainWindow):
             self.image_alignment_layout.addWidget(button, index // 3, index % 3)
             self.image_alignment_buttons[(vertical, horizontal)] = button
         self.center_image_button = self.image_alignment_buttons[("center", "center")]
-        self._build_onion_section(rail)
         rail.addStretch()
         self.canvas = CanvasWidget(self.document)
         self._attach_zoom_controls(self.canvas, self.zoom_controls)

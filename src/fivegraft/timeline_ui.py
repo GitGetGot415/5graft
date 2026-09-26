@@ -293,6 +293,7 @@ class TimelineMixin:
         resize = QPushButton("Resize project stage")
         resize.clicked.connect(self.resize_animation_stage)
         layout.addWidget(resize)
+        self._build_onion_section(root)
         exchange = self._add_section(root, "animation_exchange", "Export").content_layout
         for label, callback in (("Export selected frame PNG", self.export_frame_png),
                                 ("Export selected row APNG", self.export_apng),
