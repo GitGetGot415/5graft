@@ -42,6 +42,37 @@ class MultitrackUiTests(unittest.TestCase):
         with patch.object(window, "_confirm_unsaved", return_value=True):
             window.close()
 
+    def test_stage_canvas_and_combined_tray_resize_independently(self):
+        window = self.make_window()
+        try:
+            window.show()
+            self.app.processEvents()
+            splitter = window.stage_editor_splitter
+            self.assertEqual(splitter.count(), 3)
+            self.assertEqual([splitter.widget(i) for i in range(3)],
+                             [window.stage_panel, window.canvas_panel, window.controls_tray])
+            tray = window.controls_tray.widget()
+            self.assertTrue(tray.isAncestorOf(window.tool_buttons["brush"]))
+            self.assertTrue(tray.isAncestorOf(window.copy_selection_button))
+            for key in ("image_align", "animation_stage", "onion_skins", "animation_exchange"):
+                self.assertTrue(tray.isAncestorOf(window.sections[key]))
+                window.sections[key].set_expanded(True)
+            self.app.processEvents()
+            original = splitter.sizes()
+            splitter.moveSplitter(splitter.handle(1).x() - 50, 1)
+            self.app.processEvents()
+            resized = splitter.sizes()
+            self.assertLess(resized[0], original[0])
+            self.assertGreater(resized[1], original[1])
+            splitter.moveSplitter(splitter.handle(2).x() - 50, 2)
+            self.app.processEvents()
+            self.assertGreater(splitter.sizes()[2], resized[2])
+            self.assertLess(splitter.sizes()[1], resized[1])
+            self.assertGreater(window.controls_tray.verticalScrollBar().maximum(), 0)
+            self.assertFalse(window.project.dirty)
+        finally:
+            self.close_window(window)
+
     def test_timeline_edge_resizes_track_area(self):
         window = self.make_window()
         try:

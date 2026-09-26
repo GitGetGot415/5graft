@@ -253,9 +253,7 @@ class TimeLane(QWidget):
 class TimelineMixin:
     """Overrides the former single-animation editor path."""
 
-    def _build_animation_panel(self, body):
-        panel = QWidget()
-        root = QVBoxLayout(panel)
+    def _build_animation_sections(self, root):
         layout = self._add_section(root, "animation_stage", "Selected row and stage").content_layout
         form = QFormLayout()
         self.animation_fps = QSpinBox()
@@ -299,13 +297,6 @@ class TimelineMixin:
             button.setAccessibleName(label)
             button.clicked.connect(callback)
             exchange.addWidget(button)
-        root.addStretch()
-        scroll = QScrollArea()
-        scroll.setMinimumWidth(235)
-        scroll.setMaximumWidth(320)
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(panel)
-        body.addWidget(scroll)
 
     def _build_timeline(self, outer):
         self.timeline_section = self._add_section(outer, "timeline", "Timeline")
