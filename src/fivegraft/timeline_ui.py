@@ -200,18 +200,15 @@ class TimelineMixin:
         self.play_button.setFixedWidth(120)
         self.play_button.clicked.connect(self.toggle_play)
         commands.addWidget(self.play_button)
-        commands.addStretch()
-        layout.addLayout(commands)
-        zoom_row = QHBoxLayout()
-        zoom_row.addWidget(QLabel("Time zoom"))
+        commands.addWidget(QLabel("Time zoom"))
         self.timeline_zoom = QSlider(Qt.Orientation.Horizontal)
         self.timeline_zoom.setMaximumWidth(300)
         self.timeline_zoom.setRange(1, 16)
         self.timeline_zoom.setValue(4)
         self.timeline_zoom.valueChanged.connect(self._timeline_zoom_changed)
-        zoom_row.addWidget(self.timeline_zoom, 1)
-        zoom_row.addStretch()
-        layout.addLayout(zoom_row)
+        commands.addWidget(self.timeline_zoom, 1)
+        commands.addStretch()
+        layout.addLayout(commands)
         self._zoom_requested = 4
         self._tick_scale = 4.0
         self._timeline_scrolls = []
