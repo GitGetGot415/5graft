@@ -254,8 +254,10 @@ class TimelineMixin:
     """Overrides the former single-animation editor path."""
 
     def _build_animation_sections(self, root):
-        layout = self._add_section(root, "animation_stage", "Selected row and stage").content_layout
+        layout = self._add_section(root, "animation_stage", "Selected row\nand stage").content_layout
         form = QFormLayout()
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         self.animation_fps = QSpinBox()
         self.animation_fps.setRange(1, 120)
         self.animation_fps.setKeyboardTracking(False)
@@ -279,9 +281,9 @@ class TimelineMixin:
         self.animation_loop.setRange(0, 65535)
         self.animation_loop.setToolTip("APNG export metadata; timeline rows play once")
         self.animation_loop.valueChanged.connect(self._loop_changed)
-        form.addRow("APNG export loops", self.animation_loop)
+        form.addRow("APNG loops", self.animation_loop)
         layout.addLayout(form)
-        self.duplicate_animation_button = QPushButton("Duplicate animation")
+        self.duplicate_animation_button = QPushButton("Duplicate\nanimation")
         self.duplicate_animation_button.setAccessibleName("Duplicate selected animation")
         self.duplicate_animation_button.setToolTip("Copy this animation and all its frames into a new row")
         self.duplicate_animation_button.clicked.connect(self.duplicate_animation)

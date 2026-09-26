@@ -726,14 +726,17 @@ class _BaseMainWindow(QMainWindow):
             ("bottom", "left"), ("bottom", "center"), ("bottom", "right"),
         )
         for index, (vertical, horizontal) in enumerate(alignments):
-            name = "center" if (vertical, horizontal) == ("center", "center") else f"{vertical} {horizontal}"
-            label = "Center" if name == "center" else name.title().replace(" ", "\n")
+            label = ("TL", "Top", "TR", "Left", "Center", "Right", "BL", "Bottom", "BR")[index]
             button = QPushButton(label)
+            button.setMinimumWidth(0)
+            button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             button.setMinimumHeight(38)
             button.clicked.connect(
                 lambda checked=False, h=horizontal, v=vertical: self.align_image(h, v))
             self.image_alignment_layout.addWidget(button, index // 3, index % 3)
             self.image_alignment_buttons[(vertical, horizontal)] = button
+        for column in range(3):
+            self.image_alignment_layout.setColumnStretch(column, 1)
         self.center_image_button = self.image_alignment_buttons[("center", "center")]
         self.canvas = CanvasWidget(self.document)
         self._attach_zoom_controls(self.canvas, self.zoom_controls)

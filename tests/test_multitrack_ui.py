@@ -76,6 +76,26 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
+    def test_narrow_tray_alignment_and_row_controls_fit(self):
+        window = self.make_window()
+        try:
+            for key in ("image_align", "animation_stage"):
+                window.sections[key].set_expanded(True)
+            window.show()
+            self.app.processEvents()
+            viewport = window.controls_tray.viewport()
+            self.assertLessEqual(window.controls_tray.widget().width(), viewport.width())
+            controls = list(window.image_alignment_buttons.values()) + [
+                window.animation_fps, window.animation_x, window.animation_y,
+                window.animation_loop, window.duplicate_animation_button]
+            for control in controls:
+                left = control.mapTo(viewport, QPoint(0, 0)).x()
+                self.assertGreaterEqual(left, 0)
+                self.assertLessEqual(left + control.width(), viewport.width())
+                self.assertTrue(control.isVisible())
+        finally:
+            self.close_window(window)
+
     def test_frame_browser_selects_and_refreshes_frames(self):
         project = Project.create(width=2, height=2, initially_saved=True)
         animation = project.active_track.animation

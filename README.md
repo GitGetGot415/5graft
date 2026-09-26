@@ -105,3 +105,5 @@ or run `sh scripts/build_macos.sh`. The app is `dist/5graft.app`. Build separate
 ## Files and license
 
 `.5graft` files are ZIP containers with a schema 9 JSON manifest, one lossless 8-bit RGBA PNG per frame at its animation's size, and embedded bytes for each audio row. The manifest stores stage dimensions, each animation's width, height, X and Y, visual layer order, mixed timeline row order, row settings, per-frame durations, and the selected visual frame. Earlier schema versions are unsupported. Preferences and the remembered project-browser folder are stored locally in the operating system's application configuration folder. 5graft has no project license yet; all rights reserved. Packaged MP4 support includes a separately licensed FFmpeg binary. See [third-party notices](docs/THIRD_PARTY_NOTICES.md).
+
+The narrow tray uses compact alignment labels (TL/TR/BL/BR for corners), with full descriptions in tooltips. Selected row and stage controls wrap to fit, including the APNG loops field and Duplicate animation button.
