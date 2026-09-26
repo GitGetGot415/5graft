@@ -79,12 +79,20 @@ class MultitrackUiTests(unittest.TestCase):
     def test_narrow_tray_alignment_and_row_controls_fit(self):
         window = self.make_window()
         try:
-            for key in ("image_align", "animation_stage"):
+            for key in ("image_align", "animation_stage", "onion_skins"):
                 window.sections[key].set_expanded(True)
             window.show()
             self.app.processEvents()
             viewport = window.controls_tray.viewport()
             self.assertLessEqual(window.controls_tray.widget().width(), viewport.width())
+            self.assertEqual(window.sections["animation_stage"].header.text(), "Selected row and stage")
+            self.assertEqual(window.duplicate_animation_button.text(), "Duplicate animation")
+            for field in (window.animation_fps, window.animation_x, window.animation_y):
+                self.assertEqual(field.height(), window.animation_previous.height())
+                self.assertEqual(field.fontMetrics().height(), window.animation_previous.fontMetrics().height())
+                label = field.parentWidget().layout().labelForField(field)
+                self.assertEqual(label.geometry().center().y(), field.geometry().center().y())
+                self.assertLess(label.geometry().right(), field.geometry().left())
             controls = list(window.image_alignment_buttons.values()) + [
                 window.animation_fps, window.animation_x, window.animation_y,
                 window.animation_loop, window.duplicate_animation_button]
