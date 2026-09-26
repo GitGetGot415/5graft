@@ -5,8 +5,9 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
-from PySide6.QtCore import QEvent, QPoint
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton
+from PySide6.QtCore import QEvent, QPoint, Qt
+from PySide6.QtTest import QTest
 
 from fivegraft.animation import AudioClip, ProjectAnimation, new_id
 from fivegraft.main_window import MainWindow
@@ -95,20 +96,89 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertNotIn("Add to animation", toolbar_labels)
 
             name = window.project.active_track.name
-            controls = next(button for button in buttons if button.accessibleName() == f"Move to Top {name}").parentWidget()
+            controls = next(button for button in buttons if button.accessibleName() == f"Raise {name}").parentWidget()
             row_buttons = controls.findChildren(QPushButton)
             self.assertEqual([button.accessibleName() for button in row_buttons],
-                             [f"Move to Top {name}", f"Raise {name}", f"Lower {name}",
-                              f"Move to Bottom {name}", f"Remove visual row {name}"])
-            self.assertEqual(controls.width(), 120)
-            self.assertTrue(all(row_buttons[i].geometry().right() + 1 == row_buttons[i + 1].geometry().left()
-                                for i in range(4)))
-            self.assertEqual(controls.parentWidget().width(), 500)
+                             [f"Raise {name}", f"Lower {name}"])
+            self.assertEqual(row_buttons[0].x(), row_buttons[1].x())
+            self.assertLess(row_buttons[0].y(), row_buttons[1].y())
+            self.assertEqual(controls.parentWidget().width(), 280)
+            self.assertLess(add_row.width(), controls.parentWidget().width())
+            self.assertFalse({label.text() for label in window.track_scroll.findChildren(QLabel)}
+                             & {"ANIMATION", "AUDIO", "MP4", "APNG"})
 
             add_to_animation.menu().actions()[1].trigger()
             self.assertEqual(len(window.project.active_track.animation.frames), 2)
             add_row.menu().actions()[0].trigger()
             self.assertEqual(len(window.project.visual_tracks), 2)
+        finally:
+            self.close_window(window)
+
+    def test_layer_arrows_step_and_shift_to_edges(self):
+        project = Project.create(width=1, height=1, initially_saved=True)
+        target = project.active_track
+        for name in ("Middle", "Top"):
+            project.add_visual_track(AnimationTrack(new_id(), name, ProjectAnimation(new_id(), name, 1, 1)))
+        window = self.make_window(project)
+        try:
+            window.show()
+            self.app.processEvents()
+
+            def click(action, modifiers=Qt.KeyboardModifier.NoModifier):
+                button = next(button for button in window.track_scroll.widget().findChildren(QPushButton)
+                              if button.accessibleName() == f"{action} {target.name}")
+                QTest.mouseClick(button, Qt.MouseButton.LeftButton, modifiers)
+                self.app.processEvents()
+
+            click("Raise")
+            self.assertEqual(project.visual_tracks[1].id, target.id)
+            click("Lower")
+            self.assertEqual(project.visual_tracks[0].id, target.id)
+            click("Raise", Qt.KeyboardModifier.ShiftModifier)
+            self.assertEqual(project.visual_tracks[-1].id, target.id)
+            click("Lower", Qt.KeyboardModifier.ShiftModifier)
+            self.assertEqual(project.visual_tracks[0].id, target.id)
+            window.undo()
+            self.assertEqual(project.visual_tracks[-1].id, target.id)
+        finally:
+            self.close_window(window)
+
+    def test_frame_arrows_follow_selection_and_reordering(self):
+        project = Project.create(width=1, height=1, initially_saved=True)
+        animation = project.active_track.animation
+        first = animation.active_frame
+        second = animation.add_frame()
+        window = self.make_window(project)
+        try:
+            window.show()
+            self.app.processEvents()
+
+            def arrows():
+                return [next(button for button in window.track_scroll.widget().findChildren(QPushButton)
+                             if button.accessibleName() == f"Move frame {direction}")
+                        for direction in ("left", "right")]
+
+            left, right = arrows()
+            cell = next(button for button in window._frame_hover_ticks if "frame 2" in button.accessibleName())
+            controls = left.parentWidget()
+            self.assertIs(controls.parentWidget(), cell.parentWidget())
+            self.assertLess(controls.geometry().bottom(), cell.y())
+            self.assertLessEqual(abs(controls.geometry().center().x() - cell.geometry().center().x()), 1)
+            self.assertTrue(left.isEnabled())
+            self.assertFalse(right.isEnabled())
+            left.click()
+            self.app.processEvents()
+            self.assertEqual([frame.id for frame in animation.frames], [second.id, first.id])
+            self.assertEqual(animation.active_frame_id, second.id)
+            self.assertFalse(arrows()[0].isEnabled())
+            self.assertTrue(arrows()[1].isEnabled())
+            window._select_frame(project.active_track.id, first.id, 10)
+            self.app.processEvents()
+            self.assertTrue(arrows()[0].isEnabled())
+            self.assertFalse(arrows()[1].isEnabled())
+            window._timeline_zoom_changed(1)
+            self.app.processEvents()
+            self.assertGreaterEqual(arrows()[0].parentWidget().x(), 0)
         finally:
             self.close_window(window)
 

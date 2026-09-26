@@ -7,12 +7,12 @@ import os
 import tempfile
 
 from PIL import Image
-from PySide6.QtCore import Qt, QEvent, QUrl
+from PySide6.QtCore import Qt, QEvent, QSize, QUrl
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
-from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
                                QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea,
-                               QSlider, QSpinBox, QSizePolicy, QVBoxLayout, QWidget)
+                               QSlider, QSpinBox, QSizePolicy, QStyle, QVBoxLayout, QWidget)
 
 from .animation import AudioClip, MAX_ANIMATION_RGBA_BYTES, MAX_FRAMES, ProjectAnimation, new_id
 from .animation_io import AnimationIoError, load_apng
@@ -24,7 +24,8 @@ from .project import (AnimationTrack, AudioTrack, CLOCK_FPS, MAX_PROJECT_AUDIO_B
                       MAX_START_TICK, frame_start_tick)
 
 
-TRACK_HEADER_WIDTH = 500
+TRACK_HEADER_WIDTH = 280
+FRAME_TOP = 27
 
 
 class TimeLane(QWidget):
@@ -32,7 +33,7 @@ class TimeLane(QWidget):
         super().__init__()
         self.editor = editor
         self.ruler = ruler
-        height = 29 if ruler else 49
+        height = 29 if ruler else 73
         self.setMinimumSize(length, height)
         self.setMaximumHeight(height)
         if ruler:
@@ -120,13 +121,6 @@ class TimelineMixin:
         self.play_button.setFixedWidth(120)
         self.play_button.clicked.connect(self.toggle_play)
         commands.addWidget(self.play_button)
-        for label, callback in (("← Frame", lambda: self.move_frame(-1)),
-                                ("Frame →", lambda: self.move_frame(1))):
-            button = QPushButton(label)
-            button.setAccessibleName(label)
-            button.clicked.connect(callback)
-            button.setFixedWidth(120)
-            commands.addWidget(button)
         commands.addStretch()
         layout.addLayout(commands)
         zoom_row = QHBoxLayout()
@@ -201,6 +195,15 @@ class TimelineMixin:
 
     def _button(self, label, callback, accessible):
         button = QPushButton(label)
+        # Native icons keep arrows legible with the bundled pixel font.
+        arrow_icons = {"↑": QStyle.StandardPixmap.SP_ArrowUp, "↓": QStyle.StandardPixmap.SP_ArrowDown,
+                       "←": QStyle.StandardPixmap.SP_ArrowLeft, "→": QStyle.StandardPixmap.SP_ArrowRight}
+        if label in arrow_icons:
+            button.setText("")
+            button.setIcon(button.style().standardIcon(arrow_icons[label]))
+            button.setIconSize(QSize(12, 12))
+        elif label == "×":
+            button.setText("x")
         button.setAccessibleName(accessible)
         button.setToolTip(accessible)
         button.clicked.connect(callback)
@@ -252,20 +255,22 @@ class TimelineMixin:
                 header = QWidget()
                 header.setFixedWidth(TRACK_HEADER_WIDTH)
                 if track.id == self.project.active_visual_track_id:
-                    header.setStyleSheet(f"border-left: 3px solid {self.settings.accent}")
+                    header.setObjectName("selectedTrackHeader")
+                    header.setStyleSheet(f"QWidget#selectedTrackHeader {{ border-left: 3px solid {self.settings.accent}; }}")
                 h = QHBoxLayout(header)
-                h.setContentsMargins(2, 0, 2, 0)
+                h.setContentsMargins(2, 24, 2, 0)
+                h.setSpacing(4)
                 enabled = QCheckBox()
                 enabled.setChecked(track.enabled)
                 enabled.setAccessibleName(f"Enable visual row {track.name}")
                 enabled.toggled.connect(lambda value, tid=track.id: self._set_track_enabled(tid, value))
                 h.addWidget(enabled)
                 name = QLineEdit(track.name)
+                name.setMinimumWidth(60)
                 name.setAccessibleName(f"Visual row name {track.name}")
                 name.editingFinished.connect(lambda edit=name, tid=track.id: self._rename_track(tid, edit.text()))
                 h.addWidget(name, 1)
                 h.addWidget(QLabel(f"{track.duration_ticks / CLOCK_FPS:.1f}s"))
-                h.addWidget(QLabel(track.source_kind.upper()))
                 start = QSpinBox()
                 start.setRange(0, MAX_START_TICK)
                 start.setValue(track.start_tick)
@@ -275,36 +280,24 @@ class TimelineMixin:
                                               self._set_track_start(tid, spin.value()))
                 h.addWidget(start)
                 order_controls = QWidget()
-                order_layout = QHBoxLayout(order_controls)
+                order_layout = QVBoxLayout(order_controls)
                 order_layout.setContentsMargins(0, 0, 0, 0)
                 order_layout.setSpacing(0)
-                for index, (label, destination, action) in enumerate((
-                    ("↑", len(self.project.visual_tracks) - 1, "Move to Top"),
-                    ("+", self.project.visual_tracks.index(track) + 1, "Raise"),
-                    ("-", self.project.visual_tracks.index(track) - 1, "Lower"),
-                    ("↓", 0, "Move to Bottom"),
-                )):
+                for label, direction, action, edge in (("↑", 1, "Raise", "top"),
+                                                       ("↓", -1, "Lower", "bottom")):
                     button = self._button(label,
-                                          lambda checked=False, tid=track.id, dest=destination: self._move_track(tid, dest),
+                                          lambda checked=False, tid=track.id, step=direction:
+                                          self._step_track(tid, step),
                                           f"{action} {track.name}")
-                    button.setFixedWidth(24)
-                    button.setObjectName("firstRowControl" if index == 0 else "middleRowControl")
+                    button.setToolTip(f"{action} one layer; Shift-click to move to {edge}")
+                    button.setFixedSize(24, 20)
+                    button.setStyleSheet("padding: 0;")
                     order_layout.addWidget(button)
+                h.addWidget(order_controls)
                 remove = self._button("×", lambda checked=False, tid=track.id: self._remove_visual(tid),
                                       f"Remove visual row {track.name}")
                 remove.setFixedWidth(24)
-                remove.setObjectName("lastRowControl")
-                order_layout.addWidget(remove)
-                order_controls.setStyleSheet(
-                    "QPushButton { border: 1px solid palette(mid); border-radius: 0; padding: 0; "
-                    "background: palette(button); color: palette(button-text); }"
-                    "QPushButton:hover { background: palette(midlight); }"
-                    "QPushButton:pressed { background: palette(dark); }"
-                    "QPushButton#middleRowControl, QPushButton#lastRowControl { border-left: 0; }"
-                    "QPushButton#firstRowControl { border-top-left-radius: 5px; border-bottom-left-radius: 5px; }"
-                    "QPushButton#lastRowControl { border-top-right-radius: 5px; border-bottom-right-radius: 5px; }"
-                )
-                h.addWidget(order_controls)
+                h.addWidget(remove)
                 line.addWidget(header)
                 lane = TimeLane(self, length)
                 lane.setAccessibleName(f"Frames for {track.name}")
@@ -316,7 +309,7 @@ class TimelineMixin:
                         break
                     width = max(1, round((end - start) * self._tick_scale))
                     button = QPushButton(str(index + 1) if width >= 24 else "", lane)
-                    button.setGeometry(x, 3, width, 42)
+                    button.setGeometry(x, FRAME_TOP, width, 42)
                     button.setAccessibleName(f"{track.name} frame {index + 1} at {start / CLOCK_FPS:.3f} seconds")
                     button.setToolTip(button.accessibleName())
                     button.setMouseTracking(True)
@@ -329,6 +322,7 @@ class TimelineMixin:
                     self._frame_hover_ticks[button] = first_visible
                     if frame.id == track.animation.active_frame_id and track.id == self.project.active_visual_track_id:
                         button.setStyleSheet(f"border: 2px solid {self.settings.accent}")
+                        self._add_frame_order_controls(lane, x, width, index, track.animation.frame_count)
                     if width >= 35:
                         image = image_for(frame.drawing).scaled(32, 32, Qt.AspectRatioMode.KeepAspectRatio,
                                                                 Qt.TransformationMode.FastTransformation)
@@ -338,7 +332,7 @@ class TimelineMixin:
                 add_to_animation = QPushButton("Add to animation", lane)
                 add_to_animation.setAccessibleName(f"Add to animation {track.name}")
                 add_to_animation.setGeometry(round((track.start_tick + track.duration_ticks) * self._tick_scale) + 12,
-                                             6, 158, 36)
+                                             FRAME_TOP + 3, 158, 36)
                 add_menu = QMenu(add_to_animation)
                 add_menu.addAction("PNGs").triggered.connect(
                     lambda checked=False, tid=track.id: self.import_png_frames(track_id=tid))
@@ -355,15 +349,21 @@ class TimelineMixin:
                 header = QWidget()
                 header.setFixedWidth(TRACK_HEADER_WIDTH)
                 if track.id == getattr(self, "_selected_audio_track_id", None):
-                    header.setStyleSheet(f"border-left: 3px solid {self.settings.accent}")
-                h = QHBoxLayout(header)
-                h.setContentsMargins(2, 0, 2, 0)
+                    header.setObjectName("selectedTrackHeader")
+                    header.setStyleSheet(f"QWidget#selectedTrackHeader {{ border-left: 3px solid {self.settings.accent}; }}")
+                audio_header = QVBoxLayout(header)
+                audio_header.setContentsMargins(2, 0, 2, 0)
+                audio_header.setSpacing(2)
+                h = QHBoxLayout()
+                h.setSpacing(4)
+                audio_header.addLayout(h)
                 enabled = QCheckBox()
                 enabled.setChecked(track.enabled)
                 enabled.setAccessibleName(f"Enable audio row {track.name}")
                 enabled.toggled.connect(lambda value, tid=track.id: self._set_track_enabled(tid, value))
                 h.addWidget(enabled)
                 name = QLineEdit(track.name)
+                name.setMinimumWidth(60)
                 name.setAccessibleName(f"Audio row name {track.name}")
                 name.editingFinished.connect(lambda edit=name, tid=track.id: self._rename_track(tid, edit.text()))
                 h.addWidget(name, 1)
@@ -376,6 +376,14 @@ class TimelineMixin:
                 start.editingFinished.connect(lambda spin=start, tid=track.id:
                                               self._set_track_start(tid, spin.value()))
                 h.addWidget(start)
+                remove = self._button("×", lambda checked=False, tid=track.id: self._remove_audio(tid),
+                                      f"Remove audio row {track.name}")
+                remove.setFixedWidth(22)
+                h.addWidget(remove)
+                details = QHBoxLayout()
+                details.setSpacing(4)
+                audio_header.addLayout(details)
+                details.addWidget(QLabel("Trim ms"))
                 trim = QSpinBox()
                 trim.setRange(0, min(86_400_000, track.clip.duration_ms))
                 trim.setValue(track.clip.trim_ms)
@@ -383,7 +391,8 @@ class TimelineMixin:
                 trim.setAccessibleName(f"Trim milliseconds for {track.name}")
                 trim.editingFinished.connect(lambda spin=trim, tid=track.id:
                                              self._set_audio_trim(tid, spin.value()))
-                h.addWidget(trim)
+                details.addWidget(trim)
+                details.addWidget(QLabel("Volume"))
                 volume = QSpinBox()
                 volume.setRange(0, 200)
                 volume.setValue(track.clip.volume)
@@ -391,15 +400,11 @@ class TimelineMixin:
                 volume.setAccessibleName(f"Volume for {track.name}")
                 volume.editingFinished.connect(lambda spin=volume, tid=track.id:
                                                self._set_audio_volume(tid, spin.value()))
-                h.addWidget(volume)
-                remove = self._button("×", lambda checked=False, tid=track.id: self._remove_audio(tid),
-                                      f"Remove audio row {track.name}")
-                remove.setFixedWidth(22)
-                h.addWidget(remove)
+                details.addWidget(volume)
                 line.addWidget(header)
                 lane = TimeLane(self, length)
                 block = QPushButton(f"{track.name} ({track.duration_ticks / CLOCK_FPS:.2f}s)", lane)
-                block.setGeometry(round(track.start_tick * self._tick_scale), 3,
+                block.setGeometry(round(track.start_tick * self._tick_scale), FRAME_TOP,
                                   max(1, round(track.duration_ticks * self._tick_scale)), 42)
                 block.setAccessibleName(f"Audio {track.name} from {track.start_tick / CLOCK_FPS:.3f} seconds")
                 block.clicked.connect(lambda checked=False, tid=track.id: self._select_audio(tid))
@@ -408,7 +413,7 @@ class TimelineMixin:
                 rows.addWidget(row)
             add_row = QPushButton("Add row")
             add_row.setAccessibleName("Add row")
-            add_row.setFixedWidth(TRACK_HEADER_WIDTH)
+            add_row.setFixedWidth(140)
             add_menu = QMenu(add_row)
             for label, callback in (("Animation", self.add_animation_track),
                                     ("Audio", self.import_audio),
@@ -422,6 +427,19 @@ class TimelineMixin:
             self._update_time_label()
         finally:
             self._refreshing_animations = False
+
+    def _add_frame_order_controls(self, lane, x, width, index, count):
+        controls = QWidget(lane)
+        controls.setGeometry(max(0, x + (width - 48) // 2), 2, 48, 22)
+        layout = QHBoxLayout(controls)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        for label, offset, action in (("←", -1, "Move frame left"), ("→", 1, "Move frame right")):
+            button = self._button(label, lambda checked=False, step=offset: self.move_frame(step), action)
+            button.setFixedSize(24, 22)
+            button.setStyleSheet("padding: 0;")
+            button.setEnabled(0 <= index + offset < count)
+            layout.addWidget(button)
 
     def _animation_state(self):
         return self.project.snapshot()
@@ -570,6 +588,13 @@ class TimelineMixin:
             return
         self.project.rename_track(track_id, name)
         self._animation_edited()
+
+    def _step_track(self, track_id, direction):
+        if QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier:
+            destination = len(self.project.visual_tracks) - 1 if direction > 0 else 0
+        else:
+            destination = self.project.visual_tracks.index(self._visual_track(track_id)) + direction
+        self._move_track(track_id, destination)
 
     def _move_track(self, track_id, destination):
         destination = max(0, min(len(self.project.visual_tracks) - 1, destination))
