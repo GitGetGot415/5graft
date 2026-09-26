@@ -723,7 +723,12 @@ class _BaseMainWindow(QMainWindow):
         setattr(self.settings, f"{target}_checker_dark", dark)
         view = self.canvas if target == "canvas" else self.preview
         view.set_checker_dark(dark)
+        self._refresh_checker_icon(getattr(self, f"{target}_checker_button"))
         self._save_settings_quietly()
+
+    def _refresh_checker_icon(self, button: QToolButton) -> None:
+        color = QColor("#000000" if button.isChecked() else self.settings.accent)
+        self._set_accent_button_icon(button, "Crescent.png", color, 16)
 
     def _build_onion_section(self, rail: QVBoxLayout) -> None:
         layout = self._add_section(rail, "onion_skins", "Onion skins").content_layout
@@ -1020,7 +1025,7 @@ class _BaseMainWindow(QMainWindow):
             self._set_accent_button_icon(button, CONTROL_ICONS[name], accent, 16)
         self._set_accent_button_icon(self.settings_button, CONTROL_ICONS["settings"], accent, 24)
         for button in (self.canvas_checker_button, self.stage_checker_button):
-            self._set_accent_button_icon(button, "Crescent.png", accent, 16)
+            self._refresh_checker_icon(button)
         apply_window_icon(self, self.settings, dark)
 
     @staticmethod
