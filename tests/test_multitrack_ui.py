@@ -1,14 +1,14 @@
 import os
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox
 from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtGui import QColor, QMouseEvent
 
 from fivegraft.animation import AudioClip, ProjectAnimation, new_id
 from fivegraft.main_window import MainWindow
@@ -524,13 +524,49 @@ class MultitrackUiTests(unittest.TestCase):
             self.close_window(window)
         self.assertTrue(all(not path.exists() for path in paths))
 
+    def test_timeline_export_buttons_use_whole_project_and_close_progress(self):
+        project = Project.create(width=2, height=2, initially_saved=True)
+        window = self.make_window(project)
+        try:
+            buttons = window.sections["animation_exchange"].findChildren(QPushButton)
+            self.assertEqual([button.text() for button in buttons], [
+                "Export selected frame PNG", "Export selected row APNG", "Export selected row MP4",
+                "Export entire timeline APNG", "Export entire timeline MP4"])
+            progress = Mock()
+            update = lambda current, total: True
+            destination = Path("timeline.png")
+            with (patch.object(window, "_choose_animation_export", return_value=destination) as choose,
+                  patch.object(window, "_progress_callback", return_value=(progress, update)),
+                  patch("fivegraft.timeline_export.save_timeline_apng") as export):
+                buttons[3].click()
+                export.assert_called_once_with(destination, project, progress=update)
+                self.assertEqual(choose.call_args.kwargs["name"], project.name)
+                progress.close.assert_called_once()
+
+            progress.reset_mock()
+            destination = Path("timeline.mp4")
+            with (patch.object(window, "_choose_animation_export", return_value=destination),
+                  patch.object(window, "_progress_callback", return_value=(progress, update)),
+                  patch("fivegraft.timeline_ui.QInputDialog.getInt", side_effect=[(30, True), (2, True)]),
+                  patch("fivegraft.main_window.QColorDialog.getColor", return_value=QColor("#123456")),
+                  patch("fivegraft.timeline_export.save_timeline_mp4") as export):
+                buttons[4].click()
+                export.assert_called_once_with(destination, project, fps=30,
+                                               background=(18, 52, 86), enlarge=2, progress=update)
+                progress.close.assert_called_once()
+            self.assertFalse(project.dirty)
+        finally:
+            self.close_window(window)
+
     def test_imports_append_atomically_and_labels_are_explicit(self):
         window = self.make_window()
         try:
             labels = [button.text() for button in window.findChildren(QPushButton)]
-            for label in ("+ Animation", "+ Audio", "+ APNG", "+ MP4",
-                          "Export selected row APNG", "Export selected row MP4"):
+            for label in ("Export selected row APNG", "Export selected row MP4",
+                          "Export entire timeline APNG", "Export entire timeline MP4"):
                 self.assertIn(label, labels)
+            for label in ("+ Animation", "+ Audio", "+ APNG", "+ MP4"):
+                self.assertNotIn(label, labels)
             animation = ProjectAnimation(new_id(), "APNG", 2, 2)
             with (patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName",
                         return_value=("sample.png", "")),

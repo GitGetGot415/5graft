@@ -8,6 +8,8 @@ Set an animation's **FPS** (1–120) directly below its name in the timeline. Ea
 
 The interface uses the bundled W95F font, including the Projects, Add to animation, and Add row dropdown buttons and menu items. Dropdown button labels retain this font with the Windows 11 appearance as well.
 
+**Export** contains selected-frame PNG, selected-row APNG/MP4, and **Export entire timeline APNG/MP4**. Timeline exports composite enabled animation rows from tick zero to the project end, preserving offsets and gaps. APNG keeps transparency and exact tick timing, plays once, and omits audio. MP4 includes enabled audio rows with their offsets, trim, and volume, and asks for export FPS, enlargement, and an opaque background. Choose 120 FPS to retain every timeline tick; lower rates sample the timeline. Add animations, audio, APNG, and MP4 through **Add row**.
+
 ## Requirements
 
 - Windows 10 (1809 or later) x64, or macOS 12 or later on Intel or Apple Silicon.

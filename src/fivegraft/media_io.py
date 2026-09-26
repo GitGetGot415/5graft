@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from pathlib import Path
+from contextlib import ExitStack
+from collections.abc import Iterable
 import os
 import re
 import subprocess
@@ -15,6 +17,7 @@ from PIL import Image
 from .animation import (AudioClip, MAX_AUDIO_BYTES, MAX_FRAMES, ProjectAnimation,
                         Frame, new_id)
 from .model import MAX_SIZE, PixelDocument
+from .project import AudioTrack, CLOCK_FPS
 
 MAX_VIDEO_FILE_BYTES = 256 * 1024 * 1024
 MAX_DECODED_BYTES = 256 * 1024 * 1024
@@ -204,43 +207,70 @@ def save_mp4(path: str | Path, animation: ProjectAnimation,
              *, background: tuple[int, int, int] = (255, 255, 255),
              enlarge: int = 1,
              progress: Callable[[int, int], bool] | None = None) -> tuple[int, int]:
-    if animation.frame_count > MAX_EXPORT_TICKS:
+    return _save_mp4_frames(path, animation.width, animation.height, animation.fps,
+                            animation.frame_count, (frame.drawing for frame in animation.frames),
+                            animation.duration, background=background, enlarge=enlarge, progress=progress)
+
+
+def _save_mp4_frames(path: str | Path, stage_width: int, stage_height: int, fps: int,
+                     frame_count: int, frames: Iterable[PixelDocument], duration: float,
+                     *, background: tuple[int, int, int], enlarge: int,
+                     progress: Callable[[int, int], bool] | None = None,
+                     audio_tracks: Iterable[AudioTrack] = ()) -> tuple[int, int]:
+    if not 1 <= frame_count <= MAX_EXPORT_TICKS:
         raise MediaError("MP4 export is limited to 4096 frames")
     if type(enlarge) is not int or not 1 <= enlarge <= 8:
         raise MediaError("Video enlargement must be an integer from 1 to 8")
     if len(background) != 3 or any(type(value) is not int or not 0 <= value <= 255 for value in background):
         raise MediaError("Background must be an opaque RGB color")
-    _check_encoder()
-    width, height = animation.width * enlarge, animation.height * enlarge
+    width, height = stage_width * enlarge, stage_height * enlarge
     output_size = width + width % 2, height + height % 2
     destination = Path(path)
     temporary = None
+    resources = ExitStack()
     try:
+        _check_encoder()
         descriptor, temporary = tempfile.mkstemp(prefix=".mp4-save-", suffix=".mp4", dir=destination.parent)
         os.close(descriptor)
         command = [ffmpeg_executable(), "-hide_banner", "-loglevel", "error", "-y",
                    "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
-                   "-r", str(animation.fps), "-i", "pipe:0"]
+                   "-r", str(fps), "-i", "pipe:0"]
+        audio_tracks = [track for track in audio_tracks
+                        if track.enabled and track.duration_ticks > 0 and track.clip.volume > 0]
+        if audio_tracks:
+            audio_folder = Path(resources.enter_context(tempfile.TemporaryDirectory(prefix="5graft-export-audio-")))
+            filters = []
+            for index, track in enumerate(audio_tracks, 1):
+                source = audio_folder / f"{index}.audio"
+                source.write_bytes(track.clip.data)
+                command += ["-i", str(source)]
+                clip = track.clip
+                filters.append(
+                    f"[{index}:a:0]atrim=start={clip.trim_ms / 1000}:end={clip.duration_ms / 1000},"
+                    f"asetpts=PTS-STARTPTS,aresample=48000,volume={clip.volume / 100},"
+                    f"adelay={track.start_tick * (48000 // CLOCK_FPS)}S:all=1[a{index}]")
+            inputs = "".join(f"[a{index}]" for index in range(1, len(audio_tracks) + 1))
+            filters.append(f"{inputs}amix=inputs={len(audio_tracks)}:normalize=0,apad[mix]")
+            command += ["-filter_complex", ";".join(filters), "-map", "[mix]", "-c:a", "aac"]
         command += ["-map", "0:v:0"]
         command += ["-vf", f"pad={output_size[0]}:{output_size[1]}:0:0:black",
                     "-c:v", "libx264", "-preset", "medium", "-crf", "18",
                     "-pix_fmt", "yuv420p"]
-        command += ["-t", str(animation.duration), "-movflags", "+faststart", temporary]
+        command += ["-t", str(duration), "-movflags", "+faststart", temporary]
         with tempfile.TemporaryFile() as errors:
             process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                        stderr=errors, creationflags=_flags())
             try:
                 assert process.stdin is not None
-                for tick in range(animation.frame_count):
-                    frame = animation.frames[tick].drawing
-                    rgba = Image.frombytes("RGBA", (animation.width, animation.height),
+                for tick, frame in enumerate(frames):
+                    rgba = Image.frombytes("RGBA", (stage_width, stage_height),
                                            bytes(frame.pixels))
                     opaque = Image.new("RGBA", rgba.size, (*background, 255))
                     opaque.alpha_composite(rgba)
                     if enlarge != 1:
                         opaque = opaque.resize((width, height), Image.Resampling.NEAREST)
                     process.stdin.write(opaque.convert("RGB").tobytes())
-                    if progress is not None and not progress(tick + 1, animation.frame_count):
+                    if progress is not None and not progress(tick + 1, frame_count):
                         raise MediaError("MP4 export was canceled")
                 process.stdin.close()
                 if process.wait(timeout=120) != 0:
@@ -260,6 +290,7 @@ def save_mp4(path: str | Path, animation: ProjectAnimation,
     except (OSError, BrokenPipeError, subprocess.TimeoutExpired) as error:
         raise MediaError(f"MP4 export failed: {error}") from error
     finally:
+        resources.close()
         if temporary is not None:
             try:
                 os.unlink(temporary)

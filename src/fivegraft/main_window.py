@@ -733,10 +733,10 @@ class _BaseMainWindow(QMainWindow):
         return dialog, update
 
 
-    def _choose_animation_export(self, title: str, suffix: str) -> Path | None:
+    def _choose_animation_export(self, title: str, suffix: str, *, name: str | None = None) -> Path | None:
         animation = self.project.active_track.animation
         path, _ = QFileDialog.getSaveFileName(self, title,
-                                              str(Path(self.last_folder) / f"{animation.name}{suffix}"),
+                                              str(Path(self.last_folder) / f"{name or animation.name}{suffix}"),
                                               f"{suffix.upper()} files (*{suffix})")
         if not path:
             return None

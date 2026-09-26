@@ -16,7 +16,7 @@ A `.5graft` file is self-contained: it stores ordered visual rows, audio rows, e
 
 ## Editor panels
 
-Click a section header or focus it and press Space to expand or collapse its controls. The triangle points down when open and right when closed. The drawing tools and frame timeline start open; alignment, onion skins, selection actions, stage settings, import/export, and audio start collapsed. Scroll the side panels or tool rail if expanded controls exceed the window height. Panel choices are remembered in local application settings and do not change project pixels.
+Click a section header or focus it and press Space to expand or collapse its controls. The triangle points down when open and right when closed. The drawing tools and frame timeline start open; alignment, onion skins, selection actions, stage settings and Export start collapsed. Scroll the side panels or tool rail if expanded controls exceed the window height. Panel choices are remembered in local application settings and do not change project pixels.
 
 ## Timeline, layers, and frames
 
@@ -40,7 +40,11 @@ The **Onion skins** section in the left rail shows neighboring frames from the a
 
 **Add row → Audio** appends a decodable WAV, MP3, M4A, or AAC file at the playhead. Each audio row has one clip and its own enable checkbox, volume, start tick, and trim in milliseconds. Enabled rows play concurrently through separate Qt audio players. Their clip blocks share the visual ruler. Audio starts at its row's start tick and stops after its stored duration minus trim. Project playback uses the common 120-tick clock; timer jitter does not change elapsed time. Playback audio depends on the platform's Qt multimedia backend.
 
-Limits: 64 visual rows, 64 audio rows, 4096 frames and 512 MiB of RGBA per animation, 512 MiB of decoded RGBA across the project, 64 MiB of embedded audio across the project, and 4 GiB of uncompressed archive members. APNG export permits at most 4096 frames and 512 MiB. MP4 input permits at most 256 MiB and 256 seconds; decoded MP4 permits at most 4096 frames or 256 MiB of RGBA; MP4 export permits at most 4096 frames. Import validates the complete result before changing the current project. Undo history lasts for the current session.
+**Export** contains the selected-frame and selected-row exports plus **Export entire timeline APNG** and **Export entire timeline MP4**. Row creation and APNG/MP4/audio imports are available from **Add row**; there is no separate Audio rows section.
+
+Timeline exports run from tick zero through the project end, using the same enabled visual layers, row offsets, gaps, and stage composition as playback. **Export entire timeline APNG** preserves transparency and exact 120-tick clock timing, holds each composite until the next frame change, and plays once. It does not contain audio; audio rows can still extend the exported duration. **Export entire timeline MP4** asks for 1?120 export FPS (120 preserves every tick; lower values sample the timeline), 1?8? nearest-neighbor enlargement, and an opaque background. It mixes enabled, audible audio rows with their start times, trim, and volume. Disabled rows are omitted from the picture and sound, but the project end remains the same as playback. Exports do not change the selected row or frame.
+
+Limits: 64 visual rows, 64 audio rows, 4096 frames and 512 MiB of RGBA per animation, 512 MiB of decoded RGBA across the project, 64 MiB of embedded audio across the project, and 4 GiB of uncompressed archive members. APNG export permits at most 4096 frames (composite hold intervals for timeline export) and 512 MiB. MP4 input permits at most 256 MiB and 256 seconds; decoded MP4 permits at most 4096 frames or 256 MiB of RGBA; MP4 export permits at most 4096 output frames; choose a lower timeline export FPS for longer projects. Import validates the complete result before changing the current project. Undo history lasts for the current session.
 
 ## Drawing tools
 

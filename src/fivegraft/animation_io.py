@@ -7,6 +7,7 @@ import os
 import tempfile
 import struct
 import zlib
+from collections.abc import Callable, Iterable
 
 from PIL import Image, UnidentifiedImageError
 
@@ -92,6 +93,16 @@ def save_apng(path: str | Path, animation: ProjectAnimation,
         raise AnimationIoError("APNG export is limited to 4096 frames")
     if loop is None:
         loop = animation.loop
+    _save_apng_frames(path, animation.width, animation.height, animation.frame_count,
+                      ((frame.drawing, 1, animation.fps) for frame in animation.frames), loop=loop)
+
+
+def _save_apng_frames(path: str | Path, width: int, height: int, frame_count: int,
+                      frames: Iterable[tuple[PixelDocument, int, int]], *, loop: int,
+                      progress: Callable[[int, int], bool] | None = None) -> None:
+    """Stream full RGBA frames with exact rational delays to an atomic APNG file."""
+    if not 1 <= frame_count <= MAX_FRAMES:
+        raise AnimationIoError("APNG export requires 1–4096 frames")
     if type(loop) is not int or not 0 <= loop <= 65535:
         raise AnimationIoError("APNG loop count must be 0–65535")
     destination = Path(path)
@@ -100,19 +111,18 @@ def save_apng(path: str | Path, animation: ProjectAnimation,
         descriptor, temporary = tempfile.mkstemp(prefix=".apng-save-", suffix=".png", dir=destination.parent)
         with os.fdopen(descriptor, "wb") as stream:
             stream.write(b"\x89PNG\r\n\x1a\n")
-            _chunk(stream, b"IHDR", struct.pack(">IIBBBBB", animation.width, animation.height,
+            _chunk(stream, b"IHDR", struct.pack(">IIBBBBB", width, height,
                                                  8, 6, 0, 0, 0))
-            _chunk(stream, b"acTL", struct.pack(">II", animation.frame_count, loop))
+            _chunk(stream, b"acTL", struct.pack(">II", frame_count, loop))
             sequence = 0
-            for tick in range(animation.frame_count):
-                document = animation.frames[tick].drawing
+            for tick, (document, delay_numerator, delay_denominator) in enumerate(frames):
                 _chunk(stream, b"fcTL", struct.pack(">IIIIIHHBB", sequence,
-                                                     animation.width, animation.height, 0, 0,
-                                                     1, animation.fps, 0, 0))
+                                                     width, height, 0, 0,
+                                                     delay_numerator, delay_denominator, 0, 0))
                 sequence += 1
-                row_bytes = animation.width * 4
+                row_bytes = width * 4
                 raw = bytearray()
-                for y in range(animation.height):
+                for y in range(height):
                     raw.append(0)  # PNG filter 0; preserve exact RGBA bytes
                     start = y * row_bytes
                     raw.extend(document.pixels[start:start + row_bytes])
@@ -124,6 +134,8 @@ def save_apng(path: str | Path, animation: ProjectAnimation,
                     sequence += 1
                 if stream.tell() > 512 * 1024 * 1024:
                     raise AnimationIoError("APNG export exceeds the 512 MiB output limit")
+                if progress is not None and not progress(tick + 1, frame_count):
+                    raise AnimationIoError("APNG export was canceled")
             _chunk(stream, b"IEND", b"")
             stream.flush()
             os.fsync(stream.fileno())

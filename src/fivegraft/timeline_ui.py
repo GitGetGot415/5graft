@@ -167,21 +167,16 @@ class TimelineMixin:
         resize = QPushButton("Resize project stage")
         resize.clicked.connect(self.resize_animation_stage)
         layout.addWidget(resize)
-        exchange = self._add_section(root, "animation_exchange", "Import and selected-row export").content_layout
-        for label, callback in (("+ Animation", self.add_animation_track),
-                                ("+ APNG", self.import_apng), ("+ MP4", self.import_mp4),
-                                ("Export selected frame PNG", self.export_frame_png),
+        exchange = self._add_section(root, "animation_exchange", "Export").content_layout
+        for label, callback in (("Export selected frame PNG", self.export_frame_png),
                                 ("Export selected row APNG", self.export_apng),
-                                ("Export selected row MP4", self.export_mp4)):
+                                ("Export selected row MP4", self.export_mp4),
+                                ("Export entire timeline APNG", self.export_timeline_apng),
+                                ("Export entire timeline MP4", self.export_timeline_mp4)):
             button = QPushButton(label)
             button.setAccessibleName(label)
             button.clicked.connect(callback)
             exchange.addWidget(button)
-        audio = self._add_section(root, "audio", "Audio rows").content_layout
-        button = QPushButton("+ Audio")
-        button.clicked.connect(self.import_audio)
-        audio.addWidget(button)
-        audio.addWidget(QLabel("Each enabled row plays independently."))
         root.addStretch()
         scroll = QScrollArea()
         scroll.setMinimumWidth(235)
@@ -1149,6 +1144,59 @@ class TimelineMixin:
         try:
             save_mp4(destination, animation, background=(color.red(), color.green(), color.blue()),
                      enlarge=enlarge, progress=update)
+        except MediaError as error:
+            QMessageBox.warning(self, "MP4 could not be exported", str(error))
+        finally:
+            progress.close()
+
+    def export_timeline_apng(self):
+        from .timeline_export import save_timeline_apng
+        destination = self._choose_animation_export("Export entire timeline APNG", ".png",
+                                                     name=self.project.name)
+        if destination is None:
+            return
+        self.stop_playback()
+        self.canvas.commit_floating()
+        progress, update = self._progress_callback("Encoding entire timeline APNG", 0)
+        try:
+            save_timeline_apng(destination, self.project, progress=update)
+            self.last_folder = str(destination.parent)
+        except AnimationIoError as error:
+            QMessageBox.warning(self, "APNG could not be exported", str(error))
+        finally:
+            progress.close()
+
+    def export_timeline_mp4(self):
+        from .main_window import QColorDialog
+        from .timeline_export import save_timeline_mp4, timeline_mp4_frame_count
+        fps, accepted = QInputDialog.getInt(self, "Timeline MP4 frame rate",
+                                           "Export FPS (120 preserves every timeline tick)", 120, 1, 120)
+        if not accepted:
+            return
+        try:
+            count = timeline_mp4_frame_count(self.project, fps)
+        except MediaError as error:
+            QMessageBox.warning(self, "MP4 could not be exported", str(error))
+            return
+        enlarge, accepted = QInputDialog.getInt(self, "Timeline MP4 enlargement",
+                                                "Nearest-neighbor scale (1–8)", 1, 1, 8)
+        if not accepted:
+            return
+        color = QColorDialog.getColor(QColor("#FFFFFF"), self, "Opaque video background")
+        if not color.isValid():
+            return
+        destination = self._choose_animation_export("Export entire timeline MP4", ".mp4",
+                                                     name=self.project.name)
+        if destination is None:
+            return
+        self.stop_playback()
+        self.canvas.commit_floating()
+        progress, update = self._progress_callback("Encoding entire timeline MP4", count)
+        try:
+            save_timeline_mp4(destination, self.project, fps=fps,
+                              background=(color.red(), color.green(), color.blue()),
+                              enlarge=enlarge, progress=update)
+            self.last_folder = str(destination.parent)
         except MediaError as error:
             QMessageBox.warning(self, "MP4 could not be exported", str(error))
         finally:

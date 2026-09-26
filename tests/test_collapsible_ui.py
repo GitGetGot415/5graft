@@ -52,8 +52,10 @@ class CollapsibleUiTests(unittest.TestCase):
                            return_value=AppSettings(appearance=appearance)):
                     window = MainWindow(Project.create(initially_saved=True))
                 try:
-                    for key in ("animation_stage", "onion_skins", "animation_exchange", "audio", "timeline"):
+                    for key in ("animation_stage", "onion_skins", "animation_exchange", "timeline"):
                         self.assertTrue(window.sections[key].header.isEnabled())
+                    self.assertNotIn("audio", window.sections)
+                    self.assertIn("Export", window.sections["animation_exchange"].header.text())
                     self.assertTrue(window.resize_button.isEnabled())
                 finally:
                     window.close()
