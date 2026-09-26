@@ -32,6 +32,46 @@ class AnimationUiTests(unittest.TestCase):
         with patch.object(window, "_confirm_unsaved", return_value=True):
             window.close()
 
+    def test_undo_redo_preserves_canvas_and_stage_views_even_when_sizes_change(self):
+        project = Project.create(width=8, height=8)
+        window = self.window_for(project)
+        try:
+            window.show()
+            self.app.processEvents()
+            project.active_document.set_pixel(0, 0, (255, 0, 0, 255))
+            project.resize_animation(project.active_visual_track_id, 12, 10)
+            project.resize_stage(16, 16)
+            window._animation_edited()
+            window.canvas.set_zoom(8)
+            window.canvas.pan_x, window.canvas.pan_y = 17, -13
+            window.preview.set_zoom(4)
+            window.preview.pan_x, window.preview.pan_y = -11, 9
+
+            def views():
+                return [(view.zoom, view.pan_x, view.pan_y, view.fit_mode)
+                        for view in (window.canvas, window.preview)]
+
+            expected = views()
+            window.undo()
+            self.assertEqual(views(), expected)
+            self.assertEqual((window.document.width, project.width), (8, 8))
+            self.assertEqual(window.document.pixel(0, 0), (0, 0, 0, 0))
+            window.redo()
+            self.assertEqual(views(), expected)
+            self.assertEqual((window.document.width, project.width), (12, 16))
+            self.assertEqual(window.document.pixel(0, 0), (255, 0, 0, 255))
+            self.assertEqual(window.zoom_label.text(), "800%")
+            self.assertEqual(window.stage_zoom_label.text(), "400%")
+            window.canvas.fit_to_window()
+            window.preview.fit_to_window()
+            expected = views()
+            window.undo()
+            self.assertEqual(views(), expected)
+            window.redo()
+            self.assertEqual(views(), expected)
+        finally:
+            self.close_window(window)
+
     def test_stage_navigation_is_independent_and_dragging_uses_zoomed_coordinates(self):
         project = Project.create(width=16, height=16, initially_saved=True)
         project.active_document.set_pixel(8, 8, (255, 0, 0, 255))

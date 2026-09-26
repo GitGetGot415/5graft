@@ -16,6 +16,8 @@ The **Stage** has a large, separate preview pane to the left of the pixel-art to
 
 The image-editing canvas and Stage each have independent zoom controls in their bottom-right corner. Use the mouse wheel or minus/plus buttons to zoom, middle-drag or Space-drag to pan, and **Fit** to recenter and show the whole image or stage. Stage navigation stays in place during playback and does not change animation coordinates; left-drag on artwork still moves animations.
 
+Undo and redo preserve the current zoom and pan in both views, including when restoring canvas or stage dimensions.
+
 Grab visible artwork on the **Stage** to select and move its animation. Dragging snaps to whole pixels and previews the X/Y controls; release commits one undo step, and Escape cancels. Overlapping artwork selects the topmost visible pixel, while transparent pixels let you grab rows below. You can drag an animation partly or fully offstage; the numeric X/Y controls remain available to bring it back.
 
 Use **Duplicate animation** in **Selected row and stage** to copy the selected animation into a new row directly above it. The copy keeps all frames, frame durations, FPS, loop count, size, position, visibility, and start time. It is selected automatically, has independent editable pixels, and supports undo/redo. Audio rows are not duplicated.

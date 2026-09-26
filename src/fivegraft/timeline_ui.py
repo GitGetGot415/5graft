@@ -1053,7 +1053,7 @@ class TimelineMixin:
         self.time_label.setText(f"{track.name} / frame {frame}/{track.animation.frame_count} · "
                                 f"{self._play_tick / CLOCK_FPS:.3f}/{self.project.duration_ticks / CLOCK_FPS:.3f}s")
 
-    def _refresh(self):
+    def _refresh(self, *, preserve_view=False):
         self._play_tick = min(self._play_tick, self.project.duration_ticks)
         self.project.playhead_tick = self._play_tick
         track = self.project.active_track
@@ -1065,16 +1065,16 @@ class TimelineMixin:
         self.redo_button.setEnabled(bool(self._animation_redo))
         self._update_zoom_label(self.canvas.zoom)
         self._refresh_color_button()
-        self._refresh_stage_preview()
+        self._refresh_stage_preview(preserve_view=preserve_view)
         self._refresh_animation_ui()
         self._update_onion_documents()
         self.canvas.update()
         self._refresh_selection_actions()
         self._refresh_alignment_actions()
 
-    def _refresh_stage_preview(self):
+    def _refresh_stage_preview(self, *, preserve_view=False):
         self.stage_dimensions.setText(f"Stage {self.project.width} x {self.project.height}")
-        self.preview.set_image(image_for(self._stage_display()))
+        self.preview.set_image(image_for(self._stage_display()), preserve_view=preserve_view)
         track = self.project.active_track
         animation = track.animation
         drag = getattr(self, "_stage_drag", None)
@@ -1093,10 +1093,10 @@ class TimelineMixin:
         self.project.restore(source.pop())
         self._play_tick = self.project.playhead_tick
         self.document = self.project.active_document
-        self.canvas.set_document(self.document)
+        self.canvas.set_document(self.document, preserve_view=True)
         self._animation_checkpoint = self._animation_state()
         self._sync_audio()
-        self._refresh()
+        self._refresh(preserve_view=True)
 
     def resize_animation_stage(self):
         from .main_window import CanvasResizeDialog

@@ -70,10 +70,10 @@ class StagePreviewWidget(QWidget):
             for x in range(2):
                 self._checker.setPixelColor(x, y, QColor("#DBDBDF" if x == y else "#F3F3F5"))
 
-    def set_image(self, image: QImage) -> None:
+    def set_image(self, image: QImage, *, preserve_view: bool = False) -> None:
         resized = self.image.size() != image.size()
         self.image = image
-        if resized:
+        if resized and not preserve_view:
             self.fit_to_window()
         self.update()
 
@@ -312,13 +312,16 @@ class CanvasWidget(QWidget):
         self.setMinimumSize(260, 250)
         self.setAccessibleName("Pixel canvas")
 
-    def set_document(self, document: PixelDocument) -> None:
+    def set_document(self, document: PixelDocument, *, preserve_view: bool = False) -> None:
         self.document = document
         self._hover_pixel = None
         self._drawing = False
         self._start = self._last = self._end = None
         self.clear_selection(commit_floating=False)
-        self.fit_to_window()
+        if preserve_view:
+            self.update()
+        else:
+            self.fit_to_window()
 
     def set_display_provider(self, provider) -> None:
         """Preview a timeline frame without changing the selected drawing document."""
