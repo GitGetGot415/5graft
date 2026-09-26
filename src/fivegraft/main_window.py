@@ -609,7 +609,7 @@ class _BaseMainWindow(QMainWindow):
         rail_scroll = QScrollArea()
         rail_scroll.setWidgetResizable(True)
         rail_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        rail_scroll.setFixedWidth(235)
+        rail_scroll.setFixedWidth(210)
         rail_scroll.setAccessibleName("Tools and animation controls")
         rail_scroll.setWidget(rail_panel)
         self.controls_tray = rail_scroll
@@ -769,7 +769,7 @@ class _BaseMainWindow(QMainWindow):
             lambda tid, fid, tick, position: self._show_frame_menu(
                 self.frame_browser.viewport(), tid, fid, tick, position))
         self.frame_browser_panel = QWidget()
-        self.frame_browser_panel.setFixedWidth(160)
+        self.frame_browser_panel.setFixedWidth(140)
         frame_browser_layout = QVBoxLayout(self.frame_browser_panel)
         frame_browser_layout.setContentsMargins(0, 0, 0, 0)
         frame_browser_layout.addWidget(self.frame_browser, 1)

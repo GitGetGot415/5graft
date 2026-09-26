@@ -296,6 +296,10 @@ class EditorSmokeTests(unittest.TestCase):
         self.window._animation_checkpoint = self.window._animation_state()
         self.window.select_tool("select")
         canvas = self.window.canvas
+        # Keep drag points inside pixels, away from the selection's resize handles.
+        canvas.set_zoom(32)
+        canvas.pan_x = 20 - (canvas.width() - document.width * canvas.zoom) / 2
+        canvas.pan_y = 20 - (canvas.height() - document.height * canvas.zoom) / 2
         rect = canvas._image_rect()
 
         def point(x, y):
