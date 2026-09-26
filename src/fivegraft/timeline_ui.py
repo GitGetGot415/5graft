@@ -7,12 +7,12 @@ import os
 import tempfile
 
 from PIL import Image
-from PySide6.QtCore import Qt, QEvent, QSize, QUrl
+from PySide6.QtCore import Qt, QEvent, QUrl
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
                                QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea,
-                               QSlider, QSpinBox, QSizePolicy, QStyle, QVBoxLayout, QWidget)
+                               QSlider, QSpinBox, QSizePolicy, QVBoxLayout, QWidget)
 
 from .animation import AudioClip, MAX_ANIMATION_RGBA_BYTES, MAX_FRAMES, ProjectAnimation, new_id
 from .animation_io import AnimationIoError, load_apng
@@ -195,15 +195,6 @@ class TimelineMixin:
 
     def _button(self, label, callback, accessible):
         button = QPushButton(label)
-        # Native icons keep arrows legible with the bundled pixel font.
-        arrow_icons = {"↑": QStyle.StandardPixmap.SP_ArrowUp, "↓": QStyle.StandardPixmap.SP_ArrowDown,
-                       "←": QStyle.StandardPixmap.SP_ArrowLeft, "→": QStyle.StandardPixmap.SP_ArrowRight}
-        if label in arrow_icons:
-            button.setText("")
-            button.setIcon(button.style().standardIcon(arrow_icons[label]))
-            button.setIconSize(QSize(12, 12))
-        elif label == "×":
-            button.setText("x")
         button.setAccessibleName(accessible)
         button.setToolTip(accessible)
         button.clicked.connect(callback)
