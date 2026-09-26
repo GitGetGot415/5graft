@@ -117,6 +117,7 @@ class TimelineMixin:
         layout.setContentsMargins(0, 0, 0, 0)
         commands = QHBoxLayout()
         self.play_button = QPushButton("Play")
+        self.play_button.setFixedWidth(120)
         self.play_button.clicked.connect(self.toggle_play)
         commands.addWidget(self.play_button)
         for label, callback in (("← Frame", lambda: self.move_frame(-1)),
@@ -124,7 +125,9 @@ class TimelineMixin:
             button = QPushButton(label)
             button.setAccessibleName(label)
             button.clicked.connect(callback)
+            button.setFixedWidth(120)
             commands.addWidget(button)
+        commands.addStretch()
         layout.addLayout(commands)
         zoom_row = QHBoxLayout()
         zoom_row.addWidget(QLabel("Time zoom"))
