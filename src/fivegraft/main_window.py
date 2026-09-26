@@ -31,6 +31,7 @@ from .resources import asset_path, recolor_accent_pixels
 from .settings import (ACTION_LABELS, DEFAULT_TOOL_SHORTCUTS, MAX_ROTATION_SNAP_RANGE, RECENT_COLOR_LIMIT,
                        AppSettings, default_shortcuts, load_settings, save_settings, shortcut_conflict)
 from .tools import TOOL_INFO, TOOLS
+from .text_ui import TextDialog
 
 CONTROL_ICONS = {
     "zoom_out": "-.png",
@@ -583,7 +584,14 @@ class _BaseMainWindow(QMainWindow):
         self.color_button.setAccessibleName("Current drawing color; click to change")
         self.color_button.clicked.connect(self.choose_color)
         self.color_button.setFixedWidth(72)
-        rail.addWidget(self.color_button, alignment=Qt.AlignmentFlag.AlignHCenter)
+        color_row = QWidget()
+        color_controls = QHBoxLayout(color_row)
+        color_controls.setContentsMargins(0, 0, 0, 0)
+        color_controls.setSpacing(6)
+        color_height = self.color_button.sizeHint().height()
+        self.color_button.setFixedHeight(color_height)
+        color_controls.addWidget(self.color_button)
+        rail.addWidget(color_row, alignment=Qt.AlignmentFlag.AlignHCenter)
         rail.addSpacing(14)
         self.stroke_size_spin = QSpinBox()
         self.stroke_size_spin.setRange(1, 32)
@@ -601,7 +609,8 @@ class _BaseMainWindow(QMainWindow):
         tool_grid.setContentsMargins(0, 0, 0, 0)
         tool_grid.setHorizontalSpacing(12)
         tool_grid.setVerticalSpacing(6)
-        for index, tool in enumerate(TOOLS):
+        grid_index = 0
+        for tool in TOOLS:
             info = TOOL_INFO[tool]
             button = QToolButton()
             button.setText(info.symbol)
@@ -613,7 +622,12 @@ class _BaseMainWindow(QMainWindow):
             button.clicked.connect(lambda checked=False, selected=tool: self.select_tool(selected))
             self.tool_group.addButton(button)
             self.tool_buttons[tool] = button
-            tool_grid.addWidget(button, index // 2, index % 2)
+            if tool == "eyedropper":
+                button.setFixedSize(28, color_height)
+                color_controls.addWidget(button)
+            else:
+                tool_grid.addWidget(button, grid_index // 2, grid_index % 2)
+                grid_index += 1
         rail.addWidget(tool_grid_widget, alignment=Qt.AlignmentFlag.AlignHCenter)
         self.tool_buttons["brush"].setChecked(True)
         rail.addSpacing(12)
@@ -683,6 +697,7 @@ class _BaseMainWindow(QMainWindow):
         self.canvas.previous_frame.connect(self._previous_frame_changed)
         self.canvas.will_edit.connect(self._before_canvas_edit)
         self.canvas.color_picked.connect(self._picked_color)
+        self.canvas.text_requested.connect(self.add_text)
         self.canvas.zoom_changed.connect(self._update_zoom_label)
         self.canvas.selection_changed.connect(self._refresh_selection_actions)
         self.canvas.operation_rejected.connect(lambda message: self.statusBar().showMessage(message, 3500))
@@ -1020,7 +1035,7 @@ class _BaseMainWindow(QMainWindow):
     def _refresh_asset_icons(self, dark: bool) -> None:
         accent = QColor(self.settings.accent)
         for tool, button in self.tool_buttons.items():
-            self._set_accent_button_icon(button, TOOL_INFO[tool].icon, accent, 22)
+            self._set_accent_button_icon(button, TOOL_INFO[tool].icon, accent, 16 if tool == "eyedropper" else 22)
         for name, button in (
             ("zoom_out", self.zoom_out_button), ("fit", self.fit_button),
             ("zoom_in", self.zoom_in_button),
@@ -1090,6 +1105,18 @@ class _BaseMainWindow(QMainWindow):
         if self.canvas.copy_selection():
             self._refresh_selection_actions()
             self.statusBar().showMessage("Selection copied", 2500)
+
+    def add_text(self, x: int, y: int) -> None:
+        self.stop_playback()
+        dialog = TextDialog(self.document.width, self.document.height, self.active_color,
+                            getattr(self, "_text_size", 16), self)
+        if dialog.exec() != QDialog.DialogCode.Accepted or dialog.block is None:
+            return
+        self._text_size = dialog.size_input.value()
+        self.select_tool("select")
+        self.canvas.place_floating(dialog.block, x, y)
+        self.canvas.setFocus()
+        self.statusBar().showMessage("Drag text to place; Enter confirms, Escape cancels", 5000)
 
     def paste_selection(self) -> None:
         if self.canvas._clipboard is not None and self.canvas.tool != "select":

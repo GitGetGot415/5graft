@@ -263,6 +263,7 @@ class CanvasWidget(QWidget):
     operation_rejected = Signal(str)
     previous_frame = Signal(bool)
     will_edit = Signal()
+    text_requested = Signal(int, int)
 
     def __init__(self, document: PixelDocument, parent: QWidget | None = None):
         super().__init__(parent)
@@ -876,6 +877,14 @@ class CanvasWidget(QWidget):
         self.commit_floating()
         left = min(self.selection[0] + 1 if self.selection else 0, self.document.width - block.width)
         top = min(self.selection[1] + 1 if self.selection else 0, self.document.height - block.height)
+        return self.place_floating(block, left, top)
+
+    def place_floating(self, block: PixelBlock, left: int, top: int) -> bool:
+        if block.width > self.document.width or block.height > self.document.height:
+            return False
+        self.commit_floating()
+        left = max(0, min(left, self.document.width - block.width))
+        top = max(0, min(top, self.document.height - block.height))
         self._floating_block = block
         self._selection_handle_placement = ("bottom" if self.rotation_handle_placement == "closest"
                                             else self.rotation_handle_placement)
@@ -985,6 +994,8 @@ class CanvasWidget(QWidget):
             self._start_selection_action(point, event.position())
         elif self.tool == "eyedropper":
             self.color_picked.emit(self.document.pixel(*point))
+        elif self.tool == "text":
+            self.text_requested.emit(*point)
         elif self.tool == "fill":
             if self.document.fill(*point, self.color):
                 self.edited.emit()
