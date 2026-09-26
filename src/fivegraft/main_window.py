@@ -683,6 +683,7 @@ class _BaseMainWindow(QMainWindow):
         rail.addLayout(selection_layout)
         selection_controls = QHBoxLayout()
         selection_controls.setSpacing(3)
+        selection_controls.addStretch()
         for attribute, label, description, callback in (
             ("copy_selection_button", "Copy", "Copy selection", self.copy_selection),
             ("paste_selection_button", "Paste", "Paste selection", self.paste_selection),
@@ -695,6 +696,7 @@ class _BaseMainWindow(QMainWindow):
             button.setFixedWidth(48)
             setattr(self, attribute, button)
             selection_controls.addWidget(button)
+        selection_controls.addStretch()
         selection_layout.addLayout(selection_controls)
         selection_edits = QHBoxLayout()
         selection_edits.setSpacing(3)
