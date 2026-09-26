@@ -18,7 +18,7 @@ The image-editing canvas and Stage each have independent zoom controls in their 
 
 Undo and redo preserve the current zoom and pan in both views, including when restoring canvas or stage dimensions.
 
-Grab visible artwork on the **Stage** to select and move its animation. Dragging snaps to whole pixels and previews the X/Y controls; release commits one undo step, and Escape cancels. Overlapping artwork selects the topmost visible pixel, while transparent pixels let you grab rows below. You can drag an animation partly or fully offstage; the numeric X/Y controls remain available to bring it back.
+Grab anywhere within an animation's canvas bounds on the **Stage**, including transparent pixels, to select and move it. Dragging snaps to whole pixels and previews the X/Y controls; release commits one undo step, and Escape cancels. Overlapping bounds select the topmost enabled animation present at the playhead, even if its pixels are transparent. You can drag an animation partly or fully offstage; the numeric X/Y controls remain available to bring it back.
 
 Use **Duplicate animation** in **Selected row and stage** to copy the selected animation into a new row directly above it. The copy keeps all frames, frame durations, FPS, loop count, size, position, visibility, and start time. It is selected automatically, has independent editable pixels, and supports undo/redo. Audio rows are not duplicated.
 

@@ -738,8 +738,7 @@ class TimelineMixin:
                 continue
             animation = track.animation
             local_x, local_y = x - animation.x, y - animation.y
-            if (frame.drawing.in_bounds(local_x, local_y)
-                    and frame.drawing.pixel(local_x, local_y)[3] > 0):
+            if frame.drawing.in_bounds(local_x, local_y):
                 self._select_frame(track.id, frame.id, self._play_tick)
                 self._stage_drag = {"track_id": track.id, "origin": (animation.x, animation.y),
                                     "position": (animation.x, animation.y)}
@@ -1081,7 +1080,7 @@ class TimelineMixin:
         position = drag["position"] if drag is not None else (animation.x, animation.y)
         self.preview.selection_bounds = ((*position, animation.width, animation.height)
                                          if track.enabled and track.frame_at_tick(self._stage_preview_tick()) is not None else None)
-        self.preview.setToolTip("Drag visible animations to move them; Escape cancels. "
+        self.preview.setToolTip("Drag anywhere inside an animation's bounds to move it, including transparent pixels; Escape cancels. "
                                f"Project stage: {self.project.width} x {self.project.height}")
 
     def _restore_animation_history(self, source, destination):

@@ -199,12 +199,11 @@ class AnimationUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
-    def test_stage_picking_uses_visible_pixels_and_escape_discards_move(self):
+    def test_stage_picking_includes_transparent_pixels_and_escape_discards_move(self):
         project = Project.create(width=8, height=8)
         bottom = project.active_track
         bottom.animation.active_frame.drawing.set_pixel(2, 2, (255, 0, 0, 255))
         top = AnimationTrack(new_id(), "Top", ProjectAnimation(new_id(), "Top", 3, 3, x=1, y=1))
-        top.animation.active_frame.drawing.set_pixel(1, 1, (0, 0, 255, 128))
         project.add_visual_track(top, select=False)
         project.mark_saved()
         window = self.window_for(project)
@@ -226,11 +225,13 @@ class AnimationUiTests(unittest.TestCase):
             self.assertEqual((window.animation_x.value(), window.animation_y.value()), (1, 1))
             self.assertFalse(project.dirty)
             self.assertEqual(len(window._animation_undo), 0)
-            # Transparent pixels let the pointer reach the lower row.
-            top.animation.active_frame.drawing.set_pixel(1, 1, (0, 0, 255, 0))
+            # Even a fully transparent top animation owns its entire canvas bounds.
             QTest.mouseClick(preview, Qt.MouseButton.LeftButton, pos=start)
-            self.assertEqual(project.active_visual_track_id, bottom.id)
+            self.assertEqual(project.active_visual_track_id, top.id)
             self.assertEqual(len(window._animation_undo), 0)
+            outside = QPoint(round(rect.x() + 4.5 * scale), round(rect.y() + 2.5 * scale))
+            QTest.mouseClick(preview, Qt.MouseButton.LeftButton, pos=outside)
+            self.assertEqual(project.active_visual_track_id, bottom.id)
             top.animation.active_frame.drawing.set_pixel(1, 1, (0, 0, 255, 255))
             top.enabled = False
             QTest.mouseClick(preview, Qt.MouseButton.LeftButton, pos=start)
