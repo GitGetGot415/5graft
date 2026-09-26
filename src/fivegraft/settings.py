@@ -79,6 +79,8 @@ class AppSettings:
     accent: str = "#AA7FFF"
     secondary: str = "#D47FFF"
     grid_enabled: bool = True
+    canvas_checker_dark: bool = False
+    stage_checker_dark: bool = False
     rotation_snap_enabled: bool = True
     rotation_snap_range: float = DEFAULT_ROTATION_SNAP_RANGE
     rotation_handle_placement: str = "bottom"
@@ -103,6 +105,9 @@ class AppSettings:
         if isinstance(secondary, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", secondary):
             settings.secondary = secondary.upper()
         settings.grid_enabled = data.get("grid_enabled") if isinstance(data.get("grid_enabled"), bool) else True
+        for key in ("canvas_checker_dark", "stage_checker_dark"):
+            if isinstance(data.get(key), bool):
+                setattr(settings, key, data[key])
         enabled = data.get("rotation_snap_enabled")
         if isinstance(enabled, bool):
             settings.rotation_snap_enabled = enabled

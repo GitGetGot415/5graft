@@ -44,6 +44,15 @@ def image_for_block(block: PixelBlock) -> QImage:
                   QImage.Format.Format_RGBA8888).copy()
 
 
+def checker_texture(dark: bool, light: tuple[str, str]) -> QImage:
+    colors = ("#34343A", "#505058") if dark else light
+    texture = QImage(2, 2, QImage.Format.Format_RGB32)
+    for y in range(2):
+        for x in range(2):
+            texture.setPixelColor(x, y, QColor(colors[(x + y) % 2]))
+    return texture
+
+
 class StagePreviewWidget(QWidget):
     """Fitted stage display with pixel-snapped animation placement drags."""
 
@@ -65,10 +74,13 @@ class StagePreviewWidget(QWidget):
         self.pan_x = self.pan_y = 0.0
         self._pan_press = None
         self._space_pressed = False
-        self._checker = QImage(2, 2, QImage.Format.Format_RGB32)
-        for y in range(2):
-            for x in range(2):
-                self._checker.setPixelColor(x, y, QColor("#DBDBDF" if x == y else "#F3F3F5"))
+        self.checker_dark = False
+        self._checker = checker_texture(False, ("#DBDBDF", "#F3F3F5"))
+
+    def set_checker_dark(self, dark: bool) -> None:
+        self.checker_dark = dark
+        self._checker = checker_texture(dark, ("#DBDBDF", "#F3F3F5"))
+        self.update()
 
     def set_image(self, image: QImage, *, preserve_view: bool = False) -> None:
         resized = self.image.size() != image.size()
@@ -274,10 +286,8 @@ class CanvasWidget(QWidget):
         self.fit_mode = False
         self.pan_x = 0.0
         self.pan_y = 0.0
-        self._checker_texture = QImage(2, 2, QImage.Format.Format_RGB32)
-        self._checker_texture.fill(QColor("#F1F1F3"))
-        self._checker_texture.setPixelColor(1, 0, QColor("#CBCBD0"))
-        self._checker_texture.setPixelColor(0, 1, QColor("#CBCBD0"))
+        self.checker_dark = False
+        self._checker_texture = checker_texture(False, ("#F1F1F3", "#CBCBD0"))
         self._space_pressed = False
         self._shift_pressed = False
         self._panning = False
@@ -311,6 +321,11 @@ class CanvasWidget(QWidget):
         self.setMouseTracking(True)
         self.setMinimumSize(260, 250)
         self.setAccessibleName("Pixel canvas")
+
+    def set_checker_dark(self, dark: bool) -> None:
+        self.checker_dark = dark
+        self._checker_texture = checker_texture(dark, ("#F1F1F3", "#CBCBD0"))
+        self.update()
 
     def set_document(self, document: PixelDocument, *, preserve_view: bool = False) -> None:
         self.document = document

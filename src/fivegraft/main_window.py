@@ -479,6 +479,9 @@ class _BaseMainWindow(QMainWindow):
         zoom_buttons.setContentsMargins(0, 0, 0, 0)
         zoom_buttons.setSpacing(0)
         zoom_stack.addLayout(zoom_buttons)
+        self.canvas_checker_button = self._make_checker_button("canvas")
+        zoom_buttons.addWidget(self.canvas_checker_button)
+        zoom_buttons.addSpacing(6)
         for attribute, object_name, text, name, handler in (
             ("zoom_out_button", "zoomOut", "-", "Zoom out", self._zoom_out),
             ("fit_button", "zoomFit", "Fit", "Fit canvas to window", self._fit),
@@ -531,6 +534,9 @@ class _BaseMainWindow(QMainWindow):
         stage_buttons = QHBoxLayout()
         stage_buttons.setSpacing(0)
         stage_zoom_layout.addLayout(stage_buttons)
+        self.stage_checker_button = self._make_checker_button("stage")
+        stage_buttons.addWidget(self.stage_checker_button)
+        stage_buttons.addSpacing(6)
         for attribute, object_name, text, name, handler in (
             ("stage_zoom_out_button", "zoomOut", "-", "Zoom out stage", self.preview.zoom_out),
             ("stage_fit_button", "zoomFit", "Fit", "Fit stage to window", self.preview.fit_to_window),
@@ -701,6 +707,23 @@ class _BaseMainWindow(QMainWindow):
         overlay.addStretch()
         controls.setAutoFillBackground(True)
         overlay.addWidget(controls, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom)
+
+    def _make_checker_button(self, target: str) -> QToolButton:
+        button = QToolButton()
+        button.setObjectName("checkerToggle")
+        button.setText("C")
+        button.setCheckable(True)
+        button.setFixedSize(ZOOM_BUTTON_SIZE, ZOOM_BUTTON_SIZE)
+        button.setAccessibleName(f"Dark checkerboard for {target}")
+        button.setToolTip(f"Toggle light/dark {target} checkerboard (independent of app theme)")
+        button.toggled.connect(lambda dark: self._set_checker_dark(target, dark))
+        return button
+
+    def _set_checker_dark(self, target: str, dark: bool) -> None:
+        setattr(self.settings, f"{target}_checker_dark", dark)
+        view = self.canvas if target == "canvas" else self.preview
+        view.set_checker_dark(dark)
+        self._save_settings_quietly()
 
     def _build_onion_section(self, rail: QVBoxLayout) -> None:
         layout = self._add_section(rail, "onion_skins", "Onion skins").content_layout
@@ -961,11 +984,20 @@ class _BaseMainWindow(QMainWindow):
             "QToolButton#zoomOut { border-top-left-radius: 5px; border-bottom-left-radius: 5px; }"
             "QToolButton#zoomFit, QToolButton#zoomIn { border-left: 0; }"
             "QToolButton#zoomIn { border-top-right-radius: 5px; border-bottom-right-radius: 5px; }"
+            "QToolButton#checkerToggle { border-radius: 5px; }"
+            f"QToolButton#checkerToggle:checked {{ background: {self.settings.secondary}; color: #111111; }}"
         )
         self.stage_zoom_controls.setStyleSheet(self.zoom_controls.styleSheet())
 
     def _apply_appearance(self) -> None:
         dark = apply_palette(self.settings)
+        for target, view, button in (("canvas", self.canvas, self.canvas_checker_button),
+                                     ("stage", self.preview, self.stage_checker_button)):
+            checker_dark = getattr(self.settings, f"{target}_checker_dark")
+            view.set_checker_dark(checker_dark)
+            button.blockSignals(True)
+            button.setChecked(checker_dark)
+            button.blockSignals(False)
         for section in self.sections.values():
             section.set_accent(self.settings.accent, dark)
         self._style_zoom_controls(dark)
@@ -987,6 +1019,8 @@ class _BaseMainWindow(QMainWindow):
         ):
             self._set_accent_button_icon(button, CONTROL_ICONS[name], accent, 16)
         self._set_accent_button_icon(self.settings_button, CONTROL_ICONS["settings"], accent, 24)
+        for button in (self.canvas_checker_button, self.stage_checker_button):
+            self._set_accent_button_icon(button, "Crescent.png", accent, 16)
         apply_window_icon(self, self.settings, dark)
 
     @staticmethod

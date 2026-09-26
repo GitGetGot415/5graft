@@ -11,6 +11,7 @@ class SettingsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "settings.json"
             settings = AppSettings(appearance="Dark", accent="#112233", secondary="#DD8899", grid_enabled=False,
+                                   canvas_checker_dark=True, stage_checker_dark=False,
                                    rotation_snap_enabled=False, rotation_snap_range=10.5,
                                    project_folder=str(Path(folder)), onion_enabled=False,
                                    recent_colors=["#ABCDEF80"])
@@ -20,6 +21,8 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(loaded.accent, "#112233")
             self.assertEqual(loaded.secondary, "#DD8899")
             self.assertFalse(loaded.grid_enabled)
+            self.assertTrue(loaded.canvas_checker_dark)
+            self.assertFalse(loaded.stage_checker_dark)
             self.assertFalse(loaded.rotation_snap_enabled)
             self.assertEqual(loaded.rotation_snap_range, 10.5)
             self.assertEqual(loaded.project_folder, str(Path(folder)))

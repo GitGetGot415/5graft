@@ -80,6 +80,8 @@ By default, rotation snaps within 3° of each 45° increment. Settings can disab
 
 ## Color, zoom, and settings
 
+Use the crescent button to the left of the zoom buttons in either view to toggle its light/dark transparency checkerboard. Each view remembers its own choice independently of the overall application theme. These backgrounds are display-only and do not alter document pixels or exports.
+
 The color button opens controls for hue, saturation, brightness, opacity, hex values, and recent colors. Use the × beneath a recent swatch to remove it. A six-digit hex color keeps the current opacity; an eight-digit color sets it.
 
 The image-editing canvas and Stage each have independent zoom out, fit, and zoom in buttons in their bottom-right corner, with the current percentage underneath. The wheel and buttons zoom around the center of the view. Middle-drag or Space-drag pans either view and can bring any edge to its center. Fit recenters the view and shows the whole image or stage. Stage zoom and pan persist during playback and seeking; left-drag on stage artwork still moves the animation at the current zoom. Each checkerboard square spans 8 canvas pixels. The pattern moves and scales with the canvas, with four squares meeting at the center guides. The pixel grid appears from 800% zoom and can be disabled in Settings.

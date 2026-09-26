@@ -32,6 +32,42 @@ class AnimationUiTests(unittest.TestCase):
         with patch.object(window, "_confirm_unsaved", return_value=True):
             window.close()
 
+    def test_checkerboard_buttons_are_independent_of_each_other_and_app_theme(self):
+        project = Project.create(width=4, height=4, initially_saved=True)
+        window = self.window_for(project)
+        try:
+            window.show()
+            self.app.processEvents()
+            light_canvas = window.canvas._checker_texture.copy()
+            light_stage = window.preview._checker.copy()
+            with patch("fivegraft.main_window.save_settings") as save:
+                window.canvas_checker_button.click()
+                save.assert_called_once()
+            self.assertTrue(window.settings.canvas_checker_dark)
+            self.assertFalse(window.settings.stage_checker_dark)
+            self.assertNotEqual(window.canvas._checker_texture, light_canvas)
+            self.assertEqual(window.preview._checker, light_stage)
+            dark_canvas = window.canvas._checker_texture.copy()
+            window.settings.appearance = "Dark"
+            window._apply_appearance()
+            self.assertEqual(window.canvas._checker_texture, dark_canvas)
+            self.assertEqual(window.preview._checker, light_stage)
+            with patch("fivegraft.main_window.save_settings"):
+                window.stage_checker_button.click()
+                window.canvas_checker_button.click()
+            self.assertEqual(window.canvas._checker_texture, light_canvas)
+            self.assertTrue(window.preview.checker_dark)
+            self.assertFalse(window.canvas_checker_button.isChecked())
+            self.assertTrue(window.stage_checker_button.isChecked())
+            self.assertFalse(project.dirty)
+            self.assertEqual(len(window._animation_undo), 0)
+            for button, zoom in ((window.canvas_checker_button, window.zoom_out_button),
+                                  (window.stage_checker_button, window.stage_zoom_out_button)):
+                self.assertFalse(button.icon().isNull())
+                self.assertLess(button.geometry().right(), zoom.x())
+        finally:
+            self.close_window(window)
+
     def test_undo_redo_preserves_canvas_and_stage_views_even_when_sizes_change(self):
         project = Project.create(width=8, height=8)
         window = self.window_for(project)
