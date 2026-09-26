@@ -451,6 +451,7 @@ class TimelineMixin:
         self._refreshing_animations = True
         try:
             animation = self.project.active_track.animation
+            self.frame_browser.refresh(self.project.active_track)
             for field in ("fps", "x", "y"):
                 control = getattr(self, f"animation_{field}")
                 control.blockSignals(True)
@@ -1160,6 +1161,7 @@ class TimelineMixin:
             self.document = frame.drawing
             self.canvas.set_document(self.document, preserve_view=True)
             self._update_onion_documents()
+            self.frame_browser.select_frame(self.project.active_track.animation.frame_index(frame.id))
         self._seek_audio(play=True, drift_only=True)
         for lane in self._timeline_lanes:
             lane.update()

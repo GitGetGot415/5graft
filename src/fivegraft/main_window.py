@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from .canvas import CanvasWidget, StagePreviewWidget, GRID_ZOOM_THRESHOLD, image_for
+from .frame_browser import FrameBrowser
 from .appearance import apply_palette, apply_window_icon
 from .color_picker import ColorPicker, color_to_hex, parse_hex
 from .model import DEFAULT_SIZE, DEFAULT_STAGE_SIZE, MAX_SIZE, PixelDocument, RGBA
@@ -762,14 +763,19 @@ class _BaseMainWindow(QMainWindow):
         canvas_layout.addWidget(self.canvas, 1)
         self._build_animation_sections(rail)
         rail.addStretch()
+        self.frame_browser = FrameBrowser()
+        self.frame_browser.frame_selected.connect(self._select_frame)
+        self.stage_editor_splitter.addWidget(self.frame_browser)
         self.stage_editor_splitter.addWidget(self.controls_tray)
         self.stage_editor_splitter.addWidget(self.canvas_panel)
         self.stage_editor_splitter.setStretchFactor(0, 1)
         self.stage_editor_splitter.setStretchFactor(1, 0)
-        self.stage_editor_splitter.setStretchFactor(2, 1)
-        self.stage_editor_splitter.setSizes([460, 300, 460])
-        self.stage_editor_splitter.handle(1).setToolTip("Drag to resize the stage and controls tray")
-        self.stage_editor_splitter.handle(2).setToolTip("Drag to resize the controls tray and canvas")
+        self.stage_editor_splitter.setStretchFactor(2, 0)
+        self.stage_editor_splitter.setStretchFactor(3, 1)
+        self.stage_editor_splitter.setSizes([380, 160, 300, 380])
+        self.stage_editor_splitter.handle(1).setToolTip("Drag to resize the stage and frame browser")
+        self.stage_editor_splitter.handle(2).setToolTip("Drag to resize the frame browser and controls tray")
+        self.stage_editor_splitter.handle(3).setToolTip("Drag to resize the controls tray and canvas")
         timeline_widget = QWidget()
         timeline_layout = QVBoxLayout(timeline_widget)
         timeline_layout.setContentsMargins(0, 0, 0, 0)

@@ -48,9 +48,9 @@ class MultitrackUiTests(unittest.TestCase):
             window.show()
             self.app.processEvents()
             splitter = window.stage_editor_splitter
-            self.assertEqual(splitter.count(), 3)
-            self.assertEqual([splitter.widget(i) for i in range(3)],
-                             [window.stage_panel, window.controls_tray, window.canvas_panel])
+            self.assertEqual(splitter.count(), 4)
+            self.assertEqual([splitter.widget(i) for i in range(4)],
+                             [window.stage_panel, window.frame_browser, window.controls_tray, window.canvas_panel])
             tray = window.controls_tray.widget()
             self.assertTrue(tray.isAncestorOf(window.tool_buttons["brush"]))
             self.assertTrue(tray.isAncestorOf(window.copy_selection_button))
@@ -68,8 +68,44 @@ class MultitrackUiTests(unittest.TestCase):
             self.app.processEvents()
             self.assertGreater(splitter.sizes()[2], resized[2])
             self.assertLess(splitter.sizes()[1], resized[1])
+            resized = splitter.sizes()
+            splitter.moveSplitter(splitter.handle(3).x() - 30, 3)
+            self.app.processEvents()
+            self.assertGreater(splitter.sizes()[3], resized[3])
             self.assertGreater(window.controls_tray.verticalScrollBar().maximum(), 0)
             self.assertFalse(window.project.dirty)
+        finally:
+            self.close_window(window)
+
+    def test_frame_browser_selects_and_refreshes_frames(self):
+        project = Project.create(width=2, height=2, initially_saved=True)
+        animation = project.active_track.animation
+        animation.add_frame()
+        animation.active_frame.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+        project.mark_saved()
+        window = self.make_window(project)
+        try:
+            browser = window.frame_browser
+            self.assertEqual(browser.count(), 2)
+            self.assertEqual(browser.currentRow(), 1)
+            self.assertEqual(browser.item(1).text(), "Frame 2\n2 x 2")
+            self.assertFalse(browser.item(1).icon().isNull())
+            browser.setCurrentRow(0)
+            self.assertIs(window.document, animation.frames[0].drawing)
+            self.assertEqual(window._play_tick, project.active_track.start_tick)
+            self.assertFalse(project.dirty)
+            window.add_frame()
+            self.assertEqual(browser.count(), 3)
+            self.assertEqual(browser.currentRow(), 1)
+            window.undo()
+            self.assertEqual(browser.count(), 2)
+            window.redo()
+            self.assertEqual(browser.count(), 3)
+            window.delete_frame()
+            self.assertEqual(browser.count(), 2)
+            window.add_animation_track()
+            self.assertEqual(browser.count(), 1)
+            self.assertEqual(browser.item(0).text(), "Frame 1\n256 x 256")
         finally:
             self.close_window(window)
 
