@@ -404,6 +404,7 @@ class TimelineMixin:
                 line.addWidget(header)
                 lane = TimeLane(self, length)
                 lane.setAccessibleName(f"Frames for {track.name}")
+                frame_end = round(track.start_tick * self._tick_scale)
                 for index, frame in enumerate(track.animation.frames):
                     start = track.start_tick + frame_start_tick(index, track.animation.fps)
                     end = track.start_tick + frame_start_tick(index + 1, track.animation.fps)
@@ -414,6 +415,7 @@ class TimelineMixin:
                     button = TrackButton(str(index + 1) if width >= 24 else "", lane, track.id)
                     lane.moving_widgets.append(button)
                     button.setGeometry(x, FRAME_TOP, width, 42)
+                    frame_end = max(frame_end, x + width)
                     button.setAccessibleName(f"{track.name} frame {index + 1} at {start / CLOCK_FPS:.3f} seconds")
                     button.setToolTip(button.accessibleName())
                     button.setMouseTracking(True)
@@ -426,7 +428,7 @@ class TimelineMixin:
                     self._frame_hover_ticks[button] = first_visible
                     selected = (frame.id == track.animation.active_frame_id
                                 and track.id == self.project.active_visual_track_id)
-                    self._style_segment(button, index, track.animation.frame_count, selected=selected)
+                    self._style_segment(button, index, track.animation.frame_count + 1, selected=selected)
                     if selected:
                         self._add_frame_order_controls(lane, x, width, index, track.animation.frame_count)
                     if width >= 35:
@@ -435,17 +437,21 @@ class TimelineMixin:
                         button.setIcon(QIcon(QPixmap.fromImage(image)))
                     button.clicked.connect(lambda checked=False, tid=track.id, fid=frame.id,
                                            tick=start: self._select_frame(tid, fid, tick))
-                add_to_animation = MenuButton("Add to animation", lane)
-                add_to_animation.setAccessibleName(f"Add to animation {track.name}")
-                add_to_animation.setGeometry(round((track.start_tick + track.duration_ticks) * self._tick_scale) + 12,
-                                             FRAME_TOP + 3, 158, 36)
-                add_menu = QMenu(add_to_animation)
-                add_menu.addAction("PNGs").triggered.connect(
+                new_frame = QPushButton("+", lane)
+                new_frame.setAccessibleName(f"Append new frame to {track.name}")
+                new_frame.setToolTip("Append a blank frame to this animation")
+                new_frame.setGeometry(frame_end, FRAME_TOP, 28, 42)
+                self._style_segment(new_frame, track.animation.frame_count, track.animation.frame_count + 1)
+                new_frame.clicked.connect(
+                    lambda checked=False, tid=track.id: self.add_frame(track_id=tid, at_end=True))
+                lane.moving_widgets.append(new_frame)
+                add_png = QPushButton("Add PNG", lane)
+                add_png.setAccessibleName(f"Add PNG to {track.name}")
+                add_png.setToolTip("Import PNG frames into this animation")
+                add_png.setGeometry(frame_end + 40, FRAME_TOP + 3, 100, 36)
+                add_png.clicked.connect(
                     lambda checked=False, tid=track.id: self.import_png_frames(track_id=tid))
-                add_menu.addAction("New frame").triggered.connect(
-                    lambda checked=False, tid=track.id: self.add_frame(track_id=tid))
-                add_to_animation.setMenu(add_menu)
-                lane.moving_widgets.append(add_to_animation)
+                lane.moving_widgets.append(add_png)
                 self._mark_playhead(lane)
                 line.addWidget(self._make_scroll(lane), 1)
                 track_rows[track.id] = row
@@ -738,13 +744,13 @@ class TimelineMixin:
         if total * self.project.width * self.project.height * 4 > MAX_PROJECT_RGBA_BYTES:
             raise ValueError("Project RGBA frames would exceed 512 MiB")
 
-    def add_frame(self, *, track_id=None):
+    def add_frame(self, *, track_id=None, at_end=False):
         self.stop_playback()
         self.canvas.commit_floating()
         track = self.project.active_track if track_id is None else self._visual_track(track_id)
         try:
             self._check_new_frames(1)
-            track.animation.add_frame()
+            track.animation.add_frame(index=track.animation.frame_count if at_end else None)
         except ValueError as error:
             QMessageBox.information(self, "Cannot add frame", str(error))
             return

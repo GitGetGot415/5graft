@@ -810,7 +810,7 @@ class EditorSmokeTests(unittest.TestCase):
         buttons += [button for button in self.window.track_scroll.widget().findChildren(QPushButton)
                     if button.menu() is not None]
         self.assertEqual({button.text() for button in buttons},
-                         {"Projects", "Add to animation", "Add row"})
+                         {"Projects", "Add row"})
         for button in buttons:
             button.setStyle(style)
             for enabled in (True, False):
