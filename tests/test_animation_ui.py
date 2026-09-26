@@ -8,10 +8,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PIL import Image
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
 
 from fivegraft.animation import ProjectAnimation, new_id
 from fivegraft.main_window import CanvasResizeDialog, MainWindow
-from fivegraft.project import Project
+from fivegraft.project import AnimationTrack, Project
 from fivegraft.project_io import load_project, save_project
 from fivegraft.settings import AppSettings
 
@@ -28,6 +30,124 @@ class AnimationUiTests(unittest.TestCase):
     def close_window(self, window):
         with patch.object(window, "_confirm_unsaved", return_value=True):
             window.close()
+
+    def test_animation_geometry_controls_edit_selected_row_with_undo_redo(self):
+        project = Project.create(width=4, height=3, initially_saved=True)
+        original = project.active_track
+        animation = ProjectAnimation(new_id(), "Small", 2, 2, x=1, y=-1)
+        animation.active_frame.drawing.set_pixel(1, 1, (7, 8, 9, 10))
+        animation.add_frame(duplicate=True)
+        project.add_visual_track(AnimationTrack(new_id(), "Small", animation))
+        project.mark_saved()
+        window = self.window_for(project)
+        try:
+            self.assertEqual([c.value() for c in (window.animation_width, window.animation_height,
+                                                 window.animation_x, window.animation_y)], [2, 2, 1, -1])
+            window.animation_width.setValue(3)
+            window.animation_height.setValue(1)
+            window.animation_x.setValue(-5)
+            window.animation_y.setValue(6)
+            self.assertEqual(len(window._animation_undo), 4)
+            self.assertTrue(project.dirty)
+            self.assertEqual((project.width, project.height), (4, 3))
+            self.assertEqual((original.animation.width, original.animation.height), (4, 3))
+            self.assertEqual((animation.width, animation.height, animation.x, animation.y), (3, 1, -5, 6))
+            self.assertEqual(window.dimensions.text(), "3 x 1")
+            for _ in range(4):
+                window.undo()
+            restored = project.active_track.animation
+            self.assertEqual((restored.width, restored.height, restored.x, restored.y), (2, 2, 1, -1))
+            self.assertTrue(all(f.drawing.pixel(1, 1) == (7, 8, 9, 10) for f in restored.frames))
+            self.assertFalse(project.dirty)
+            for _ in range(4):
+                window.redo()
+            self.assertEqual([c.value() for c in (window.animation_width, window.animation_height,
+                                                 window.animation_x, window.animation_y)], [3, 1, -5, 6])
+            history = len(window._animation_undo)
+            window._select_frame(original.id, original.animation.active_frame_id, 0)
+            self.assertEqual((window.animation_width.value(), window.animation_height.value()), (4, 3))
+            self.assertEqual((window.animation_x.value(), window.animation_y.value()), (0, 0))
+            self.assertEqual(len(window._animation_undo), history)
+        finally:
+            self.close_window(window)
+
+    def test_offstage_animation_remains_editable_in_local_coordinates(self):
+        project = Project.create(width=8, height=8)
+        animation = project.active_track.animation
+        animation.resize_canvas(2, 3)
+        animation.set_position(-20, 30)
+        window = self.window_for(project)
+        try:
+            window.show()
+            self.app.processEvents()
+            window.select_tool("brush")
+            window.canvas.set_color((12, 34, 56, 255))
+            rect = window.canvas._image_rect()
+            point = QPoint(round(rect.x() + 1.5 * window.canvas.zoom),
+                           round(rect.y() + 2.5 * window.canvas.zoom))
+            QTest.mouseClick(window.canvas, Qt.MouseButton.LeftButton, pos=point)
+            self.assertEqual(window.document.pixel(1, 2), (12, 34, 56, 255))
+            self.assertIs(window.canvas.display_provider(), window.document)
+            self.assertEqual(bytes(project.composite(0).pixels), bytes(8 * 8 * 4))
+            self.assertEqual((window.document.width, window.document.height), (2, 3))
+            window.undo()
+            self.assertEqual(window.document.pixel(1, 2), (0, 0, 0, 0))
+        finally:
+            self.close_window(window)
+
+    def test_mixed_size_png_import_targets_row_and_failed_resize_keeps_geometry(self):
+        project = Project.create(width=5, height=4)
+        original = project.active_track
+        animation = ProjectAnimation(new_id(), "Small", 2, 1)
+        small = AnimationTrack(new_id(), "Small", animation)
+        project.add_visual_track(small, select=False)
+        window = self.window_for(project)
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / "small.png"
+                Image.new("RGBA", (3, 1), (1, 2, 3, 0)).save(path)
+                # 80 bytes in the original row plus two 8-byte small frames.
+                with patch("fivegraft.timeline_ui.MAX_PROJECT_RGBA_BYTES", 96), patch(
+                        "fivegraft.timeline_ui.QFileDialog.getOpenFileNames", return_value=([str(path)], "")):
+                    window.import_png_frames(track_id=small.id)
+                self.assertEqual(project.active_visual_track_id, original.id)
+                self.assertEqual((animation.frames[-1].drawing.width, animation.frames[-1].drawing.height), (2, 1))
+                self.assertEqual(bytes(animation.frames[-1].drawing.pixels), bytes((1, 2, 3, 0)) * 2)
+                with patch("fivegraft.timeline_ui.MAX_PROJECT_RGBA_BYTES", 96), patch.object(QMessageBox, "information") as warning:
+                    window.add_frame(track_id=small.id)
+                    warning.assert_called_once()
+                self.assertEqual(animation.frame_count, 2)
+            window._select_frame(small.id, animation.active_frame_id, 0)
+            history = len(window._animation_undo)
+            with patch("fivegraft.project.MAX_PROJECT_RGBA_BYTES", 96), patch.object(QMessageBox, "warning") as warning:
+                window.animation_width.setValue(3)
+                warning.assert_called_once()
+            self.assertEqual(window.animation_width.value(), 2)
+            self.assertEqual(len(window._animation_undo), history)
+        finally:
+            self.close_window(window)
+
+    def test_new_rows_use_stage_size_and_mp4_import_keeps_source_size(self):
+        project = Project.create(width=2, height=2)
+        project.active_track.animation.resize_canvas(1, 1)
+        project.active_track.animation.set_position(3, 4)
+        window = self.window_for(project)
+        try:
+            window.add_animation_track()
+            animation = project.active_track.animation
+            self.assertEqual((animation.width, animation.height, animation.x, animation.y), (2, 2, 0, 0))
+            imported = ProjectAnimation(new_id(), "Video", 4, 6)
+            with patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName", return_value=("video.mp4", "")), patch(
+                    "fivegraft.timeline_ui.probe_mp4", return_value={"fps": 12, "duration": 1}), patch(
+                    "fivegraft.timeline_ui.QInputDialog.getInt", return_value=(12, True)), patch(
+                    "fivegraft.timeline_ui.load_mp4", return_value=(imported, None)) as decode:
+                window.import_mp4()
+            self.assertNotIn("width", decode.call_args.kwargs)
+            self.assertNotIn("height", decode.call_args.kwargs)
+            self.assertEqual((window.document.width, window.document.height), (4, 6))
+            self.assertEqual((imported.x, imported.y), (0, 0))
+        finally:
+            self.close_window(window)
 
     def test_new_project_has_one_canvas_and_selectable_timeline_frame(self):
         project = Project.create(width=3, height=2, initially_saved=True)
@@ -68,6 +188,7 @@ class AnimationUiTests(unittest.TestCase):
 
     def test_png_import_creates_independent_frames_and_png_export_uses_active_frame(self):
         project = Project.create(width=2, height=2, initially_saved=True)
+        project.resize_stage(4, 4)
         window = self.window_for(project)
         try:
             with tempfile.TemporaryDirectory() as folder:
@@ -84,7 +205,9 @@ class AnimationUiTests(unittest.TestCase):
                 with patch("fivegraft.main_window.QFileDialog.getSaveFileName",
                            return_value=(str(output), "")):
                     window.export_frame_png()
-                self.assertEqual(Image.open(output).convert("RGBA").getpixel((0, 0)), (5, 6, 7, 8))
+                with Image.open(output) as image:
+                    self.assertEqual(image.size, (2, 2))
+                    self.assertEqual(image.convert("RGBA").getpixel((0, 0)), (5, 6, 7, 8))
                 self.assertTrue(project.dirty)
         finally:
             self.close_window(window)
@@ -120,9 +243,11 @@ class AnimationUiTests(unittest.TestCase):
                 return QDialog.DialogCode.Accepted
             with patch.object(CanvasResizeDialog, "exec", accept_crop):
                 window.resize_animation_stage()
-            self.assertEqual((animation.width, animation.height), (3, 2))
-            self.assertEqual(animation.frames[0].drawing.pixel(0, 0), (1, 2, 3, 4))
-            self.assertEqual(animation.frames[1].drawing.pixel(2, 1), (5, 6, 7, 8))
+            self.assertEqual((project.width, project.height), (3, 2))
+            self.assertEqual((animation.width, animation.height, animation.x, animation.y), (5, 4, -1, -1))
+            self.assertEqual(animation.frames[0].drawing.pixel(1, 1), (1, 2, 3, 4))
+            self.assertEqual(animation.frames[1].drawing.pixel(3, 2), (5, 6, 7, 8))
+            self.assertEqual(project.composite(0).pixel(0, 0), (1, 2, 3, 4))
             window.undo()
             self.assertEqual((project.active_track.animation.width, project.active_track.animation.height), (5, 4))
             with tempfile.TemporaryDirectory() as folder:
@@ -137,6 +262,8 @@ class AnimationUiTests(unittest.TestCase):
         original = project.active_track.animation
         imported = ProjectAnimation(new_id(), "Imported", 3, 3)
         imported.active_frame.drawing.set_pixel(0, 0, (9, 8, 7, 6))
+        imported.active_frame.drawing.set_pixel(2, 2, (1, 2, 3, 0))
+        imported.set_position(-50, 70)
         window = self.window_for(project)
         try:
             window._append_import(imported, "Imported")
@@ -144,9 +271,48 @@ class AnimationUiTests(unittest.TestCase):
             self.assertEqual(len(project.visual_tracks), 2)
             self.assertIs(project.visual_tracks[0].animation, original)
             self.assertEqual(window.document.pixel(0, 0), (9, 8, 7, 6))
+            self.assertEqual((imported.width, imported.height, imported.x, imported.y), (3, 3, 0, 0))
+            self.assertEqual((window.document.width, window.document.height), (3, 3))
+            self.assertEqual(window.document.pixel(2, 2), (1, 2, 3, 0))
             window.undo()
             self.assertEqual(len(project.visual_tracks), 1)
             self.assertEqual((project.active_track.animation.width, project.active_track.animation.height), (2, 2))
+        finally:
+            self.close_window(window)
+
+    def test_failed_import_leaves_the_current_frame_editable(self):
+        project = Project.create(width=2, height=2)
+        window = self.window_for(project)
+        try:
+            imported = ProjectAnimation(new_id(), "Too large", 3, 3)
+            with patch("fivegraft.project.MAX_PROJECT_RGBA_BYTES", 16):
+                with self.assertRaises(ValueError):
+                    window._append_import(imported, "Too large")
+            self.assertEqual(len(project.visual_tracks), 1)
+            self.assertIs(window.document, project.active_document)
+            self.assertIs(window.canvas.document, project.active_document)
+            self.assertEqual(len(window._animation_undo), 0)
+        finally:
+            self.close_window(window)
+
+    def test_stage_growth_preview_reveals_offstage_pixels_without_mutating_project(self):
+        project = Project.create(width=2, height=2)
+        animation = project.active_track.animation
+        animation.set_position(2, 0)
+        animation.active_frame.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+        window = self.window_for(project)
+        try:
+            def cancel_after_preview(dialog):
+                dialog.width_input.setValue(4)
+                image = dialog.preview_label.pixmap().toImage()
+                colors = {image.pixelColor(x, y).getRgb() for x in range(image.width()) for y in range(image.height())}
+                self.assertIn((255, 0, 0, 255), colors)
+                self.assertEqual((project.width, project.height), (2, 2))
+                return QDialog.DialogCode.Rejected
+            with patch.object(CanvasResizeDialog, "exec", cancel_after_preview):
+                window.resize_animation_stage()
+            self.assertEqual((animation.x, animation.y), (2, 0))
+            self.assertEqual(len(window._animation_undo), 0)
         finally:
             self.close_window(window)
 

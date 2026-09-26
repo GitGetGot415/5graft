@@ -19,6 +19,33 @@ from fivegraft.timeline_export import save_timeline_apng, save_timeline_mp4, tim
 
 
 class TimelineExportTests(unittest.TestCase):
+    def test_positioned_animation_exports_own_size_and_timeline_exports_stage(self):
+        project = Project.create(width=4, height=4)
+        animation = project.active_track.animation
+        animation.resize_canvas(3, 2)
+        animation.set_position(-1, 2)
+        animation.active_frame.drawing = PixelDocument(3, 2, bytes((80, 160, 240, 128)) * 6)
+        animation.active_frame.drawing.set_pixel(0, 0, (7, 8, 9, 0))
+        with tempfile.TemporaryDirectory() as folder:
+            row = Path(folder) / "row.png"
+            timeline = Path(folder) / "timeline.png"
+            save_apng(row, animation)
+            save_timeline_apng(timeline, project)
+            with Image.open(row) as image:
+                self.assertEqual(image.size, (3, 2))
+                self.assertEqual(image.convert("RGBA").tobytes(), bytes(animation.active_frame.drawing.pixels))
+            with Image.open(timeline) as image:
+                self.assertEqual(image.size, (4, 4))
+                self.assertEqual(image.convert("RGBA").tobytes(), bytes(project.composite(0).pixels))
+                self.assertEqual(image.getpixel((0, 2)), (80, 160, 240, 128))
+                self.assertEqual(image.getpixel((2, 2)), (0, 0, 0, 0))
+            row_video = Path(folder) / "row.mp4"
+            timeline_video = Path(folder) / "timeline.mp4"
+            self.assertEqual(save_mp4(row_video, animation), (4, 2))
+            self.assertEqual(save_timeline_mp4(timeline_video, project), (4, 4))
+            self.assertEqual(probe_mp4(row_video)["height"], 2)
+            self.assertEqual(probe_mp4(timeline_video)["height"], 4)
+
     def test_selected_row_and_timeline_exports_keep_frame_holds(self):
         project = Project.create(width=4, height=4)
         animation = project.active_track.animation

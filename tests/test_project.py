@@ -1,11 +1,102 @@
 import unittest
+from unittest.mock import patch
 
 from fivegraft.animation import AudioClip, ProjectAnimation, new_id
+from fivegraft.model import PixelDocument
 from fivegraft.project import (AnimationTrack, AudioTrack, Project, frame_at_tick,
                                frame_start_tick)
 
 
 class ProjectTests(unittest.TestCase):
+    def test_composite_clips_positioned_rows_on_every_edge_without_changing_pixels(self):
+        project = Project.create(width=3, height=3)
+        project.active_track.animation.active_frame.drawing = PixelDocument(3, 3, bytes((255, 0, 0, 255)) * 9)
+        animation = ProjectAnimation(new_id(), "Overlay", 2, 2)
+        animation.active_frame.drawing = PixelDocument(2, 2, bytes((0, 0, 255, 128)) * 4)
+        track = AnimationTrack(new_id(), "Overlay", animation, start_tick=2)
+        project.add_visual_track(track)
+        original = bytes(animation.active_frame.drawing.pixels)
+        for x, y in ((-1, -1), (2, 2), (1, -1), (-1, 1), (-2, 0), (3, 0), (0, -2), (0, 3),
+                     (-2147483648, 2147483647)):
+            with self.subTest(x=x, y=y):
+                animation.set_position(x, y)
+                project.validate()
+                result = project.composite(2)
+                for py in range(3):
+                    for px in range(3):
+                        expected = (127, 0, 128, 255) if x <= px < x + 2 and y <= py < y + 2 else (255, 0, 0, 255)
+                        self.assertEqual(result.pixel(px, py), expected)
+                self.assertEqual(project.composite(0).pixel(0, 0), (255, 0, 0, 255))
+                self.assertEqual(bytes(animation.active_frame.drawing.pixels), original)
+        animation.set_position(-1, -1)
+        animation.resize_canvas(5, 5)
+        animation.active_frame.drawing.set_pixel(3, 3, (1, 2, 3, 255))
+        self.assertEqual(project.composite(2).pixel(2, 2), (1, 2, 3, 255))
+
+    def test_stage_resize_preserves_animation_and_geometry_is_dirty_and_undoable(self):
+        project = Project.create(width=3, height=2, initially_saved=True)
+        track = project.active_track
+        track.animation.active_frame.drawing.set_pixel(2, 1, (7, 8, 9, 0))
+        track.animation.set_position(-1, 2)
+        project.mark_saved()
+        snapshot = project.snapshot()
+        project.resize_stage(1, 1)
+        self.assertEqual((track.animation.width, track.animation.height, track.animation.x, track.animation.y),
+                         (3, 2, -1, 2))
+        self.assertEqual(track.animation.active_frame.drawing.pixel(2, 1), (7, 8, 9, 0))
+        self.assertTrue(project.dirty)
+        project.restore(snapshot)
+        self.assertFalse(project.dirty)
+        project.active_track.animation.set_position(10, -20)
+        self.assertTrue(project.dirty)
+        project.restore(snapshot)
+        # Identical RGBA byte lengths with different shapes must still be dirty.
+        project.active_track.animation.resize_canvas(2, 3)
+        self.assertTrue(project.dirty)
+
+    def test_actual_animation_sizes_determine_memory_limits_and_failed_resize_is_atomic(self):
+        project = Project.create(width=2, height=2)
+        track = project.active_track
+        other = AnimationTrack(new_id(), "Small", ProjectAnimation(new_id(), "Small", 1, 1))
+        project.add_visual_track(other)
+        with patch("fivegraft.project.MAX_PROJECT_RGBA_BYTES", 36):
+            project.resize_stage(4096, 4096)
+            project.validate()
+            self.assertTrue(project.resize_animation(track.id, 4, 2))
+            self.assertEqual(project.rgba_bytes, 36)
+            with self.assertRaisesRegex(ValueError, "512 MiB"):
+                project.resize_animation(track.id, 4, 3)
+            self.assertEqual((track.animation.width, track.animation.height), (4, 2))
+            with self.assertRaisesRegex(ValueError, "512 MiB"):
+                project.add_visual_track(AnimationTrack(new_id(), "Extra", ProjectAnimation(new_id(), "Extra", 1, 1)))
+            self.assertEqual(len(project.visual_tracks), 2)
+
+    def test_stage_crop_accounts_for_positions_and_preserves_all_frame_pixels(self):
+        project = Project.create(width=8, height=6)
+        animation = project.active_track.animation
+        animation.resize_canvas(4, 4)
+        animation.set_position(2, 1)
+        animation.active_frame.drawing.set_pixel(1, 1, (1, 2, 3, 255))
+        animation.add_frame().drawing.set_pixel(3, 3, (4, 5, 6, 128))
+        outside = ProjectAnimation(new_id(), "Outside", 1, 1, x=-10, y=100)
+        outside.active_frame.drawing.set_pixel(0, 0, (9, 8, 7, 255))
+        project.add_visual_track(AnimationTrack(new_id(), "Outside", outside))
+        before = [bytes(f.drawing.pixels) for f in animation.frames]
+        self.assertEqual(project.visible_bounds(), (3, 2, 5, 4))
+        self.assertTrue(project.crop_to_content())
+        self.assertEqual((project.width, project.height), (3, 3))
+        self.assertEqual((animation.width, animation.height, animation.x, animation.y), (4, 4, -1, -1))
+        self.assertEqual([bytes(f.drawing.pixels) for f in animation.frames], before)
+        self.assertEqual((outside.x, outside.y), (-13, 98))
+        self.assertEqual(project.composite(0).pixel(0, 0), (1, 2, 3, 255))
+        self.assertEqual(project.composite(10).pixel(2, 2), (4, 5, 6, 128))
+        self.assertFalse(project.crop_to_content())
+        animation.set_position(20, 20)
+        self.assertIsNone(project.visible_bounds())
+        project.crop_to_content()
+        self.assertEqual((project.width, project.height), (1, 1))
+        self.assertEqual((animation.x, animation.y), (20, 20))
+
     def test_held_frames_use_cumulative_intervals_at_every_row_fps(self):
         for fps in (1, 7, 12, 24, 60, 120):
             project = Project.create(width=1, height=1)

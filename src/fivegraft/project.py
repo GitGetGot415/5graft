@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from PIL import Image
 
-from .animation import AudioClip, ID_PATTERN, ProjectAnimation, new_id
+from .animation import AudioClip, ID_PATTERN, MIN_POSITION, MAX_POSITION, ProjectAnimation, new_id
 from .model import DEFAULT_SIZE, PixelDocument
 
 CLOCK_FPS = 120
@@ -152,9 +152,7 @@ class Project:
         rgba_bytes = audio_bytes = 0
         for track in self.visual_tracks:
             track.__post_init__()
-            if (track.animation.width, track.animation.height) != (self.width, self.height):
-                raise ValueError("Visual track dimensions differ from project stage")
-            rgba_bytes += track.animation.frame_count * self.width * self.height * 4
+            rgba_bytes += track.animation.frame_count * track.animation.width * track.animation.height * 4
             ids.extend([track.id, track.animation.id, *(frame.id for frame in track.animation.frames)])
         for track in self.audio_tracks:
             track.__post_init__()
@@ -313,13 +311,63 @@ class Project:
         track.clip.volume = volume
 
     def resize_stage(self, width: int, height: int) -> bool:
+        """Change the output stage without modifying animations or their placement."""
         PixelDocument._validate_size(width, height)
         if (width, height) == (self.width, self.height):
             return False
-        if sum(t.animation.frame_count for t in self.visual_tracks) * width * height * 4 > MAX_PROJECT_RGBA_BYTES:
+        self.width, self.height = width, height
+        return True
+
+    @property
+    def rgba_bytes(self) -> int:
+        return sum(t.animation.frame_count * t.animation.width * t.animation.height * 4
+                   for t in self.visual_tracks)
+
+    def resize_animation(self, track_id: str, width: int, height: int) -> bool:
+        PixelDocument._validate_size(width, height)
+        animation = self.visual_tracks[self._visual_index(track_id)].animation
+        total = self.rgba_bytes + animation.frame_count * (width * height - animation.width * animation.height) * 4
+        if total > MAX_PROJECT_RGBA_BYTES:
             raise ValueError("Resized project RGBA frames exceed 512 MiB")
+        return animation.resize_canvas(width, height)
+
+    def visible_bounds(self) -> tuple[int, int, int, int] | None:
+        """Visible bounds within the stage across every row and frame, inclusive."""
+        bounds = []
         for track in self.visual_tracks:
-            track.animation.resize_stage(width, height)
+            animation = track.animation
+            left, top = max(0, animation.x), max(0, animation.y)
+            right = min(self.width, animation.x + animation.width)
+            bottom = min(self.height, animation.y + animation.height)
+            if left >= right or top >= bottom:
+                continue
+            for frame in animation.frames:
+                image = Image.frombytes("RGBA", (animation.width, animation.height), bytes(frame.drawing.pixels))
+                alpha = image.getchannel("A").crop((left - animation.x, top - animation.y,
+                                                   right - animation.x, bottom - animation.y))
+                bound = alpha.getbbox()
+                if bound is not None:
+                    bounds.append((left + bound[0], top + bound[1],
+                                   left + bound[2] - 1, top + bound[3] - 1))
+        if not bounds:
+            return None
+        return (min(b[0] for b in bounds), min(b[1] for b in bounds),
+                max(b[2] for b in bounds), max(b[3] for b in bounds))
+
+    def crop_to_content(self) -> bool:
+        """Trim stage borders, translating rows without cropping their pixels."""
+        left, top, right, bottom = self.visible_bounds() or (0, 0, 0, 0)
+        width, height = right - left + 1, bottom - top + 1
+        if (left, top, width, height) == (0, 0, self.width, self.height):
+            return False
+        for track in self.visual_tracks:
+            animation = track.animation
+            if not (MIN_POSITION <= animation.x - left <= MAX_POSITION
+                    and MIN_POSITION <= animation.y - top <= MAX_POSITION):
+                raise ValueError("Cropped animation position exceeds the coordinate limit")
+        for track in self.visual_tracks:
+            animation = track.animation
+            animation.set_position(animation.x - left, animation.y - top)
         self.width, self.height = width, height
         return True
 
@@ -331,14 +379,23 @@ class Project:
             frame = track.frame_at_tick(tick) if track.enabled else None
             if frame is None:
                 continue
-            source = Image.frombytes("RGBA", (self.width, self.height), bytes(frame.drawing.pixels))
-            output.alpha_composite(source)
+            animation = track.animation
+            left, top = max(0, animation.x), max(0, animation.y)
+            right = min(self.width, animation.x + animation.width)
+            bottom = min(self.height, animation.y + animation.height)
+            if left >= right or top >= bottom:
+                continue
+            source = Image.frombytes("RGBA", (animation.width, animation.height), bytes(frame.drawing.pixels))
+            source = source.crop((left - animation.x, top - animation.y,
+                                  right - animation.x, bottom - animation.y))
+            output.alpha_composite(source, (left, top))
         return PixelDocument(self.width, self.height, output.tobytes())
 
     def _content(self):
         return (self.name, self.width, self.height,
                 tuple((t.id, t.name, t.enabled, t.start_tick,
                        t.animation.id, t.animation.fps, t.animation.loop,
+                       t.animation.width, t.animation.height, t.animation.x, t.animation.y,
                        tuple((f.id, f.duration_frames, bytes(f.drawing.pixels)) for f in t.animation.frames))
                       for t in self.visual_tracks),
                 tuple((t.id, t.name, t.enabled, t.start_tick, t.clip.id,

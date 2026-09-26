@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 import zipfile
 
-from fivegraft.animation import AudioClip, new_id
+from fivegraft.animation import AudioClip, ProjectAnimation, new_id
 from fivegraft.model import PixelDocument
 from fivegraft.project import AudioTrack, Project
 from fivegraft.project_io import ProjectFormatError, load_project, save_project
@@ -32,7 +32,7 @@ class AnimationTests(unittest.TestCase):
         project = Project.create(width=2, height=2)
         project.active_document.set_pixel(0, 0, (255, 0, 0, 255))
         animation = project.active_track.animation
-        animation.resize_stage(3, 3)
+        animation.resize_canvas(3, 3)
         source = PixelDocument(3, 3, bytes((1, 2, 3, 4)) * 9)
         frame = animation.add_frame(source)
         source.set_pixel(0, 0, (9, 9, 9, 9))
@@ -40,11 +40,11 @@ class AnimationTests(unittest.TestCase):
         self.assertEqual(frame.drawing.pixel(0, 0), (1, 2, 3, 4))
         self.assertEqual(animation.frames[0].drawing.pixel(0, 0), (255, 0, 0, 255))
         self.assertEqual(project.active_document.pixel(1, 1), (8, 7, 6, 5))
-        animation.resize_stage(2, 2)
+        animation.resize_canvas(2, 2)
         self.assertEqual([(item.drawing.width, item.drawing.height) for item in animation.frames],
                          [(2, 2), (2, 2)])
 
-    def test_schema_seven_round_trip_stores_one_png_per_frame(self):
+    def test_schema_nine_round_trip_stores_one_png_per_frame(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "animation.5graft"
             project = Project.create(width=2, height=2)
@@ -59,7 +59,7 @@ class AnimationTests(unittest.TestCase):
             with zipfile.ZipFile(path) as archive:
                 manifest = json.loads(archive.read("manifest.json"))
                 members = {name: archive.read(name) for name in archive.namelist()}
-            self.assertEqual(manifest["schema_version"], 8)
+            self.assertEqual(manifest["schema_version"], 9)
             self.assertEqual(len(manifest["visual_tracks"][0]["frames"]), 2)
             self.assertEqual(len([name for name in members if name.startswith("tracks/")]), 2)
             loaded = load_project(path)
@@ -73,6 +73,24 @@ class AnimationTests(unittest.TestCase):
                     archive.writestr(name, payload)
             with self.assertRaises(ProjectFormatError):
                 load_project(path)
+
+    def test_position_is_integral_and_independent_of_canvas_size(self):
+        animation = ProjectAnimation(new_id(), "Offset", 2, 3, x=-10, y=5000)
+        self.assertTrue(animation.set_position(6000, -20))
+        self.assertFalse(animation.set_position(6000, -20))
+        animation.active_frame.drawing.set_pixel(1, 2, (3, 4, 5, 0))
+        animation.add_frame(duplicate=True)
+        animation.resize_canvas(4, 4)
+        self.assertEqual((animation.x, animation.y), (6000, -20))
+        for frame in animation.frames:
+            self.assertEqual(frame.drawing.pixel(1, 2), (3, 4, 5, 0))
+            self.assertEqual(frame.drawing.pixel(3, 3), (0, 0, 0, 0))
+        for value in (True, 1.5, None, "2"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                animation.set_position(value, 0)
+            self.assertEqual((animation.x, animation.y), (6000, -20))
+            with self.assertRaises(ValueError):
+                ProjectAnimation(new_id(), "Bad", 1, 1, y=value)
 
 
 if __name__ == "__main__":

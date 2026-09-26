@@ -1,4 +1,4 @@
-"""Validated, atomic schema 8 persistence for portable .5graft projects."""
+"""Validated, atomic schema 9 persistence for portable .5graft projects."""
 
 from __future__ import annotations
 
@@ -12,15 +12,15 @@ import zipfile
 
 from PIL import Image, UnidentifiedImageError
 
-from .animation import (AudioClip, Frame, ID_PATTERN, MAX_AUDIO_BYTES, MAX_FRAMES,
-                        MAX_FRAME_DURATION, ProjectAnimation, new_id)
+from .animation import (AudioClip, Frame, ID_PATTERN, MAX_ANIMATION_RGBA_BYTES, MAX_AUDIO_BYTES, MAX_FRAMES,
+                        MAX_FRAME_DURATION, MIN_POSITION, MAX_POSITION, ProjectAnimation, new_id)
 from .model import MAX_SIZE, PixelDocument
 from .project import (AnimationTrack, AudioTrack, CLOCK_FPS, MAX_AUDIO_TRACKS, MAX_PROJECT_AUDIO_BYTES,
                       MAX_PROJECT_RGBA_BYTES, MAX_START_TICK, MAX_VISUAL_TRACKS, Project,
                       utc_timestamp)
 
 FORMAT_ID = "5graft-project"
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 MANIFEST_NAME = "manifest.json"
 MAX_MANIFEST_BYTES = 1_000_000
 MAX_PNG_BYTES = 128 * 1024 * 1024
@@ -87,7 +87,7 @@ def _decode_rgba_png(payload: bytes, width: int, height: int, label: str) -> Pix
     if len(payload) < 29 or payload[:8] != b"\x89PNG\r\n\x1a\n" or payload[12:16] != b"IHDR":
         raise ProjectFormatError(f"{label} is not a valid PNG image.")
     if struct.unpack(">II", payload[16:24]) != (width, height):
-        raise ProjectFormatError(f"{label} does not match project stage dimensions.")
+        raise ProjectFormatError(f"{label} does not match animation dimensions.")
     if payload[24] != 8 or payload[25] != 6:
         raise ProjectFormatError(f"{label} must be an 8-bit RGBA PNG image.")
     try:
@@ -118,7 +118,7 @@ def _manifest_root(value: object) -> dict:
     version = value.get("schema_version")
     if type(version) is not int:
         raise ProjectFormatError("The project schema version is missing or invalid.")
-    if version not in (7, SCHEMA_VERSION):
+    if version != SCHEMA_VERSION:
         qualifier = "newer " if version > SCHEMA_VERSION else ""
         raise ProjectFormatError(f"This project uses an unsupported {qualifier}schema version ({version}).")
     _required_name(value, "name")
@@ -193,11 +193,15 @@ def load_project(path: str | Path) -> Project:
                 _required_int(row, "start_tick", 0, MAX_START_TICK)
                 _required_int(row, "fps", 1, 120)
                 _required_int(row, "loop", 0, 65535)
+                row_width = _required_int(row, "width", 1, MAX_SIZE)
+                row_height = _required_int(row, "height", 1, MAX_SIZE)
+                _required_int(row, "x", MIN_POSITION, MAX_POSITION)
+                _required_int(row, "y", MIN_POSITION, MAX_POSITION)
                 frames = row.get("frames")
                 if not isinstance(frames, list) or not 1 <= len(frames) <= MAX_FRAMES:
                     raise ProjectFormatError("Visual track needs 1–4096 frames.")
-                row_size = len(frames) * width * height * 4
-                if row_size > MAX_PROJECT_RGBA_BYTES:
+                row_size = len(frames) * row_width * row_height * 4
+                if row_size > MAX_ANIMATION_RGBA_BYTES:
                     raise ProjectFormatError("Animation RGBA frames exceed 512 MiB.")
                 rgba_size += row_size
                 if rgba_size > MAX_PROJECT_RGBA_BYTES:
@@ -206,8 +210,6 @@ def load_project(path: str | Path) -> Project:
                     if not isinstance(frame, dict):
                         raise ProjectFormatError("Frame entry is invalid.")
                     frame_id = _required_id(frame, "id")
-                    if manifest["schema_version"] == 7:
-                        frame["duration_frames"] = 1
                     _required_int(frame, "duration_frames", 1, MAX_FRAME_DURATION)
                     claim_id(frame_id)
                     member = frame.get("path")
@@ -236,11 +238,11 @@ def load_project(path: str | Path) -> Project:
                 raise ProjectFormatError("The project archive contains unexpected files.")
             visual_tracks = []
             for row in frame_specs:
-                frames = [Frame(frame["id"], _decode_rgba_png(archive.read(frame["path"]), width, height,
+                frames = [Frame(frame["id"], _decode_rgba_png(archive.read(frame["path"]), row["width"], row["height"],
                                                                f"Frame {frame['id']}"), frame["duration_frames"])
                           for frame in row["frames"]]
-                animation = ProjectAnimation(new_id(), row["name"], width, height, row["fps"],
-                                             row["loop"], frames, frames[0].id)
+                animation = ProjectAnimation(new_id(), row["name"], row["width"], row["height"], row["fps"],
+                                             row["loop"], frames, frames[0].id, x=row["x"], y=row["y"])
                 visual_tracks.append(AnimationTrack(row["id"], row["name"], animation,
                                                     enabled=row["enabled"], start_tick=row["start_tick"]))
             audio_tracks = []
@@ -293,6 +295,8 @@ def _manifest(project: Project, modified_at: str, project_name: str) -> dict:
             {"id": track.id, "name": track.name,
              "enabled": track.enabled, "start_tick": track.start_tick,
              "fps": track.animation.fps, "loop": track.animation.loop,
+             "width": track.animation.width, "height": track.animation.height,
+             "x": track.animation.x, "y": track.animation.y,
              "frames": [{"id": frame.id, "path": f"tracks/{track.id}/frames/{frame.id}.png",
                          "duration_frames": frame.duration_frames}
                         for frame in track.animation.frames]}

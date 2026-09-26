@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+from copy import copy
 from pathlib import Path
 import os
 import tempfile
 
-from PIL import Image
 from PySide6.QtCore import Qt, QEvent, QUrl
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
@@ -15,11 +15,11 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFormLayout
                                QSlider, QSpinBox, QSizePolicy, QVBoxLayout, QWidget)
 
 from .animation import (AudioClip, MAX_ANIMATION_RGBA_BYTES, MAX_FRAMES, MAX_FRAME_DURATION,
-                        ProjectAnimation, new_id)
+                        MIN_POSITION, MAX_POSITION, ProjectAnimation, new_id)
 from .animation_io import AnimationIoError, load_apng
 from .canvas import image_for
 from .media_io import MediaError, load_mp4, probe_mp4, verify_audio
-from .model import PixelDocument
+from .model import MAX_SIZE, PixelDocument
 from .menu_button import MenuButton
 from .png_io import PngError, load_png
 from .project import (AnimationTrack, AudioTrack, CLOCK_FPS, MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_RGBA_BYTES,
@@ -256,6 +256,19 @@ class TimelineMixin:
         root = QVBoxLayout(panel)
         layout = self._add_section(root, "animation_stage", "Selected row and stage").content_layout
         form = QFormLayout()
+        for field, label, low, high, tooltip in (
+                ("width", "Width", 1, MAX_SIZE, "Animation width in pixels; pads or crops every frame without scaling"),
+                ("height", "Height", 1, MAX_SIZE, "Animation height in pixels; pads or crops every frame without scaling"),
+                ("x", "X", MIN_POSITION, MAX_POSITION, "Top-left X on the stage; negative and offstage positions are allowed"),
+                ("y", "Y", MIN_POSITION, MAX_POSITION, "Top-left Y on the stage; negative and offstage positions are allowed")):
+            control = QSpinBox()
+            control.setRange(low, high)
+            control.setKeyboardTracking(False)
+            control.setAccessibleName(f"Selected animation {label}")
+            control.setToolTip(tooltip)
+            control.valueChanged.connect(lambda value, field=field: self._animation_geometry_changed(field, value))
+            setattr(self, f"animation_{field}", control)
+            form.addRow(label, control)
         self.animation_loop = QSpinBox()
         self.animation_loop.setRange(0, 65535)
         self.animation_loop.setToolTip("APNG export metadata; timeline rows play once")
@@ -435,6 +448,11 @@ class TimelineMixin:
         self._refreshing_animations = True
         try:
             animation = self.project.active_track.animation
+            for field in ("width", "height", "x", "y"):
+                control = getattr(self, f"animation_{field}")
+                control.blockSignals(True)
+                control.setValue(getattr(animation, field))
+                control.blockSignals(False)
             self.animation_loop.blockSignals(True)
             self.animation_loop.setValue(animation.loop)
             self.animation_loop.blockSignals(False)
@@ -675,19 +693,36 @@ class TimelineMixin:
     def _adopt_workspace_document(self):
         self.document = self.project.active_document
         self.canvas.set_document(self.document)
-        self.canvas.set_display_provider(self._stage_display)
+        self.canvas.set_display_provider(self._animation_display)
         self._animation_checkpoint = self._animation_state()
         self._sync_audio()
         self._refresh()
 
-    def _stage_display(self):
+    def _stage_display(self, width=None, height=None):
         tick = self._hover_tick if self._hover_tick is not None else self._play_tick
         if self._showing_previous_frame:
             tick = max(0, tick - 1)
-        return self.project.composite(tick)
+        project = self.project
+        if width is not None and height is not None:
+            # A resize preview shares read-only animations without changing the project.
+            project = copy(project)
+            project.resize_stage(width, height)
+        return project.composite(tick)
+
+    def _animation_display(self):
+        """Keep editing and temporal previews in the selected animation's coordinates."""
+        if self._hover_tick is None and not self._showing_previous_frame:
+            return self.document
+        tick = self._hover_tick if self._hover_tick is not None else self._play_tick
+        if self._showing_previous_frame:
+            tick = max(0, tick - 1)
+        track = self.project.active_track
+        frame = track.frame_at_tick(tick)
+        return frame.drawing if frame is not None else PixelDocument(track.animation.width, track.animation.height)
 
     def _hover_frame(self, item):
         self._hover_tick = item.data(Qt.ItemDataRole.UserRole)
+        self._refresh_stage_preview()
         self.canvas.update()
 
     def eventFilter(self, watched, event):
@@ -698,6 +733,8 @@ class TimelineMixin:
         elif watched in getattr(self, "_frame_hover_ticks", {}) and event.type() == QEvent.Type.Leave:
             self._hover_tick = None
             self.canvas.update()
+        if watched in getattr(self, "_frame_hover_ticks", {}) and event.type() in (QEvent.Type.Enter, QEvent.Type.Leave):
+            self._refresh_stage_preview()
         return super().eventFilter(watched, event)
 
     def _select_frame(self, track_id, frame_id, tick):
@@ -753,6 +790,7 @@ class TimelineMixin:
             lane.update()
         self._position_playhead()
         self._update_time_label()
+        self._refresh_stage_preview()
         self.canvas.update()
 
     def _select_audio(self, track_id):
@@ -862,9 +900,9 @@ class TimelineMixin:
         self.project.playhead_tick = tick
         self._animation_edited()
 
-    def _check_new_frames(self, count):
-        total = sum(t.animation.frame_count for t in self.project.visual_tracks) + count
-        if total * self.project.width * self.project.height * 4 > MAX_PROJECT_RGBA_BYTES:
+    def _check_new_frames(self, count, animation=None):
+        animation = animation or self.project.active_track.animation
+        if self.project.rgba_bytes + count * animation.width * animation.height * 4 > MAX_PROJECT_RGBA_BYTES:
             raise ValueError("Project RGBA frames would exceed 512 MiB")
 
     def add_frame(self, *, track_id=None, at_end=False):
@@ -872,7 +910,7 @@ class TimelineMixin:
         self.canvas.commit_floating()
         track = self.project.active_track if track_id is None else self._visual_track(track_id)
         try:
-            self._check_new_frames(1)
+            self._check_new_frames(1, track.animation)
             track.animation.add_frame(index=track.animation.frame_count if at_end else None)
         except ValueError as error:
             QMessageBox.information(self, "Cannot add frame", str(error))
@@ -912,6 +950,27 @@ class TimelineMixin:
             animation.loop = value
             self._animation_edited()
 
+    def _animation_geometry_changed(self, field, value):
+        animation = self.project.active_track.animation
+        if getattr(animation, field) == value:
+            return
+        self.stop_playback()
+        self.canvas.commit_floating()
+        try:
+            if field in ("width", "height"):
+                width = value if field == "width" else animation.width
+                height = value if field == "height" else animation.height
+                self.project.resize_animation(self.project.active_visual_track_id, width, height)
+                self.canvas.document_resized()
+            else:
+                animation.set_position(value if field == "x" else animation.x,
+                                       value if field == "y" else animation.y)
+        except ValueError as error:
+            QMessageBox.warning(self, "Animation could not be changed", str(error))
+            self._refresh_animation_ui()
+            return
+        self._animation_edited()
+
     def _update_time_label(self):
         track = self.project.active_track
         frame = track.animation.frame_index(track.animation.active_frame_id) + 1
@@ -924,11 +983,21 @@ class TimelineMixin:
         track = self.project.active_track
         self.setWindowTitle(f"{'*' if self.project.dirty else ''}{self.project.name} · "
                             f"{track.name} / frame {track.animation.frame_index(track.animation.active_frame_id) + 1} - 5graft")
-        self.dimensions.setText(f"{self.project.width} x {self.project.height}")
+        self.dimensions.setText(f"{self.document.width} x {self.document.height}")
+        self.dimensions.setToolTip(f"Selected animation; project stage: {self.project.width} x {self.project.height}")
         self.undo_button.setEnabled(bool(self._animation_undo))
         self.redo_button.setEnabled(bool(self._animation_redo))
         self._update_zoom_label(self.canvas.zoom)
         self._refresh_color_button()
+        self._refresh_stage_preview()
+        self._refresh_animation_ui()
+        self._update_onion_documents()
+        self.canvas.update()
+        self._refresh_selection_actions()
+        self._refresh_alignment_actions()
+
+    def _refresh_stage_preview(self):
+        self.stage_dimensions.setText(f"Stage {self.project.width} x {self.project.height}")
         preview = QPixmap(96, 96)
         preview.fill(QColor("#DBDBDF"))
         painter = QPainter(preview)
@@ -938,11 +1007,8 @@ class TimelineMixin:
         painter.drawImage((96 - scaled.width()) // 2, (96 - scaled.height()) // 2, scaled)
         painter.end()
         self.preview.setPixmap(preview)
-        self._refresh_animation_ui()
-        self._update_onion_documents()
-        self.canvas.update()
-        self._refresh_selection_actions()
-        self._refresh_alignment_actions()
+        self.preview.setAccessibleName("Project stage preview")
+        self.preview.setToolTip(f"Project stage: {self.project.width} x {self.project.height}; all enabled rows")
 
     def _restore_animation_history(self, source, destination):
         if not source:
@@ -960,42 +1026,27 @@ class TimelineMixin:
     def resize_animation_stage(self):
         from .main_window import CanvasResizeDialog
         self.stop_playback()
-        bounds = [frame.drawing.visible_bounds() for track in self.project.visual_tracks
-                  for frame in track.animation.frames]
-        visible = [bound for bound in bounds if bound is not None]
-        crop_bounds = ((min(b[0] for b in visible), min(b[1] for b in visible),
-                        max(b[2] for b in visible), max(b[3] for b in visible)) if visible else None)
+        self.canvas.commit_floating()
+        crop_bounds = self.project.visible_bounds()
         dialog = CanvasResizeDialog(self.project.width, self.project.height, self,
-                                    crop_document=self.document, crop_bounds=crop_bounds)
+                                    crop_document=self._stage_display(), crop_bounds=crop_bounds,
+                                    explanation="Change the project output area without resizing animation frames. "
+                                    "Manual resizing keeps row positions. Cropping trims stage borders and shifts "
+                                    "row positions together; animation pixels are preserved.",
+                                    preview_document=self._stage_display)
         dialog.setWindowTitle("Resize project stage")
         if dialog.exec() != dialog.DialogCode.Accepted:
             return
-        self.canvas.commit_floating()
         try:
             crop = dialog.crop_to_content_checkbox
             if crop is not None and crop.isChecked():
-                left, top, right, bottom = crop_bounds or (0, 0, 0, 0)
-                width, height = right - left + 1, bottom - top + 1
-                for track in self.project.visual_tracks:
-                    animation = track.animation
-                    for frame in animation.frames:
-                        pixels = bytearray(width * height * 4)
-                        for y in range(height):
-                            src = ((top + y) * self.project.width + left) * 4
-                            pixels[y * width * 4:(y + 1) * width * 4] = frame.drawing.pixels[src:src + width * 4]
-                        frame.drawing = PixelDocument(width, height, pixels)
-                    animation.width, animation.height = width, height
-                self.project.width, self.project.height = width, height
-                changed = True
+                changed = self.project.crop_to_content()
             else:
                 changed = self.project.resize_stage(dialog.width_input.value(), dialog.height_input.value())
         except ValueError as error:
             QMessageBox.warning(self, "Stage could not be resized", str(error))
             return
         if changed:
-            self.document = self.project.active_document
-            self.canvas.set_document(self.document)
-            self.canvas.document_resized()
             self._animation_edited()
 
     def toggle_play(self):
@@ -1035,6 +1086,7 @@ class TimelineMixin:
             lane.update()
         self._position_playhead()
         self._update_time_label()
+        self._refresh_stage_preview()
         self.canvas.update()
         if tick >= self.project.duration_ticks:
             self.stop_playback()
@@ -1154,25 +1206,10 @@ class TimelineMixin:
                 selected = self.project.audio_tracks[-1].id
             self._remove_audio(selected)
 
-    def _fit_imported_animation(self, animation):
-        target = (self.project.width, self.project.height)
-        if (animation.width, animation.height) == target:
-            return animation
-        scale = min(target[0] / animation.width, target[1] / animation.height)
-        size = (max(1, round(animation.width * scale)), max(1, round(animation.height * scale)))
-        for frame in animation.frames:
-            image = Image.frombytes("RGBA", (animation.width, animation.height), bytes(frame.drawing.pixels))
-            image = image.resize(size, Image.Resampling.NEAREST)
-            canvas = Image.new("RGBA", target)
-            canvas.paste(image, (0, 0))
-            frame.drawing = PixelDocument(*target, canvas.tobytes())
-        animation.width, animation.height = target
-        animation.validate()
-        return animation
-
     def _append_import(self, animation, name, clip=None):
         self.stop_playback()
-        self._fit_imported_animation(animation)
+        self.canvas.commit_floating()
+        animation.set_position(0, 0)
         name = name[:255]
         track = AnimationTrack(new_id(), name, animation, start_tick=self._play_tick)
         audio = (AudioTrack(new_id(), name.replace(" video", " audio")[:255], clip,
@@ -1184,6 +1221,7 @@ class TimelineMixin:
                 self.project.add_audio_track(audio)
         except ValueError:
             self.project.restore(snapshot)
+            self._adopt_workspace_document()
             raise
         self.document = self.project.active_document
         self.canvas.set_document(self.document)
@@ -1219,8 +1257,7 @@ class TimelineMixin:
             return
         progress, update = self._progress_callback("Decoding MP4", min(4096, round(info["duration"] * fps)))
         try:
-            animation, clip = load_mp4(path, fps=fps, width=self.project.width,
-                                       height=self.project.height, progress=update)
+            animation, clip = load_mp4(path, fps=fps, progress=update)
             self._append_import(animation, f"{Path(path).stem} video", clip)
         except (MediaError, ValueError) as error:
             QMessageBox.warning(self, "MP4 could not be imported", str(error))
@@ -1239,12 +1276,10 @@ class TimelineMixin:
             return
         try:
             count = animation.frame_count + len(paths)
-            if count > MAX_FRAMES or count * self.project.width * self.project.height * 4 > MAX_ANIMATION_RGBA_BYTES:
+            if count > MAX_FRAMES or count * animation.width * animation.height * 4 > MAX_ANIMATION_RGBA_BYTES:
                 raise ValueError("Selected PNGs exceed the animation frame or 512 MiB limit")
-            total_frames = sum(t.animation.frame_count for t in self.project.visual_tracks) + len(paths)
-            if total_frames * self.project.width * self.project.height * 4 > MAX_PROJECT_RGBA_BYTES:
-                raise ValueError("Selected PNGs exceed the project 512 MiB RGBA limit")
-            documents = [_fit_frame(load_png(path), self.project.width, self.project.height)
+            self._check_new_frames(len(paths), animation)
+            documents = [_fit_frame(load_png(path), animation.width, animation.height)
                          for path in sorted(paths, key=str.lower)]
         except (PngError, ValueError) as error:
             QMessageBox.warning(self, "Cannot import PNG frames", str(error))

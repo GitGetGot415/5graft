@@ -174,16 +174,18 @@ class CanvasSizeDialog(QDialog):
 class CanvasResizeDialog(CanvasSizeDialog):
     def __init__(self, width: int, height: int, parent: QWidget | None = None,
                  *, crop_document: PixelDocument | None = None,
-                 crop_bounds: tuple[int, int, int, int] | None = None):
+                 crop_bounds: tuple[int, int, int, int] | None = None,
+                 explanation: str | None = None,
+                 preview_document: Callable[[int, int], PixelDocument] | None = None):
         super().__init__(
             "Resize canvas", width, height, parent,
-            "Manual resizing keeps pixels anchored at the top-left without scaling. "
-            "Growing adds transparency; shrinking crops the right or bottom edge.",
+            explanation or ("Manual resizing keeps pixels anchored at the top-left without scaling. "
+                            "Growing adds transparency; shrinking crops the right or bottom edge."),
         )
         self.crop_to_content_checkbox: QCheckBox | None = None
         if crop_document is not None:
             checkbox = QCheckBox("Crop to visible pixels (minimum size)")
-            checkbox.setAccessibleName("Crop animation to visible pixels")
+            checkbox.setAccessibleName("Crop stage to visible pixels")
             checkbox.setToolTip("Move visible pixels to the top-left and trim transparent edges. "
                                "A fully transparent image becomes 1 x 1.")
             self.layout().insertWidget(self.layout().count() - 1, checkbox)
@@ -217,8 +219,11 @@ class CanvasResizeDialog(CanvasSizeDialog):
                 bounds = effective_bounds if checkbox.isChecked() else None
                 if checkbox.isChecked() and bounds is None:
                     bounds = (0, 0, 0, 0)
+                image = current_image
+                if not checkbox.isChecked() and preview_document is not None:
+                    image = image_for(preview_document(self.width_input.value(), self.height_input.value()))
                 self.preview_label.setPixmap(_canvas_resize_preview(
-                    current_image, self.width_input.value(), self.height_input.value(), bounds))
+                    image, self.width_input.value(), self.height_input.value(), bounds))
 
             self.width_input.valueChanged.connect(update_preview)
             self.height_input.valueChanged.connect(update_preview)
@@ -522,11 +527,13 @@ class _BaseMainWindow(QMainWindow):
         rail_scroll.setFixedWidth(190)
         rail_scroll.setWidget(rail_panel)
         body.addWidget(rail_scroll)
+        self.stage_dimensions = QLabel()
+        self.stage_dimensions.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        rail.addWidget(self.stage_dimensions)
         self.preview = QLabel()
         self.preview.setFixedSize(98, 98)
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview.setAccessibleName("Image preview")
-        self.preview.setToolTip("Image preview")
+        self.preview.setAccessibleName("Project stage preview")
         rail.addWidget(self.preview, alignment=Qt.AlignmentFlag.AlignHCenter)
         self.dimensions = QLabel()
         self.dimensions.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -696,6 +703,7 @@ class _BaseMainWindow(QMainWindow):
 
     def _previous_frame_changed(self, active: bool) -> None:
         self._showing_previous_frame = active
+        self._refresh_stage_preview()
         self.canvas.update()
 
 

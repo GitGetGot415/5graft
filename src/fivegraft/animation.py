@@ -13,6 +13,8 @@ MAX_FRAMES = 4096
 MAX_FRAME_DURATION = 4096
 MAX_AUDIO_BYTES = 64 * 1024 * 1024
 MAX_ANIMATION_RGBA_BYTES = 512 * 1024 * 1024
+MIN_POSITION = -(2 ** 31)
+MAX_POSITION = 2 ** 31 - 1
 
 
 def new_id() -> str:
@@ -71,6 +73,8 @@ class ProjectAnimation:
     loop: int = 0
     frames: list[Frame] = field(default_factory=list)
     active_frame_id: str | None = None
+    x: int = 0
+    y: int = 0
 
     def __post_init__(self) -> None:
         _id(self.id, "Animation")
@@ -91,6 +95,8 @@ class ProjectAnimation:
         if not isinstance(self.name, str) or not self.name.strip() or len(self.name.strip()) > 255:
             raise ValueError("Animation name must contain 1–255 characters")
         PixelDocument._validate_size(self.width, self.height)
+        _integer(self.x, "Animation X", MIN_POSITION, MAX_POSITION)
+        _integer(self.y, "Animation Y", MIN_POSITION, MAX_POSITION)
         _integer(self.fps, "FPS", 1, 120)
         _integer(self.loop, "Loop count", 0, 65535)
         if not 1 <= len(self.frames) <= MAX_FRAMES:
@@ -199,7 +205,16 @@ class ProjectAnimation:
         self.frames.insert(new, self.frames.pop(old))
         return True
 
-    def resize_stage(self, width: int, height: int) -> bool:
+    def set_position(self, x: int, y: int) -> bool:
+        _integer(x, "Animation X", MIN_POSITION, MAX_POSITION)
+        _integer(y, "Animation Y", MIN_POSITION, MAX_POSITION)
+        if (x, y) == (self.x, self.y):
+            return False
+        self.x, self.y = x, y
+        return True
+
+    def resize_canvas(self, width: int, height: int) -> bool:
+        """Resize every frame without scaling or changing its stage position."""
         PixelDocument._validate_size(width, height)
         if (width, height) == (self.width, self.height):
             return False
@@ -211,7 +226,7 @@ class ProjectAnimation:
         return True
 
     def visible_bounds(self) -> tuple[int, int, int, int] | None:
-        """Bounds of all visible frame pixels in stage coordinates."""
+        """Bounds of all visible frame pixels in animation-local coordinates."""
         bounds = [frame.drawing.visible_bounds() for frame in self.frames]
         visible = [item for item in bounds if item is not None]
         if not visible:
@@ -220,7 +235,7 @@ class ProjectAnimation:
                 max(item[2] for item in visible), max(item[3] for item in visible))
 
     def crop_to_content(self) -> bool:
-        """Move every frame by the same offset and trim transparent stage edges."""
+        """Move every frame by the same offset and trim transparent canvas edges."""
         bounds = self.visible_bounds()
         left, top, right, bottom = bounds if bounds is not None else (0, 0, 0, 0)
         width, height = right - left + 1, bottom - top + 1

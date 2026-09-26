@@ -15,7 +15,7 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 - `src/fivegraft/tools.py`: ordered tool IDs, labels, icons, and fallbacks.
 - `src/fivegraft/animation.py`: independent RGBA frames, frame order, animation timing, and audio clips. Each visual timeline row owns one editable animation.
 - `src/fivegraft/animation_io.py` and `src/fivegraft/media_io.py`: APNG and MP4 exchange.
-- `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: multitrack project state, compositing, and the schema 8 PNG archive.
+- `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: multitrack project state, compositing, and the schema 9 PNG archive.
 - `src/fivegraft/main_window.py` and `src/fivegraft/timeline_ui.py`: tool rail, timeline, playback, labels, tool icons, dialogs, appearance, and shortcuts.
 - `src/fivegraft/settings.py`: settings schema and shortcut names.
 - `src/fivegraft/resources.py`: development and PyInstaller resource paths. `assets/` contains app and tool icons; `W95F.otf` is at the repository root.

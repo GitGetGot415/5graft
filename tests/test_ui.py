@@ -889,7 +889,7 @@ class EditorSmokeTests(unittest.TestCase):
             self.assertAlmostEqual(after[0], before[0])
             self.assertAlmostEqual(after[1], before[1])
 
-    def test_resize_canvas_dialog_preserves_pixels_and_updates_undo_geometry(self):
+    def test_resize_stage_dialog_preserves_animation_pixels_and_supports_undo(self):
         original_size = self.window.document.width, self.window.document.height
         color = (12, 34, 56, 78)
         self.window.document.set_pixel(1, 1, color)
@@ -908,16 +908,18 @@ class EditorSmokeTests(unittest.TestCase):
         with patch.object(CanvasResizeDialog, "exec", accept_with_new_size):
             self.window.resize_animation_stage()
 
-        self.assertEqual((self.window.document.width, self.window.document.height), (40, 20))
+        self.assertEqual((self.window.project.width, self.window.project.height), (40, 20))
+        self.assertEqual((self.window.document.width, self.window.document.height), original_size)
         self.assertEqual(self.window.document.pixel(1, 1), color)
-        self.assertEqual(self.window.document.pixel(39, 19), TRANSPARENT)
-        self.assertEqual(self.window.dimensions.text(), "40 x 20")
-        self.assertTrue(self.window.document.dirty)
+        self.assertEqual(self.window.project.composite(0).pixel(39, 19), TRANSPARENT)
+        self.assertEqual(self.window.dimensions.text(), "32 x 32")
+        self.assertFalse(self.window.document.dirty)
+        self.assertTrue(self.window.project.dirty)
         self.window.undo()
         self.assertEqual((self.window.document.width, self.window.document.height), original_size)
         self.assertFalse(self.window.document.dirty)
 
-    def test_resize_animation_can_crop_visible_pixels_to_minimum_size(self):
+    def test_resize_stage_can_crop_visible_pixels_without_cropping_animation(self):
         original_size = self.window.document.width, self.window.document.height
         color = (12, 34, 56, 255)
         self.window.document.set_pixel(4, 6, color)
@@ -944,10 +946,12 @@ class EditorSmokeTests(unittest.TestCase):
         with patch.object(CanvasResizeDialog, "exec", accept_crop):
             self.window.resize_animation_stage()
 
-        self.assertEqual((self.window.document.width, self.window.document.height), (5, 5))
-        self.assertEqual(self.window.document.pixel(0, 0), color)
-        self.assertEqual(self.window.document.pixel(4, 4), (4, 3, 2, 1))
-        self.assertEqual(self.window.dimensions.text(), "5 x 5")
+        self.assertEqual((self.window.project.width, self.window.project.height), (5, 5))
+        self.assertEqual((self.window.document.width, self.window.document.height), original_size)
+        self.assertEqual(self.window.document.pixel(4, 6), color)
+        self.assertEqual(self.window.document.pixel(8, 10), (4, 3, 2, 1))
+        self.assertEqual(self.window.project.composite(0).pixel(0, 0), color)
+        self.assertEqual((self.window.animation_x.value(), self.window.animation_y.value()), (-4, -6))
         self.window.undo()
         self.assertEqual((self.window.document.width, self.window.document.height), original_size)
         self.assertEqual(self.window.document.pixel(4, 6), color)
