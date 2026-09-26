@@ -21,7 +21,6 @@ RECENT_COLOR_LIMIT = 8
 DEFAULT_ROTATION_SNAP_RANGE = 3.0
 MAX_ROTATION_SNAP_RANGE = 22.5
 DEFAULT_SECTION_EXPANDED = {
-    "selection_actions": False,
     "image_align": False,
     "onion_skins": False,
     "animation_stage": False,

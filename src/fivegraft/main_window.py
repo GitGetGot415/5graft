@@ -688,7 +688,8 @@ class _BaseMainWindow(QMainWindow):
         rail.addWidget(tool_grid_widget, alignment=Qt.AlignmentFlag.AlignHCenter)
         self.tool_buttons["brush"].setChecked(True)
         rail.addSpacing(12)
-        selection_layout = self._add_section(rail, "selection_actions", "Selection").content_layout
+        selection_layout = QVBoxLayout()
+        rail.addLayout(selection_layout)
         selection_controls = QHBoxLayout()
         selection_controls.setSpacing(3)
         for attribute, label, description, callback in (

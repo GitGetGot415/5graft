@@ -10,7 +10,7 @@ Set the selected animation's **FPS** (1–120) in **Selected row and stage**, al
 
 Drag the white square grip on the right edge of a selected timeline frame to hold that image for multiple frame intervals at its row FPS. Later frames move with the boundary; dragging left shortens the hold to a minimum of one interval. The preview commits as one undo step on release, and Escape cancels. Holds remain one editable frame and are preserved in playback, project saves, and APNG/MP4 exports.
 
-Canvas selections have side and corner resize handles. Drag a corner to scale width and height together, or a side to change just one dimension. Resizing uses nearest-neighbor scaling and commits once on release.
+Canvas selections have side and corner resize handles. Drag a corner to scale width and height together, or a side to change just one dimension. Resizing uses nearest-neighbor scaling and commits once on release. Copy, Paste, Delete, Flip H, and Flip V are permanently visible in the tool rail, without a collapsible Selection menu.
 
 The initial drawing color uses your configured interface accent. Creating a new project resets the drawing color to the current accent.
 
