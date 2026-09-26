@@ -1040,7 +1040,7 @@ class TimelineMixin:
         track = self.project.active_track
         self.setWindowTitle(f"{'*' if self.project.dirty else ''}{self.project.name} · "
                             f"{track.name} / frame {track.animation.frame_index(track.animation.active_frame_id) + 1} - 5graft")
-        self.dimensions.setText(f"{self.document.width} x {self.document.height}")
+        self.dimensions.setText(f"Canvas {self.document.width} x {self.document.height}")
         self.dimensions.setToolTip(f"Selected animation; project stage: {self.project.width} x {self.project.height}")
         self.undo_button.setEnabled(bool(self._animation_undo))
         self.redo_button.setEnabled(bool(self._animation_redo))

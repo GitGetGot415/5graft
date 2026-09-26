@@ -18,7 +18,7 @@ Below the color selector, the stroke-width number aligns with its left edge and 
 
 The compact **Eyedropper** button sits immediately to the right of the color selector at the same height. Its former tool-grid slot holds **Text (T)**, using the accent-colored `Text.png` icon: select it and click the canvas to enter pixelated text using the bundled W95F font, the current drawing color, and an adjustable size of 1–256 pixels. The dialog previews text and supports multiple lines. After adding, drag or resize the floating text, press Enter to commit, or Escape to cancel. Committed text becomes editable pixels and supports undo/redo.
 
-The workspace runs left to right: **Stage**, drawing canvas, and one combined controls tray. Drag either vertical divider to adjust the space shared by these three panes. The tray contains the drawing tools, selection controls, **Align image**, **Selected row and stage**, **Onion skins**, and **Export**, and scrolls vertically when needed. The stage preview fits the whole stage, keeps pixels crisp, and shows transparency with a checkerboard. The multitrack timeline spans the full width beneath the workspace.
+The workspace runs left to right: **Stage**, one combined controls tray, and the drawing canvas. The canvas size label begins with **Canvas**, matching the **Stage** label. Drag either vertical divider to adjust the space shared by these three panes. The tray contains the drawing tools, selection controls, **Align image**, **Selected row and stage**, **Onion skins**, and **Export**, and scrolls vertically when needed. The stage preview fits the whole stage, keeps pixels crisp, and shows transparency with a checkerboard. The multitrack timeline spans the full width beneath the workspace.
 
 The image-editing canvas and Stage each have independent zoom controls in their bottom-right corner. Use the mouse wheel or minus/plus buttons to zoom, middle-drag or Space-drag to pan, and **Fit** to recenter and show the whole image or stage. Stage navigation stays in place during playback and does not change animation coordinates; left-drag on artwork still moves animations.
 
@@ -30,7 +30,7 @@ Switching frames within an animation preserves the editing canvas zoom and pan, 
 
 The selected animation's dimensions and a resize icon are centered above its editing canvas, matching the stage header. Each resize button sits immediately to the right of its size label and uses `assets/Resize.png`, recolored to the project accent. The canvas resize dialog previews cropping and transparent padding on the selected frame as you change width and height. Pixels remain unchanged until you confirm; resizing then applies to every frame in the selected animation.
 
-The **Onion skins** menu is in the right tray, between **Selected row and stage** and **Export**.
+The **Onion skins** menu is in the middle tray, between **Selected row and stage** and **Export**.
 
 The crescent button to the left of each view's zoom buttons switches between a light and dark transparency checkerboard. When selected, its icon turns black for contrast against the highlighted background. The canvas and stage choices are independent of each other and the app theme, are remembered between sessions, and never affect pixels or exports.
 

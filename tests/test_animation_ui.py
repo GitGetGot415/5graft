@@ -321,7 +321,7 @@ class AnimationUiTests(unittest.TestCase):
         project.mark_saved()
         window = self.window_for(project)
         try:
-            self.assertEqual(window.dimensions.text(), "2 x 2")
+            self.assertEqual(window.dimensions.text(), "Canvas 2 x 2")
             self.assertEqual([c.value() for c in (window.animation_x, window.animation_y)], [1, -1])
 
             def resize(dialog):
@@ -339,7 +339,7 @@ class AnimationUiTests(unittest.TestCase):
             self.assertEqual((project.width, project.height), (4, 3))
             self.assertEqual((original.animation.width, original.animation.height), (4, 3))
             self.assertEqual((animation.width, animation.height, animation.x, animation.y), (3, 1, -5, 6))
-            self.assertEqual(window.dimensions.text(), "3 x 1")
+            self.assertEqual(window.dimensions.text(), "Canvas 3 x 1")
             for _ in range(3):
                 window.undo()
             restored = project.active_track.animation
@@ -348,11 +348,11 @@ class AnimationUiTests(unittest.TestCase):
             self.assertFalse(project.dirty)
             for _ in range(3):
                 window.redo()
-            self.assertEqual(window.dimensions.text(), "3 x 1")
+            self.assertEqual(window.dimensions.text(), "Canvas 3 x 1")
             self.assertEqual([c.value() for c in (window.animation_x, window.animation_y)], [-5, 6])
             history = len(window._animation_undo)
             window._select_frame(original.id, original.animation.active_frame_id, 0)
-            self.assertEqual(window.dimensions.text(), "4 x 3")
+            self.assertEqual(window.dimensions.text(), "Canvas 4 x 3")
             self.assertEqual((window.animation_x.value(), window.animation_y.value()), (0, 0))
             self.assertEqual(len(window._animation_undo), history)
         finally:
@@ -414,7 +414,7 @@ class AnimationUiTests(unittest.TestCase):
                     QMessageBox, "warning") as warning, patch.object(CanvasResizeDialog, "exec", resize):
                 window.canvas_resize_button.click()
                 warning.assert_called_once()
-            self.assertEqual(window.dimensions.text(), "2 x 1")
+            self.assertEqual(window.dimensions.text(), "Canvas 2 x 1")
             self.assertEqual(len(window._animation_undo), history)
         finally:
             self.close_window(window)
@@ -450,7 +450,7 @@ class AnimationUiTests(unittest.TestCase):
             self.assertFalse(hasattr(window, "animation_list"))
             self.assertEqual(len(project.active_track.animation.frames), 1)
             self.assertIs(window.document, project.active_track.animation.active_frame.drawing)
-            self.assertEqual(window.dimensions.text(), "3 x 2")
+            self.assertEqual(window.dimensions.text(), "Canvas 3 x 2")
             window.add_frame()
             self.assertEqual(len(project.active_track.animation.frames), 2)
             window._select_frame(project.active_track.id, project.active_track.animation.frames[0].id, 0)

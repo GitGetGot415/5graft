@@ -913,7 +913,7 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual((self.window.document.width, self.window.document.height), original_size)
         self.assertEqual(self.window.document.pixel(1, 1), color)
         self.assertEqual(self.window.project.composite(0).pixel(39, 19), TRANSPARENT)
-        self.assertEqual(self.window.dimensions.text(), "32 x 32")
+        self.assertEqual(self.window.dimensions.text(), "Canvas 32 x 32")
         self.assertFalse(self.window.document.dirty)
         self.assertTrue(self.window.project.dirty)
         self.window.undo()

@@ -50,7 +50,7 @@ class MultitrackUiTests(unittest.TestCase):
             splitter = window.stage_editor_splitter
             self.assertEqual(splitter.count(), 3)
             self.assertEqual([splitter.widget(i) for i in range(3)],
-                             [window.stage_panel, window.canvas_panel, window.controls_tray])
+                             [window.stage_panel, window.controls_tray, window.canvas_panel])
             tray = window.controls_tray.widget()
             self.assertTrue(tray.isAncestorOf(window.tool_buttons["brush"]))
             self.assertTrue(tray.isAncestorOf(window.copy_selection_button))
