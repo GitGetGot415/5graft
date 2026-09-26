@@ -8,7 +8,7 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QColor, QFont, QPalette, QWheelEvent
+from PySide6.QtGui import QColor, QFont, QMouseEvent, QPalette, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (QApplication, QDialog, QMenu, QMessageBox, QProxyStyle,
                                QPushButton, QStyle, QStyleOptionButton)
@@ -385,6 +385,53 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertIsNone(canvas.selection)
         self.assertEqual(self.window.document.pixel(6, 3), TRANSPARENT)
         self.assertTrue(self.window.paste_selection_button.isEnabled())
+
+    def test_selection_corner_handles_resize_both_axes_and_commit_once(self):
+        cases = (("top_left", (0, 0), (0, 0, 2, 2)),
+                 ("top_right", (3, 0), (1, 0, 3, 2)),
+                 ("bottom_left", (0, 3), (0, 1, 2, 3)),
+                 ("bottom_right", (3, 3), (1, 1, 3, 3)),
+                 ("bottom_right", (1, 1), (1, 1, 1, 1)))
+        for corner, target_pixel, expected in cases:
+            with self.subTest(corner=corner, target=target_pixel):
+                document = PixelDocument(4, 4)
+                color = (12, 34, 56, 78)
+                for y in (1, 2):
+                    for x in (1, 2):
+                        document.set_pixel(x, y, color)
+                document.mark_saved()
+                before = bytes(document.pixels)
+                canvas = CanvasWidget(document)
+                canvas.resize(400, 400)
+                canvas.set_zoom(32)
+                canvas.set_tool("select")
+                canvas.selection = (1, 1, 2, 2)
+                canvas.show()
+                self.app.processEvents()
+                try:
+                    handle = canvas._handle_positions(canvas._selection_screen_rect())[corner]
+                    self.assertEqual(canvas._handle_at(handle), corner)
+                    image = canvas._image_rect()
+                    target = QPointF(image.x() + (target_pixel[0] + 0.5) * canvas.zoom,
+                                     image.y() + (target_pixel[1] + 0.5) * canvas.zoom)
+                    QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=handle.toPoint())
+                    move = QMouseEvent(QMouseEvent.Type.MouseMove, target, canvas.mapToGlobal(target.toPoint()),
+                                       Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton,
+                                       Qt.KeyboardModifier.NoModifier)
+                    self.app.sendEvent(canvas, move)
+                    self.assertEqual(bytes(document.pixels), before)
+                    self.assertEqual(canvas._resize_bounds, expected)
+                    QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=target.toPoint())
+                    self.assertEqual(canvas.selection, expected)
+                    self.assertEqual(len(document.undo_stack), 1)
+                    left, top, right, bottom = expected
+                    for y in range(top, bottom + 1):
+                        for x in range(left, right + 1):
+                            self.assertEqual(document.pixel(x, y), color)
+                    document.undo()
+                    self.assertEqual(bytes(document.pixels), before)
+                finally:
+                    canvas.close()
 
     def test_selection_bottom_handle_stretches_at_canvas_edge(self):
         document = self.window.document

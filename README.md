@@ -8,6 +8,8 @@ Set an animation's **FPS** (1–120) directly below its name in the timeline. Ea
 
 Drag the white square grip on the right edge of a selected timeline frame to hold that image for multiple frame intervals at its row FPS. Later frames move with the boundary; dragging left shortens the hold to a minimum of one interval. The preview commits as one undo step on release, and Escape cancels. Holds remain one editable frame and are preserved in playback, project saves, and APNG/MP4 exports.
 
+Canvas selections have side and corner resize handles. Drag a corner to scale width and height together, or a side to change just one dimension. Resizing uses nearest-neighbor scaling and commits once on release.
+
 The interface uses the bundled W95F font, including the Projects and Add row dropdown buttons and menu items. Dropdown button labels retain this font with the Windows 11 appearance as well.
 
 **Export** contains selected-frame PNG, selected-row APNG/MP4, and **Export entire timeline APNG/MP4**. Timeline exports composite enabled animation rows from tick zero to the project end, preserving offsets and gaps. APNG keeps transparency and exact tick timing, plays once, and omits audio. MP4 includes enabled audio rows with their offsets, trim, and volume, and asks for export FPS, enlargement, and an opaque background. Choose 120 FPS to retain every timeline tick; lower rates sample the timeline. Add animations, audio, APNG, and MP4 through **Add row**.

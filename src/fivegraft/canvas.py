@@ -423,7 +423,9 @@ class CanvasWidget(QWidget):
         return {"left": QPointF(rect.left(), rect.center().y()),
                 "right": QPointF(rect.right(), rect.center().y()),
                 "top": QPointF(rect.center().x(), rect.top()),
-                "bottom": QPointF(rect.center().x(), rect.bottom())}
+                "bottom": QPointF(rect.center().x(), rect.bottom()),
+                "top_left": rect.topLeft(), "top_right": rect.topRight(),
+                "bottom_left": rect.bottomLeft(), "bottom_right": rect.bottomRight()}
 
     def _rotation_handle_position(self, rect: QRectF, placement: str | None = None) -> QPointF:
         placement = placement or self._selection_handle_placement or "bottom"
@@ -506,10 +508,10 @@ class CanvasWidget(QWidget):
         if (abs(position.x() - handle.x()) <= ROTATION_ICON_SIZE / 2 + ROTATION_HIT_PADDING and
                 abs(position.y() - handle.y()) <= ROTATION_ICON_SIZE / 2 + ROTATION_HIT_PADDING):
             return "rotate"
-        for name, center in self._handle_positions(rect).items():
-            if abs(position.x() - center.x()) <= 5 and abs(position.y() - center.y()) <= 5:
-                return name
-        return None
+        candidates = [(name, (position.x() - center.x()) ** 2 + (position.y() - center.y()) ** 2)
+                      for name, center in self._handle_positions(rect).items()
+                      if abs(position.x() - center.x()) <= 5 and abs(position.y() - center.y()) <= 5]
+        return min(candidates, key=lambda item: item[1])[0] if candidates else None
 
     @staticmethod
     def _contains(selection: tuple[int, int, int, int], point: tuple[int, int]) -> bool:
@@ -537,7 +539,9 @@ class CanvasWidget(QWidget):
         if handle == "rotate":
             self._start_rotation(position)
             return
-        if self._floating_block is not None and self.selection is not None and self._contains(self.selection, point):
+        if (self._floating_block is not None and self.selection is not None
+                and self._contains(self.selection, point)
+                and handle not in ("top_left", "top_right", "bottom_left", "bottom_right")):
             handle = None  # The floating block must remain draggable even when handles overlap it.
         if self.selection is not None and (handle or self._contains(self.selection, point)):
             left, top, right, bottom = self.selection
@@ -608,13 +612,14 @@ class CanvasWidget(QWidget):
     def _resize_selection_preview(self, point: tuple[int, int]) -> None:
         assert self.selection is not None and self._resizing_selection is not None
         left, top, right, bottom = self.selection
-        if self._resizing_selection == "left":
+        sides = self._resizing_selection.split("_")
+        if "left" in sides:
             left = min(point[0], right)
-        elif self._resizing_selection == "right":
+        elif "right" in sides:
             right = max(point[0], left)
-        elif self._resizing_selection == "top":
+        if "top" in sides:
             top = min(point[1], bottom)
-        else:
+        elif "bottom" in sides:
             bottom = max(point[1], top)
         self._resize_bounds = left, top, right, bottom
         self.update()
@@ -821,6 +826,10 @@ class CanvasWidget(QWidget):
                 self.setCursor(Qt.CursorShape.SizeHorCursor)
             elif handle in ("top", "bottom"):
                 self.setCursor(Qt.CursorShape.SizeVerCursor)
+            elif handle in ("top_left", "bottom_right"):
+                self.setCursor(Qt.CursorShape.SizeFDiagCursor)
+            elif handle in ("top_right", "bottom_left"):
+                self.setCursor(Qt.CursorShape.SizeBDiagCursor)
             elif self.selection and (point := self._pixel_at(event.position())) and self._contains(self.selection, point):
                 self.setCursor(Qt.CursorShape.OpenHandCursor)
             else:

@@ -60,7 +60,7 @@ Filled and outlined rectangles and ellipses are placed on the canvas when you re
 
 ## Selections
 
-With **Select and Move**, drag out a rectangular selection. If it contains visible pixels, it shrinks to their bounding box on release; an area with no visible pixels stays as drawn. Drag inside the selection to move its pixels. Drag a side handle to stretch or shrink it horizontally or vertically with nearest-neighbor scaling. The selection has a white border with black dashes and square resize handles.
+With **Select and Move**, drag out a rectangular selection. If it contains visible pixels, it shrinks to their bounding box on release; an area with no visible pixels stays as drawn. Drag inside the selection to move its pixels. Drag a side handle to stretch or shrink it horizontally or vertically, or a corner handle to resize both dimensions diagonally. Corner resizing keeps the opposite corner anchored and lets width and height change independently, down to one pixel. All resize handles use nearest-neighbor scaling; previews leave pixels unchanged until release, which commits one undo step. The selection has a white border with black dashes and square resize handles.
 
 Drag the black and white circular arrow to rotate the selected pixels. The outline and arrow turn while you drag, and the rotated selection trims transparent outer pixels. Settings controls where the arrow starts on a new selection: below by default, above, left, right, or on the side closest to where you release the pointer. After rotation, it snaps to the side nearest the rotation release point and stays there for further edits. Rotation uses nearest-neighbor pixels and commits on release. A rotation that cannot fit on the canvas leaves the frame unchanged.
 
