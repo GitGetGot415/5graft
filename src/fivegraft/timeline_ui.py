@@ -28,6 +28,8 @@ from .project import (AnimationTrack, AudioTrack, CLOCK_FPS, MAX_PROJECT_AUDIO_B
 
 TRACK_HEADER_WIDTH = 280
 FRAME_TOP = 27
+ANIMATION_LANE_HEIGHT = 54
+FRAME_HEIGHT = 24
 
 
 class TrackButton(QPushButton):
@@ -192,12 +194,12 @@ class FrameDurationHandle(QWidget):
 
 
 class TimeLane(QWidget):
-    def __init__(self, editor, length: int, ruler: bool = False):
+    def __init__(self, editor, length: int, ruler: bool = False, *, height: int = 73):
         super().__init__()
         self.editor = editor
         self.ruler = ruler
         self.moving_widgets = []
-        height = 29 if ruler else 73
+        height = 29 if ruler else height
         self.setMinimumSize(length, height)
         self.setMaximumHeight(height)
         if ruler:
@@ -256,6 +258,14 @@ class TimelineMixin:
         root = QVBoxLayout(panel)
         layout = self._add_section(root, "animation_stage", "Selected row and stage").content_layout
         form = QFormLayout()
+        self.animation_fps = QSpinBox()
+        self.animation_fps.setRange(1, 120)
+        self.animation_fps.setKeyboardTracking(False)
+        self.animation_fps.setAccessibleName("Selected animation FPS")
+        self.animation_fps.setToolTip("Frames per second for the selected animation")
+        self.animation_fps.valueChanged.connect(
+            lambda value: self._set_track_fps(self.project.active_visual_track_id, value))
+        form.addRow("FPS", self.animation_fps)
         for field, label, low, high, tooltip in (
                 ("width", "Width", 1, MAX_SIZE, "Animation width in pixels; pads or crops every frame without scaling"),
                 ("height", "Height", 1, MAX_SIZE, "Animation height in pixels; pads or crops every frame without scaling"),
@@ -421,11 +431,12 @@ class TimelineMixin:
 
     def _row_order_controls(self, track):
         controls = QWidget()
-        controls.setFixedSize(24, 60)
+        visual = isinstance(track, AnimationTrack)
+        button_height = 18 if visual else 20
+        controls.setFixedSize(24, button_height * 3)
         layout = QVBoxLayout(controls)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        visual = isinstance(track, AnimationTrack)
         remove = self._remove_visual if visual else self._remove_audio
         kind = "visual" if visual else "audio"
         for index, (label, action, callback) in enumerate((
@@ -434,7 +445,7 @@ class TimelineMixin:
             ("↓", f"Lower {track.name}", lambda: self._step_track(track.id, -1)),
         )):
             button = self._button(label, callback, action)
-            button.setFixedSize(24, 20)
+            button.setFixedSize(24, button_height)
             if index != 1:
                 edge = "top" if index == 0 else "bottom"
                 button.setToolTip(f"{action}; Shift-click to move to {edge}")
@@ -448,7 +459,7 @@ class TimelineMixin:
         self._refreshing_animations = True
         try:
             animation = self.project.active_track.animation
-            for field in ("width", "height", "x", "y"):
+            for field in ("fps", "width", "height", "x", "y"):
                 control = getattr(self, f"animation_{field}")
                 control.blockSignals(True)
                 control.setValue(getattr(animation, field))
@@ -494,7 +505,7 @@ class TimelineMixin:
                     header.setObjectName("selectedTrackHeader")
                     header.setStyleSheet(f"QWidget#selectedTrackHeader {{ border-left: 3px solid {self.settings.accent}; }}")
                 h = QHBoxLayout(header)
-                h.setContentsMargins(2, 24, 2, 0)
+                h.setContentsMargins(2, 0, 2, 0)
                 h.setSpacing(4)
                 enabled = QCheckBox()
                 enabled.setChecked(track.enabled)
@@ -505,29 +516,11 @@ class TimelineMixin:
                 name.setMinimumWidth(60)
                 name.setAccessibleName(f"Visual row name {track.name}")
                 name.editingFinished.connect(lambda edit=name, tid=track.id: self._rename_track(tid, edit.text()))
-                details = QVBoxLayout()
-                details.setSpacing(2)
-                details.addWidget(name)
-                fps_row = QHBoxLayout()
-                fps_row.setSpacing(4)
-                fps = QSpinBox()
-                fps.setRange(1, 120)
-                fps.setKeyboardTracking(False)
-                fps.setValue(track.animation.fps)
-                fps.setAccessibleName(f"FPS for {track.name}")
-                fps.setToolTip("Frames per second for this animation row")
-                fps.valueChanged.connect(lambda value, tid=track.id: self._set_track_fps(tid, value))
-                fps_label = QLabel("FPS")
-                fps_label.setBuddy(fps)
-                fps_row.addWidget(fps_label)
-                fps_row.addWidget(fps)
-                fps_row.addStretch()
-                details.addLayout(fps_row)
-                h.addLayout(details, 1)
+                h.addWidget(name, 1)
                 h.addWidget(QLabel(f"{track.duration_ticks / CLOCK_FPS:.1f}s"))
                 h.addWidget(self._row_order_controls(track))
                 line.addWidget(header)
-                lane = TimeLane(self, length)
+                lane = TimeLane(self, length, height=ANIMATION_LANE_HEIGHT)
                 lane.setAccessibleName(f"Frames for {track.name}")
                 frame_end = round(track.start_tick * self._tick_scale)
                 interval = 0
@@ -541,7 +534,7 @@ class TimelineMixin:
                     width = max(1, round(end * self._tick_scale) - x)
                     button = TrackButton(str(index + 1) if width >= 24 else "", lane, track.id)
                     lane.moving_widgets.append(button)
-                    button.setGeometry(x, FRAME_TOP, width, 42)
+                    button.setGeometry(x, FRAME_TOP, width, FRAME_HEIGHT)
                     frame_end = max(frame_end, x + width)
                     button.setAccessibleName(f"{track.name} frame {index + 1} at {start / CLOCK_FPS:.3f} seconds")
                     button.setToolTip(f"{button.accessibleName()}; duration {frame.duration_frames} frame intervals")
@@ -561,7 +554,7 @@ class TimelineMixin:
                         selected_cell = (button, index)
                         self._add_frame_order_controls(lane, x, width, index, track.animation.frame_count)
                     if width >= 35:
-                        image = image_for(frame.drawing).scaled(32, 32, Qt.AspectRatioMode.KeepAspectRatio,
+                        image = image_for(frame.drawing).scaled(20, 20, Qt.AspectRatioMode.KeepAspectRatio,
                                                                 Qt.TransformationMode.FastTransformation)
                         button.setIcon(QIcon(QPixmap.fromImage(image)))
                     button.clicked.connect(lambda checked=False, tid=track.id, fid=frame.id,
@@ -569,7 +562,7 @@ class TimelineMixin:
                 new_frame = QPushButton("+", lane)
                 new_frame.setAccessibleName(f"Append new frame to {track.name}")
                 new_frame.setToolTip("Append a blank frame to this animation")
-                new_frame.setGeometry(frame_end, FRAME_TOP, 28, 42)
+                new_frame.setGeometry(frame_end, FRAME_TOP, 28, FRAME_HEIGHT)
                 self._style_segment(new_frame, track.animation.frame_count, track.animation.frame_count + 1)
                 new_frame.clicked.connect(
                     lambda checked=False, tid=track.id: self.add_frame(track_id=tid, at_end=True))
@@ -577,7 +570,7 @@ class TimelineMixin:
                 add_png = QPushButton("Add PNG", lane)
                 add_png.setAccessibleName(f"Add PNG to {track.name}")
                 add_png.setToolTip("Import PNG frames into this animation")
-                add_png.setGeometry(frame_end + 40, FRAME_TOP + 3, 100, 36)
+                add_png.setGeometry(frame_end + 40, FRAME_TOP, 100, FRAME_HEIGHT)
                 add_png.clicked.connect(
                     lambda checked=False, tid=track.id: self.import_png_frames(track_id=tid))
                 lane.moving_widgets.append(add_png)

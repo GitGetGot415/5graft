@@ -161,22 +161,17 @@ class MultitrackUiTests(unittest.TestCase):
         target = project.active_track
         target.animation.fps = 12
         active = AnimationTrack(new_id(), "Other", ProjectAnimation(new_id(), "Other", 1, 1))
-        project.add_visual_track(active)
+        project.add_visual_track(active, select=False)
         window = self.make_window(project)
         try:
             window.show()
             self.app.processEvents()
 
-            def fps_control(track):
-                return next(control for control in window.track_scroll.widget().findChildren(QSpinBox)
-                            if control.accessibleName() == f"FPS for {track.name}")
-
-            self.assertFalse(hasattr(window, "animation_fps"))
-            self.assertEqual(len(window.track_scroll.widget().findChildren(QSpinBox)), 2)
-            control = fps_control(target)
-            name = next(edit for edit in window.track_scroll.widget().findChildren(QLineEdit)
-                        if edit.accessibleName() == f"Visual row name {target.name}")
-            self.assertGreater(control.y(), name.geometry().bottom())
+            window.sections["animation_stage"].set_expanded(True)
+            self.app.processEvents()
+            self.assertEqual(len(window.track_scroll.widget().findChildren(QSpinBox)), 0)
+            control = window.animation_fps
+            self.assertTrue(window.sections["animation_stage"].isAncestorOf(control))
             self.assertEqual((control.minimum(), control.maximum(), control.value()), (1, 120, 12))
             original_active_fps = active.animation.fps
             selected_document = window.document
@@ -190,7 +185,7 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertEqual(target.animation.fps, 24)
             self.assertEqual(target.duration_ticks, 5)
             self.assertEqual(active.animation.fps, original_active_fps)
-            self.assertEqual(project.active_visual_track_id, active.id)
+            self.assertEqual(project.active_visual_track_id, target.id)
             self.assertIs(window.document, selected_document)
             self.assertEqual(len(window._animation_undo), history + 1)
             target_cell = next(cell for cell in window._frame_hover_ticks
@@ -199,11 +194,13 @@ class MultitrackUiTests(unittest.TestCase):
 
             window.undo()
             self.assertEqual(project.track(target.id).animation.fps, 12)
-            self.assertEqual(fps_control(target).value(), 12)
+            self.assertEqual(control.value(), 12)
             window.redo()
             self.assertEqual(project.track(target.id).animation.fps, 24)
-            self.assertEqual(fps_control(target).value(), 24)
-            fps_control(active).setValue(30)
+            self.assertEqual(control.value(), 24)
+            window._select_frame(active.id, active.animation.active_frame_id, 0)
+            self.assertEqual(control.value(), original_active_fps)
+            control.setValue(30)
             self.assertEqual(project.active_track.animation.fps, 30)
             self.assertEqual(project.track(target.id).animation.fps, 24)
         finally:
