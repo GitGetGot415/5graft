@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
     QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QMainWindow,
     QMessageBox, QPushButton, QDoubleSpinBox, QSpinBox, QToolButton, QVBoxLayout, QWidget,
-    QInputDialog, QSlider,
+    QInputDialog, QSlider, QStyleFactory,
     QMenu, QScrollArea, QSplitter,
     QProgressDialog, QColorDialog, QSizePolicy,
 )
@@ -596,7 +596,11 @@ class _BaseMainWindow(QMainWindow):
         self.stroke_size_spin = QSpinBox()
         self.stroke_size_spin.setRange(1, 32)
         self.stroke_size_spin.setValue(1)
-        self.stroke_size_spin.setFixedWidth(42)
+        self.stroke_size_spin.setFixedWidth(48)
+        # Windows 11 places spin buttons side by side; Fusion keeps them stacked.
+        stroke_style = QStyleFactory.create("Fusion")
+        stroke_style.setParent(self.stroke_size_spin)
+        self.stroke_size_spin.setStyle(stroke_style)
         self.stroke_size_spin.setAccessibleName("Stroke size in pixels")
         stroke_row = QWidget()
         stroke_row.setFixedWidth(106)

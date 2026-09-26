@@ -12,7 +12,7 @@ Canvas selections have side and corner resize handles. Drag a corner to scale wi
 
 The initial drawing color uses your configured interface accent. Creating a new project resets the drawing color to the current accent.
 
-Below the color selector, the stroke-width number aligns with its left edge and has a synchronized slider on its right. Both adjust brush, eraser, line, and outlined-shape widths from 1 to 32 pixels and are disabled for tools without stroke width.
+Below the color selector, the stroke-width number aligns with its left edge and has a synchronized slider on its right. Compact up/down buttons stack vertically beside the number to keep it readable. Both controls adjust brush, eraser, line, and outlined-shape widths from 1 to 32 pixels and are disabled for tools without stroke width.
 
 The compact **Eyedropper** button sits immediately to the right of the color selector at the same height. Its former tool-grid slot holds **Text (T)**, using the accent-colored `Text.png` icon: select it and click the canvas to enter pixelated text using the bundled W95F font, the current drawing color, and an adjustable size of 1–256 pixels. The dialog previews text and supports multiple lines. After adding, drag or resize the floating text, press Enter to commit, or Escape to cancel. Committed text becomes editable pixels and supports undo/redo.
 
