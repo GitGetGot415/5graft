@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 
 from .appearance import apply_palette, apply_window_icon
 from .main_window import CanvasSizeDialog, MainWindow
-from .model import DEFAULT_SIZE
+from .model import DEFAULT_SIZE, DEFAULT_STAGE_SIZE
 from .project import Project
 from .project_io import ProjectError, load_project, save_project
 from .settings import AppSettings, load_settings, save_settings
@@ -59,7 +59,7 @@ def discover_projects(folder: str | Path) -> tuple[list[ProjectListing], str | N
 
 class ProjectCreateDialog(CanvasSizeDialog):
     def __init__(self, parent: QWidget | None = None):
-        super().__init__("Create project", DEFAULT_SIZE, DEFAULT_SIZE, parent)
+        super().__init__("Create project", DEFAULT_STAGE_SIZE, DEFAULT_STAGE_SIZE, parent)
         self.name_input = QLineEdit("Untitled")
         self.name_input.setAccessibleName("Project name")
         form = QFormLayout()
@@ -238,7 +238,8 @@ class ProjectBrowser(QMainWindow):
             )
             if choice != QMessageBox.StandardButton.Yes:
                 return
-        project = Project.create(name, dialog.width_input.value(), dialog.height_input.value())
+        project = Project.create(name, dialog.width_input.value(), dialog.height_input.value(),
+                                 animation_width=DEFAULT_SIZE, animation_height=DEFAULT_SIZE)
         try:
             save_project(destination, project)
         except ProjectError as error:

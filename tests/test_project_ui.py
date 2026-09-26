@@ -12,12 +12,20 @@ from PySide6.QtGui import QColor, QPalette
 
 from fivegraft.main_window import MainWindow, SettingsDialog
 from fivegraft.project import Project
-from fivegraft.project_browser import ProjectBrowser, discover_projects
+from fivegraft.project_browser import ProjectBrowser, ProjectCreateDialog, discover_projects
 from fivegraft.project_io import load_project, save_project
 from fivegraft.settings import AppSettings
 
 
 class ProjectUiTests(unittest.TestCase):
+    def test_default_project_has_large_stage_and_independent_sprite_size(self):
+        project = Project.create()
+        self.assertEqual((project.width, project.height), (1024, 1024))
+        self.assertEqual((project.active_document.width, project.active_document.height), (256, 256))
+        dialog = ProjectCreateDialog()
+        self.assertEqual((dialog.width_input.value(), dialog.height_input.value()), (1024, 1024))
+        dialog.close()
+
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])

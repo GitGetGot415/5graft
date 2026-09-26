@@ -19,7 +19,7 @@ from .animation import (AudioClip, MAX_ANIMATION_RGBA_BYTES, MAX_FRAMES, MAX_FRA
 from .animation_io import AnimationIoError, load_apng
 from .canvas import image_for
 from .media_io import MediaError, load_mp4, probe_mp4, verify_audio
-from .model import MAX_SIZE, PixelDocument
+from .model import DEFAULT_SIZE, MAX_SIZE, PixelDocument
 from .menu_button import MenuButton
 from .png_io import PngError, load_png
 from .project import (AnimationTrack, AudioTrack, CLOCK_FPS, MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_RGBA_BYTES,
@@ -955,7 +955,7 @@ class TimelineMixin:
 
     def add_animation_track(self):
         self.stop_playback()
-        animation = ProjectAnimation(new_id(), "Animation", self.project.width, self.project.height)
+        animation = ProjectAnimation(new_id(), "Animation", DEFAULT_SIZE, DEFAULT_SIZE)
         track = AnimationTrack(new_id(), "Animation", animation, start_tick=self._play_tick)
         try:
             self.project.add_visual_track(track)

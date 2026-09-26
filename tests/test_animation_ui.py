@@ -241,7 +241,7 @@ class AnimationUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
-    def test_new_rows_use_stage_size_and_mp4_import_keeps_source_size(self):
+    def test_new_rows_use_default_sprite_size_and_mp4_import_keeps_source_size(self):
         project = Project.create(width=2, height=2)
         project.active_track.animation.resize_canvas(1, 1)
         project.active_track.animation.set_position(3, 4)
@@ -249,7 +249,7 @@ class AnimationUiTests(unittest.TestCase):
         try:
             window.add_animation_track()
             animation = project.active_track.animation
-            self.assertEqual((animation.width, animation.height, animation.x, animation.y), (2, 2, 0, 0))
+            self.assertEqual((animation.width, animation.height, animation.x, animation.y), (256, 256, 0, 0))
             imported = ProjectAnimation(new_id(), "Video", 4, 6)
             with patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName", return_value=("video.mp4", "")), patch(
                     "fivegraft.timeline_ui.probe_mp4", return_value={"fps": 12, "duration": 1}), patch(

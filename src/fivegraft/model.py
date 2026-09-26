@@ -11,7 +11,8 @@ RGBA = tuple[int, int, int, int]
 DocumentState = tuple[int, int, bytes]
 TRANSPARENT: RGBA = (0, 0, 0, 0)
 MAX_SIZE = 4096
-DEFAULT_SIZE = 32
+DEFAULT_SIZE = 256
+DEFAULT_STAGE_SIZE = 1024
 HISTORY_LIMIT = 32
 
 

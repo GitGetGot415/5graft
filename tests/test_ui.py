@@ -20,6 +20,7 @@ from fivegraft.color_picker import ColorPicker
 from fivegraft.main_window import CanvasResizeDialog, CanvasSizeDialog, MainWindow, SettingsDialog
 from fivegraft.model import DEFAULT_SIZE, MAX_SIZE, PixelDocument, TRANSPARENT
 from fivegraft.png_io import load_png
+from fivegraft.project import Project
 
 
 class EditorSmokeTests(unittest.TestCase):
@@ -32,7 +33,7 @@ class EditorSmokeTests(unittest.TestCase):
         with patch("fivegraft.main_window.load_settings") as load:
             from fivegraft.settings import AppSettings
             load.return_value = AppSettings()
-            self.window = MainWindow()
+            self.window = MainWindow(Project.create(width=32, height=32, initially_saved=True))
         self.window.show()
         self.app.processEvents()
 

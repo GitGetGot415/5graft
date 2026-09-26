@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 from .canvas import CanvasWidget, StagePreviewWidget, GRID_ZOOM_THRESHOLD, image_for
 from .appearance import apply_palette, apply_window_icon
 from .color_picker import ColorPicker, color_to_hex, parse_hex
-from .model import DEFAULT_SIZE, MAX_SIZE, PixelDocument, RGBA
+from .model import DEFAULT_SIZE, DEFAULT_STAGE_SIZE, MAX_SIZE, PixelDocument, RGBA
 from .menu_button import MenuButton
 from .png_io import PngError, load_png, save_png
 from .project import Project
@@ -1096,10 +1096,11 @@ class _BaseMainWindow(QMainWindow):
         name, accepted = QInputDialog.getText(self, "New project", "Project name", text="Untitled")
         if not accepted or not name.strip():
             return
-        dialog = CanvasSizeDialog("New project size", DEFAULT_SIZE, DEFAULT_SIZE, self)
+        dialog = CanvasSizeDialog("New project size", DEFAULT_STAGE_SIZE, DEFAULT_STAGE_SIZE, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        project = Project.create(name.strip(), dialog.width_input.value(), dialog.height_input.value())
+        project = Project.create(name.strip(), dialog.width_input.value(), dialog.height_input.value(),
+                                 animation_width=DEFAULT_SIZE, animation_height=DEFAULT_SIZE)
         suggested = Path(self.settings.project_folder) / f"{name.strip()}.5graft"
         path = self._choose_project_save_path(suggested, allow_current=False)
         if path is None:

@@ -20,7 +20,7 @@ Use **Duplicate animation** in **Selected row and stage** to copy the selected a
 
 When playback stops at the project end, the stage keeps showing the final timeline image. Seeking to the end shows the same image; pressing Play again restarts from the beginning. Rows that finish earlier still disappear at their own end times.
 
-Each animation has its own canvas size and stage position. Expand **Selected row and stage** to edit **Width**, **Height**, **X**, and **Y** for the selected animation, with undo/redo. Size changes pad or crop all of its frames at the right and bottom without scaling; X and Y place its top-left corner on the stage and may be negative or entirely offstage. The drawing canvas edits the animation at its own size, including offstage pixels; the **Stage** preview shows enabled rows clipped to the project output area. New rows use the stage size at `(0, 0)`; imported APNG/MP4 rows retain their source dimensions at `(0, 0)`. Selected-frame and selected-row exports use the animation size; timeline exports use the stage size.
+Each animation has its own canvas size and stage position. Expand **Selected row and stage** to edit **Width**, **Height**, **X**, and **Y** for the selected animation, with undo/redo. Size changes pad or crop all of its frames at the right and bottom without scaling; X and Y place its top-left corner on the stage and may be negative or entirely offstage. The drawing canvas edits the animation at its own size, including offstage pixels; the **Stage** preview shows enabled rows clipped to the project output area. New projects default to a 1024 x 1024 stage, and new animation rows use a 256 x 256 canvas at `(0, 0)`; imported APNG/MP4 rows retain their source dimensions at `(0, 0)`. Selected-frame and selected-row exports use the animation size; timeline exports use the stage size.
 
 The interface uses the bundled W95F font, including the Projects and Add row dropdown buttons and menu items. Dropdown button labels retain this font with the Windows 11 appearance as well.
 
@@ -62,7 +62,7 @@ On startup, choose or create a project in the local project browser. You can ren
 
 ## Changing the app
 
-The canvas size limit and starting size are `MAX_SIZE` and `DEFAULT_SIZE` in `src/fivegraft/model.py`; project validation, dialogs, PNG import, and boundary tests use those values. Project state lives in `src/fivegraft/project.py`, and the versioned ZIP format is implemented in `src/fivegraft/project_io.py`. Tool order, labels, fallback letters, icons, and default tool shortcuts come from `src/fivegraft/tools.py`. Update the user-facing limits and controls described in the user guide when changing them.
+The canvas size limit, default sprite size, and default stage size are `MAX_SIZE`, `DEFAULT_SIZE`, and `DEFAULT_STAGE_SIZE` in `src/fivegraft/model.py`; project validation, dialogs, PNG import, and boundary tests use those values. Project state lives in `src/fivegraft/project.py`, and the versioned ZIP format is implemented in `src/fivegraft/project_io.py`. Tool order, labels, fallback letters, icons, and default tool shortcuts come from `src/fivegraft/tools.py`. Update the user-facing limits and controls described in the user guide when changing them.
 
 ## Package
 

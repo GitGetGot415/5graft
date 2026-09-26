@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from PIL import Image
 
 from .animation import AudioClip, Frame, ID_PATTERN, MIN_POSITION, MAX_POSITION, ProjectAnimation, new_id
-from .model import DEFAULT_SIZE, PixelDocument
+from .model import DEFAULT_SIZE, DEFAULT_STAGE_SIZE, PixelDocument
 
 CLOCK_FPS = 120
 MAX_NAME_LENGTH = 255
@@ -119,9 +119,15 @@ class Project:
             self.mark_saved()
 
     @classmethod
-    def create(cls, name: str = "Untitled", width: int = DEFAULT_SIZE,
-               height: int = DEFAULT_SIZE, *, initially_saved: bool = False) -> "Project":
-        animation = ProjectAnimation(new_id(), name, width, height)
+    def create(cls, name: str = "Untitled", width: int | None = None,
+               height: int | None = None, *, initially_saved: bool = False,
+               animation_width: int | None = None, animation_height: int | None = None) -> "Project":
+        # Explicit dimensions size both stage and animation unless overridden.
+        animation_width = (DEFAULT_SIZE if width is None else width) if animation_width is None else animation_width
+        animation_height = (DEFAULT_SIZE if height is None else height) if animation_height is None else animation_height
+        width = DEFAULT_STAGE_SIZE if width is None else width
+        height = DEFAULT_STAGE_SIZE if height is None else height
+        animation = ProjectAnimation(new_id(), name, animation_width, animation_height)
         return cls(name, width, height, [AnimationTrack(new_id(), name, animation)],
                    initially_saved=initially_saved)
 
