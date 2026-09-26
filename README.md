@@ -16,6 +16,8 @@ Grab visible artwork on the **Stage** to select and move its animation. Dragging
 
 Use **Duplicate animation** in **Selected row and stage** to copy the selected animation into a new row directly above it. The copy keeps all frames, frame durations, FPS, loop count, size, position, visibility, and start time. It is selected automatically, has independent editable pixels, and supports undo/redo. Audio rows are not duplicated.
 
+When playback stops at the project end, the stage keeps showing the final timeline image. Seeking to the end shows the same image; pressing Play again restarts from the beginning. Rows that finish earlier still disappear at their own end times.
+
 Each animation has its own canvas size and stage position. Expand **Selected row and stage** to edit **Width**, **Height**, **X**, and **Y** for the selected animation, with undo/redo. Size changes pad or crop all of its frames at the right and bottom without scaling; X and Y place its top-left corner on the stage and may be negative or entirely offstage. The drawing canvas edits the animation at its own size, including offstage pixels; the **Stage** preview shows enabled rows clipped to the project output area. New rows use the stage size at `(0, 0)`; imported APNG/MP4 rows retain their source dimensions at `(0, 0)`. Selected-frame and selected-row exports use the animation size; timeline exports use the stage size.
 
 The interface uses the bundled W95F font, including the Projects and Add row dropdown buttons and menu items. Dropdown button labels retain this font with the Windows 11 appearance as well.

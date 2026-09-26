@@ -609,6 +609,65 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
+    def test_playback_end_holds_final_composite_and_selects_final_frame(self):
+        project = Project.create(width=2, height=1)
+        bottom = project.active_track
+        bottom.animation.fps = 120
+        bottom.animation.active_frame.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+        animation = ProjectAnimation(new_id(), "Last", 2, 1, fps=120)
+        first = animation.active_frame
+        first.drawing.set_pixel(1, 0, (0, 255, 0, 255))
+        last = animation.add_frame()
+        last.drawing.set_pixel(1, 0, (0, 0, 255, 255))
+        animation.active_frame_id = first.id
+        project.add_visual_track(AnimationTrack(new_id(), "Last", animation))
+        project.mark_saved()
+        window = self.make_window(project)
+        try:
+            clock = FakeClock()
+            window._play_clock = clock
+            window.toggle_play()
+            # Skip straight past the end, as can happen with a delayed timer.
+            clock.value = 1000
+            window._play_step()
+            self.assertFalse(window._play_timer.isActive())
+            self.assertEqual(project.playhead_tick, project.duration_ticks)
+            self.assertEqual(animation.active_frame_id, last.id)
+            self.assertIs(window.document, last.drawing)
+            self.assertEqual(window._stage_display().pixel(1, 0), (0, 0, 255, 255))
+            self.assertEqual(window._stage_display().pixel(0, 0), (0, 0, 0, 0))
+            self.assertEqual(window.preview.image.pixelColor(1, 0).getRgb(), (0, 0, 255, 255))
+            self.assertIsNotNone(window.preview.selection_bounds)
+            self.assertFalse(project.dirty)
+            # Export/model timing still excludes the exact end boundary.
+            self.assertEqual(project.composite(project.duration_ticks).pixel(1, 0), (0, 0, 0, 0))
+            window.seek(0)
+            window.seek(project.duration_ticks)
+            self.assertIs(window.document, last.drawing)
+            self.assertEqual(window._stage_display().pixel(1, 0), (0, 0, 255, 255))
+            self.assertTrue(window._pick_stage_animation(1, 0))
+            window._finish_stage_move(False)
+            window.toggle_play()
+            self.assertEqual(project.playhead_tick, 0)
+            self.assertIs(window.document, first.drawing)
+        finally:
+            self.close_window(window)
+
+    def test_end_preview_preserves_intentionally_transparent_final_frame(self):
+        project = Project.create(width=1, height=1)
+        animation = project.active_track.animation
+        animation.active_frame.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+        last = animation.add_frame()
+        window = self.make_window(project)
+        try:
+            window.seek(0)
+            self.assertEqual(window._stage_display().pixel(0, 0), (255, 0, 0, 255))
+            window.seek(project.duration_ticks)
+            self.assertEqual(window._stage_display().pixel(0, 0), (0, 0, 0, 0))
+            self.assertIs(window.document, last.drawing)
+        finally:
+            self.close_window(window)
+
     def test_audio_players_seek_and_cleanup(self):
         project = Project.create(width=1, height=1)
         for index in range(2):

@@ -697,10 +697,18 @@ class TimelineMixin:
         self._sync_audio()
         self._refresh()
 
-    def _stage_display(self, width=None, height=None):
+    def _visible_timeline_tick(self, tick):
+        """The end boundary displays the final interval without extending any row."""
+        return min(tick, max(0, self.project.duration_ticks - 1))
+
+    def _stage_preview_tick(self):
         tick = self._hover_tick if self._hover_tick is not None else self._play_tick
         if self._showing_previous_frame:
             tick = max(0, tick - 1)
+        return self._visible_timeline_tick(tick)
+
+    def _stage_display(self, width=None, height=None):
+        tick = self._stage_preview_tick()
         project = self.project
         if width is not None and height is not None:
             # A resize preview shares read-only animations without changing the project.
@@ -725,7 +733,7 @@ class TimelineMixin:
         self._hover_tick = None
         self._showing_previous_frame = False
         for track in reversed(self.project.visual_tracks):
-            frame = track.frame_at_tick(self._play_tick) if track.enabled else None
+            frame = track.frame_at_tick(self._visible_timeline_tick(self._play_tick)) if track.enabled else None
             if frame is None:
                 continue
             animation = track.animation
@@ -768,9 +776,7 @@ class TimelineMixin:
         """Keep editing and temporal previews in the selected animation's coordinates."""
         if self._hover_tick is None and not self._showing_previous_frame:
             return self.document
-        tick = self._hover_tick if self._hover_tick is not None else self._play_tick
-        if self._showing_previous_frame:
-            tick = max(0, tick - 1)
+        tick = self._stage_preview_tick()
         track = self.project.active_track
         frame = track.frame_at_tick(tick)
         return frame.drawing if frame is not None else PixelDocument(track.animation.width, track.animation.height)
@@ -833,7 +839,7 @@ class TimelineMixin:
         self._hover_tick = None
         frame_changed = False
         if not keep_frame:
-            frame = self.project.active_track.frame_at_tick(self._play_tick)
+            frame = self.project.active_track.frame_at_tick(self._visible_timeline_tick(self._play_tick))
             if frame is not None and frame.id != self.project.active_track.animation.active_frame_id:
                 self.project.active_track.animation.active_frame_id = frame.id
                 self.document = frame.drawing
@@ -1074,7 +1080,7 @@ class TimelineMixin:
         drag = getattr(self, "_stage_drag", None)
         position = drag["position"] if drag is not None else (animation.x, animation.y)
         self.preview.selection_bounds = ((*position, animation.width, animation.height)
-                                         if track.enabled and track.frame_at_tick(self._play_tick) is not None else None)
+                                         if track.enabled and track.frame_at_tick(self._stage_preview_tick()) is not None else None)
         self.preview.setToolTip("Drag visible animations to move them; Escape cancels. "
                                f"Project stage: {self.project.width} x {self.project.height}")
 
@@ -1145,7 +1151,7 @@ class TimelineMixin:
             return
         self._play_tick = tick
         self.project.playhead_tick = tick
-        frame = self.project.active_track.frame_at_tick(tick)
+        frame = self.project.active_track.frame_at_tick(self._visible_timeline_tick(tick))
         if frame is not None and frame.id != self.project.active_track.animation.active_frame_id:
             self.project.active_track.animation.active_frame_id = frame.id
             self.document = frame.drawing
