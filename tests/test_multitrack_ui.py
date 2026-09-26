@@ -42,15 +42,17 @@ class MultitrackUiTests(unittest.TestCase):
         with patch.object(window, "_confirm_unsaved", return_value=True):
             window.close()
 
-    def test_stage_canvas_and_combined_tray_resize_independently(self):
+    def test_editor_resizes_with_fixed_width_tool_tray(self):
         window = self.make_window()
         try:
             window.show()
             self.app.processEvents()
             splitter = window.stage_editor_splitter
-            self.assertEqual(splitter.count(), 4)
-            self.assertEqual([splitter.widget(i) for i in range(4)],
-                             [window.stage_panel, window.frame_browser_panel, window.controls_tray, window.canvas_panel])
+            self.assertEqual(splitter.count(), 3)
+            self.assertEqual([splitter.widget(i) for i in range(3)],
+                             [window.stage_panel, window.frame_browser_panel, window.editor_panel])
+            self.assertIs(window.controls_tray.parentWidget(), window.editor_panel)
+            self.assertIs(window.canvas_panel.parentWidget(), window.editor_panel)
             tray = window.controls_tray.widget()
             self.assertTrue(tray.isAncestorOf(window.tool_buttons["brush"]))
             self.assertTrue(tray.isAncestorOf(window.copy_selection_button))
@@ -64,14 +66,13 @@ class MultitrackUiTests(unittest.TestCase):
             resized = splitter.sizes()
             self.assertLess(resized[0], original[0])
             self.assertGreater(resized[1], original[1])
+            canvas_width = window.canvas_panel.width()
             splitter.moveSplitter(splitter.handle(2).x() - 50, 2)
             self.app.processEvents()
             self.assertGreater(splitter.sizes()[2], resized[2])
             self.assertLess(splitter.sizes()[1], resized[1])
-            resized = splitter.sizes()
-            splitter.moveSplitter(splitter.handle(3).x() - 30, 3)
-            self.app.processEvents()
-            self.assertGreater(splitter.sizes()[3], resized[3])
+            self.assertGreater(window.canvas_panel.width(), canvas_width)
+            self.assertEqual(window.controls_tray.width(), 235)
             self.assertGreater(window.controls_tray.verticalScrollBar().maximum(), 0)
             self.assertFalse(window.project.dirty)
         finally:
