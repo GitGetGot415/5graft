@@ -143,6 +143,7 @@ class TimelineMixin:
         self._playhead_markers = []
         self._timeline_offset = 0
         self.ruler_container = QWidget()
+        self.ruler_container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.ruler_layout = QHBoxLayout(self.ruler_container)
         self.ruler_layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.ruler_container)
@@ -150,7 +151,7 @@ class TimelineMixin:
         self.track_scroll.setWidgetResizable(True)
         self.track_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
         self.track_scroll.setMinimumHeight(60)
-        layout.addWidget(self.track_scroll)
+        layout.addWidget(self.track_scroll, 1)
         self.time_label = QLabel("0 / 0")
         layout.addWidget(self.time_label)
         self.timeline_section.content_layout.addWidget(self.timeline_panel, 1)

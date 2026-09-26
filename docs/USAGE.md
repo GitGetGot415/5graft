@@ -8,7 +8,7 @@ The app starts in the project browser. It lists `.5graft` files in the remembere
 
 Select a project and click **Rename** to change its `.5graft` filename and displayed name. Rename will not replace another project. Click **Delete** to remove the selected project file; 5graft asks for confirmation first. Both actions are available for files marked unreadable.
 
-A new project contains one visual row with one transparent frame. **New Project**, **Open Project**, **Save Project**, and **Save As** operate on the native project. The title shows the filename without `.5graft` and a leading `*` while content is unsaved. **Projects** returns to the browser. Opening another project, returning to the browser, or closing prompts to save, discard, or cancel when necessary.
+A new project contains one visual row with one transparent frame. The top bar's **Projects** menu contains **Project Browser**, **New Project**, **Open Project**, **Save Project**, and **Save As**. The title shows the filename without `.5graft` and a leading `*` while content is unsaved. Opening another project, returning to the browser, or closing prompts to save, discard, or cancel when necessary.
 
 A `.5graft` file is self-contained: it stores ordered visual rows, audio rows, each frame as a lossless 8-bit RGBA PNG, and embedded audio bytes. It can be moved as one file. Saves are written to a temporary sibling and replace the prior file only after the complete archive is closed and flushed. The app reads and writes schema 7 projects; older schema versions are rejected.
 

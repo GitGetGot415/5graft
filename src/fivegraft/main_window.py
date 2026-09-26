@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QMainWindow,
     QMessageBox, QPushButton, QDoubleSpinBox, QSpinBox, QToolButton, QVBoxLayout, QWidget,
     QInputDialog, QSlider,
-    QScrollArea, QSplitter,
+    QMenu, QScrollArea, QSplitter,
     QProgressDialog, QColorDialog, QSizePolicy,
 )
 
@@ -423,21 +423,34 @@ class _BaseMainWindow(QMainWindow):
 
         top = QHBoxLayout()
         outer.addLayout(top)
+        self.projects_button = QPushButton("Projects")
+        self.projects_button.setAccessibleName("Projects menu")
+        projects_menu = QMenu(self.projects_button)
+        projects_menu.setToolTipsVisible(True)
         for label, method in (
-            ("Projects", self.return_to_browser), ("New Project", self.new_project),
-            ("Open Project", self.open_project_dialog), ("Save Project", self.save_project),
-            ("Save As", self.save_project_as), ("Resize Stage", self.resize_animation_stage),
+            ("Project Browser", self.return_to_browser),
+            ("New Project", self.new_project),
+            ("Open Project", self.open_project_dialog),
+            ("Save Project", self.save_project),
+            ("Save As", self.save_project_as),
+        ):
+            action = projects_menu.addAction(label)
+            action.triggered.connect(method)
+            if label == "Open Project":
+                self.project_open_action = action
+            elif label == "Save Project":
+                self.project_save_action = action
+        self.projects_button.setMenu(projects_menu)
+        top.addWidget(self.projects_button)
+        for label, method in (
+            ("Resize Stage", self.resize_animation_stage),
             ("Import PNGs", self.import_png_frames), ("Export Frame PNG", self.export_frame_png),
         ):
             button = QPushButton(label)
             button.setAccessibleName(label)
             button.clicked.connect(method)
             top.addWidget(button)
-            if label == "Open Project":
-                self.project_open_button = button
-            elif label == "Save Project":
-                self.project_save_button = button
-            elif label == "Resize Stage":
+            if label == "Resize Stage":
                 self.resize_button = button
             elif label == "Import PNGs":
                 self.open_button = button
@@ -825,8 +838,8 @@ class _BaseMainWindow(QMainWindow):
         for tool, button in self.tool_buttons.items():
             sequence = self.settings.shortcuts.get(tool, "")
             button.setToolTip(TOOL_INFO[tool].label + (f" ({QKeySequence(sequence).toString(QKeySequence.SequenceFormat.NativeText)})" if sequence else ""))
-        self.project_open_button.setToolTip("Open Project " + self._shortcut_text("open"))
-        self.project_save_button.setToolTip("Save Project " + self._shortcut_text("save"))
+        self.project_open_action.setToolTip("Open Project " + self._shortcut_text("open"))
+        self.project_save_action.setToolTip("Save Project " + self._shortcut_text("save"))
         self.open_button.setToolTip("Import PNG images as animation frames")
         self.save_button.setToolTip("Export the active frame as PNG")
         self.undo_button.setToolTip("Undo " + self._shortcut_text("undo"))

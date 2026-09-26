@@ -55,6 +55,22 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
+    def test_expanded_timeline_keeps_ruler_compact(self):
+        window = self.make_window()
+        try:
+            window.resize(1260, 1100)
+            window.show()
+            self.app.processEvents()
+            ruler_height = window.ruler_container.height()
+            tracks_height = window.track_scroll.height()
+            window.workspace_splitter.setSizes([400, 600])
+            self.app.processEvents()
+            self.assertEqual(window.ruler_container.height(), ruler_height)
+            self.assertGreater(window.track_scroll.height(), tracks_height)
+            self.assertLess(window.ruler_container.height(), 80)
+        finally:
+            self.close_window(window)
+
     def test_row_selection_composite_visibility_reorder_and_undo(self):
         project = Project.create(width=1, height=1, initially_saved=True)
         bottom = project.active_track

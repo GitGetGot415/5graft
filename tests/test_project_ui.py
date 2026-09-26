@@ -49,6 +49,16 @@ class ProjectUiTests(unittest.TestCase):
         self.assertIs(self.window.document, animation.frames[0].drawing)
         self.assertEqual(self.window.document.pixel(0, 0), (255, 0, 0, 255))
 
+    def test_projects_menu_keeps_project_commands_available(self):
+        menu = self.window.projects_button.menu()
+        self.assertEqual([action.text() for action in menu.actions()], [
+            "Project Browser", "New Project", "Open Project", "Save Project", "Save As",
+        ])
+        with tempfile.TemporaryDirectory() as folder:
+            self.window.project_path = Path(folder) / "menu-save.5graft"
+            menu.actions()[3].trigger()
+            self.assertTrue(self.window.project_path.exists())
+
     def test_project_save_and_reopen_preserves_selected_frame(self):
         animation = self.project.active_track.animation
         second = animation.add_frame()
