@@ -911,6 +911,7 @@ class _BaseMainWindow(QMainWindow):
         for section in self.sections.values():
             section.set_accent(self.settings.accent, dark)
         self._style_zoom_controls(dark)
+        self._refresh_animation_ui()
         self._refresh_asset_icons(dark)
         self._style_tool_buttons()
         self._refresh_color_button()

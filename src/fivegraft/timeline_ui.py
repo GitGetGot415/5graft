@@ -28,11 +28,76 @@ TRACK_HEADER_WIDTH = 280
 FRAME_TOP = 27
 
 
+class TrackButton(QPushButton):
+    """A click selects a cell; a drag previews and then moves its entire row."""
+
+    def __init__(self, text, lane, track_id):
+        super().__init__(text, lane)
+        self.editor = lane.editor
+        self.track_id = track_id
+        self._press = None
+        self._dragging = False
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.editor.stop_playback()
+            self._press = event.globalPosition().toPoint()
+            self._start_tick = self.editor.project.track(self.track_id).start_tick
+            self._preview_tick = self._start_tick
+            self._scroll_start = self.editor._timeline_offset
+            self._positions = [(widget, widget.pos()) for widget in self.parentWidget().moving_widgets]
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._press is not None and event.buttons() & Qt.MouseButton.LeftButton:
+            delta = event.globalPosition().toPoint() - self._press
+            if self._dragging or delta.manhattanLength() >= QApplication.startDragDistance():
+                self._dragging = True
+                self.setDown(False)
+                self.editor._hover_tick = None
+                self.editor.canvas.update()
+                lane = self.parentWidget()
+                viewport = lane.parentWidget()
+                pointer_x = viewport.mapFromGlobal(event.globalPosition().toPoint()).x()
+                scroll = self.editor._timeline_scrolls[0].horizontalScrollBar()
+                if pointer_x < 20:
+                    scroll.setValue(scroll.value() - 20)
+                elif pointer_x > viewport.width() - 20:
+                    scroll.setValue(scroll.value() + 20)
+                pixels = delta.x() + self.editor._timeline_offset - self._scroll_start
+                scale = self.editor._tick_scale
+                self._preview_tick = min(MAX_START_TICK, max(0, self._start_tick + round(pixels / scale)))
+                shift = round(self._preview_tick * scale) - round(self._start_tick * scale)
+                for widget, position in self._positions:
+                    widget.move(position.x() + shift, position.y())
+                needed = max(widget.geometry().right() for widget, _ in self._positions) + 180
+                for other in self.editor._timeline_lanes:
+                    other.setMinimumWidth(max(other.minimumWidth(), needed))
+                event.accept()
+                return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._press = None
+            if self._dragging:
+                self._dragging = False
+                self.setDown(False)
+                if self._preview_tick != self._start_tick:
+                    self.editor._set_track_start(self.track_id, self._preview_tick)
+                else:
+                    self.editor._refresh_animation_ui()
+                event.accept()
+                return
+        super().mouseReleaseEvent(event)
+
+
 class TimeLane(QWidget):
     def __init__(self, editor, length: int, ruler: bool = False):
         super().__init__()
         self.editor = editor
         self.ruler = ruler
+        self.moving_widgets = []
         height = 29 if ruler else 73
         self.setMinimumSize(length, height)
         self.setMaximumHeight(height)
@@ -200,6 +265,53 @@ class TimelineMixin:
         button.clicked.connect(callback)
         return button
 
+    def _style_segment(self, button, index, count, *, vertical=False, selected=False):
+        dark = QApplication.palette().window().color().lightness() < 128
+        border = "#55555F" if dark else "#BFC0C9"
+        background = "#35353C" if dark else "#E8E8EE"
+        hover = "#464650" if dark else "#F5F5F8"
+        pressed = "#25252B" if dark else "#D5D5DE"
+        edges = ""
+        if index > 0:
+            edges += "border-top: 0;" if vertical else "border-left: 0;"
+        if index == 0:
+            edges += "border-top-left-radius: 5px;"
+            edges += "border-top-right-radius: 5px;" if vertical else "border-bottom-left-radius: 5px;"
+        if index == count - 1:
+            edges += "border-bottom-right-radius: 5px;"
+            edges += "border-bottom-left-radius: 5px;" if vertical else "border-top-right-radius: 5px;"
+        if selected:
+            edges += f"border: 2px solid {self.settings.accent};"
+        button.setStyleSheet(
+            f"QPushButton {{ padding: 0; border: 1px solid {border}; border-radius: 0;"
+            f"background: {background}; {edges} }}"
+            f"QPushButton:hover {{ background: {hover}; }}"
+            f"QPushButton:pressed {{ background: {pressed}; }}"
+        )
+
+    def _row_order_controls(self, track):
+        controls = QWidget()
+        controls.setFixedSize(24, 60)
+        layout = QVBoxLayout(controls)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        visual = isinstance(track, AnimationTrack)
+        remove = self._remove_visual if visual else self._remove_audio
+        kind = "visual" if visual else "audio"
+        for index, (label, action, callback) in enumerate((
+            ("↑", f"Raise {track.name}", lambda: self._step_track(track.id, 1)),
+            ("×", f"Remove {kind} row {track.name}", lambda: remove(track.id)),
+            ("↓", f"Lower {track.name}", lambda: self._step_track(track.id, -1)),
+        )):
+            button = self._button(label, callback, action)
+            button.setFixedSize(24, 20)
+            if index != 1:
+                edge = "top" if index == 0 else "bottom"
+                button.setToolTip(f"{action}; Shift-click to move to {edge}")
+            self._style_segment(button, index, 3, vertical=True)
+            layout.addWidget(button)
+        return controls
+
     def _refresh_animation_ui(self):
         if not hasattr(self, "track_scroll") or self._refreshing_animations:
             return
@@ -262,33 +374,7 @@ class TimelineMixin:
                 name.editingFinished.connect(lambda edit=name, tid=track.id: self._rename_track(tid, edit.text()))
                 h.addWidget(name, 1)
                 h.addWidget(QLabel(f"{track.duration_ticks / CLOCK_FPS:.1f}s"))
-                start = QSpinBox()
-                start.setRange(0, MAX_START_TICK)
-                start.setValue(track.start_tick)
-                start.setFixedWidth(62)
-                start.setAccessibleName(f"Start tick for {track.name}")
-                start.editingFinished.connect(lambda spin=start, tid=track.id:
-                                              self._set_track_start(tid, spin.value()))
-                h.addWidget(start)
-                order_controls = QWidget()
-                order_layout = QVBoxLayout(order_controls)
-                order_layout.setContentsMargins(0, 0, 0, 0)
-                order_layout.setSpacing(0)
-                for label, direction, action, edge in (("↑", 1, "Raise", "top"),
-                                                       ("↓", -1, "Lower", "bottom")):
-                    button = self._button(label,
-                                          lambda checked=False, tid=track.id, step=direction:
-                                          self._step_track(tid, step),
-                                          f"{action} {track.name}")
-                    button.setToolTip(f"{action} one layer; Shift-click to move to {edge}")
-                    button.setFixedSize(24, 20)
-                    button.setStyleSheet("padding: 0;")
-                    order_layout.addWidget(button)
-                h.addWidget(order_controls)
-                remove = self._button("×", lambda checked=False, tid=track.id: self._remove_visual(tid),
-                                      f"Remove visual row {track.name}")
-                remove.setFixedWidth(24)
-                h.addWidget(remove)
+                h.addWidget(self._row_order_controls(track))
                 line.addWidget(header)
                 lane = TimeLane(self, length)
                 lane.setAccessibleName(f"Frames for {track.name}")
@@ -298,8 +384,9 @@ class TimelineMixin:
                     x = round(start * self._tick_scale)
                     if x > length:
                         break
-                    width = max(1, round((end - start) * self._tick_scale))
-                    button = QPushButton(str(index + 1) if width >= 24 else "", lane)
+                    width = max(1, round(end * self._tick_scale) - x)
+                    button = TrackButton(str(index + 1) if width >= 24 else "", lane, track.id)
+                    lane.moving_widgets.append(button)
                     button.setGeometry(x, FRAME_TOP, width, 42)
                     button.setAccessibleName(f"{track.name} frame {index + 1} at {start / CLOCK_FPS:.3f} seconds")
                     button.setToolTip(button.accessibleName())
@@ -311,8 +398,10 @@ class TimelineMixin:
                         self._show_frame_menu(cell, tid, fid, tick, position))
                     first_visible = track.start_tick + (index * CLOCK_FPS + track.animation.fps - 1) // track.animation.fps
                     self._frame_hover_ticks[button] = first_visible
-                    if frame.id == track.animation.active_frame_id and track.id == self.project.active_visual_track_id:
-                        button.setStyleSheet(f"border: 2px solid {self.settings.accent}")
+                    selected = (frame.id == track.animation.active_frame_id
+                                and track.id == self.project.active_visual_track_id)
+                    self._style_segment(button, index, track.animation.frame_count, selected=selected)
+                    if selected:
                         self._add_frame_order_controls(lane, x, width, index, track.animation.frame_count)
                     if width >= 35:
                         image = image_for(frame.drawing).scaled(32, 32, Qt.AspectRatioMode.KeepAspectRatio,
@@ -330,6 +419,7 @@ class TimelineMixin:
                 add_menu.addAction("New frame").triggered.connect(
                     lambda checked=False, tid=track.id: self.add_frame(track_id=tid))
                 add_to_animation.setMenu(add_menu)
+                lane.moving_widgets.append(add_to_animation)
                 self._mark_playhead(lane)
                 line.addWidget(self._make_scroll(lane), 1)
                 rows.addWidget(row)
@@ -342,12 +432,9 @@ class TimelineMixin:
                 if track.id == getattr(self, "_selected_audio_track_id", None):
                     header.setObjectName("selectedTrackHeader")
                     header.setStyleSheet(f"QWidget#selectedTrackHeader {{ border-left: 3px solid {self.settings.accent}; }}")
-                audio_header = QVBoxLayout(header)
-                audio_header.setContentsMargins(2, 0, 2, 0)
-                audio_header.setSpacing(2)
-                h = QHBoxLayout()
+                h = QHBoxLayout(header)
+                h.setContentsMargins(2, 24, 2, 0)
                 h.setSpacing(4)
-                audio_header.addLayout(h)
                 enabled = QCheckBox()
                 enabled.setChecked(track.enabled)
                 enabled.setAccessibleName(f"Enable audio row {track.name}")
@@ -359,42 +446,11 @@ class TimelineMixin:
                 name.editingFinished.connect(lambda edit=name, tid=track.id: self._rename_track(tid, edit.text()))
                 h.addWidget(name, 1)
                 h.addWidget(QLabel(f"{track.duration_ticks / CLOCK_FPS:.1f}s"))
-                start = QSpinBox()
-                start.setRange(0, MAX_START_TICK)
-                start.setValue(track.start_tick)
-                start.setFixedWidth(62)
-                start.setAccessibleName(f"Start tick for {track.name}")
-                start.editingFinished.connect(lambda spin=start, tid=track.id:
-                                              self._set_track_start(tid, spin.value()))
-                h.addWidget(start)
-                remove = self._button("×", lambda checked=False, tid=track.id: self._remove_audio(tid),
-                                      f"Remove audio row {track.name}")
-                remove.setFixedWidth(22)
-                h.addWidget(remove)
-                details = QHBoxLayout()
-                details.setSpacing(4)
-                audio_header.addLayout(details)
-                details.addWidget(QLabel("Trim ms"))
-                trim = QSpinBox()
-                trim.setRange(0, min(86_400_000, track.clip.duration_ms))
-                trim.setValue(track.clip.trim_ms)
-                trim.setFixedWidth(62)
-                trim.setAccessibleName(f"Trim milliseconds for {track.name}")
-                trim.editingFinished.connect(lambda spin=trim, tid=track.id:
-                                             self._set_audio_trim(tid, spin.value()))
-                details.addWidget(trim)
-                details.addWidget(QLabel("Volume"))
-                volume = QSpinBox()
-                volume.setRange(0, 200)
-                volume.setValue(track.clip.volume)
-                volume.setSuffix("%")
-                volume.setAccessibleName(f"Volume for {track.name}")
-                volume.editingFinished.connect(lambda spin=volume, tid=track.id:
-                                               self._set_audio_volume(tid, spin.value()))
-                details.addWidget(volume)
+                h.addWidget(self._row_order_controls(track))
                 line.addWidget(header)
                 lane = TimeLane(self, length)
-                block = QPushButton(f"{track.name} ({track.duration_ticks / CLOCK_FPS:.2f}s)", lane)
+                block = TrackButton(f"{track.name} ({track.duration_ticks / CLOCK_FPS:.2f}s)", lane, track.id)
+                lane.moving_widgets.append(block)
                 block.setGeometry(round(track.start_tick * self._tick_scale), FRAME_TOP,
                                   max(1, round(track.duration_ticks * self._tick_scale)), 42)
                 block.setAccessibleName(f"Audio {track.name} from {track.start_tick / CLOCK_FPS:.3f} seconds")
@@ -421,6 +477,7 @@ class TimelineMixin:
 
     def _add_frame_order_controls(self, lane, x, width, index, count):
         controls = QWidget(lane)
+        lane.moving_widgets.append(controls)
         controls.setGeometry(max(0, x + (width - 48) // 2), 2, 48, 22)
         layout = QHBoxLayout(controls)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -428,7 +485,7 @@ class TimelineMixin:
         for label, offset, action in (("←", -1, "Move frame left"), ("→", 1, "Move frame right")):
             button = self._button(label, lambda checked=False, step=offset: self.move_frame(step), action)
             button.setFixedSize(24, 22)
-            button.setStyleSheet("padding: 0;")
+            self._style_segment(button, 0 if offset < 0 else 1, 2)
             button.setEnabled(0 <= index + offset < count)
             layout.addWidget(button)
 
@@ -477,7 +534,8 @@ class TimelineMixin:
         self.canvas.update()
 
     def eventFilter(self, watched, event):
-        if watched in getattr(self, "_frame_hover_ticks", {}) and event.type() == QEvent.Type.Enter:
+        if (watched in getattr(self, "_frame_hover_ticks", {}) and event.type() == QEvent.Type.Enter
+                and not QApplication.mouseButtons() & Qt.MouseButton.LeftButton):
             self._hover_tick = self._frame_hover_ticks[watched]
             self.canvas.update()
         elif watched in getattr(self, "_frame_hover_ticks", {}) and event.type() == QEvent.Type.Leave:
@@ -581,6 +639,17 @@ class TimelineMixin:
         self._animation_edited()
 
     def _step_track(self, track_id, direction):
+        track = self.project.track(track_id)
+        if isinstance(track, AudioTrack):
+            tracks = self.project.audio_tracks
+            if QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier:
+                destination = 0 if direction > 0 else len(tracks) - 1
+            else:
+                destination = tracks.index(track) - direction
+            destination = max(0, min(len(tracks) - 1, destination))
+            if self.project.move_audio_track(track_id, destination):
+                self._animation_edited()
+            return
         if QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier:
             destination = len(self.project.visual_tracks) - 1 if direction > 0 else 0
         else:

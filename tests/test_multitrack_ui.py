@@ -5,9 +5,10 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton, QSpinBox
 from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtTest import QTest
+from PySide6.QtGui import QMouseEvent
 
 from fivegraft.animation import AudioClip, ProjectAnimation, new_id
 from fivegraft.main_window import MainWindow
@@ -99,9 +100,11 @@ class MultitrackUiTests(unittest.TestCase):
             controls = next(button for button in buttons if button.accessibleName() == f"Raise {name}").parentWidget()
             row_buttons = controls.findChildren(QPushButton)
             self.assertEqual([button.accessibleName() for button in row_buttons],
-                             [f"Raise {name}", f"Lower {name}"])
+                             [f"Raise {name}", f"Remove visual row {name}", f"Lower {name}"])
             self.assertEqual(row_buttons[0].x(), row_buttons[1].x())
             self.assertLess(row_buttons[0].y(), row_buttons[1].y())
+            self.assertEqual(row_buttons[0].geometry().bottom() + 1, row_buttons[1].y())
+            self.assertEqual(row_buttons[1].geometry().bottom() + 1, row_buttons[2].y())
             self.assertEqual(controls.parentWidget().width(), 280)
             self.assertLess(add_row.width(), controls.parentWidget().width())
             self.assertFalse({label.text() for label in window.track_scroll.findChildren(QLabel)}
@@ -111,6 +114,96 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertEqual(len(window.project.active_track.animation.frames), 2)
             add_row.menu().actions()[0].trigger()
             self.assertEqual(len(window.project.visual_tracks), 2)
+        finally:
+            self.close_window(window)
+
+    def drag_cell(self, cell, pixels, before_release=None):
+        local = cell.rect().center()
+        end = cell.mapToGlobal(local) + QPoint(pixels, 0)
+        QTest.mousePress(cell, Qt.MouseButton.LeftButton, pos=local)
+        move = QMouseEvent(QEvent.Type.MouseMove, cell.mapFromGlobal(end), end,
+                          Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton,
+                          Qt.KeyboardModifier.NoModifier)
+        QApplication.sendEvent(cell, move)
+        if before_release:
+            before_release()
+        QTest.mouseRelease(cell, Qt.MouseButton.LeftButton, pos=cell.mapFromGlobal(end))
+        self.app.processEvents()
+
+    def test_animation_drag_previews_whole_row_and_commits_once(self):
+        project = Project.create(width=1, height=1, initially_saved=True)
+        track = project.active_track
+        track.animation.add_frame()
+        window = self.make_window(project)
+        try:
+            window.show()
+            self.app.processEvents()
+            cells = list(window._frame_hover_ticks)
+            selected = track.animation.active_frame_id
+            positions = [cell.x() for cell in cells]
+            self.assertEqual(cells[0].geometry().right() + 1, cells[1].x())
+            history = len(window._animation_undo)
+
+            def preview():
+                self.assertEqual(track.start_tick, 0)
+                self.assertEqual(len(window._animation_undo), history)
+                self.assertEqual([cell.x() for cell in cells], [x + 80 for x in positions])
+
+            self.drag_cell(cells[0], 80, preview)
+            self.assertEqual(track.start_tick, 20)
+            self.assertEqual(track.animation.active_frame_id, selected)
+            self.assertEqual(len(window._animation_undo), history + 1)
+            window.undo()
+            self.assertEqual(project.active_track.start_tick, 0)
+            window.redo()
+            self.assertEqual(project.active_track.start_tick, 20)
+            self.app.processEvents()
+            self.drag_cell(next(iter(window._frame_hover_ticks)), -160)
+            self.assertEqual(project.active_track.start_tick, 0)
+        finally:
+            self.close_window(window)
+
+    def test_audio_controls_order_drag_and_undo(self):
+        project = Project.create(width=1, height=1, initially_saved=True)
+        for name in ("First", "Second", "Third"):
+            project.add_audio_track(AudioTrack(new_id(), name,
+                AudioClip(new_id(), "audio/wav", b"RIFFdata", 1000)))
+        with patch.object(MainWindow, "_sync_audio"):
+            window = self.make_window(project)
+            try:
+                window.show()
+                self.app.processEvents()
+                self.assertFalse(window.track_scroll.findChildren(QSpinBox))
+                def button(name):
+                    return next(b for b in window.track_scroll.widget().findChildren(QPushButton)
+                                if b.accessibleName().startswith(name))
+                controls = button("Raise Second").parentWidget().findChildren(QPushButton)
+                self.assertEqual([b.text() for b in controls], ["↑", "×", "↓"])
+                button("Raise Second").click()
+                self.assertEqual([t.name for t in project.audio_tracks], ["Second", "First", "Third"])
+                QTest.mouseClick(button("Lower Second"), Qt.MouseButton.LeftButton,
+                                 Qt.KeyboardModifier.ShiftModifier)
+                self.assertEqual([t.name for t in project.audio_tracks], ["First", "Third", "Second"])
+                window.undo()
+                self.assertEqual(project.audio_tracks[0].name, "Second")
+                self.app.processEvents()
+                self.drag_cell(button("Audio Second from"), 80)
+                self.assertEqual(project.audio_tracks[0].start_tick, 20)
+                window.undo()
+                self.assertEqual(project.audio_tracks[0].start_tick, 0)
+            finally:
+                self.close_window(window)
+
+    def test_joined_controls_follow_appearance(self):
+        window = self.make_window()
+        try:
+            window.show()
+            for appearance, background in (("Dark", "#35353c"), ("Light", "#e8e8ee")):
+                window.settings.appearance = appearance
+                window._apply_appearance()
+                self.app.processEvents()
+                cell = next(iter(window._frame_hover_ticks))
+                self.assertEqual(cell.grab().toImage().pixelColor(5, 5).name(), background)
         finally:
             self.close_window(window)
 

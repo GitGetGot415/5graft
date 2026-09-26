@@ -236,6 +236,15 @@ class Project:
         self.visual_tracks.insert(destination, self.visual_tracks.pop(index))
         return True
 
+    def move_audio_track(self, track_id: str, destination: int) -> bool:
+        if not 0 <= destination < len(self.audio_tracks):
+            raise ValueError("Audio track destination is invalid")
+        index = self._audio_index(track_id)
+        if index == destination:
+            return False
+        self.audio_tracks.insert(destination, self.audio_tracks.pop(index))
+        return True
+
     def select_visual_track(self, track_id: str, frame_id: str | None = None) -> None:
         track = self.visual_tracks[self._visual_index(track_id)]
         if frame_id is not None:
