@@ -119,20 +119,6 @@ class TimelineMixin:
         self.play_button = QPushButton("Play")
         self.play_button.clicked.connect(self.toggle_play)
         commands.addWidget(self.play_button)
-        for title, actions in (("Add row", (("Animation", self.add_animation_track),
-                                            ("Audio", self.import_audio),
-                                            ("APNG", self.import_apng),
-                                            ("MP4", self.import_mp4))),
-                               ("Add to animation", (("PNGs", self.import_png_frames),
-                                                     ("New frame", self.add_frame)))):
-            button = QPushButton(title)
-            button.setAccessibleName(title)
-            menu = QMenu(button)
-            menu.setAccessibleName(title)
-            for label, callback in actions:
-                menu.addAction(label).triggered.connect(callback)
-            button.setMenu(menu)
-            commands.addWidget(button)
         for label, callback in (("← Frame", lambda: self.move_frame(-1)),
                                 ("Frame →", lambda: self.move_frame(1))):
             button = QPushButton(label)
@@ -240,7 +226,8 @@ class TimelineMixin:
             self._tick_scale = min(self._zoom_requested,
                                    16_000_000 / max(1, self.project.duration_ticks + CLOCK_FPS))
             length = max(600, self.track_scroll.viewport().width() - TRACK_HEADER_WIDTH,
-                         round((self.project.duration_ticks + CLOCK_FPS) * self._tick_scale))
+                         round((self.project.duration_ticks + CLOCK_FPS) * self._tick_scale),
+                         round(self.project.duration_ticks * self._tick_scale) + 180)
             while self.ruler_layout.count():
                 item = self.ruler_layout.takeAt(0)
                 if item.widget() is not None:
@@ -343,6 +330,16 @@ class TimelineMixin:
                         button.setIcon(QIcon(QPixmap.fromImage(image)))
                     button.clicked.connect(lambda checked=False, tid=track.id, fid=frame.id,
                                            tick=start: self._select_frame(tid, fid, tick))
+                add_to_animation = QPushButton("Add to animation", lane)
+                add_to_animation.setAccessibleName(f"Add to animation {track.name}")
+                add_to_animation.setGeometry(round((track.start_tick + track.duration_ticks) * self._tick_scale) + 12,
+                                             6, 158, 36)
+                add_menu = QMenu(add_to_animation)
+                add_menu.addAction("PNGs").triggered.connect(
+                    lambda checked=False, tid=track.id: self.import_png_frames(track_id=tid))
+                add_menu.addAction("New frame").triggered.connect(
+                    lambda checked=False, tid=track.id: self.add_frame(track_id=tid))
+                add_to_animation.setMenu(add_menu)
                 self._mark_playhead(lane)
                 line.addWidget(self._make_scroll(lane), 1)
                 rows.addWidget(row)
@@ -404,6 +401,17 @@ class TimelineMixin:
                 self._mark_playhead(lane)
                 line.addWidget(self._make_scroll(lane), 1)
                 rows.addWidget(row)
+            add_row = QPushButton("Add row")
+            add_row.setAccessibleName("Add row")
+            add_row.setFixedWidth(TRACK_HEADER_WIDTH)
+            add_menu = QMenu(add_row)
+            for label, callback in (("Animation", self.add_animation_track),
+                                    ("Audio", self.import_audio),
+                                    ("APNG", self.import_apng),
+                                    ("MP4", self.import_mp4)):
+                add_menu.addAction(label).triggered.connect(callback)
+            add_row.setMenu(add_menu)
+            rows.addWidget(add_row)
             rows.addStretch()
             self.track_scroll.setWidget(content)
             self._update_time_label()
@@ -620,16 +628,20 @@ class TimelineMixin:
         if total * self.project.width * self.project.height * 4 > MAX_PROJECT_RGBA_BYTES:
             raise ValueError("Project RGBA frames would exceed 512 MiB")
 
-    def add_frame(self):
+    def add_frame(self, *, track_id=None):
         self.stop_playback()
         self.canvas.commit_floating()
+        track = self.project.active_track if track_id is None else self._visual_track(track_id)
         try:
             self._check_new_frames(1)
-            self.project.active_track.animation.add_frame()
+            track.animation.add_frame()
         except ValueError as error:
             QMessageBox.information(self, "Cannot add frame", str(error))
             return
-        self._frame_list_changed()
+        if track.id == self.project.active_visual_track_id:
+            self._frame_list_changed()
+        else:
+            self._animation_edited()
 
     def duplicate_frame(self):
         self.stop_playback()
@@ -972,9 +984,10 @@ class TimelineMixin:
             progress.close()
         self.last_folder = str(Path(path).parent)
 
-    def import_png_frames(self):
+    def import_png_frames(self, *, track_id=None):
         from .main_window import _fit_frame
-        animation = self.project.active_track.animation
+        track = self.project.active_track if track_id is None else self._visual_track(track_id)
+        animation = track.animation
         paths, _ = QFileDialog.getOpenFileNames(self, "Import PNG frames", self.last_folder,
                                                  "PNG images (*.png)")
         if not paths:
@@ -999,8 +1012,9 @@ class TimelineMixin:
             insert += 1
         self.last_folder = str(Path(paths[0]).parent)
         self._animation_edited()
-        self._select_frame(self.project.active_track.id, animation.active_frame_id,
-                           self.project.active_track.start_tick + frame_start_tick(insert - 1, animation.fps))
+        if track.id == self.project.active_visual_track_id:
+            self._select_frame(track.id, animation.active_frame_id,
+                               track.start_tick + frame_start_tick(insert - 1, animation.fps))
 
     def export_mp4(self):
         from .main_window import QColorDialog

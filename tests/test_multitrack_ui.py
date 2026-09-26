@@ -10,6 +10,7 @@ from PySide6.QtCore import QEvent, QPoint
 
 from fivegraft.animation import AudioClip, ProjectAnimation, new_id
 from fivegraft.main_window import MainWindow
+from fivegraft.model import PixelDocument
 from fivegraft.project import AnimationTrack, AudioTrack, Project
 from fivegraft.settings import AppSettings
 
@@ -83,6 +84,15 @@ class MultitrackUiTests(unittest.TestCase):
                              ["Animation", "Audio", "APNG", "MP4"])
             self.assertEqual([action.text() for action in add_to_animation.menu().actions()],
                              ["PNGs", "New frame"])
+            self.assertIs(add_row.parentWidget(), window.track_scroll.widget())
+            self.assertGreater(add_row.y(), add_to_animation.mapTo(add_row.parentWidget(), QPoint(0, 0)).y())
+            self.assertIs(add_to_animation.parentWidget(), window._timeline_lanes[1])
+            frame = next(iter(window._frame_hover_ticks))
+            self.assertGreater(add_to_animation.x(), frame.geometry().right())
+            toolbar_labels = [button.text() for button in buttons
+                              if button.parentWidget() is window.timeline_panel]
+            self.assertNotIn("Add row", toolbar_labels)
+            self.assertNotIn("Add to animation", toolbar_labels)
 
             name = window.project.active_track.name
             controls = next(button for button in buttons if button.accessibleName() == f"Move to Top {name}").parentWidget()
@@ -99,6 +109,56 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertEqual(len(window.project.active_track.animation.frames), 2)
             add_row.menu().actions()[0].trigger()
             self.assertEqual(len(window.project.visual_tracks), 2)
+        finally:
+            self.close_window(window)
+
+    def test_row_add_menus_target_inactive_animation_and_follow_all_rows(self):
+        project = Project.create(width=1, height=1, initially_saved=True)
+        target = project.active_track
+        active = AnimationTrack(new_id(), "Other", ProjectAnimation(new_id(), "Other", 1, 1))
+        project.add_visual_track(active)
+        project.add_audio_track(AudioTrack(new_id(), "Sound", AudioClip(new_id(), "audio/wav", b"RIFFdata", 1000)))
+        with patch.object(MainWindow, "_sync_audio"):
+            window = self.make_window(project)
+        try:
+            window.show()
+            self.app.processEvents()
+
+            def target_menu():
+                return next(button for button in window.track_scroll.widget().findChildren(QPushButton)
+                            if button.accessibleName() == f"Add to animation {target.name}").menu()
+
+            rows = window.track_scroll.widget().layout()
+            self.assertEqual(rows.itemAt(3).widget().text(), "Add row")
+            self.assertEqual(len([button for button in window.track_scroll.widget().findChildren(QPushButton)
+                                  if button.text() == "Add to animation"]), 2)
+            selected_document = window.document
+            with patch.object(window, "_sync_audio"):
+                target_menu().actions()[1].trigger()
+            self.assertEqual(target.animation.frame_count, 2)
+            self.assertEqual(active.animation.frame_count, 1)
+            self.assertEqual(project.active_visual_track_id, active.id)
+            self.assertIs(window.document, selected_document)
+
+            image = PixelDocument(1, 1, bytes((17, 23, 41, 59)))
+            with (patch("fivegraft.timeline_ui.QFileDialog.getOpenFileNames", return_value=(["image.png"], "")),
+                  patch("fivegraft.timeline_ui.load_png", return_value=image),
+                  patch.object(window, "_sync_audio")):
+                target_menu().actions()[0].trigger()
+            self.assertEqual(target.animation.frame_count, 3)
+            self.assertEqual(target.animation.active_frame.drawing.pixel(0, 0), (17, 23, 41, 59))
+            self.assertEqual(active.animation.frame_count, 1)
+            self.assertEqual(project.active_visual_track_id, active.id)
+            self.assertIs(window.document, selected_document)
+            with patch.object(window, "_sync_audio"):
+                window.undo()
+            self.assertEqual(window._visual_track(target.id).animation.frame_count, 2)
+            self.assertEqual(project.active_visual_track_id, active.id)
+
+            with patch("fivegraft.timeline_ui.QFileDialog.getOpenFileNames", return_value=([], "")):
+                target_menu().actions()[0].trigger()
+            self.assertEqual(project.active_visual_track_id, active.id)
+            self.assertEqual(window._visual_track(target.id).animation.frame_count, 2)
         finally:
             self.close_window(window)
 
