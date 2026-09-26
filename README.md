@@ -6,7 +6,7 @@ Click or drag the timeline ruler to move the red playhead. Dragging continues ac
 
 Set an animation's **FPS** (1–120) directly below its name in the timeline. Each control changes only its own row, preserves the selected drawing row, and supports undo/redo.
 
-Drag the right edge of a selected timeline frame to hold that image for multiple frame intervals at its row FPS. Later frames move with the boundary; dragging left shortens the hold to a minimum of one interval. The preview commits as one undo step on release, and Escape cancels. Holds remain one editable frame and are preserved in playback, project saves, and APNG/MP4 exports.
+Drag the white square grip on the right edge of a selected timeline frame to hold that image for multiple frame intervals at its row FPS. Later frames move with the boundary; dragging left shortens the hold to a minimum of one interval. The preview commits as one undo step on release, and Escape cancels. Holds remain one editable frame and are preserved in playback, project saves, and APNG/MP4 exports.
 
 The interface uses the bundled W95F font, including the Projects and Add row dropdown buttons and menu items. Dropdown button labels retain this font with the Windows 11 appearance as well.
 

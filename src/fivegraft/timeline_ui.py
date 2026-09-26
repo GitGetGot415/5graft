@@ -109,12 +109,15 @@ class FrameDurationHandle(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAccessibleName(f"Resize duration of {track.name} frame {index + 1}")
         self.setToolTip("Drag to change this frame's duration in whole frame intervals; Escape cancels")
-        self.setGeometry(cell.geometry().right() - 3, FRAME_TOP, 7, cell.height())
+        self.setGeometry(cell.geometry().right() - 4, FRAME_TOP, 9, cell.height())
 
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setPen(QPen(QColor(self.editor.settings.accent), 1))
-        painter.drawLine(3, 4, 3, self.height() - 5)
+        painter.drawLine(4, 4, 4, self.height() - 5)
+        painter.setPen(QPen(QColor("#111111"), 1))
+        painter.setBrush(QColor("#FFFFFF"))
+        painter.drawRect(0, self.height() // 2 - 4, 8, 8)
 
     def mousePressEvent(self, event):
         if event.button() != Qt.MouseButton.LeftButton:
@@ -156,7 +159,7 @@ class FrameDurationHandle(QWidget):
         width = max(1, round(end_tick * scale) - self._geometry.x())
         shift = width - self._geometry.width()
         self.cell.resize(width, self.cell.height())
-        self.move(self.cell.geometry().right() - 3, FRAME_TOP)
+        self.move(self.cell.geometry().right() - 4, FRAME_TOP)
         for widget, position in self._positions:
             if position.x() > self._geometry.right():
                 widget.move(position.x() + shift, position.y())
