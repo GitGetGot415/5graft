@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton, QSpinBox
+from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox
 from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtGui import QMouseEvent
@@ -117,6 +117,59 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
+    def test_row_fps_targets_its_animation_and_supports_undo(self):
+        project = Project.create(width=1, height=1, initially_saved=True)
+        target = project.active_track
+        target.animation.fps = 12
+        active = AnimationTrack(new_id(), "Other", ProjectAnimation(new_id(), "Other", 1, 1))
+        project.add_visual_track(active)
+        window = self.make_window(project)
+        try:
+            window.show()
+            self.app.processEvents()
+
+            def fps_control(track):
+                return next(control for control in window.track_scroll.widget().findChildren(QSpinBox)
+                            if control.accessibleName() == f"FPS for {track.name}")
+
+            self.assertFalse(hasattr(window, "animation_fps"))
+            self.assertEqual(len(window.track_scroll.widget().findChildren(QSpinBox)), 2)
+            control = fps_control(target)
+            name = next(edit for edit in window.track_scroll.widget().findChildren(QLineEdit)
+                        if edit.accessibleName() == f"Visual row name {target.name}")
+            self.assertGreater(control.y(), name.geometry().bottom())
+            self.assertEqual((control.minimum(), control.maximum(), control.value()), (1, 120, 12))
+            original_active_fps = active.animation.fps
+            selected_document = window.document
+            history = len(window._animation_undo)
+            control.setFocus()
+            control.selectAll()
+            QTest.keyClicks(control, "24")
+            self.assertEqual(target.animation.fps, 12)
+            QTest.keyClick(control, Qt.Key.Key_Return)
+            self.app.processEvents()
+            self.assertEqual(target.animation.fps, 24)
+            self.assertEqual(target.duration_ticks, 5)
+            self.assertEqual(active.animation.fps, original_active_fps)
+            self.assertEqual(project.active_visual_track_id, active.id)
+            self.assertIs(window.document, selected_document)
+            self.assertEqual(len(window._animation_undo), history + 1)
+            target_cell = next(cell for cell in window._frame_hover_ticks
+                               if cell.track_id == target.id)
+            self.assertEqual(target_cell.width(), round(5 * window._tick_scale))
+
+            window.undo()
+            self.assertEqual(project.track(target.id).animation.fps, 12)
+            self.assertEqual(fps_control(target).value(), 12)
+            window.redo()
+            self.assertEqual(project.track(target.id).animation.fps, 24)
+            self.assertEqual(fps_control(target).value(), 24)
+            fps_control(active).setValue(30)
+            self.assertEqual(project.active_track.animation.fps, 30)
+            self.assertEqual(project.track(target.id).animation.fps, 24)
+        finally:
+            self.close_window(window)
+
     def drag_cell(self, cell, pixels, before_release=None):
         local = cell.rect().center()
         end = cell.mapToGlobal(local) + QPoint(pixels, 0)
@@ -173,7 +226,10 @@ class MultitrackUiTests(unittest.TestCase):
             try:
                 window.show()
                 self.app.processEvents()
-                self.assertFalse(window.track_scroll.findChildren(QSpinBox))
+                for name in ("First", "Second", "Third"):
+                    audio_name = next(edit for edit in window.track_scroll.widget().findChildren(QLineEdit)
+                                      if edit.accessibleName() == f"Audio row name {name}")
+                    self.assertFalse(audio_name.parentWidget().findChildren(QSpinBox))
                 def button(name):
                     return next(b for b in window.track_scroll.widget().findChildren(QPushButton)
                                 if b.accessibleName().startswith(name))

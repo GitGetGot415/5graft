@@ -4,6 +4,8 @@
 
 Click or drag the timeline ruler to move the red playhead. Dragging continues across frame boundaries until you release the mouse, while the canvas and selected frame update along the way. The ruler shows short tick marks, medium marks every fifth division, and tall marks every tenth division, with numbers in ticks (120 ticks per second). Time zoom reveals individual ticks or groups them into readable intervals; number spacing adapts to avoid crowding.
 
+Set an animation's **FPS** (1–120) directly below its name in the timeline. Each control changes only its own row, preserves the selected drawing row, and supports undo/redo.
+
 ## Requirements
 
 - Windows 10 (1809 or later) x64, or macOS 12 or later on Intel or Apple Silicon.

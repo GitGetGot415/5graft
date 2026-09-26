@@ -157,10 +157,6 @@ class TimelineMixin:
         root = QVBoxLayout(panel)
         layout = self._add_section(root, "animation_stage", "Selected row and stage").content_layout
         form = QFormLayout()
-        self.animation_fps = QSpinBox()
-        self.animation_fps.setRange(1, 120)
-        self.animation_fps.valueChanged.connect(self._fps_changed)
-        form.addRow("Row FPS", self.animation_fps)
         self.animation_loop = QSpinBox()
         self.animation_loop.setRange(0, 65535)
         self.animation_loop.setToolTip("APNG export metadata; timeline rows play once")
@@ -336,11 +332,9 @@ class TimelineMixin:
         self._refreshing_animations = True
         try:
             animation = self.project.active_track.animation
-            for control, value in ((self.animation_fps, animation.fps),
-                                   (self.animation_loop, animation.loop)):
-                control.blockSignals(True)
-                control.setValue(value)
-                control.blockSignals(False)
+            self.animation_loop.blockSignals(True)
+            self.animation_loop.setValue(animation.loop)
+            self.animation_loop.blockSignals(False)
             old = self.track_scroll.takeWidget()
             if old is not None:
                 old.deleteLater()
@@ -393,7 +387,25 @@ class TimelineMixin:
                 name.setMinimumWidth(60)
                 name.setAccessibleName(f"Visual row name {track.name}")
                 name.editingFinished.connect(lambda edit=name, tid=track.id: self._rename_track(tid, edit.text()))
-                h.addWidget(name, 1)
+                details = QVBoxLayout()
+                details.setSpacing(2)
+                details.addWidget(name)
+                fps_row = QHBoxLayout()
+                fps_row.setSpacing(4)
+                fps = QSpinBox()
+                fps.setRange(1, 120)
+                fps.setKeyboardTracking(False)
+                fps.setValue(track.animation.fps)
+                fps.setAccessibleName(f"FPS for {track.name}")
+                fps.setToolTip("Frames per second for this animation row")
+                fps.valueChanged.connect(lambda value, tid=track.id: self._set_track_fps(tid, value))
+                fps_label = QLabel("FPS")
+                fps_label.setBuddy(fps)
+                fps_row.addWidget(fps_label)
+                fps_row.addWidget(fps)
+                fps_row.addStretch()
+                details.addLayout(fps_row)
+                h.addLayout(details, 1)
                 h.addWidget(QLabel(f"{track.duration_ticks / CLOCK_FPS:.1f}s"))
                 h.addWidget(self._row_order_controls(track))
                 line.addWidget(header)
@@ -759,8 +771,8 @@ class TimelineMixin:
             return
         self._frame_list_changed()
 
-    def _fps_changed(self, value):
-        animation = self.project.active_track.animation
+    def _set_track_fps(self, track_id, value):
+        animation = self._visual_track(track_id).animation
         if animation.fps != value:
             self.stop_playback()
             animation.fps = value
