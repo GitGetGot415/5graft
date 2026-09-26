@@ -313,7 +313,7 @@ class TimelineMixin:
         body.addWidget(scroll)
 
     def _build_timeline(self, outer):
-        self.timeline_section = self._add_section(outer, "timeline", "Multitrack timeline")
+        self.timeline_section = self._add_section(outer, "timeline", "Timeline")
         self.timeline_section.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.timeline_panel = QWidget()
         layout = QVBoxLayout(self.timeline_panel)
