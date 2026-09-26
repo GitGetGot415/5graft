@@ -71,6 +71,37 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
+    def test_timeline_add_menus_and_row_header_layout(self):
+        window = self.make_window()
+        try:
+            window.show()
+            self.app.processEvents()
+            buttons = window.timeline_panel.findChildren(QPushButton)
+            add_row = next(button for button in buttons if button.text() == "Add row")
+            add_to_animation = next(button for button in buttons if button.text() == "Add to animation")
+            self.assertEqual([action.text() for action in add_row.menu().actions()],
+                             ["Animation", "Audio", "APNG", "MP4"])
+            self.assertEqual([action.text() for action in add_to_animation.menu().actions()],
+                             ["PNGs", "New frame"])
+
+            name = window.project.active_track.name
+            controls = next(button for button in buttons if button.accessibleName() == f"Move to Top {name}").parentWidget()
+            row_buttons = controls.findChildren(QPushButton)
+            self.assertEqual([button.accessibleName() for button in row_buttons],
+                             [f"Move to Top {name}", f"Raise {name}", f"Lower {name}",
+                              f"Move to Bottom {name}", f"Remove visual row {name}"])
+            self.assertEqual(controls.width(), 120)
+            self.assertTrue(all(row_buttons[i].geometry().right() + 1 == row_buttons[i + 1].geometry().left()
+                                for i in range(4)))
+            self.assertEqual(controls.parentWidget().width(), 500)
+
+            add_to_animation.menu().actions()[1].trigger()
+            self.assertEqual(len(window.project.active_track.animation.frames), 2)
+            add_row.menu().actions()[0].trigger()
+            self.assertEqual(len(window.project.visual_tracks), 2)
+        finally:
+            self.close_window(window)
+
     def test_row_selection_composite_visibility_reorder_and_undo(self):
         project = Project.create(width=1, height=1, initially_saved=True)
         bottom = project.active_track
