@@ -661,6 +661,7 @@ class TimelineMixin:
         return self.project.snapshot()
 
     def _animation_edited(self):
+        self.preview.cancel_drag()
         self._animation_undo.append(self._animation_checkpoint)
         self._animation_undo = self._animation_undo[-12:]
         self._animation_redo.clear()
@@ -700,7 +701,63 @@ class TimelineMixin:
             # A resize preview shares read-only animations without changing the project.
             project = copy(project)
             project.resize_stage(width, height)
+        drag = getattr(self, "_stage_drag", None)
+        if drag is not None:
+            project = copy(project)
+            project.visual_tracks = list(project.visual_tracks)
+            for index, track in enumerate(project.visual_tracks):
+                if track.id == drag["track_id"]:
+                    track = copy(track)
+                    track.animation = copy(track.animation)
+                    track.animation.set_position(*drag["position"])
+                    project.visual_tracks[index] = track
+                    break
         return project.composite(tick)
+
+    def _pick_stage_animation(self, x, y):
+        self.stop_playback()
+        self.canvas.commit_floating()
+        self._hover_tick = None
+        self._showing_previous_frame = False
+        for track in reversed(self.project.visual_tracks):
+            frame = track.frame_at_tick(self._play_tick) if track.enabled else None
+            if frame is None:
+                continue
+            animation = track.animation
+            local_x, local_y = x - animation.x, y - animation.y
+            if (frame.drawing.in_bounds(local_x, local_y)
+                    and frame.drawing.pixel(local_x, local_y)[3] > 0):
+                self._select_frame(track.id, frame.id, self._play_tick)
+                self._stage_drag = {"track_id": track.id, "origin": (animation.x, animation.y),
+                                    "position": (animation.x, animation.y)}
+                return True
+        self._refresh_stage_preview()
+        return False
+
+    def _preview_stage_move(self, dx, dy):
+        drag = getattr(self, "_stage_drag", None)
+        if drag is None:
+            return
+        x, y = drag["origin"]
+        drag["position"] = (max(MIN_POSITION, min(MAX_POSITION, x + dx)),
+                            max(MIN_POSITION, min(MAX_POSITION, y + dy)))
+        for control, value in zip((self.animation_x, self.animation_y), drag["position"]):
+            control.blockSignals(True)
+            control.setValue(value)
+            control.blockSignals(False)
+        self._refresh_stage_preview()
+
+    def _finish_stage_move(self, commit):
+        drag = getattr(self, "_stage_drag", None)
+        self._stage_drag = None
+        if drag is None:
+            return
+        if commit and drag["position"] != drag["origin"]:
+            animation = self._visual_track(drag["track_id"]).animation
+            animation.set_position(*drag["position"])
+            self._animation_edited()
+        else:
+            self._refresh()
 
     def _animation_display(self):
         """Keep editing and temporal previews in the selected animation's coordinates."""
@@ -764,6 +821,7 @@ class TimelineMixin:
         action()
 
     def seek(self, tick, *, keep_frame=False):
+        self.preview.cancel_drag()
         self.stop_playback()
         self._play_tick = min(max(0, tick), self.project.duration_ticks)
         self.project.playhead_tick = self._play_tick
@@ -992,9 +1050,17 @@ class TimelineMixin:
     def _refresh_stage_preview(self):
         self.stage_dimensions.setText(f"Stage {self.project.width} x {self.project.height}")
         self.preview.set_image(image_for(self._stage_display()))
-        self.preview.setToolTip(f"Project stage: {self.project.width} x {self.project.height}; all enabled rows")
+        track = self.project.active_track
+        animation = track.animation
+        drag = getattr(self, "_stage_drag", None)
+        position = drag["position"] if drag is not None else (animation.x, animation.y)
+        self.preview.selection_bounds = ((*position, animation.width, animation.height)
+                                         if track.enabled and track.frame_at_tick(self._play_tick) is not None else None)
+        self.preview.setToolTip("Drag visible animations to move them; Escape cancels. "
+                               f"Project stage: {self.project.width} x {self.project.height}")
 
     def _restore_animation_history(self, source, destination):
+        self.preview.cancel_drag()
         if not source:
             return
         self.stop_playback()
@@ -1034,6 +1100,7 @@ class TimelineMixin:
             self._animation_edited()
 
     def toggle_play(self):
+        self.preview.cancel_drag()
         if self._play_timer.isActive():
             self.stop_playback()
             return
@@ -1357,6 +1424,7 @@ class TimelineMixin:
             progress.close()
 
     def _replace_project(self, project, path):
+        self.preview.cancel_drag()
         self.stop_playback()
         for track_id in list(self._audio_players):
             self._dispose_audio_player(track_id)

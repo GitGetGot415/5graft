@@ -522,6 +522,9 @@ class _BaseMainWindow(QMainWindow):
         self.stage_dimensions.setAlignment(Qt.AlignmentFlag.AlignCenter)
         stage_layout.addWidget(self.stage_dimensions)
         self.preview = StagePreviewWidget()
+        self.preview.pick_animation = self._pick_stage_animation
+        self.preview.move_preview.connect(self._preview_stage_move)
+        self.preview.move_finished.connect(self._finish_stage_move)
         stage_layout.addWidget(self.preview, 1)
         self.stage_editor_splitter.addWidget(self.stage_panel)
         body_widget = QWidget()

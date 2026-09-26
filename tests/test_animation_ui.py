@@ -31,6 +31,82 @@ class AnimationUiTests(unittest.TestCase):
         with patch.object(window, "_confirm_unsaved", return_value=True):
             window.close()
 
+    def test_stage_drag_previews_coordinates_and_commits_once_with_undo(self):
+        project = Project.create(width=8, height=8)
+        animation = project.active_track.animation
+        animation.active_frame.drawing.set_pixel(2, 2, (100, 150, 200, 255))
+        animation.add_frame(duplicate=True)
+        project.mark_saved()
+        window = self.window_for(project)
+        try:
+            window.show()
+            self.app.processEvents()
+            preview = window.preview
+            rect = preview.image_rect()
+            scale = rect.width() / 8
+            start = QPoint(round(rect.x() + 2.5 * scale), round(rect.y() + 2.5 * scale))
+            end = start + QPoint(round(-3 * scale), round(2 * scale))
+            pixels = [bytes(f.drawing.pixels) for f in animation.frames]
+            QTest.mousePress(preview, Qt.MouseButton.LeftButton, pos=start)
+            QTest.mouseMove(preview, end)
+            self.assertEqual((animation.x, animation.y), (0, 0))
+            self.assertFalse(project.dirty)
+            self.assertEqual((window.animation_x.value(), window.animation_y.value()), (-3, 2))
+            self.assertEqual(len(window._animation_undo), 0)
+            QTest.mouseRelease(preview, Qt.MouseButton.LeftButton, pos=end)
+            self.assertEqual((animation.x, animation.y), (-3, 2))
+            self.assertEqual(len(window._animation_undo), 1)
+            self.assertEqual([bytes(f.drawing.pixels) for f in animation.frames], pixels)
+            window.undo()
+            self.assertEqual((project.active_track.animation.x, project.active_track.animation.y), (0, 0))
+            self.assertFalse(project.dirty)
+            window.redo()
+            self.assertEqual((window.animation_x.value(), window.animation_y.value()), (-3, 2))
+        finally:
+            self.close_window(window)
+
+    def test_stage_picking_uses_visible_pixels_and_escape_discards_move(self):
+        project = Project.create(width=8, height=8)
+        bottom = project.active_track
+        bottom.animation.active_frame.drawing.set_pixel(2, 2, (255, 0, 0, 255))
+        top = AnimationTrack(new_id(), "Top", ProjectAnimation(new_id(), "Top", 3, 3, x=1, y=1))
+        top.animation.active_frame.drawing.set_pixel(1, 1, (0, 0, 255, 128))
+        project.add_visual_track(top, select=False)
+        project.mark_saved()
+        window = self.window_for(project)
+        try:
+            window.show()
+            self.app.processEvents()
+            preview = window.preview
+            rect = preview.image_rect()
+            scale = rect.width() / 8
+            start = QPoint(round(rect.x() + 2.5 * scale), round(rect.y() + 2.5 * scale))
+            end = start + QPoint(round(2 * scale), round(scale))
+            QTest.mousePress(preview, Qt.MouseButton.LeftButton, pos=start)
+            self.assertEqual(project.active_visual_track_id, top.id)
+            QTest.mouseMove(preview, end)
+            self.assertEqual((window.animation_x.value(), window.animation_y.value()), (3, 2))
+            QTest.keyClick(preview, Qt.Key.Key_Escape)
+            QTest.mouseRelease(preview, Qt.MouseButton.LeftButton, pos=end)
+            self.assertEqual((top.animation.x, top.animation.y), (1, 1))
+            self.assertEqual((window.animation_x.value(), window.animation_y.value()), (1, 1))
+            self.assertFalse(project.dirty)
+            self.assertEqual(len(window._animation_undo), 0)
+            # Transparent pixels let the pointer reach the lower row.
+            top.animation.active_frame.drawing.set_pixel(1, 1, (0, 0, 255, 0))
+            QTest.mouseClick(preview, Qt.MouseButton.LeftButton, pos=start)
+            self.assertEqual(project.active_visual_track_id, bottom.id)
+            self.assertEqual(len(window._animation_undo), 0)
+            top.animation.active_frame.drawing.set_pixel(1, 1, (0, 0, 255, 255))
+            top.enabled = False
+            QTest.mouseClick(preview, Qt.MouseButton.LeftButton, pos=start)
+            self.assertEqual(project.active_visual_track_id, bottom.id)
+            bottom.enabled = False
+            QTest.mousePress(preview, Qt.MouseButton.LeftButton, pos=start)
+            self.assertIsNone(preview._press)
+        finally:
+            self.close_window(window)
+
     def test_animation_geometry_controls_edit_selected_row_with_undo_redo(self):
         project = Project.create(width=4, height=3, initially_saved=True)
         original = project.active_track

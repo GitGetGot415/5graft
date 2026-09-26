@@ -45,12 +45,19 @@ def image_for_block(block: PixelBlock) -> QImage:
 
 
 class StagePreviewWidget(QWidget):
-    """Read-only stage display that fits the composite to its available pane."""
+    """Fitted stage display with pixel-snapped animation placement drags."""
+
+    move_preview = Signal(int, int)
+    move_finished = Signal(bool)
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.setMinimumSize(280, 250)
         self.setAccessibleName("Project stage preview")
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.pick_animation = None
+        self._press = None
+        self.selection_bounds = None
         self.image = QImage()
         self._checker = QImage(2, 2, QImage.Format.Format_RGB32)
         for y in range(2):
@@ -69,6 +76,54 @@ class StagePreviewWidget(QWidget):
         width, height = self.image.width() * scale, self.image.height() * scale
         return QRectF((self.width() - width) / 2, (self.height() - height) / 2, width, height)
 
+    def mousePressEvent(self, event) -> None:
+        if event.button() != Qt.MouseButton.LeftButton or self.image.isNull():
+            return
+        rect = self.image_rect()
+        if not rect.contains(event.position()) or self.pick_animation is None:
+            return
+        scale = rect.width() / self.image.width()
+        x = math.floor((event.position().x() - rect.x()) / scale)
+        y = math.floor((event.position().y() - rect.y()) / scale)
+        if self.pick_animation(x, y):
+            self._press = event.position()
+            self._drag_scale = scale
+            self.setFocus()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._press is not None:
+            delta = event.position() - self._press
+            self.move_preview.emit(round(delta.x() / self._drag_scale),
+                                   round(delta.y() / self._drag_scale))
+            event.accept()
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self._press is not None:
+            self.mouseMoveEvent(event)
+            self._press = None
+            self.unsetCursor()
+            self.move_finished.emit(True)
+            event.accept()
+
+    def cancel_drag(self) -> None:
+        if self._press is not None:
+            self._press = None
+            self.unsetCursor()
+            self.move_finished.emit(False)
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key.Key_Escape and self._press is not None:
+            self.cancel_drag()
+            event.accept()
+        else:
+            super().keyPressEvent(event)
+
+    def focusOutEvent(self, event) -> None:
+        self.cancel_drag()
+        super().focusOutEvent(event)
+
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.fillRect(self.rect(), self.palette().base())
@@ -83,6 +138,14 @@ class StagePreviewWidget(QWidget):
         painter.drawImage(rect, self.image)
         painter.setPen(self.palette().mid().color())
         painter.drawRect(rect)
+        if self.selection_bounds is not None:
+            x, y, width, height = self.selection_bounds
+            scale = rect.width() / self.image.width()
+            painter.setClipRect(rect)
+            bounds = QRectF(rect.x() + x * scale, rect.y() + y * scale, width * scale, height * scale)
+            for color, style in (("#FFFFFF", Qt.PenStyle.SolidLine), ("#111111", Qt.PenStyle.DashLine)):
+                painter.setPen(QPen(QColor(color), 1, style))
+                painter.drawRect(bounds)
 
 
 class CanvasWidget(QWidget):
