@@ -255,10 +255,13 @@ def load_project(path: str | Path) -> Project:
             if selected is None or active_frame not in {frame.id for frame in selected.animation.frames}:
                 raise ProjectFormatError("Active track or frame reference is invalid.")
             selected.animation.active_frame_id = active_frame
+            timeline_order = manifest.get("timeline_order")
+            if "timeline_order" in manifest and not isinstance(timeline_order, list):
+                raise ProjectFormatError("Timeline order must be a list.")
             project = Project(project_name, width, height, visual_tracks, audio_tracks, active_id,
                               _required_int(manifest, "playhead_tick", 0, MAX_START_TICK + 86_400_000),
                               manifest.get("created_at"), manifest.get("modified_at"),
-                              initially_saved=True)
+                              initially_saved=True, timeline_order=timeline_order)
             return project
     except ProjectFormatError:
         raise
@@ -281,6 +284,7 @@ def _manifest(project: Project, modified_at: str, project_name: str) -> dict:
         "active_visual_track_id": project.active_visual_track_id,
         "active_frame_id": project.active_track.animation.active_frame_id,
         "playhead_tick": project.playhead_tick,
+        "timeline_order": project.timeline_order,
         "visual_tracks": [
             {"id": track.id, "name": track.name, "source_kind": track.source_kind,
              "enabled": track.enabled, "start_tick": track.start_tick,

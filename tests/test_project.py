@@ -6,6 +6,25 @@ from fivegraft.project import (AnimationTrack, AudioTrack, Project, frame_at_tic
 
 
 class ProjectTests(unittest.TestCase):
+    def test_audio_crossing_visual_rows_is_dirty_and_preserves_pixels(self):
+        project = Project.create(width=1, height=1)
+        project.active_document.set_pixel(0, 0, (1, 2, 3, 255))
+        audio = AudioTrack(new_id(), "Sound", AudioClip(new_id(), "audio/wav", b"RIFFdata", 1000))
+        project.add_audio_track(audio)
+        project.mark_saved()
+        snapshot = project.snapshot()
+        pixels = bytes(project.composite(0).pixels)
+        self.assertTrue(project.move_track(audio.id, 0))
+        self.assertTrue(project.dirty)
+        self.assertEqual(bytes(project.composite(0).pixels), pixels)
+        self.assertFalse(project.move_track(audio.id, 0))
+        project.validate()
+        project.restore(snapshot)
+        self.assertFalse(project.dirty)
+        project.remove_audio_track(audio.id)
+        project.validate()
+        self.assertEqual(project.timeline_order, [project.active_track.id])
+
     def test_tracks_composite_order_visibility_and_timing(self):
         project = Project.create("Layers", 1, 1, initially_saved=True)
         bottom = project.active_track

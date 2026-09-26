@@ -353,6 +353,7 @@ class TimelineMixin:
             else:
                 self._timeline_lanes[0].setMinimumWidth(length)
                 self._timeline_lanes[0].update()
+            track_rows = {}
             for track in reversed(self.project.visual_tracks):
                 row = QWidget()
                 line = QHBoxLayout(row)
@@ -424,7 +425,7 @@ class TimelineMixin:
                 lane.moving_widgets.append(add_to_animation)
                 self._mark_playhead(lane)
                 line.addWidget(self._make_scroll(lane), 1)
-                rows.addWidget(row)
+                track_rows[track.id] = row
             for track in self.project.audio_tracks:
                 row = QWidget()
                 line = QHBoxLayout(row)
@@ -459,7 +460,9 @@ class TimelineMixin:
                 block.clicked.connect(lambda checked=False, tid=track.id: self._select_audio(tid))
                 self._mark_playhead(lane)
                 line.addWidget(self._make_scroll(lane), 1)
-                rows.addWidget(row)
+                track_rows[track.id] = row
+            for track_id in self.project.timeline_order:
+                rows.addWidget(track_rows[track_id])
             add_row = QPushButton("Add row")
             add_row.setAccessibleName("Add row")
             add_row.setFixedWidth(140)
@@ -641,22 +644,14 @@ class TimelineMixin:
         self._animation_edited()
 
     def _step_track(self, track_id, direction):
-        track = self.project.track(track_id)
-        if isinstance(track, AudioTrack):
-            tracks = self.project.audio_tracks
-            if QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier:
-                destination = 0 if direction > 0 else len(tracks) - 1
-            else:
-                destination = tracks.index(track) - direction
-            destination = max(0, min(len(tracks) - 1, destination))
-            if self.project.move_audio_track(track_id, destination):
-                self._animation_edited()
-            return
+        order = self.project.timeline_order
         if QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier:
-            destination = len(self.project.visual_tracks) - 1 if direction > 0 else 0
+            destination = 0 if direction > 0 else len(order) - 1
         else:
-            destination = self.project.visual_tracks.index(self._visual_track(track_id)) + direction
-        self._move_track(track_id, destination)
+            destination = order.index(track_id) - direction
+        destination = max(0, min(len(order) - 1, destination))
+        if self.project.move_track(track_id, destination):
+            self._animation_edited()
 
     def _move_track(self, track_id, destination):
         destination = max(0, min(len(self.project.visual_tracks) - 1, destination))

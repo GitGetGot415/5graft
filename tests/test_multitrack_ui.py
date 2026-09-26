@@ -207,9 +207,64 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
+    def test_audio_and_imported_rows_move_across_each_other(self):
+        project = Project.create(width=1, height=1, initially_saved=True)
+        for kind in ("apng", "mp4"):
+            project.add_visual_track(AnimationTrack(
+                new_id(), kind, ProjectAnimation(new_id(), kind, 1, 1), kind))
+        audio = AudioTrack(new_id(), "Sound", AudioClip(new_id(), "audio/wav", b"RIFFdata", 1000))
+        project.add_audio_track(audio)
+        original = list(project.timeline_order)
+        visual_order = [t.id for t in project.visual_tracks]
+        with patch.object(MainWindow, "_sync_audio"):
+            window = self.make_window(project)
+            try:
+                window.show()
+                self.app.processEvents()
+
+                def click(action, track_id, shift=False):
+                    name = f"{action} {project.track(track_id).name}"
+                    button = next(b for b in window.track_scroll.widget().findChildren(QPushButton)
+                                  if b.accessibleName() == name)
+                    QTest.mouseClick(button, Qt.MouseButton.LeftButton,
+                                     Qt.KeyboardModifier.ShiftModifier if shift
+                                     else Qt.KeyboardModifier.NoModifier)
+                    self.app.processEvents()
+                    layout = window.track_scroll.widget().layout()
+                    displayed = [layout.itemAt(i).widget().findChildren(QPushButton)[0].accessibleName()
+                                 for i in range(len(project.timeline_order))]
+                    self.assertEqual(displayed, [f"Raise {project.track(tid).name}"
+                                                 for tid in project.timeline_order])
+
+                click("Raise", audio.id)
+                self.assertEqual(project.timeline_order, [*original[:2], audio.id, original[2]])
+                click("Raise", audio.id, shift=True)
+                self.assertEqual(project.timeline_order[0], audio.id)
+                self.assertEqual([t.id for t in project.visual_tracks], visual_order)
+                for tid in original[:2]:  # MP4 and APNG can each cross the audio row.
+                    click("Raise", tid, shift=True)
+                    self.assertEqual(project.timeline_order[0], tid)
+                    click("Lower", tid)
+                    self.assertEqual(project.timeline_order[0], audio.id)
+                before = list(project.timeline_order)
+                click("Lower", audio.id, shift=True)
+                self.assertEqual(project.timeline_order[-1], audio.id)
+                window.undo()
+                self.assertEqual(project.timeline_order, before)
+                window.redo()
+                self.assertEqual(project.timeline_order[-1], audio.id)
+            finally:
+                self.close_window(window)
+
     def test_layer_arrows_step_and_shift_to_edges(self):
+        for source_kind in ("animation", "apng", "mp4"):
+            with self.subTest(source_kind=source_kind):
+                self.check_layer_arrows(source_kind)
+
+    def check_layer_arrows(self, source_kind):
         project = Project.create(width=1, height=1, initially_saved=True)
         target = project.active_track
+        target.source_kind = source_kind
         for name in ("Middle", "Top"):
             project.add_visual_track(AnimationTrack(new_id(), name, ProjectAnimation(new_id(), name, 1, 1)))
         window = self.make_window(project)

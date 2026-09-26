@@ -105,12 +105,14 @@ class Project:
                  visual_tracks: list[AnimationTrack], audio_tracks: list[AudioTrack] | None = None,
                  active_visual_track_id: str | None = None, playhead_tick: int = 0,
                  created_at: str | None = None, modified_at: str | None = None,
-                 *, initially_saved: bool = False):
+                 *, initially_saved: bool = False, timeline_order: list[str] | None = None):
         self.name = _name(name, "Project")
         PixelDocument._validate_size(width, height)
         self.width, self.height = width, height
         self.visual_tracks = list(visual_tracks)
         self.audio_tracks = list(audio_tracks or [])
+        self.timeline_order = ([t.id for t in [*reversed(self.visual_tracks), *self.audio_tracks]]
+                               if timeline_order is None else list(timeline_order))
         self.active_visual_track_id = (self.visual_tracks[0].id if self.visual_tracks else None) if active_visual_track_id is None else active_visual_track_id
         self.playhead_tick = playhead_tick
         self.created_at = created_at or utc_timestamp()
@@ -164,6 +166,16 @@ class Project:
             ids.extend([track.id, track.clip.id])
         if len(ids) != len(set(ids)):
             raise ValueError("Duplicate project ID")
+        visual_ids = [t.id for t in self.visual_tracks]
+        audio_ids = [t.id for t in self.audio_tracks]
+        track_ids = set(visual_ids + audio_ids)
+        if (any(not isinstance(tid, str) for tid in self.timeline_order)
+                or len(self.timeline_order) != len(track_ids)
+                or set(self.timeline_order) != track_ids):
+            raise ValueError("Timeline order must contain every track exactly once")
+        if ([tid for tid in reversed(self.timeline_order) if tid in visual_ids] != visual_ids
+                or [tid for tid in self.timeline_order if tid in audio_ids] != audio_ids):
+            raise ValueError("Timeline order differs from track order")
         if rgba_bytes > MAX_PROJECT_RGBA_BYTES:
             raise ValueError("Project RGBA frames exceed 512 MiB")
         if audio_bytes > MAX_PROJECT_AUDIO_BYTES:
@@ -179,12 +191,14 @@ class Project:
         track.__post_init__()
         previous = self.active_visual_track_id
         self.visual_tracks.append(track)
+        self.timeline_order.insert(0, track.id)
         if select:
             self.active_visual_track_id = track.id
         try:
             self.validate()
         except ValueError:
             self.visual_tracks.pop()
+            self.timeline_order.pop(0)
             self.active_visual_track_id = previous
             raise
 
@@ -193,10 +207,12 @@ class Project:
             raise ValueError("Project exceeds the 64 audio track limit")
         track.__post_init__()
         self.audio_tracks.append(track)
+        self.timeline_order.append(track.id)
         try:
             self.validate()
         except ValueError:
             self.audio_tracks.pop()
+            self.timeline_order.pop()
             raise
 
     def _visual_index(self, track_id: str) -> int:
@@ -216,6 +232,7 @@ class Project:
             raise ValueError("The final visual track cannot be removed")
         index = self._visual_index(track_id)
         removed = self.visual_tracks.pop(index)
+        self.timeline_order.remove(track_id)
         if self.active_visual_track_id == track_id:
             self.active_visual_track_id = self.visual_tracks[min(index, len(self.visual_tracks) - 1)].id
         self.playhead_tick = min(self.playhead_tick, self.duration_ticks)
@@ -224,6 +241,7 @@ class Project:
     def remove_audio_track(self, track_id: str) -> AudioTrack:
         index = self._audio_index(track_id)
         removed = self.audio_tracks.pop(index)
+        self.timeline_order.remove(track_id)
         self.playhead_tick = min(self.playhead_tick, self.duration_ticks)
         return removed
 
@@ -233,8 +251,7 @@ class Project:
         index = self._visual_index(track_id)
         if index == destination:
             return False
-        self.visual_tracks.insert(destination, self.visual_tracks.pop(index))
-        return True
+        return self.move_track(track_id, self.timeline_order.index(self.visual_tracks[destination].id))
 
     def move_audio_track(self, track_id: str, destination: int) -> bool:
         if not 0 <= destination < len(self.audio_tracks):
@@ -242,7 +259,19 @@ class Project:
         index = self._audio_index(track_id)
         if index == destination:
             return False
-        self.audio_tracks.insert(destination, self.audio_tracks.pop(index))
+        return self.move_track(track_id, self.timeline_order.index(self.audio_tracks[destination].id))
+
+    def move_track(self, track_id: str, destination: int) -> bool:
+        """Move a row in the top-to-bottom timeline, preserving visual stacking."""
+        if not 0 <= destination < len(self.timeline_order):
+            raise ValueError("Track destination is invalid")
+        index = self.timeline_order.index(track_id)
+        if index == destination:
+            return False
+        self.timeline_order.insert(destination, self.timeline_order.pop(index))
+        positions = {tid: index for index, tid in enumerate(self.timeline_order)}
+        self.visual_tracks.sort(key=lambda track: positions[track.id], reverse=True)
+        self.audio_tracks.sort(key=lambda track: positions[track.id])
         return True
 
     def select_visual_track(self, track_id: str, frame_id: str | None = None) -> None:
@@ -318,7 +347,8 @@ class Project:
                       for t in self.visual_tracks),
                 tuple((t.id, t.name, t.enabled, t.start_tick, t.clip.id,
                        t.clip.media_type, t.clip.data, t.clip.duration_ms,
-                       t.clip.trim_ms, t.clip.volume) for t in self.audio_tracks))
+                       t.clip.trim_ms, t.clip.volume) for t in self.audio_tracks),
+                tuple(self.timeline_order))
 
     @property
     def dirty(self) -> bool:
@@ -332,9 +362,9 @@ class Project:
 
     def snapshot(self):
         return deepcopy((self.width, self.height, self.visual_tracks, self.audio_tracks,
-                         self.active_visual_track_id, self.playhead_tick))
+                         self.active_visual_track_id, self.playhead_tick, self.timeline_order))
 
     def restore(self, snapshot) -> None:
         (self.width, self.height, self.visual_tracks, self.audio_tracks,
-         self.active_visual_track_id, self.playhead_tick) = deepcopy(snapshot)
+         self.active_visual_track_id, self.playhead_tick, self.timeline_order) = deepcopy(snapshot)
         self.validate()

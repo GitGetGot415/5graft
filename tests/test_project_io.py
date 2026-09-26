@@ -58,6 +58,7 @@ class ProjectIoTests(unittest.TestCase):
                 project.add_audio_track(AudioTrack(new_id(), f"Audio {index}", clip,
                                                    bool(index), 8))
             project.playhead_tick = 19
+            project.move_track(project.audio_tracks[0].id, 1)
             save_project(path, project)
             self.assertFalse(project.dirty)
             with zipfile.ZipFile(path) as archive:
@@ -66,6 +67,7 @@ class ProjectIoTests(unittest.TestCase):
                 self.assertEqual(len(saved["visual_tracks"]), 3)
                 self.assertEqual(len(saved["audio_tracks"]), 2)
             loaded = load_project(path)
+            self.assertEqual(loaded.timeline_order, project.timeline_order)
             self.assertEqual([t.source_kind for t in loaded.visual_tracks], ["animation", "apng", "mp4"])
             self.assertEqual([t.enabled for t in loaded.visual_tracks], [True, True, False])
             self.assertEqual(loaded.visual_tracks[1].animation.active_frame.drawing.pixel(1, 1),
@@ -87,6 +89,18 @@ class ProjectIoTests(unittest.TestCase):
                     save_project(path, project)
             self.assertEqual(path.read_bytes(), before)
             self.assertTrue(project.dirty)
+
+    def test_rejects_invalid_timeline_order(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "bad-order.5graft"
+            frame_path = "tracks/track_one/frames/frame_one.png"
+            for order in (None, "track_one", [], ["missing"],
+                          ["track_one", "track_one"], [{}]):
+                with self.subTest(order=order):
+                    self._write_archive(path, manifest(timeline_order=order),
+                                        {frame_path: png_bytes()})
+                    with self.assertRaisesRegex(ProjectFormatError, "Timeline order"):
+                        load_project(path)
 
     def test_rejects_old_schema_paths_members_and_bad_pngs(self):
         with tempfile.TemporaryDirectory() as folder:
