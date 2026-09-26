@@ -270,10 +270,7 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(list(self.window.tool_buttons)[-4:],
                          ["rectangle", "outlined_rectangle", "filled_ellipse", "outlined_ellipse"])
         for tool, button in self.window.tool_buttons.items():
-            if tool == "text":
-                self.assertEqual(button.text(), "T")
-            else:
-                self.assertFalse(button.icon().isNull())
+            self.assertFalse(button.icon().isNull(), tool)
             self.assertTrue(button.accessibleName())
         self.window.select_tool("outlined_rectangle")
         canvas = self.window.canvas

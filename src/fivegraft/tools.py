@@ -17,7 +17,7 @@ TOOL_INFO = {
     "select": ToolInfo("S", "Select and move", "Select.png", True),
     "fill": ToolInfo("G", "Fill bucket", "Fill Bucket.png", True),
     "eyedropper": ToolInfo("I", "Eyedropper", "Eyedrop.png", True),
-    "text": ToolInfo("T", "Text (W95F)", "", True),
+    "text": ToolInfo("T", "Text (W95F)", "Text.png", True),
     "rectangle": ToolInfo("R", "Filled rectangle", "Filled Rectangle.png"),
     "outlined_rectangle": ToolInfo("O", "Outlined rectangle", "Outlined Rectangle.png"),
     "filled_ellipse": ToolInfo("C", "Filled ellipse", "Filled Ellipse.png"),

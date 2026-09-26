@@ -12,7 +12,7 @@ Canvas selections have side and corner resize handles. Drag a corner to scale wi
 
 The initial drawing color uses your configured interface accent. Creating a new project resets the drawing color to the current accent.
 
-The compact **Eyedropper** button sits immediately to the right of the color selector at the same height. Its former tool-grid slot holds **Text (T)**: select it and click the canvas to enter pixelated text using the bundled W95F font, the current drawing color, and an adjustable size of 1–256 pixels. The dialog previews text and supports multiple lines. After adding, drag or resize the floating text, press Enter to commit, or Escape to cancel. Committed text becomes editable pixels and supports undo/redo.
+The compact **Eyedropper** button sits immediately to the right of the color selector at the same height. Its former tool-grid slot holds **Text (T)**, using the accent-colored `Text.png` icon: select it and click the canvas to enter pixelated text using the bundled W95F font, the current drawing color, and an adjustable size of 1–256 pixels. The dialog previews text and supports multiple lines. After adding, drag or resize the floating text, press Enter to commit, or Escape to cancel. Committed text becomes editable pixels and supports undo/redo.
 
 The **Stage** has a large, separate preview pane to the left of the pixel-art tools. Drag the vertical divider to adjust its width; the preview fits the whole stage, keeps pixels crisp, and shows transparency with a checkerboard. The multitrack timeline spans the full width beneath both the stage and pixel editor.
 
