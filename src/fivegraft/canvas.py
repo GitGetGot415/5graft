@@ -11,13 +11,13 @@ from PySide6.QtWidgets import QWidget
 
 from .model import (PixelBlock, PixelDocument, RGBA, TRANSPARENT, thick_line_points,
                     outlined_rectangle_points, ellipse_points)
-from .settings import DEFAULT_ROTATION_SNAP_RANGE
+from .settings import AppSettings, DEFAULT_ROTATION_SNAP_RANGE
 from .tools import TOOLS
 
 ZOOM_LEVELS = (0.25, 0.5, 1, 2, 4, 8, 16, 32)
 GRID_ZOOM_THRESHOLD = 8
 CHECKER_TILE_PIXELS = 8
-DEFAULT_DRAW_COLOR: RGBA = (153, 102, 255, 255)
+DEFAULT_DRAW_COLOR: RGBA = QColor(AppSettings().accent).getRgb()
 HOVER_TOOLS = ("brush", "eraser", "line", "rectangle", "outlined_rectangle",
                "filled_ellipse", "outlined_ellipse")
 SIZED_HOVER_TOOLS = ("brush", "eraser", "line")
