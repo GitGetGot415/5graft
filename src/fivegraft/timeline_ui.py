@@ -606,8 +606,15 @@ class TimelineMixin:
                 self._mark_playhead(lane)
                 line.addWidget(self._make_scroll(lane), 1)
                 track_rows[track.id] = row
-            for track_id in self.project.timeline_order:
-                rows.addWidget(track_rows[track_id])
+            dark = QApplication.palette().window().color().lightness() < 128
+            divider = "#55555F" if dark else "#BFC0C9"
+            for index, track_id in enumerate(self.project.timeline_order):
+                row = track_rows[track_id]
+                if index < len(self.project.timeline_order) - 1:
+                    row.setObjectName("timelineTrackRow")
+                    row.setStyleSheet(f"QWidget#timelineTrackRow {{ border-bottom: 1px solid {divider}; }}")
+                    row.layout().setContentsMargins(0, 0, 0, 3)
+                rows.addWidget(row)
             add_row = MenuButton("Add row")
             add_row.setAccessibleName("Add row")
             add_row.setFixedWidth(140)
