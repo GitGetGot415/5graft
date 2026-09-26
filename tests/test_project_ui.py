@@ -20,10 +20,10 @@ from fivegraft.settings import AppSettings
 class ProjectUiTests(unittest.TestCase):
     def test_default_project_has_large_stage_and_independent_sprite_size(self):
         project = Project.create()
-        self.assertEqual((project.width, project.height), (1024, 1024))
+        self.assertEqual((project.width, project.height), (512, 512))
         self.assertEqual((project.active_document.width, project.active_document.height), (256, 256))
         dialog = ProjectCreateDialog()
-        self.assertEqual((dialog.width_input.value(), dialog.height_input.value()), (1024, 1024))
+        self.assertEqual((dialog.width_input.value(), dialog.height_input.value()), (512, 512))
         dialog.close()
 
     @classmethod
