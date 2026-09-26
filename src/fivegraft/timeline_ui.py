@@ -330,8 +330,10 @@ class TimelineMixin:
             rows = QVBoxLayout(content)
             rows.setContentsMargins(0, 0, 0, 0)
             rows.setSpacing(2)
-            self._timeline_scrolls = []
-            self._timeline_lanes = []
+            # Seeking across frames refreshes the row controls. Keep the ruler and
+            # its scroll area alive so Qt retains the mouse grab throughout a drag.
+            self._timeline_scrolls = self._timeline_scrolls[:1]
+            self._timeline_lanes = self._timeline_lanes[:1]
             self._playhead_markers = []
             self._frame_hover_ticks = {}
             self._tick_scale = min(self._zoom_requested,
@@ -339,18 +341,18 @@ class TimelineMixin:
             length = max(600, self.track_scroll.viewport().width() - TRACK_HEADER_WIDTH,
                          round((self.project.duration_ticks + CLOCK_FPS) * self._tick_scale),
                          round(self.project.duration_ticks * self._tick_scale) + 180)
-            while self.ruler_layout.count():
-                item = self.ruler_layout.takeAt(0)
-                if item.widget() is not None:
-                    item.widget().deleteLater()
-            title = QLabel("Time / 120 ticks per second")
-            title.setFixedWidth(TRACK_HEADER_WIDTH + self.track_scroll.frameWidth())
-            self.ruler_layout.addWidget(title)
-            self.ruler_layout.addWidget(self._make_scroll(TimeLane(self, length, True)), 1)
-            spacer = QWidget()
-            spacer.setFixedWidth(self.track_scroll.verticalScrollBar().sizeHint().width()
-                                 + self.track_scroll.frameWidth())
-            self.ruler_layout.addWidget(spacer)
+            if not self._timeline_lanes:
+                title = QLabel("Time / 120 ticks per second")
+                title.setFixedWidth(TRACK_HEADER_WIDTH + self.track_scroll.frameWidth())
+                self.ruler_layout.addWidget(title)
+                self.ruler_layout.addWidget(self._make_scroll(TimeLane(self, length, True)), 1)
+                spacer = QWidget()
+                spacer.setFixedWidth(self.track_scroll.verticalScrollBar().sizeHint().width()
+                                     + self.track_scroll.frameWidth())
+                self.ruler_layout.addWidget(spacer)
+            else:
+                self._timeline_lanes[0].setMinimumWidth(length)
+                self._timeline_lanes[0].update()
             for track in reversed(self.project.visual_tracks):
                 row = QWidget()
                 line = QHBoxLayout(row)

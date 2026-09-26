@@ -502,6 +502,57 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
+    def test_ruler_drag_survives_frame_changes(self):
+        for offset in (0, 200):
+            with self.subTest(scroll_offset=offset):
+                project = Project.create(width=1, height=1, initially_saved=True)
+                animation = project.active_track.animation
+                for _ in range(40):
+                    animation.add_frame()
+                window = self.make_window(project)
+                try:
+                    window.show()
+                    self.app.processEvents()
+                    scroll = window._timeline_scrolls[0]
+                    scroll.horizontalScrollBar().setValue(offset)
+                    ruler = window._timeline_lanes[0]
+                    base_tick = round(offset / window._tick_scale)
+
+                    def check_seek(tick):
+                        self.app.processEvents()
+                        self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                        self.assertIs(window._timeline_lanes[0], ruler)
+                        self.assertIs(window._timeline_scrolls[0], scroll)
+                        self.assertTrue(ruler.isVisible())
+                        self.assertEqual(scroll.horizontalScrollBar().value(), offset)
+                        self.assertEqual(project.playhead_tick, tick)
+                        self.assertIs(window.document, project.active_track.frame_at_tick(tick).drawing)
+                        self.assertIs(window.document, project.active_document)
+                        self.assertTrue(all(marker.x() == round(tick * window._tick_scale)
+                                            for marker in window._playhead_markers))
+
+                    point = QPoint(round((base_tick + 1) * window._tick_scale), 10)
+                    QTest.mousePress(ruler, Qt.MouseButton.LeftButton, pos=point)
+                    check_seek(base_tick + 1)
+                    # Cross frames in both directions, including outside the ruler vertically.
+                    for delta, y in ((15, 10), (25, -5), (12, 10)):
+                        tick = base_tick + delta
+                        point = QPoint(round(tick * window._tick_scale), y)
+                        event = QMouseEvent(QEvent.Type.MouseMove, point, ruler.mapToGlobal(point),
+                                            Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton,
+                                            Qt.KeyboardModifier.NoModifier)
+                        self.app.sendEvent(ruler, event)
+                        check_seek(tick)
+                    QTest.mouseRelease(ruler, Qt.MouseButton.LeftButton, pos=point)
+                    point += QPoint(40, 0)
+                    event = QMouseEvent(QEvent.Type.MouseMove, point, ruler.mapToGlobal(point),
+                                        Qt.MouseButton.NoButton, Qt.MouseButton.NoButton,
+                                        Qt.KeyboardModifier.NoModifier)
+                    self.app.sendEvent(ruler, event)
+                    self.assertEqual(project.playhead_tick, base_tick + 12)
+                finally:
+                    self.close_window(window)
+
     def test_ruler_and_rows_share_horizontal_scroll(self):
         project = Project.create(width=1, height=1)
         animation = project.active_track.animation
