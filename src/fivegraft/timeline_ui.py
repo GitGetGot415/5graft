@@ -103,20 +103,38 @@ class TimeLane(QWidget):
         self.setMaximumHeight(height)
         if ruler:
             self.setAccessibleName("Timeline ruler; click or drag to seek")
+            self.setToolTip("Numbers show ticks (120 per second). Zoom in to see individual ticks.")
 
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.fillRect(self.rect(), self.palette().base())
         scale = self.editor._tick_scale
         if self.ruler:
-            first_second = max(0, int(event.rect().left() / scale / CLOCK_FPS))
-            last_second = min(self.editor.project.duration_ticks // CLOCK_FPS,
-                              int(event.rect().right() / scale / CLOCK_FPS) + 1)
-            for second in range(first_second, last_second + 1):
-                x = round(second * CLOCK_FPS * scale)
-                painter.setPen(self.palette().text().color())
-                painter.drawLine(x, 18, x, 29)
-                painter.drawText(x + 3, 15, f"{second}s")
+            # Keep minor divisions at least three pixels apart, even on very long projects.
+            decade = 1
+            while decade * 10 * scale < 3:
+                decade *= 10
+            minor = next(decade * step for step in (1, 2, 5, 10)
+                         if decade * step * scale >= 3)
+            medium, major = minor * 5, minor * 10
+            metrics = painter.fontMetrics()
+            digits = len(str(int(self.width() / scale)))
+            label_width = max(metrics.horizontalAdvance(str(n)) for n in range(10)) * digits
+            label_step = major
+            while label_step * scale < label_width + 12:
+                label_step *= 2
+            # Include labels whose tick lies just left of the repaint area.
+            first_tick = max(0, int((event.rect().left() - label_width - 3) / scale))
+            last_tick = int(event.rect().right() / scale) + 1
+            bottom = self.height() - 1
+            painter.setPen(self.palette().text().color())
+            painter.drawLine(event.rect().left(), bottom, event.rect().right(), bottom)
+            for tick in range(first_tick // minor * minor, last_tick + 1, minor):
+                x = round(tick * scale)
+                height = 12 if tick % major == 0 else 8 if tick % medium == 0 else 4
+                painter.drawLine(x, bottom - height, x, bottom)
+                if tick % label_step == 0:
+                    painter.drawText(x + 3, 15, str(tick))
         x = round(self.editor._play_tick * scale)
         painter.setPen(QPen(QColor("#E02020"), 2))
         painter.drawLine(x, 0, x, self.height())
