@@ -596,9 +596,21 @@ class _BaseMainWindow(QMainWindow):
         self.stroke_size_spin = QSpinBox()
         self.stroke_size_spin.setRange(1, 32)
         self.stroke_size_spin.setValue(1)
-        self.stroke_size_spin.setFixedWidth(68)
+        self.stroke_size_spin.setFixedWidth(42)
         self.stroke_size_spin.setAccessibleName("Stroke size in pixels")
-        rail.addWidget(self.stroke_size_spin, alignment=Qt.AlignmentFlag.AlignHCenter)
+        stroke_row = QWidget()
+        stroke_row.setFixedWidth(106)
+        stroke_controls = QHBoxLayout(stroke_row)
+        stroke_controls.setContentsMargins(0, 0, 0, 0)
+        stroke_controls.setSpacing(6)
+        stroke_controls.addWidget(self.stroke_size_spin)
+        self.stroke_size_slider = QSlider(Qt.Orientation.Horizontal)
+        self.stroke_size_slider.setRange(1, 32)
+        self.stroke_size_slider.setValue(1)
+        self.stroke_size_slider.setAccessibleName("Stroke size in pixels")
+        self.stroke_size_slider.setToolTip("Stroke size (1–32 pixels)")
+        stroke_controls.addWidget(self.stroke_size_slider)
+        rail.addWidget(stroke_row, alignment=Qt.AlignmentFlag.AlignHCenter)
         rail.addSpacing(14)
         self.tool_group = QButtonGroup(self)
         self.tool_group.setExclusive(True)
@@ -689,6 +701,7 @@ class _BaseMainWindow(QMainWindow):
         self._attach_zoom_controls(self.canvas, self.zoom_controls)
         self.canvas.set_color(self.active_color)
         self.stroke_size_spin.valueChanged.connect(self._set_stroke_size)
+        self.stroke_size_slider.valueChanged.connect(self.stroke_size_spin.setValue)
         self.canvas.grid_enabled = self.settings.grid_enabled
         self.canvas.rotation_snap_enabled = self.settings.rotation_snap_enabled
         self.canvas.rotation_snap_range = self.settings.rotation_snap_range
@@ -979,12 +992,14 @@ class _BaseMainWindow(QMainWindow):
         finally:
             self.stroke_size_spin.blockSignals(signals_were_blocked)
         self.stroke_size_spin.setEnabled(size_enabled)
+        self.stroke_size_slider.setEnabled(size_enabled)
         self._style_tool_buttons()
         self.statusBar().showMessage(f"{TOOL_INFO[tool].label} selected", 2500)
         self.canvas.setFocus()
 
     def _set_stroke_size(self, size: int) -> None:
         self.canvas.stroke_size = size
+        self.stroke_size_slider.setValue(size)
         self.canvas.update()
 
     def _style_tool_buttons(self) -> None:
