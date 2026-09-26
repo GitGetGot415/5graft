@@ -31,6 +31,44 @@ class AnimationUiTests(unittest.TestCase):
         with patch.object(window, "_confirm_unsaved", return_value=True):
             window.close()
 
+    def test_duplicate_animation_button_selects_copy_and_supports_undo_redo_and_save(self):
+        project = Project.create(width=3, height=2, initially_saved=True)
+        source = project.active_track
+        source.animation.active_frame.drawing.set_pixel(1, 1, (1, 2, 3, 4))
+        source.animation.set_position(-1, 5)
+        project.mark_saved()
+        window = self.window_for(project)
+        try:
+            window.duplicate_animation_button.click()
+            duplicate_id = project.active_visual_track_id
+            self.assertNotEqual(duplicate_id, source.id)
+            self.assertEqual(len(project.visual_tracks), 2)
+            self.assertIs(window.document, project.active_document)
+            self.assertIsNot(window.document, source.animation.active_frame.drawing)
+            self.assertEqual((window.animation_x.value(), window.animation_y.value()), (-1, 5))
+            self.assertEqual(len(window._animation_undo), 1)
+            window.undo()
+            self.assertEqual(project.active_visual_track_id, source.id)
+            self.assertEqual(len(project.visual_tracks), 1)
+            self.assertFalse(project.dirty)
+            window.redo()
+            self.assertEqual(project.active_visual_track_id, duplicate_id)
+            self.assertEqual(len(project.visual_tracks), 2)
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / "duplicated.5graft"
+                save_project(path, project)
+                loaded = load_project(path)
+                self.assertEqual(len(loaded.visual_tracks), 2)
+                self.assertEqual(loaded.active_visual_track_id, duplicate_id)
+                self.assertEqual(loaded.active_document.pixel(1, 1), (1, 2, 3, 4))
+            with patch("fivegraft.project.MAX_VISUAL_TRACKS", 2), patch.object(QMessageBox, "warning") as warning:
+                window.duplicate_animation_button.click()
+                warning.assert_called_once()
+            self.assertEqual(len(project.visual_tracks), 2)
+            self.assertEqual(len(window._animation_undo), 1)
+        finally:
+            self.close_window(window)
+
     def test_stage_drag_previews_coordinates_and_commits_once_with_undo(self):
         project = Project.create(width=8, height=8)
         animation = project.active_track.animation

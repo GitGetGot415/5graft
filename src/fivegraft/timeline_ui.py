@@ -285,6 +285,11 @@ class TimelineMixin:
         self.animation_loop.valueChanged.connect(self._loop_changed)
         form.addRow("APNG export loops", self.animation_loop)
         layout.addLayout(form)
+        self.duplicate_animation_button = QPushButton("Duplicate animation")
+        self.duplicate_animation_button.setAccessibleName("Duplicate selected animation")
+        self.duplicate_animation_button.setToolTip("Copy this animation and all its frames into a new row")
+        self.duplicate_animation_button.clicked.connect(self.duplicate_animation)
+        layout.addWidget(self.duplicate_animation_button)
         resize = QPushButton("Resize project stage")
         resize.clicked.connect(self.resize_animation_stage)
         layout.addWidget(resize)
@@ -926,6 +931,20 @@ class TimelineMixin:
         self.project.remove_audio_track(track_id)
         if getattr(self, "_selected_audio_track_id", None) == track_id:
             self._selected_audio_track_id = None
+        self._animation_edited()
+
+    def duplicate_animation(self):
+        self.stop_playback()
+        self.preview.cancel_drag()
+        self.canvas.commit_floating()
+        try:
+            self.project.duplicate_animation(self.project.active_visual_track_id)
+        except ValueError as error:
+            QMessageBox.warning(self, "Cannot duplicate animation", str(error))
+            return
+        self._selected_audio_track_id = None
+        self.document = self.project.active_document
+        self.canvas.set_document(self.document)
         self._animation_edited()
 
     def add_animation_track(self):

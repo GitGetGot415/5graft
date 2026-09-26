@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from PIL import Image
 
-from .animation import AudioClip, ID_PATTERN, MIN_POSITION, MAX_POSITION, ProjectAnimation, new_id
+from .animation import AudioClip, Frame, ID_PATTERN, MIN_POSITION, MAX_POSITION, ProjectAnimation, new_id
 from .model import DEFAULT_SIZE, PixelDocument
 
 CLOCK_FPS = 120
@@ -195,6 +195,34 @@ class Project:
             self.timeline_order.pop(0)
             self.active_visual_track_id = previous
             raise
+
+    def duplicate_animation(self, track_id: str) -> AnimationTrack:
+        """Select an independent copy directly above its source in the timeline."""
+        source = self.visual_tracks[self._visual_index(track_id)]
+        animation = source.animation
+        if len(self.visual_tracks) >= MAX_VISUAL_TRACKS:
+            raise ValueError("Project exceeds the 64 visual track limit")
+        if self.rgba_bytes + animation.frame_count * animation.width * animation.height * 4 > MAX_PROJECT_RGBA_BYTES:
+            raise ValueError("Duplicated animation would exceed the project 512 MiB RGBA limit")
+        names = {track.name for track in self.visual_tracks}
+        number = 1
+        while True:
+            suffix = " copy" if number == 1 else f" copy {number}"
+            name = source.name[:MAX_NAME_LENGTH - len(suffix)] + suffix
+            if name not in names:
+                break
+            number += 1
+        frames = [Frame(new_id(), PixelDocument(animation.width, animation.height, bytes(frame.drawing.pixels)),
+                        frame.duration_frames) for frame in animation.frames]
+        selected = animation.frame_index(animation.active_frame_id)
+        duplicate = ProjectAnimation(new_id(), name, animation.width, animation.height,
+                                     fps=animation.fps, loop=animation.loop, frames=frames,
+                                     active_frame_id=frames[selected].id, x=animation.x, y=animation.y)
+        track = AnimationTrack(new_id(), name, duplicate, enabled=source.enabled, start_tick=source.start_tick)
+        destination = self.timeline_order.index(source.id)
+        self.add_visual_track(track)
+        self.move_track(track.id, destination)
+        return track
 
     def add_audio_track(self, track: AudioTrack) -> None:
         if len(self.audio_tracks) >= MAX_AUDIO_TRACKS:

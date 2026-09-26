@@ -8,6 +8,55 @@ from fivegraft.project import (AnimationTrack, AudioTrack, Project, frame_at_tic
 
 
 class ProjectTests(unittest.TestCase):
+    def test_duplicate_animation_copies_frames_settings_and_mixed_row_placement(self):
+        project = Project.create(width=4, height=3)
+        source = project.active_track
+        animation = source.animation
+        animation.resize_canvas(2, 1)
+        animation.set_position(-2, 5)
+        animation.fps, animation.loop = 7, 3
+        animation.active_frame.drawing.set_pixel(0, 0, (7, 8, 9, 0))
+        animation.add_frame(duplicate=True).duration_frames = 4
+        source.start_tick, source.enabled = 11, False
+        audio = AudioTrack(new_id(), "Sound", AudioClip(new_id(), "audio/wav", b"data", 1000))
+        project.add_audio_track(audio)
+        project.move_track(audio.id, 0)
+        project.mark_saved()
+        duplicate = project.duplicate_animation(source.id)
+        copied = duplicate.animation
+        self.assertEqual(project.timeline_order, [audio.id, duplicate.id, source.id])
+        self.assertEqual(project.active_visual_track_id, duplicate.id)
+        self.assertEqual((duplicate.enabled, duplicate.start_tick), (False, 11))
+        self.assertEqual((copied.width, copied.height, copied.x, copied.y, copied.fps, copied.loop), (2, 1, -2, 5, 7, 3))
+        self.assertEqual([f.duration_frames for f in copied.frames], [1, 4])
+        self.assertEqual(copied.active_frame_id, copied.frames[1].id)
+        original_ids = {source.id, animation.id, *(f.id for f in animation.frames)}
+        self.assertFalse(original_ids & {duplicate.id, copied.id, *(f.id for f in copied.frames)})
+        for original, new in zip(animation.frames, copied.frames):
+            self.assertEqual(bytes(original.drawing.pixels), bytes(new.drawing.pixels))
+            self.assertIsNot(original.drawing.pixels, new.drawing.pixels)
+        copied.active_frame.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+        self.assertEqual(animation.active_frame.drawing.pixel(0, 0), (7, 8, 9, 0))
+        self.assertEqual(copied.frames[0].drawing.pixel(0, 0), (7, 8, 9, 0))
+        another = project.duplicate_animation(source.id)
+        self.assertNotEqual(another.name, duplicate.name)
+        self.assertTrue(project.dirty)
+        self.assertEqual(len(project.audio_tracks), 1)
+        project.validate()
+
+    def test_duplicate_animation_checks_limits_before_copying(self):
+        project = Project.create(width=2, height=2, initially_saved=True)
+        source = project.active_track
+        for limit, value in (("MAX_VISUAL_TRACKS", 1), ("MAX_PROJECT_RGBA_BYTES", 16)):
+            with patch(f"fivegraft.project.{limit}", value), patch("fivegraft.project.PixelDocument") as document:
+                with self.assertRaises(ValueError):
+                    project.duplicate_animation(source.id)
+                document.assert_not_called()
+            self.assertEqual(project.visual_tracks, [source])
+            self.assertEqual(project.timeline_order, [source.id])
+            self.assertEqual(project.active_visual_track_id, source.id)
+            self.assertFalse(project.dirty)
+
     def test_composite_clips_positioned_rows_on_every_edge_without_changing_pixels(self):
         project = Project.create(width=3, height=3)
         project.active_track.animation.active_frame.drawing = PixelDocument(3, 3, bytes((255, 0, 0, 255)) * 9)
