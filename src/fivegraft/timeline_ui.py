@@ -19,6 +19,7 @@ from .animation_io import AnimationIoError, load_apng
 from .canvas import image_for
 from .media_io import MediaError, load_mp4, probe_mp4, verify_audio
 from .model import PixelDocument
+from .menu_button import MenuButton
 from .png_io import PngError, load_png
 from .project import (AnimationTrack, AudioTrack, CLOCK_FPS, MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_RGBA_BYTES,
                       MAX_START_TICK, frame_start_tick)
@@ -439,7 +440,7 @@ class TimelineMixin:
                         button.setIcon(QIcon(QPixmap.fromImage(image)))
                     button.clicked.connect(lambda checked=False, tid=track.id, fid=frame.id,
                                            tick=start: self._select_frame(tid, fid, tick))
-                add_to_animation = QPushButton("Add to animation", lane)
+                add_to_animation = MenuButton("Add to animation", lane)
                 add_to_animation.setAccessibleName(f"Add to animation {track.name}")
                 add_to_animation.setGeometry(round((track.start_tick + track.duration_ticks) * self._tick_scale) + 12,
                                              FRAME_TOP + 3, 158, 36)
@@ -490,7 +491,7 @@ class TimelineMixin:
                 track_rows[track.id] = row
             for track_id in self.project.timeline_order:
                 rows.addWidget(track_rows[track_id])
-            add_row = QPushButton("Add row")
+            add_row = MenuButton("Add row")
             add_row.setAccessibleName("Add row")
             add_row.setFixedWidth(140)
             add_menu = QMenu(add_row)

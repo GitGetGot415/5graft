@@ -18,7 +18,10 @@ def apply_app_font(app: QApplication) -> None:
         if font_id >= 0:
             families = QFontDatabase.applicationFontFamilies(font_id)
             if families:
-                app.setFont(QFont(families[0], 10))
+                interface_font = QFont(families[0], 10)
+                app.setFont(interface_font)
+                # Menus can use a platform-specific font instead of the general app font.
+                app.setFont(interface_font, "QMenu")
 
 
 def main() -> int:

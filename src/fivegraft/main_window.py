@@ -21,6 +21,7 @@ from .canvas import CanvasWidget, DEFAULT_DRAW_COLOR, GRID_ZOOM_THRESHOLD, image
 from .appearance import apply_palette, apply_window_icon
 from .color_picker import ColorPicker, color_to_hex, parse_hex
 from .model import DEFAULT_SIZE, MAX_SIZE, PixelDocument, RGBA
+from .menu_button import MenuButton
 from .png_io import PngError, load_png, save_png
 from .project import Project
 from .timeline_ui import TimelineMixin
@@ -423,7 +424,7 @@ class _BaseMainWindow(QMainWindow):
 
         top = QHBoxLayout()
         outer.addLayout(top)
-        self.projects_button = QPushButton("Projects")
+        self.projects_button = MenuButton("Projects")
         self.projects_button.setAccessibleName("Projects menu")
         projects_menu = QMenu(self.projects_button)
         projects_menu.setToolTipsVisible(True)

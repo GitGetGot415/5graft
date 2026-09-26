@@ -8,9 +8,10 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QColor, QPalette, QWheelEvent
+from PySide6.QtGui import QColor, QFont, QPalette, QWheelEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
+from PySide6.QtWidgets import (QApplication, QDialog, QMenu, QMessageBox, QProxyStyle,
+                               QPushButton, QStyle, QStyleOptionButton)
 from PIL import Image
 
 from fivegraft.app import apply_app_font
@@ -776,6 +777,48 @@ class EditorSmokeTests(unittest.TestCase):
     def test_supplied_font_loads(self):
         apply_app_font(self.app)
         self.assertEqual(self.app.font().family(), "W95FA")
+        self.assertEqual(self.app.font("QMenu").family(), "W95FA")
+        self.window._refresh_animation_ui()
+        for menu in self.window.findChildren(QMenu):
+            self.assertEqual(menu.font().family(), "W95FA")
+
+    def test_dropdown_labels_keep_font_when_style_changes_arrow_font(self):
+        class ArrowFontStyle(QProxyStyle):
+            def __init__(self, parent):
+                super().__init__("Fusion")
+                self.setParent(parent)
+                self.drawn_fonts = []
+
+            def drawControl(self, element, option, painter, widget=None):
+                if (element == QStyle.ControlElement.CE_PushButtonLabel
+                        and option.features & QStyleOptionButton.ButtonFeature.HasMenu):
+                    # Reproduce the font leak in Qt's Windows 11 menu-button renderer.
+                    painter.setFont(QFont("Arial", 20))
+                super().drawControl(element, option, painter, widget)
+
+            def drawItemText(self, painter, rect, flags, palette, enabled, text,
+                             text_role=QPalette.ColorRole.NoRole):
+                if text:
+                    self.drawn_fonts.append((text, painter.font().family()))
+                super().drawItemText(painter, rect, flags, palette, enabled, text, text_role)
+
+        apply_app_font(self.app)
+        self.window._refresh_animation_ui()
+        style = ArrowFontStyle(self.window)
+        self.app.processEvents()
+        buttons = [self.window.projects_button]
+        buttons += [button for button in self.window.track_scroll.widget().findChildren(QPushButton)
+                    if button.menu() is not None]
+        self.assertEqual({button.text() for button in buttons},
+                         {"Projects", "Add to animation", "Add row"})
+        for button in buttons:
+            button.setStyle(style)
+            for enabled in (True, False):
+                button.setEnabled(enabled)
+                style.drawn_fonts.clear()
+                button.grab()
+                self.assertEqual(style.drawn_fonts, [(button.text(), "W95FA")])
+            button.setEnabled(True)
 
     def test_mouse_wheel_updates_zoom_display(self):
         canvas = self.window.canvas

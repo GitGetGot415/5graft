@@ -6,6 +6,8 @@ Click or drag the timeline ruler to move the red playhead. Dragging continues ac
 
 Set an animation's **FPS** (1–120) directly below its name in the timeline. Each control changes only its own row, preserves the selected drawing row, and supports undo/redo.
 
+The interface uses the bundled W95F font, including the Projects, Add to animation, and Add row dropdown buttons and menu items. Dropdown button labels retain this font with the Windows 11 appearance as well.
+
 ## Requirements
 
 - Windows 10 (1809 or later) x64, or macOS 12 or later on Intel or Apple Silicon.
