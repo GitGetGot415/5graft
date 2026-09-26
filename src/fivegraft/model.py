@@ -208,7 +208,7 @@ class PixelDocument:
 
     @staticmethod
     def _validate_size(width: int, height: int) -> None:
-        if not 1 <= width <= MAX_SIZE or not 1 <= height <= MAX_SIZE:
+        if type(width) is not int or type(height) is not int or not 1 <= width <= MAX_SIZE or not 1 <= height <= MAX_SIZE:
             raise ValueError(f"Canvas dimensions must each be between 1 and {MAX_SIZE} pixels")
 
     @property

@@ -1,6 +1,6 @@
 # 5graft
 
-5graft (GitGetGot's Grid Grafter) is a small, offline desktop pixel-art editor. A portable `.5graft` project contains exactly one editable frame animation. Each timeline thumbnail is one independent 8-bit RGBA drawing, and the selected frame is the canvas you edit. You can draw, import PNGs as frames, play the sequence, use onion skins, and exchange APNG/MP4 files. A new project starts with one blank frame. Each project is one animation, so the editor opens directly to its stage and timeline. There are no accounts or network features.
+5graft (GitGetGot's Grid Grafter) is a small, offline desktop pixel-art editor. A portable `.5graft` project has a fixed stage and a timeline with editable visual rows and independent audio rows. Visual rows composite from bottom to top, and every frame keeps its exact 8-bit RGBA pixels. A new project starts with one blank visual row. You can draw, import PNG frames, append APNG or MP4 rows, play several rows together, use onion skins, and export the selected visual row. There are no accounts or network features.
 
 ## Requirements
 
@@ -34,7 +34,7 @@ After creating `.venv` and installing the dependencies above, open this reposito
 
 ## Use
 
-On startup, choose or create a project in the local project browser. You can rename or delete a selected project there. The project name follows its `.5graft` filename. In the editor, select a frame in the timeline. Add blank frames, duplicate frames, or import PNGs. **Export Frame PNG** writes the selected frame. **Resize Animation** changes the stage size for every frame, and **Crop to visible pixels** trims transparent borders around the visible content of all frames. See the [user guide](docs/USAGE.md) for timing, onion skins, APNG/MP4 exchange, drawing tools, and shortcuts.
+On startup, choose or create a project in the local project browser. You can rename or delete a selected project there. The project name follows its `.5graft` filename. In the editor, select a visual row and frame to draw. Add blank frames or rows, import PNGs into the selected row, and append APNG, MP4, or audio rows. **Export Frame PNG** writes the selected frame. **Resize project stage** changes every visual row, and **Crop to visible pixels** trims transparent borders around all frames together. See the [user guide](docs/USAGE.md) for timing, layering, audio mixing, imports, exports, drawing tools, and shortcuts.
 
 ## Changing the app
 
@@ -60,4 +60,4 @@ or run `sh scripts/build_macos.sh`. The app is `dist/5graft.app`. Build separate
 
 ## Files and license
 
-`.5graft` files are ZIP containers with a schema 6 JSON manifest, one lossless 8-bit RGBA PNG per frame, and optional embedded audio. Each project contains exactly one animation. APNG and MP4 imports can replace that animation after confirmation, and the replacement can be undone. Preferences and the remembered project-browser folder are stored locally in the operating system's application configuration folder. 5graft has no project license yet; all rights reserved. Packaged MP4 support includes a separately licensed FFmpeg binary. See [third-party notices](docs/THIRD_PARTY_NOTICES.md).
+`.5graft` files are ZIP containers with a schema 7 JSON manifest, one lossless 8-bit RGBA PNG per frame, and embedded bytes for each audio row. The manifest stores stage dimensions, visual layer order, row settings, and the selected visual frame. Earlier schema versions are unsupported. Preferences and the remembered project-browser folder are stored locally in the operating system's application configuration folder. 5graft has no project license yet; all rights reserved. Packaged MP4 support includes a separately licensed FFmpeg binary. See [third-party notices](docs/THIRD_PARTY_NOTICES.md).

@@ -1,0 +1,999 @@
+"""Shared-clock timeline and multitrack editor controls."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import os
+import tempfile
+
+from PIL import Image
+from PySide6.QtCore import Qt, QEvent, QUrl
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
+                               QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea,
+                               QSlider, QSpinBox, QVBoxLayout, QWidget)
+
+from .animation import AudioClip, MAX_ANIMATION_RGBA_BYTES, MAX_FRAMES, ProjectAnimation, new_id
+from .animation_io import AnimationIoError, load_apng
+from .canvas import image_for
+from .media_io import MediaError, load_mp4, probe_mp4, verify_audio
+from .model import PixelDocument
+from .png_io import PngError, load_png
+from .project import (AnimationTrack, AudioTrack, CLOCK_FPS, MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_RGBA_BYTES,
+                      MAX_START_TICK, frame_start_tick)
+
+
+class TimeLane(QWidget):
+    def __init__(self, editor, length: int, ruler: bool = False):
+        super().__init__()
+        self.editor = editor
+        self.ruler = ruler
+        height = 29 if ruler else 49
+        self.setMinimumSize(length, height)
+        self.setMaximumHeight(height)
+        if ruler:
+            self.setAccessibleName("Timeline ruler; click or drag to seek")
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), self.palette().base())
+        scale = self.editor._tick_scale
+        if self.ruler:
+            first_second = max(0, int(event.rect().left() / scale / CLOCK_FPS))
+            last_second = min(self.editor.project.duration_ticks // CLOCK_FPS,
+                              int(event.rect().right() / scale / CLOCK_FPS) + 1)
+            for second in range(first_second, last_second + 1):
+                x = round(second * CLOCK_FPS * scale)
+                painter.setPen(self.palette().text().color())
+                painter.drawLine(x, 18, x, 29)
+                painter.drawText(x + 3, 15, f"{second}s")
+        x = round(self.editor._play_tick * scale)
+        painter.setPen(QPen(QColor("#E02020"), 2))
+        painter.drawLine(x, 0, x, self.height())
+        painter.end()
+
+    def mousePressEvent(self, event):
+        if self.ruler and event.button() == Qt.MouseButton.LeftButton:
+            self.editor.seek(max(0, round(event.position().x() / self.editor._tick_scale)))
+
+    def mouseMoveEvent(self, event):
+        if self.ruler and event.buttons() & Qt.MouseButton.LeftButton:
+            self.editor.seek(max(0, round(event.position().x() / self.editor._tick_scale)))
+
+
+class TimelineMixin:
+    """Overrides the former single-animation editor path."""
+
+    def _build_animation_panel(self, body):
+        panel = QWidget()
+        root = QVBoxLayout(panel)
+        layout = self._add_section(root, "animation_stage", "Selected row and stage").content_layout
+        form = QFormLayout()
+        self.animation_fps = QSpinBox()
+        self.animation_fps.setRange(1, 120)
+        self.animation_fps.valueChanged.connect(self._fps_changed)
+        form.addRow("Row FPS", self.animation_fps)
+        self.animation_loop = QSpinBox()
+        self.animation_loop.setRange(0, 65535)
+        self.animation_loop.setToolTip("APNG export metadata; timeline rows play once")
+        self.animation_loop.valueChanged.connect(self._loop_changed)
+        form.addRow("APNG export loops", self.animation_loop)
+        layout.addLayout(form)
+        resize = QPushButton("Resize project stage")
+        resize.clicked.connect(self.resize_animation_stage)
+        layout.addWidget(resize)
+        exchange = self._add_section(root, "animation_exchange", "Import and selected-row export").content_layout
+        for label, callback in (("+ Animation", self.add_animation_track),
+                                ("+ APNG", self.import_apng), ("+ MP4", self.import_mp4),
+                                ("Export selected frame PNG", self.export_frame_png),
+                                ("Export selected row APNG", self.export_apng),
+                                ("Export selected row MP4", self.export_mp4)):
+            button = QPushButton(label)
+            button.setAccessibleName(label)
+            button.clicked.connect(callback)
+            exchange.addWidget(button)
+        audio = self._add_section(root, "audio", "Audio rows").content_layout
+        button = QPushButton("+ Audio")
+        button.clicked.connect(self.import_audio)
+        audio.addWidget(button)
+        audio.addWidget(QLabel("Each enabled row plays independently."))
+        root.addStretch()
+        scroll = QScrollArea()
+        scroll.setMinimumWidth(235)
+        scroll.setMaximumWidth(320)
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(panel)
+        body.addWidget(scroll)
+
+    def _build_timeline(self, outer):
+        self.timeline_section = self._add_section(outer, "timeline", "Multitrack timeline")
+        self.timeline_panel = QWidget()
+        layout = QVBoxLayout(self.timeline_panel)
+        layout.setContentsMargins(0, 0, 0, 0)
+        commands = QHBoxLayout()
+        self.play_button = QPushButton("Play")
+        self.play_button.clicked.connect(self.toggle_play)
+        commands.addWidget(self.play_button)
+        for label, callback in (("+ Animation", self.add_animation_track),
+                                ("+ Audio", self.import_audio), ("+ APNG", self.import_apng),
+                                ("+ MP4", self.import_mp4), ("+ PNGs", self.import_png_frames),
+                                ("+ Frame", self.add_frame), ("Duplicate", self.duplicate_frame),
+                                ("Delete frame", self.delete_frame),
+                                ("← Frame", lambda: self.move_frame(-1)),
+                                ("Frame →", lambda: self.move_frame(1))):
+            button = QPushButton(label)
+            button.setAccessibleName(label)
+            button.clicked.connect(callback)
+            commands.addWidget(button)
+        layout.addLayout(commands)
+        zoom_row = QHBoxLayout()
+        zoom_row.addWidget(QLabel("Time zoom"))
+        self.timeline_zoom = QSlider(Qt.Orientation.Horizontal)
+        self.timeline_zoom.setRange(1, 16)
+        self.timeline_zoom.setValue(4)
+        self.timeline_zoom.valueChanged.connect(self._timeline_zoom_changed)
+        zoom_row.addWidget(self.timeline_zoom)
+        layout.addLayout(zoom_row)
+        self._zoom_requested = 4
+        self._tick_scale = 4.0
+        self._timeline_scrolls = []
+        self._timeline_lanes = []
+        self._playhead_markers = []
+        self._timeline_offset = 0
+        self.ruler_container = QWidget()
+        self.ruler_layout = QHBoxLayout(self.ruler_container)
+        self.ruler_layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.ruler_container)
+        self.track_scroll = QScrollArea()
+        self.track_scroll.setWidgetResizable(True)
+        self.track_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        self.track_scroll.setMaximumHeight(280)
+        layout.addWidget(self.track_scroll)
+        self.time_label = QLabel("0 / 0")
+        layout.addWidget(self.time_label)
+        self.timeline_section.content_layout.addWidget(self.timeline_panel)
+
+    def _timeline_zoom_changed(self, scale):
+        self._zoom_requested = scale
+        self._refresh_animation_ui()
+
+    def _make_scroll(self, lane):
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFixedHeight(lane.height() + (20 if lane.ruler else 2))
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn if lane.ruler
+                                            else Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(lane)
+        scroll.horizontalScrollBar().setValue(self._timeline_offset)
+        scroll.horizontalScrollBar().valueChanged.connect(
+            lambda value, source=scroll: self._sync_timeline_scroll(source, value))
+        self._timeline_scrolls.append(scroll)
+        self._timeline_lanes.append(lane)
+        return scroll
+
+    def _mark_playhead(self, lane):
+        marker = QWidget(lane)
+        marker.setFixedSize(2, lane.height())
+        marker.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        marker.setStyleSheet(f"background: {self.settings.accent}")
+        marker.move(round(self._play_tick * self._tick_scale), 0)
+        marker.show()
+        marker.raise_()
+        self._playhead_markers.append(marker)
+
+    def _position_playhead(self):
+        x = round(self._play_tick * self._tick_scale)
+        for marker in self._playhead_markers:
+            marker.move(x, 0)
+
+    def _sync_timeline_scroll(self, source, value):
+        self._timeline_offset = value
+        for scroll in self._timeline_scrolls:
+            if scroll is not source:
+                scroll.horizontalScrollBar().setValue(value)
+
+    def _button(self, label, callback, accessible):
+        button = QPushButton(label)
+        button.setAccessibleName(accessible)
+        button.setToolTip(accessible)
+        button.clicked.connect(callback)
+        return button
+
+    def _refresh_animation_ui(self):
+        if not hasattr(self, "track_scroll") or self._refreshing_animations:
+            return
+        self._refreshing_animations = True
+        try:
+            animation = self.project.active_track.animation
+            for control, value in ((self.animation_fps, animation.fps),
+                                   (self.animation_loop, animation.loop)):
+                control.blockSignals(True)
+                control.setValue(value)
+                control.blockSignals(False)
+            old = self.track_scroll.takeWidget()
+            if old is not None:
+                old.deleteLater()
+            content = QWidget()
+            rows = QVBoxLayout(content)
+            rows.setContentsMargins(0, 0, 0, 0)
+            rows.setSpacing(2)
+            self._timeline_scrolls = []
+            self._timeline_lanes = []
+            self._playhead_markers = []
+            self._frame_hover_ticks = {}
+            self._tick_scale = min(self._zoom_requested,
+                                   16_000_000 / max(1, self.project.duration_ticks + CLOCK_FPS))
+            length = max(600, self.track_scroll.viewport().width() - 360,
+                         round((self.project.duration_ticks + CLOCK_FPS) * self._tick_scale))
+            while self.ruler_layout.count():
+                item = self.ruler_layout.takeAt(0)
+                if item.widget() is not None:
+                    item.widget().deleteLater()
+            title = QLabel("Time / 120 ticks per second")
+            title.setFixedWidth(360 + self.track_scroll.frameWidth())
+            self.ruler_layout.addWidget(title)
+            self.ruler_layout.addWidget(self._make_scroll(TimeLane(self, length, True)), 1)
+            spacer = QWidget()
+            spacer.setFixedWidth(self.track_scroll.verticalScrollBar().sizeHint().width()
+                                 + self.track_scroll.frameWidth())
+            self.ruler_layout.addWidget(spacer)
+            for track in reversed(self.project.visual_tracks):
+                row = QWidget()
+                line = QHBoxLayout(row)
+                line.setContentsMargins(0, 0, 0, 0)
+                header = QWidget()
+                header.setFixedWidth(360)
+                if track.id == self.project.active_visual_track_id:
+                    header.setStyleSheet(f"border-left: 3px solid {self.settings.accent}")
+                h = QHBoxLayout(header)
+                h.setContentsMargins(2, 0, 2, 0)
+                enabled = QCheckBox()
+                enabled.setChecked(track.enabled)
+                enabled.setAccessibleName(f"Enable visual row {track.name}")
+                enabled.toggled.connect(lambda value, tid=track.id: self._set_track_enabled(tid, value))
+                h.addWidget(enabled)
+                name = QLineEdit(track.name)
+                name.setAccessibleName(f"Visual row name {track.name}")
+                name.editingFinished.connect(lambda edit=name, tid=track.id: self._rename_track(tid, edit.text()))
+                h.addWidget(name, 1)
+                h.addWidget(QLabel(f"{track.duration_ticks / CLOCK_FPS:.1f}s"))
+                h.addWidget(QLabel(track.source_kind.upper()))
+                start = QSpinBox()
+                start.setRange(0, MAX_START_TICK)
+                start.setValue(track.start_tick)
+                start.setFixedWidth(62)
+                start.setAccessibleName(f"Start tick for {track.name}")
+                start.editingFinished.connect(lambda spin=start, tid=track.id:
+                                              self._set_track_start(tid, spin.value()))
+                h.addWidget(start)
+                for label, destination, action in (
+                    ("↑", len(self.project.visual_tracks) - 1, "Move to Top"),
+                    ("+", self.project.visual_tracks.index(track) + 1, "Raise"),
+                    ("-", self.project.visual_tracks.index(track) - 1, "Lower"),
+                    ("↓", 0, "Move to Bottom"),
+                ):
+                    button = self._button(label,
+                                          lambda checked=False, tid=track.id, dest=destination: self._move_track(tid, dest),
+                                          f"{action} {track.name}")
+                    button.setFixedWidth(22)
+                    h.addWidget(button)
+                remove = self._button("×", lambda checked=False, tid=track.id: self._remove_visual(tid),
+                                      f"Remove visual row {track.name}")
+                remove.setFixedWidth(22)
+                h.addWidget(remove)
+                line.addWidget(header)
+                lane = TimeLane(self, length)
+                lane.setAccessibleName(f"Frames for {track.name}")
+                for index, frame in enumerate(track.animation.frames):
+                    start = track.start_tick + frame_start_tick(index, track.animation.fps)
+                    end = track.start_tick + frame_start_tick(index + 1, track.animation.fps)
+                    x = round(start * self._tick_scale)
+                    if x > length:
+                        break
+                    width = max(1, round((end - start) * self._tick_scale))
+                    button = QPushButton(str(index + 1) if width >= 24 else "", lane)
+                    button.setGeometry(x, 3, width, 42)
+                    button.setAccessibleName(f"{track.name} frame {index + 1} at {start / CLOCK_FPS:.3f} seconds")
+                    button.setToolTip(button.accessibleName())
+                    button.setMouseTracking(True)
+                    button.installEventFilter(self)
+                    first_visible = track.start_tick + (index * CLOCK_FPS + track.animation.fps - 1) // track.animation.fps
+                    self._frame_hover_ticks[button] = first_visible
+                    if frame.id == track.animation.active_frame_id and track.id == self.project.active_visual_track_id:
+                        button.setStyleSheet(f"border: 2px solid {self.settings.accent}")
+                    if width >= 35:
+                        image = image_for(frame.drawing).scaled(32, 32, Qt.AspectRatioMode.KeepAspectRatio,
+                                                                Qt.TransformationMode.FastTransformation)
+                        button.setIcon(QIcon(QPixmap.fromImage(image)))
+                    button.clicked.connect(lambda checked=False, tid=track.id, fid=frame.id,
+                                           tick=start: self._select_frame(tid, fid, tick))
+                self._mark_playhead(lane)
+                line.addWidget(self._make_scroll(lane), 1)
+                rows.addWidget(row)
+            for track in self.project.audio_tracks:
+                row = QWidget()
+                line = QHBoxLayout(row)
+                line.setContentsMargins(0, 0, 0, 0)
+                header = QWidget()
+                header.setFixedWidth(360)
+                if track.id == getattr(self, "_selected_audio_track_id", None):
+                    header.setStyleSheet(f"border-left: 3px solid {self.settings.accent}")
+                h = QHBoxLayout(header)
+                h.setContentsMargins(2, 0, 2, 0)
+                enabled = QCheckBox()
+                enabled.setChecked(track.enabled)
+                enabled.setAccessibleName(f"Enable audio row {track.name}")
+                enabled.toggled.connect(lambda value, tid=track.id: self._set_track_enabled(tid, value))
+                h.addWidget(enabled)
+                name = QLineEdit(track.name)
+                name.setAccessibleName(f"Audio row name {track.name}")
+                name.editingFinished.connect(lambda edit=name, tid=track.id: self._rename_track(tid, edit.text()))
+                h.addWidget(name, 1)
+                h.addWidget(QLabel(f"{track.duration_ticks / CLOCK_FPS:.1f}s"))
+                start = QSpinBox()
+                start.setRange(0, MAX_START_TICK)
+                start.setValue(track.start_tick)
+                start.setFixedWidth(62)
+                start.setAccessibleName(f"Start tick for {track.name}")
+                start.editingFinished.connect(lambda spin=start, tid=track.id:
+                                              self._set_track_start(tid, spin.value()))
+                h.addWidget(start)
+                trim = QSpinBox()
+                trim.setRange(0, min(86_400_000, track.clip.duration_ms))
+                trim.setValue(track.clip.trim_ms)
+                trim.setFixedWidth(62)
+                trim.setAccessibleName(f"Trim milliseconds for {track.name}")
+                trim.editingFinished.connect(lambda spin=trim, tid=track.id:
+                                             self._set_audio_trim(tid, spin.value()))
+                h.addWidget(trim)
+                volume = QSpinBox()
+                volume.setRange(0, 200)
+                volume.setValue(track.clip.volume)
+                volume.setSuffix("%")
+                volume.setAccessibleName(f"Volume for {track.name}")
+                volume.editingFinished.connect(lambda spin=volume, tid=track.id:
+                                               self._set_audio_volume(tid, spin.value()))
+                h.addWidget(volume)
+                remove = self._button("×", lambda checked=False, tid=track.id: self._remove_audio(tid),
+                                      f"Remove audio row {track.name}")
+                remove.setFixedWidth(22)
+                h.addWidget(remove)
+                line.addWidget(header)
+                lane = TimeLane(self, length)
+                block = QPushButton(f"{track.name} ({track.duration_ticks / CLOCK_FPS:.2f}s)", lane)
+                block.setGeometry(round(track.start_tick * self._tick_scale), 3,
+                                  max(1, round(track.duration_ticks * self._tick_scale)), 42)
+                block.setAccessibleName(f"Audio {track.name} from {track.start_tick / CLOCK_FPS:.3f} seconds")
+                block.clicked.connect(lambda checked=False, tid=track.id: self._select_audio(tid))
+                self._mark_playhead(lane)
+                line.addWidget(self._make_scroll(lane), 1)
+                rows.addWidget(row)
+            rows.addStretch()
+            self.track_scroll.setWidget(content)
+            self._update_time_label()
+        finally:
+            self._refreshing_animations = False
+
+    def _animation_state(self):
+        return self.project.snapshot()
+
+    def _animation_edited(self):
+        self._animation_undo.append(self._animation_checkpoint)
+        self._animation_undo = self._animation_undo[-12:]
+        self._animation_redo.clear()
+        self._play_tick = min(self._play_tick, self.project.duration_ticks)
+        self.project.playhead_tick = self._play_tick
+        self._animation_checkpoint = self._animation_state()
+        self._hover_tick = None
+        self._sync_audio()
+        self._refresh()
+
+    def _canvas_edited(self):
+        self._animation_edited()
+
+    def _before_canvas_edit(self):
+        self.stop_playback()
+        track = self.project.active_track
+        visible = track.frame_at_tick(self._play_tick)
+        if visible is None or visible.id != track.animation.active_frame_id:
+            index = track.animation.frame_index(track.animation.active_frame_id)
+            first_visible_tick = (index * CLOCK_FPS + track.animation.fps - 1) // track.animation.fps
+            self.seek(track.start_tick + first_visible_tick, keep_frame=True)
+
+    def _adopt_workspace_document(self):
+        self.document = self.project.active_document
+        self.canvas.set_document(self.document)
+        self.canvas.set_display_provider(self._stage_display)
+        self._animation_checkpoint = self._animation_state()
+        self._sync_audio()
+        self._refresh()
+
+    def _stage_display(self):
+        tick = self._hover_tick if self._hover_tick is not None else self._play_tick
+        if self._showing_previous_frame:
+            tick = max(0, tick - 1)
+        return self.project.composite(tick)
+
+    def _hover_frame(self, item):
+        self._hover_tick = item.data(Qt.ItemDataRole.UserRole)
+        self.canvas.update()
+
+    def eventFilter(self, watched, event):
+        if watched in getattr(self, "_frame_hover_ticks", {}) and event.type() == QEvent.Type.Enter:
+            self._hover_tick = self._frame_hover_ticks[watched]
+            self.canvas.update()
+        elif watched in getattr(self, "_frame_hover_ticks", {}) and event.type() == QEvent.Type.Leave:
+            self._hover_tick = None
+            self.canvas.update()
+        return super().eventFilter(watched, event)
+
+    def _select_frame(self, track_id, frame_id, tick):
+        self.stop_playback()
+        self.canvas.commit_floating()
+        self.project.select_visual_track(track_id, frame_id)
+        self.document = self.project.active_document
+        self.canvas.set_document(self.document)
+        self.seek(tick, keep_frame=True)
+        self._refresh()
+        track = self.project.active_track
+        self.statusBar().showMessage(
+            f"Editing {track.name} / frame {track.animation.frame_index(frame_id) + 1}", 4000)
+
+    def seek(self, tick, *, keep_frame=False):
+        self.stop_playback()
+        self._play_tick = min(max(0, tick), self.project.duration_ticks)
+        self.project.playhead_tick = self._play_tick
+        self._hover_tick = None
+        frame_changed = False
+        if not keep_frame:
+            frame = self.project.active_track.frame_at_tick(self._play_tick)
+            if frame is not None and frame.id != self.project.active_track.animation.active_frame_id:
+                self.project.active_track.animation.active_frame_id = frame.id
+                self.document = frame.drawing
+                self.canvas.set_document(self.document)
+                frame_changed = True
+        self._seek_audio()
+        if frame_changed:
+            self._refresh_animation_ui()
+        for lane in self._timeline_lanes:
+            lane.update()
+        self._position_playhead()
+        self._update_time_label()
+        self.canvas.update()
+
+    def _select_audio(self, track_id):
+        self._selected_audio_track_id = track_id
+        self._refresh_animation_ui()
+        self.statusBar().showMessage(f"Selected audio row {self._audio_track(track_id).name}", 3000)
+
+    def _visual_track(self, track_id):
+        return next(track for track in self.project.visual_tracks if track.id == track_id)
+
+    def _audio_track(self, track_id):
+        return next(track for track in self.project.audio_tracks if track.id == track_id)
+
+    def _set_track_enabled(self, track_id, enabled):
+        track = self.project.track(track_id)
+        if track.enabled != enabled:
+            self.project.set_enabled(track_id, enabled)
+            self._animation_edited()
+
+    def _set_track_start(self, track_id, value):
+        track = self.project.track(track_id)
+        if track.start_tick != value:
+            self.project.set_start_tick(track_id, value)
+            self._animation_edited()
+
+    def _set_audio_trim(self, track_id, value):
+        track = self._audio_track(track_id)
+        if track.clip.trim_ms != value:
+            self.project.set_audio_trim(track_id, value)
+            self._animation_edited()
+
+    def _rename_track(self, track_id, name):
+        track = self.project.track(track_id)
+        if name.strip() == track.name:
+            return
+        if not name.strip() or len(name.strip()) > 255:
+            QMessageBox.warning(self, "Invalid row name", "Use a name of 1–255 characters.")
+            self._refresh_animation_ui()
+            return
+        self.project.rename_track(track_id, name)
+        self._animation_edited()
+
+    def _move_track(self, track_id, destination):
+        destination = max(0, min(len(self.project.visual_tracks) - 1, destination))
+        if self.project.move_visual_track(track_id, destination):
+            self._animation_edited()
+
+    def _remove_visual(self, track_id):
+        self.stop_playback()
+        if len(self.project.visual_tracks) == 1:
+            QMessageBox.information(self, "Cannot remove row", "The final visual row cannot be removed.")
+            return
+        track = self._visual_track(track_id)
+        if self.project.dirty and QMessageBox.question(
+                self, "Remove visual row?", f"Remove {track.name} and its frames? Unsaved work in this row will be lost.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        self.project.remove_visual_track(track_id)
+        self.document = self.project.active_document
+        self.canvas.set_document(self.document)
+        self._animation_edited()
+
+    def _remove_audio(self, track_id):
+        self.stop_playback()
+        track = self._audio_track(track_id)
+        if self.project.dirty and QMessageBox.question(
+                self, "Remove audio row?", f"Remove {track.name}? Unsaved work in this row will be lost.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        self.project.remove_audio_track(track_id)
+        if getattr(self, "_selected_audio_track_id", None) == track_id:
+            self._selected_audio_track_id = None
+        self._animation_edited()
+
+    def add_animation_track(self):
+        self.stop_playback()
+        animation = ProjectAnimation(new_id(), "Animation", self.project.width, self.project.height)
+        track = AnimationTrack(new_id(), "Animation", animation, start_tick=self._play_tick)
+        try:
+            self.project.add_visual_track(track)
+        except ValueError as error:
+            QMessageBox.warning(self, "Cannot add row", str(error))
+            return
+        self.document = self.project.active_document
+        self.canvas.set_document(self.document)
+        self._animation_edited()
+
+    def _frame_list_changed(self):
+        track = self.project.active_track
+        index = track.animation.frame_index(track.animation.active_frame_id)
+        tick = track.start_tick + frame_start_tick(index, track.animation.fps)
+        self.document = self.project.active_document
+        self.canvas.set_document(self.document)
+        self._play_tick = tick
+        self.project.playhead_tick = tick
+        self._animation_edited()
+
+    def _check_new_frames(self, count):
+        total = sum(t.animation.frame_count for t in self.project.visual_tracks) + count
+        if total * self.project.width * self.project.height * 4 > MAX_PROJECT_RGBA_BYTES:
+            raise ValueError("Project RGBA frames would exceed 512 MiB")
+
+    def add_frame(self):
+        self.stop_playback()
+        self.canvas.commit_floating()
+        try:
+            self._check_new_frames(1)
+            self.project.active_track.animation.add_frame()
+        except ValueError as error:
+            QMessageBox.information(self, "Cannot add frame", str(error))
+            return
+        self._frame_list_changed()
+
+    def duplicate_frame(self):
+        self.stop_playback()
+        self.canvas.commit_floating()
+        try:
+            self._check_new_frames(1)
+            self.project.active_track.animation.add_frame(duplicate=True)
+        except ValueError as error:
+            QMessageBox.information(self, "Cannot duplicate frame", str(error))
+            return
+        self._frame_list_changed()
+
+    def _fps_changed(self, value):
+        animation = self.project.active_track.animation
+        if animation.fps != value:
+            self.stop_playback()
+            animation.fps = value
+            self._animation_edited()
+
+    def _loop_changed(self, value):
+        animation = self.project.active_track.animation
+        if animation.loop != value:
+            animation.loop = value
+            self._animation_edited()
+
+    def _update_time_label(self):
+        track = self.project.active_track
+        frame = track.animation.frame_index(track.animation.active_frame_id) + 1
+        self.time_label.setText(f"{track.name} / frame {frame}/{track.animation.frame_count} · "
+                                f"{self._play_tick / CLOCK_FPS:.3f}/{self.project.duration_ticks / CLOCK_FPS:.3f}s")
+
+    def _refresh(self):
+        self._play_tick = min(self._play_tick, self.project.duration_ticks)
+        self.project.playhead_tick = self._play_tick
+        track = self.project.active_track
+        self.setWindowTitle(f"{'*' if self.project.dirty else ''}{self.project.name} · "
+                            f"{track.name} / frame {track.animation.frame_index(track.animation.active_frame_id) + 1} - 5graft")
+        self.dimensions.setText(f"{self.project.width} x {self.project.height}")
+        self.undo_button.setEnabled(bool(self._animation_undo))
+        self.redo_button.setEnabled(bool(self._animation_redo))
+        self._update_zoom_label(self.canvas.zoom)
+        self._refresh_color_button()
+        preview = QPixmap(96, 96)
+        preview.fill(QColor("#DBDBDF"))
+        painter = QPainter(preview)
+        image = image_for(self._stage_display())
+        scaled = image.scaled(92, 92, Qt.AspectRatioMode.KeepAspectRatio,
+                              Qt.TransformationMode.FastTransformation)
+        painter.drawImage((96 - scaled.width()) // 2, (96 - scaled.height()) // 2, scaled)
+        painter.end()
+        self.preview.setPixmap(preview)
+        self._refresh_animation_ui()
+        self._update_onion_documents()
+        self.canvas.update()
+        self._refresh_selection_actions()
+        self._refresh_alignment_actions()
+
+    def _restore_animation_history(self, source, destination):
+        if not source:
+            return
+        self.stop_playback()
+        destination.append(self._animation_state())
+        self.project.restore(source.pop())
+        self._play_tick = self.project.playhead_tick
+        self.document = self.project.active_document
+        self.canvas.set_document(self.document)
+        self._animation_checkpoint = self._animation_state()
+        self._sync_audio()
+        self._refresh()
+
+    def resize_animation_stage(self):
+        from .main_window import CanvasResizeDialog
+        self.stop_playback()
+        bounds = [frame.drawing.visible_bounds() for track in self.project.visual_tracks
+                  for frame in track.animation.frames]
+        visible = [bound for bound in bounds if bound is not None]
+        crop_bounds = ((min(b[0] for b in visible), min(b[1] for b in visible),
+                        max(b[2] for b in visible), max(b[3] for b in visible)) if visible else None)
+        dialog = CanvasResizeDialog(self.project.width, self.project.height, self,
+                                    crop_document=self.document, crop_bounds=crop_bounds)
+        dialog.setWindowTitle("Resize project stage")
+        if dialog.exec() != dialog.DialogCode.Accepted:
+            return
+        self.canvas.commit_floating()
+        try:
+            crop = dialog.crop_to_content_checkbox
+            if crop is not None and crop.isChecked():
+                left, top, right, bottom = crop_bounds or (0, 0, 0, 0)
+                width, height = right - left + 1, bottom - top + 1
+                for track in self.project.visual_tracks:
+                    animation = track.animation
+                    for frame in animation.frames:
+                        pixels = bytearray(width * height * 4)
+                        for y in range(height):
+                            src = ((top + y) * self.project.width + left) * 4
+                            pixels[y * width * 4:(y + 1) * width * 4] = frame.drawing.pixels[src:src + width * 4]
+                        frame.drawing = PixelDocument(width, height, pixels)
+                    animation.width, animation.height = width, height
+                self.project.width, self.project.height = width, height
+                changed = True
+            else:
+                changed = self.project.resize_stage(dialog.width_input.value(), dialog.height_input.value())
+        except ValueError as error:
+            QMessageBox.warning(self, "Stage could not be resized", str(error))
+            return
+        if changed:
+            self.document = self.project.active_document
+            self.canvas.set_document(self.document)
+            self.canvas.document_resized()
+            self._animation_edited()
+
+    def toggle_play(self):
+        if self._play_timer.isActive():
+            self.stop_playback()
+            return
+        self.canvas.commit_floating()
+        if self._play_tick >= self.project.duration_ticks:
+            self.seek(0)
+        self._play_base_tick = self._play_tick
+        self._play_clock.start()
+        self._seek_audio(play=True)
+        self._play_timer.start(16)
+        self.play_button.setText("Pause")
+
+    def stop_playback(self):
+        self._play_timer.stop()
+        for player, output, path, signature in self._audio_players.values():
+            player.stop()
+        self.play_button.setText("Play")
+
+    def _play_step(self):
+        tick = min(self.project.duration_ticks,
+                   self._play_base_tick + self._play_clock.elapsed() * CLOCK_FPS // 1000)
+        if tick == self._play_tick:
+            return
+        self._play_tick = tick
+        self.project.playhead_tick = tick
+        frame = self.project.active_track.frame_at_tick(tick)
+        if frame is not None and frame.id != self.project.active_track.animation.active_frame_id:
+            self.project.active_track.animation.active_frame_id = frame.id
+            self.document = frame.drawing
+            self.canvas.set_document(self.document)
+            self._update_onion_documents()
+        self._seek_audio(play=True, drift_only=True)
+        for lane in self._timeline_lanes:
+            lane.update()
+        self._position_playhead()
+        self._update_time_label()
+        self.canvas.update()
+        if tick >= self.project.duration_ticks:
+            self.stop_playback()
+
+    def _dispose_audio_player(self, track_id):
+        player, output, path, signature = self._audio_players.pop(track_id)
+        self._audio_failed.discard(track_id)
+        player.stop()
+        player.setSource(QUrl())
+        player.deleteLater()
+        output.deleteLater()
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+    def _sync_audio(self):
+        wanted = {track.id: track for track in self.project.audio_tracks}
+        for track_id in list(self._audio_players):
+            track = wanted.get(track_id)
+            signature = (track.clip.id, track.clip.data) if track else None
+            if track is None or self._audio_players[track_id][3] != signature:
+                self._dispose_audio_player(track_id)
+        for track in self.project.audio_tracks:
+            if track.id in self._audio_players:
+                continue
+            self._audio_failed.discard(track.id)
+            extension = {"audio/wav": ".wav", "audio/mpeg": ".mp3",
+                         "audio/mp4": ".m4a", "audio/aac": ".aac"}[track.clip.media_type]
+            path = None
+            try:
+                descriptor, path = tempfile.mkstemp(prefix="5graft-audio-", suffix=extension)
+                with os.fdopen(descriptor, "wb") as stream:
+                    stream.write(track.clip.data)
+            except OSError as error:
+                if path is not None:
+                    try:
+                        Path(path).unlink()
+                    except OSError:
+                        pass
+                self._audio_failed.add(track.id)
+                self.statusBar().showMessage(f"Audio row {track.name}: {error}", 8000)
+                continue
+            player = QMediaPlayer(self)
+            output = QAudioOutput(self)
+            player.setAudioOutput(output)
+            player.errorOccurred.connect(lambda error, message, tid=track.id:
+                                         self._audio_error(tid, message))
+            player.setSource(QUrl.fromLocalFile(path))
+            self._audio_players[track.id] = (player, output, Path(path),
+                                              (track.clip.id, track.clip.data))
+        self._seek_audio(play=self._play_timer.isActive())
+
+    def _seek_audio(self, *, play=False, drift_only=False):
+        for track in self.project.audio_tracks:
+            if track.id not in self._audio_players:
+                continue
+            player, output, path, signature = self._audio_players[track.id]
+            if track.id in self._audio_failed:
+                continue
+            output.setVolume(track.clip.volume / 100)
+            local_tick = self._play_tick - track.start_tick
+            if not track.enabled or local_tick < 0 or local_tick >= track.duration_ticks:
+                player.pause()
+                continue
+            position = track.clip.trim_ms + local_tick * 1000 // CLOCK_FPS
+            if not drift_only or abs(player.position() - position) > 100:
+                player.setPosition(position)
+            if play and player.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
+                player.play()
+            elif not play:
+                player.pause()
+
+    def _audio_error(self, track_id, message):
+        self._audio_failed.add(track_id)
+        if track_id in self._audio_players:
+            self._audio_players[track_id][0].stop()
+        name = next((track.name for track in self.project.audio_tracks if track.id == track_id), track_id)
+        self.statusBar().showMessage(f"Audio row {name}: {message}", 8000)
+
+    def _set_audio_volume(self, track_id, value):
+        track = self._audio_track(track_id)
+        if track.clip.volume != value:
+            self.project.set_audio_volume(track_id, value)
+            self._animation_edited()
+
+    def import_audio(self):
+        self.stop_playback()
+        path, _ = QFileDialog.getOpenFileName(self, "Import audio", self.last_folder,
+                                              "Audio (*.wav *.mp3 *.m4a *.aac)")
+        if not path:
+            return
+        source = Path(path)
+        media_type = {".wav": "audio/wav", ".mp3": "audio/mpeg",
+                      ".m4a": "audio/mp4", ".aac": "audio/aac"}.get(source.suffix.lower())
+        try:
+            if media_type is None:
+                raise ValueError("Choose a supported audio file")
+            remaining = MAX_PROJECT_AUDIO_BYTES - sum(len(track.clip.data)
+                                                       for track in self.project.audio_tracks)
+            if source.stat().st_size > remaining:
+                raise ValueError("Project embedded audio would exceed 64 MiB")
+            duration = verify_audio(source)
+            clip = AudioClip(new_id(), media_type, source.read_bytes(), duration)
+            self.project.add_audio_track(AudioTrack(new_id(), source.stem[:255], clip,
+                                                   start_tick=self._play_tick))
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Audio could not be imported", str(error))
+            return
+        self.last_folder = str(source.parent)
+        self._animation_edited()
+
+    def remove_audio(self):
+        if self.project.audio_tracks:
+            selected = getattr(self, "_selected_audio_track_id", None)
+            if selected not in {track.id for track in self.project.audio_tracks}:
+                selected = self.project.audio_tracks[-1].id
+            self._remove_audio(selected)
+
+    def _fit_imported_animation(self, animation):
+        target = (self.project.width, self.project.height)
+        if (animation.width, animation.height) == target:
+            return animation
+        scale = min(target[0] / animation.width, target[1] / animation.height)
+        size = (max(1, round(animation.width * scale)), max(1, round(animation.height * scale)))
+        for frame in animation.frames:
+            image = Image.frombytes("RGBA", (animation.width, animation.height), bytes(frame.drawing.pixels))
+            image = image.resize(size, Image.Resampling.NEAREST)
+            canvas = Image.new("RGBA", target)
+            canvas.paste(image, (0, 0))
+            frame.drawing = PixelDocument(*target, canvas.tobytes())
+        animation.width, animation.height = target
+        animation.validate()
+        return animation
+
+    def _append_import(self, animation, source_kind, name, clip=None):
+        self.stop_playback()
+        self._fit_imported_animation(animation)
+        name = name[:255]
+        track = AnimationTrack(new_id(), name, animation, source_kind, start_tick=self._play_tick)
+        audio = (AudioTrack(new_id(), name.replace(" video", " audio")[:255], clip,
+                            start_tick=self._play_tick) if clip else None)
+        snapshot = self.project.snapshot()
+        try:
+            self.project.add_visual_track(track)
+            if audio is not None:
+                self.project.add_audio_track(audio)
+        except ValueError:
+            self.project.restore(snapshot)
+            raise
+        self.document = self.project.active_document
+        self.canvas.set_document(self.document)
+        self._animation_edited()
+
+    def import_apng(self):
+        self.stop_playback()
+        path, _ = QFileDialog.getOpenFileName(self, "Import APNG", self.last_folder, "Animated PNG (*.png)")
+        if not path:
+            return
+        try:
+            animation, error_ms = load_apng(path)
+            self._append_import(animation, "apng", Path(path).stem or "Imported APNG")
+        except (AnimationIoError, ValueError) as error:
+            QMessageBox.warning(self, "APNG could not be imported", str(error))
+            return
+        self.last_folder = str(Path(path).parent)
+        self.statusBar().showMessage(f"APNG imported at {animation.fps} FPS; delay error {error_ms:.2f} ms", 6000)
+
+    def import_mp4(self):
+        self.stop_playback()
+        path, _ = QFileDialog.getOpenFileName(self, "Import MP4", self.last_folder, "MP4 video (*.mp4)")
+        if not path:
+            return
+        try:
+            info = probe_mp4(path)
+        except MediaError as error:
+            QMessageBox.warning(self, "MP4 could not be imported", str(error))
+            return
+        fps, accepted = QInputDialog.getInt(self, "MP4 sampling", "Output FPS (1–120)",
+                                             max(1, min(120, round(info["fps"]))), 1, 120)
+        if not accepted:
+            return
+        progress, update = self._progress_callback("Decoding MP4", min(4096, round(info["duration"] * fps)))
+        try:
+            animation, clip = load_mp4(path, fps=fps, width=self.project.width,
+                                       height=self.project.height, progress=update)
+            self._append_import(animation, "mp4", f"{Path(path).stem} video", clip)
+        except (MediaError, ValueError) as error:
+            QMessageBox.warning(self, "MP4 could not be imported", str(error))
+            return
+        finally:
+            progress.close()
+        self.last_folder = str(Path(path).parent)
+
+    def import_png_frames(self):
+        from .main_window import _fit_frame
+        animation = self.project.active_track.animation
+        paths, _ = QFileDialog.getOpenFileNames(self, "Import PNG frames", self.last_folder,
+                                                 "PNG images (*.png)")
+        if not paths:
+            return
+        try:
+            count = animation.frame_count + len(paths)
+            if count > MAX_FRAMES or count * self.project.width * self.project.height * 4 > MAX_ANIMATION_RGBA_BYTES:
+                raise ValueError("Selected PNGs exceed the animation frame or 512 MiB limit")
+            total_frames = sum(t.animation.frame_count for t in self.project.visual_tracks) + len(paths)
+            if total_frames * self.project.width * self.project.height * 4 > MAX_PROJECT_RGBA_BYTES:
+                raise ValueError("Selected PNGs exceed the project 512 MiB RGBA limit")
+            documents = [_fit_frame(load_png(path), self.project.width, self.project.height)
+                         for path in sorted(paths, key=str.lower)]
+        except (PngError, ValueError) as error:
+            QMessageBox.warning(self, "Cannot import PNG frames", str(error))
+            return
+        self.stop_playback()
+        self.canvas.commit_floating()
+        insert = animation.frame_index(animation.active_frame_id) + 1
+        for document in documents:
+            animation.add_frame(document, index=insert)
+            insert += 1
+        self.last_folder = str(Path(paths[0]).parent)
+        self._animation_edited()
+        self._select_frame(self.project.active_track.id, animation.active_frame_id,
+                           self.project.active_track.start_tick + frame_start_tick(insert - 1, animation.fps))
+
+    def export_mp4(self):
+        from .main_window import QColorDialog
+        from .media_io import save_mp4
+        animation = self.project.active_track.animation
+        enlarge, accepted = QInputDialog.getInt(self, "Selected-row MP4 enlargement",
+                                                 "Nearest-neighbor scale (1–8)", 1, 1, 8)
+        if not accepted:
+            return
+        color = QColorDialog.getColor(QColor("#FFFFFF"), self, "Opaque video background")
+        if not color.isValid():
+            return
+        destination = self._choose_animation_export("Export selected row MP4", ".mp4")
+        if destination is None:
+            return
+        progress, update = self._progress_callback("Encoding selected row MP4", animation.frame_count)
+        try:
+            save_mp4(destination, animation, background=(color.red(), color.green(), color.blue()),
+                     enlarge=enlarge, progress=update)
+        except MediaError as error:
+            QMessageBox.warning(self, "MP4 could not be exported", str(error))
+        finally:
+            progress.close()
+
+    def _replace_project(self, project, path):
+        self.stop_playback()
+        for track_id in list(self._audio_players):
+            self._dispose_audio_player(track_id)
+        self.project = project
+        self.project_path = path
+        self._selected_audio_track_id = None
+        self._play_tick = project.playhead_tick
+        self._animation_undo.clear()
+        self._animation_redo.clear()
+        self._animation_checkpoint = self._animation_state()
+        if path is not None:
+            self.last_folder = str(path.parent)
+            self.settings.project_folder = str(path.parent)
+            self._save_settings_quietly()
+        self._adopt_workspace_document()
+
+    def closeEvent(self, event):
+        if self._closing_to_browser or self._confirm_unsaved():
+            event.accept()
+            self.stop_playback()
+            for track_id in list(self._audio_players):
+                self._dispose_audio_player(track_id)
+            if self.project_browser is not None:
+                self.project_browser.editor_closed()
+        else:
+            event.ignore()

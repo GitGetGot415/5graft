@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "fivegraft"
 version = "0.1.0"
-description = "A small offline multi-image pixel art project editor"
+description = "An offline multitrack pixel animation editor"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [

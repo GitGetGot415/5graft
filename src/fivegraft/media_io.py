@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import tempfile
+import wave
 from typing import Callable
 
 from PIL import Image
@@ -46,7 +47,7 @@ def _bounded_error(stream) -> str:
     return stream.read(4096).decode("utf-8", errors="replace").strip()
 
 
-def verify_audio(path: str | Path) -> None:
+def verify_audio(path: str | Path) -> int:
     """Reject unsupported or corrupt audio before embedding it in a project."""
     source = Path(path)
     if not source.is_file() or not 0 < source.stat().st_size <= MAX_AUDIO_BYTES:
@@ -61,6 +62,25 @@ def verify_audio(path: str | Path) -> None:
     if result.returncode != 0:
         reason = result.stderr[:1024].decode("utf-8", errors="replace").strip()
         raise MediaError(f"Audio could not be decoded: {reason or 'unsupported audio format'}")
+    if source.suffix.lower() == ".wav":
+        try:
+            with wave.open(str(source), "rb") as stream:
+                milliseconds = (stream.getnframes() * 1000 + stream.getframerate() - 1) // stream.getframerate()
+            if not 1 <= milliseconds <= 86_400_000:
+                raise MediaError("Audio duration is outside the 24 hour limit")
+            return milliseconds
+        except (wave.Error, EOFError, ZeroDivisionError):
+            pass
+    probe = subprocess.run([ffmpeg_executable(), "-hide_banner", "-i", str(source)],
+                           capture_output=True, timeout=10, creationflags=_flags())
+    report = probe.stderr.decode("utf-8", errors="replace")[:16384]
+    duration = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", report)
+    if duration is None:
+        raise MediaError("Could not determine audio duration")
+    milliseconds = round((int(duration[1]) * 3600 + int(duration[2]) * 60 + float(duration[3])) * 1000)
+    if not 1 <= milliseconds <= 86_400_000:
+        raise MediaError("Audio duration is outside the 24 hour limit")
+    return milliseconds
 
 
 def probe_mp4(path: str | Path) -> dict[str, object]:
@@ -104,8 +124,8 @@ def _read_exact(stream, count: int) -> bytes:
 
 
 def load_mp4(path: str | Path, *, fps: int, width: int | None = None,
-             height: int | None = None, include_audio: bool = True,
-             progress: Callable[[int, int], bool] | None = None) -> ProjectAnimation:
+             height: int | None = None,
+             progress: Callable[[int, int], bool] | None = None) -> tuple[ProjectAnimation, AudioClip | None]:
     metadata = probe_mp4(path)
     if type(fps) is not int or not 1 <= fps <= 120:
         raise MediaError("FPS must be 1–120")
@@ -116,7 +136,9 @@ def load_mp4(path: str | Path, *, fps: int, width: int | None = None,
     if estimated > MAX_FRAMES or estimated * width * height * 4 > MAX_DECODED_BYTES:
         raise MediaError("Chosen FPS and stage exceed 4096 frames or 256 MiB of decoded pixels")
     command = [ffmpeg_executable(), "-hide_banner", "-loglevel", "error", "-i", str(path),
-               "-map", "0:v:0", "-vf", f"fps={fps},scale={width}:{height}:flags=neighbor",
+               "-map", "0:v:0", "-vf",
+               f"fps={fps},scale={width}:{height}:flags=neighbor:force_original_aspect_ratio=decrease,"
+               f"format=rgba,pad={width}:{height}:0:0:color=black@0",
                "-frames:v", str(MAX_FRAMES + 1), "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"]
     frame_bytes = width * height * 4
     animation = ProjectAnimation(new_id(), Path(path).stem or "Imported video", width, height, fps)
@@ -151,21 +173,23 @@ def load_mp4(path: str | Path, *, fps: int, width: int | None = None,
     if not animation.frames:
         raise MediaError("MP4 contains no decoded video frames")
     animation.active_frame_id = animation.frames[0].id
-    if include_audio and metadata["has_audio"]:
+    audio = None
+    if metadata["has_audio"]:
         with tempfile.TemporaryDirectory() as folder:
             audio_path = Path(folder) / "audio.wav"
             result = subprocess.run([ffmpeg_executable(), "-hide_banner", "-loglevel", "error",
-                                     "-i", str(path), "-map", "0:a:0", "-vn", "-t",
-                                     str(animation.duration), "-ac", "2", "-ar", "48000",
-                                     "-c:a", "pcm_s16le", str(audio_path)],
+                                     "-i", str(path), "-map", "0:a:0", "-vn", "-ac", "2", "-ar", "48000",
+                                     "-c:a", "pcm_s16le", "-fs", str(MAX_AUDIO_BYTES + 1),
+                                     str(audio_path)],
                                     capture_output=True, timeout=60, creationflags=_flags())
             if result.returncode != 0:
                 raise MediaError("MP4 audio decode failed: " + result.stderr[:4096].decode(errors="replace"))
             if audio_path.stat().st_size > MAX_AUDIO_BYTES:
                 raise MediaError("Decoded audio exceeds the 64 MiB project limit")
-            animation.audio = AudioClip(new_id(), "audio/wav", audio_path.read_bytes())
+            duration_ms = verify_audio(audio_path)
+            audio = AudioClip(new_id(), "audio/wav", audio_path.read_bytes(), duration_ms)
     animation.validate()
-    return animation
+    return animation, audio
 
 
 def _check_encoder() -> None:
@@ -178,7 +202,7 @@ def _check_encoder() -> None:
 
 def save_mp4(path: str | Path, animation: ProjectAnimation,
              *, background: tuple[int, int, int] = (255, 255, 255),
-             enlarge: int = 1, include_audio: bool = True,
+             enlarge: int = 1,
              progress: Callable[[int, int], bool] | None = None) -> tuple[int, int]:
     if animation.frame_count > MAX_EXPORT_TICKS:
         raise MediaError("MP4 export is limited to 4096 frames")
@@ -194,56 +218,42 @@ def save_mp4(path: str | Path, animation: ProjectAnimation,
     try:
         descriptor, temporary = tempfile.mkstemp(prefix=".mp4-save-", suffix=".mp4", dir=destination.parent)
         os.close(descriptor)
-        with tempfile.TemporaryDirectory() as folder:
-            command = [ffmpeg_executable(), "-hide_banner", "-loglevel", "error", "-y",
-                       "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
-                       "-r", str(animation.fps), "-i", "pipe:0"]
-            audio = animation.audio if include_audio else None
-            if audio is not None:
-                audio_path = Path(folder) / "audio.bin"
-                audio_path.write_bytes(audio.data)
-                if audio.start_tick:
-                    command += ["-itsoffset", str(audio.start_tick / animation.fps)]
-                if audio.trim_ms:
-                    command += ["-ss", str(audio.trim_ms / 1000)]
-                command += ["-i", str(audio_path), "-map", "0:v:0", "-map", "1:a:0"]
-            else:
-                command += ["-map", "0:v:0"]
-            command += ["-vf", f"pad={output_size[0]}:{output_size[1]}:0:0:black",
-                        "-c:v", "libx264", "-preset", "medium", "-crf", "18",
-                        "-pix_fmt", "yuv420p"]
-            if audio is not None:
-                command += ["-af", f"volume={audio.volume / 100 if not audio.muted else 0},apad",
-                            "-c:a", "aac", "-b:a", "192k"]
-            command += ["-t", str(animation.duration), "-movflags", "+faststart", temporary]
-            with tempfile.TemporaryFile() as errors:
-                process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                           stderr=errors, creationflags=_flags())
-                try:
-                    assert process.stdin is not None
-                    for tick in range(animation.frame_count):
-                        frame = animation.frames[tick].drawing
-                        rgba = Image.frombytes("RGBA", (animation.width, animation.height),
-                                               bytes(frame.pixels))
-                        opaque = Image.new("RGBA", rgba.size, (*background, 255))
-                        opaque.alpha_composite(rgba)
-                        if enlarge != 1:
-                            opaque = opaque.resize((width, height), Image.Resampling.NEAREST)
-                        process.stdin.write(opaque.convert("RGB").tobytes())
-                        if progress is not None and not progress(tick + 1, animation.frame_count):
-                            raise MediaError("MP4 export was canceled")
-                    process.stdin.close()
-                    if process.wait(timeout=120) != 0:
-                        raise MediaError(f"MP4 encoder failed: {_bounded_error(errors)}")
-                finally:
-                    if process.stdin is not None and not process.stdin.closed:
-                        try:
-                            process.stdin.close()
-                        except OSError:
-                            pass
-                    if process.poll() is None:
-                        process.kill()
-                        process.wait()
+        command = [ffmpeg_executable(), "-hide_banner", "-loglevel", "error", "-y",
+                   "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
+                   "-r", str(animation.fps), "-i", "pipe:0"]
+        command += ["-map", "0:v:0"]
+        command += ["-vf", f"pad={output_size[0]}:{output_size[1]}:0:0:black",
+                    "-c:v", "libx264", "-preset", "medium", "-crf", "18",
+                    "-pix_fmt", "yuv420p"]
+        command += ["-t", str(animation.duration), "-movflags", "+faststart", temporary]
+        with tempfile.TemporaryFile() as errors:
+            process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                       stderr=errors, creationflags=_flags())
+            try:
+                assert process.stdin is not None
+                for tick in range(animation.frame_count):
+                    frame = animation.frames[tick].drawing
+                    rgba = Image.frombytes("RGBA", (animation.width, animation.height),
+                                           bytes(frame.pixels))
+                    opaque = Image.new("RGBA", rgba.size, (*background, 255))
+                    opaque.alpha_composite(rgba)
+                    if enlarge != 1:
+                        opaque = opaque.resize((width, height), Image.Resampling.NEAREST)
+                    process.stdin.write(opaque.convert("RGB").tobytes())
+                    if progress is not None and not progress(tick + 1, animation.frame_count):
+                        raise MediaError("MP4 export was canceled")
+                process.stdin.close()
+                if process.wait(timeout=120) != 0:
+                    raise MediaError(f"MP4 encoder failed: {_bounded_error(errors)}")
+            finally:
+                if process.stdin is not None and not process.stdin.closed:
+                    try:
+                        process.stdin.close()
+                    except OSError:
+                        pass
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
         os.replace(temporary, destination)
         temporary = None
         return output_size

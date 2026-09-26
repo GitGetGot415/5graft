@@ -37,7 +37,8 @@ class EditorSmokeTests(unittest.TestCase):
 
     def tearDown(self):
         self.window.project.mark_saved()
-        self.window.close()
+        with patch.object(self.window, "_confirm_unsaved", return_value=True):
+            self.window.close()
 
     def test_canvas_center_guides_and_checkerboard_follow_pan(self):
         canvas = CanvasWidget(PixelDocument(24, 24))

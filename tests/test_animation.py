@@ -6,14 +6,14 @@ import zipfile
 
 from fivegraft.animation import AudioClip, new_id
 from fivegraft.model import PixelDocument
-from fivegraft.project import Project
+from fivegraft.project import AudioTrack, Project
 from fivegraft.project_io import ProjectFormatError, load_project, save_project
 
 
 class AnimationTests(unittest.TestCase):
     def test_each_frame_owns_exact_pixels_and_reordering_changes_playback(self):
         project = Project.create(width=2, height=2)
-        animation = project.animation
+        animation = project.active_track.animation
         first = animation.active_frame
         first.drawing.set_pixel(0, 0, (1, 2, 3, 4))
         second = animation.add_frame(duplicate=True)
@@ -31,7 +31,7 @@ class AnimationTests(unittest.TestCase):
     def test_imported_frame_pixels_are_independent(self):
         project = Project.create(width=2, height=2)
         project.active_document.set_pixel(0, 0, (255, 0, 0, 255))
-        animation = project.animation
+        animation = project.active_track.animation
         animation.resize_stage(3, 3)
         source = PixelDocument(3, 3, bytes((1, 2, 3, 4)) * 9)
         frame = animation.add_frame(source)
@@ -44,29 +44,30 @@ class AnimationTests(unittest.TestCase):
         self.assertEqual([(item.drawing.width, item.drawing.height) for item in animation.frames],
                          [(2, 2), (2, 2)])
 
-    def test_schema_six_round_trip_stores_one_png_per_frame(self):
+    def test_schema_seven_round_trip_stores_one_png_per_frame(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "animation.5graft"
             project = Project.create(width=2, height=2)
-            animation = project.animation
+            animation = project.active_track.animation
             animation.active_frame.drawing.set_pixel(1, 1, (12, 34, 56, 78))
             animation.active_frame.drawing.set_pixel(0, 0, (7, 8, 9, 0))
             animation.add_frame(duplicate=True)
-            animation.audio = AudioClip(new_id(), "audio/wav", b"RIFFdata", volume=80)
+            project.add_audio_track(AudioTrack(new_id(), "Sound",
+                                                AudioClip(new_id(), "audio/wav", b"RIFFdata", 1000,
+                                                          volume=80)))
             save_project(path, project)
             with zipfile.ZipFile(path) as archive:
                 manifest = json.loads(archive.read("manifest.json"))
                 members = {name: archive.read(name) for name in archive.namelist()}
-            self.assertEqual(manifest["schema_version"], 6)
-            self.assertEqual(len(manifest["animation"]["frames"]), 2)
-            self.assertNotIn("sources", manifest["animation"])
-            self.assertEqual(len([name for name in members if name.startswith("frames/")]), 2)
+            self.assertEqual(manifest["schema_version"], 7)
+            self.assertEqual(len(manifest["visual_tracks"][0]["frames"]), 2)
+            self.assertEqual(len([name for name in members if name.startswith("tracks/")]), 2)
             loaded = load_project(path)
             self.assertFalse(loaded.dirty)
-            self.assertEqual(loaded.animation.frames[1].drawing.pixel(1, 1), (12, 34, 56, 78))
-            self.assertEqual(loaded.animation.frames[0].drawing.pixel(0, 0), (7, 8, 9, 0))
-            self.assertEqual(loaded.animation.audio.volume, 80)
-            del members[f"frames/{animation.frames[0].id}.png"]
+            self.assertEqual(loaded.active_track.animation.frames[1].drawing.pixel(1, 1), (12, 34, 56, 78))
+            self.assertEqual(loaded.active_track.animation.frames[0].drawing.pixel(0, 0), (7, 8, 9, 0))
+            self.assertEqual(loaded.audio_tracks[0].clip.volume, 80)
+            del members[f"tracks/{project.active_track.id}/frames/{animation.frames[0].id}.png"]
             with zipfile.ZipFile(path, "w") as archive:
                 for name, payload in members.items():
                     archive.writestr(name, payload)

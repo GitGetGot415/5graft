@@ -13,14 +13,14 @@ class MediaIoTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             silent = Path(folder) / "silent.mp4"
             project = Project.create(width=3, height=3)
-            animation = project.animation
+            animation = project.active_track.animation
             animation.fps = 2
             animation.active_frame.drawing.set_pixel(0, 0, (255, 0, 0, 255))
             self.assertEqual(save_mp4(silent, animation), (4, 4))
             self.assertEqual(probe_mp4(silent)["width"], 4)
-            imported = load_mp4(silent, fps=2)
+            imported, audio = load_mp4(silent, fps=2)
             self.assertEqual(imported.frame_count, 1)
-            self.assertIsNone(imported.audio)
+            self.assertIsNone(audio)
             with self.assertRaisesRegex(MediaError, "canceled"):
                 load_mp4(silent, fps=2, progress=lambda current, total: False)
             canceled = Path(folder) / "canceled.mp4"
@@ -37,18 +37,12 @@ class MediaIoTests(unittest.TestCase):
                 "-c:v", "libx264", "-c:a", "aac", "-shortest", str(sound),
             ], capture_output=True, timeout=20)
             self.assertEqual(generated.returncode, 0, generated.stderr.decode(errors="replace"))
-            imported = load_mp4(sound, fps=2)
+            imported, audio = load_mp4(sound, fps=2)
             self.assertEqual(imported.frame_count, 2)
-            self.assertIsNotNone(imported.audio)
+            self.assertIsNotNone(audio)
+            self.assertGreaterEqual(audio.duration_ms, 900)
             save_mp4(output, imported)
-            self.assertTrue(probe_mp4(output)["has_audio"])
-            measured = subprocess.run([
-                ffmpeg_executable(), "-hide_banner", "-i", str(output),
-                "-vn", "-af", "volumedetect", "-f", "null", "-",
-            ], capture_output=True, timeout=20)
-            self.assertEqual(measured.returncode, 0)
-            self.assertIn("mean_volume:", measured.stderr.decode(errors="replace"))
-            self.assertNotIn("mean_volume: -inf", measured.stderr.decode(errors="replace"))
+            self.assertFalse(probe_mp4(output)["has_audio"])
 
     def test_corrupt_video_is_rejected(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -70,6 +64,21 @@ class MediaIoTests(unittest.TestCase):
             corrupt.write_bytes(b"RIFFdata")
             with self.assertRaisesRegex(MediaError, "could not be decoded"):
                 verify_audio(corrupt)
+
+    def test_video_audio_is_not_truncated_to_visual_frame_duration(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "long-audio.mp4"
+            result = subprocess.run([
+                ffmpeg_executable(), "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", "color=c=blue:s=4x4:r=1:d=1",
+                "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+                "-c:v", "libx264", "-c:a", "aac", str(source),
+            ], capture_output=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+            animation, audio = load_mp4(source, fps=1)
+            self.assertEqual(animation.frame_count, 1)
+            self.assertIsNotNone(audio)
+            self.assertGreaterEqual(audio.duration_ms, 1900)
 
 
 if __name__ == "__main__":

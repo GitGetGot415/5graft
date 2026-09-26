@@ -43,22 +43,19 @@ class AudioClip:
     id: str
     media_type: str
     data: bytes
-    start_tick: int = 0
+    duration_ms: int
     trim_ms: int = 0
     volume: int = 100
-    muted: bool = False
 
     def __post_init__(self) -> None:
         _id(self.id, "Audio clip")
         if self.media_type not in ("audio/wav", "audio/mpeg", "audio/mp4", "audio/aac"):
             raise ValueError("Unsupported audio media type")
-        if not self.data or len(self.data) > MAX_AUDIO_BYTES:
+        if type(self.data) is not bytes or not self.data or len(self.data) > MAX_AUDIO_BYTES:
             raise ValueError("Audio clip size is outside the 64 MiB limit")
-        _integer(self.start_tick, "Audio start", 0, 32767)
+        _integer(self.duration_ms, "Audio duration", 1, 24 * 60 * 60 * 1000)
         _integer(self.trim_ms, "Audio trim", 0, 24 * 60 * 60 * 1000)
         _integer(self.volume, "Audio volume", 0, 200)
-        if type(self.muted) is not bool:
-            raise ValueError("Audio mute must be boolean")
 
 
 @dataclass
@@ -70,7 +67,6 @@ class ProjectAnimation:
     fps: int = 12
     loop: int = 0
     frames: list[Frame] = field(default_factory=list)
-    audio: AudioClip | None = None
     active_frame_id: str | None = None
 
     def __post_init__(self) -> None:
@@ -88,6 +84,12 @@ class ProjectAnimation:
         self.validate()
 
     def validate(self) -> None:
+        _id(self.id, "Animation")
+        if not isinstance(self.name, str) or not self.name.strip() or len(self.name.strip()) > 255:
+            raise ValueError("Animation name must contain 1–255 characters")
+        PixelDocument._validate_size(self.width, self.height)
+        _integer(self.fps, "FPS", 1, 120)
+        _integer(self.loop, "Loop count", 0, 65535)
         if not 1 <= len(self.frames) <= MAX_FRAMES:
             raise ValueError(f"An animation needs 1–{MAX_FRAMES} frames")
         if len(self.frames) * self.width * self.height * 4 > MAX_ANIMATION_RGBA_BYTES:
@@ -99,12 +101,12 @@ class ProjectAnimation:
             raise ValueError("Active frame is missing")
         for frame in self.frames:
             frame.__post_init__()
+            if not isinstance(frame.drawing, PixelDocument):
+                raise ValueError("Frame needs an RGBA document")
             if (frame.drawing.width, frame.drawing.height) != (self.width, self.height):
                 raise ValueError("Frame size differs from animation size")
             if len(frame.drawing.pixels) != self.width * self.height * 4:
                 raise ValueError("Frame has an invalid RGBA payload")
-        if self.audio is not None:
-            self.audio.__post_init__()
 
     @property
     def frame_count(self) -> int:
@@ -123,7 +125,10 @@ class ProjectAnimation:
         return self.frames[index]
 
     def frame_index(self, frame_id: str) -> int:
-        return next(index for index, frame in enumerate(self.frames) if frame.id == frame_id)
+        for index, frame in enumerate(self.frames):
+            if frame.id == frame_id:
+                return index
+        raise ValueError("Frame is missing from animation")
 
     def add_frame(self, document: PixelDocument | None = None, *, duplicate: bool = False,
                   index: int | None = None) -> Frame:

@@ -1,86 +1,331 @@
-"""Project state for one editable frame animation."""
+"""Multitrack project state, timing, limits, and stage composition."""
 
 from __future__ import annotations
 
+from copy import deepcopy
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from PIL import Image
 
-from .animation import ProjectAnimation, new_id
+from .animation import AudioClip, ID_PATTERN, ProjectAnimation, new_id
 from .model import DEFAULT_SIZE, PixelDocument
 
+CLOCK_FPS = 120
 MAX_NAME_LENGTH = 255
+MAX_START_TICK = CLOCK_FPS * 24 * 60 * 60
+MAX_VISUAL_TRACKS = 64
+MAX_AUDIO_TRACKS = 64
+MAX_PROJECT_RGBA_BYTES = 512 * 1024 * 1024
+MAX_PROJECT_AUDIO_BYTES = 64 * 1024 * 1024
+SOURCE_KINDS = ("animation", "apng", "mp4")
 
 
 def utc_timestamp() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-def _validate_name(value: str, kind: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{kind} name cannot be empty")
-    value = value.strip()
-    if len(value) > MAX_NAME_LENGTH:
-        raise ValueError(f"{kind} name cannot exceed {MAX_NAME_LENGTH} characters")
-    return value
+def _name(value: str, kind: str) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > MAX_NAME_LENGTH:
+        raise ValueError(f"{kind} name must contain 1–{MAX_NAME_LENGTH} characters")
+    return value.strip()
+
+
+def _track_common(track: object, kind: str) -> None:
+    if not isinstance(track.id, str) or not ID_PATTERN.fullmatch(track.id):
+        raise ValueError(f"{kind} has an invalid ID")
+    track.name = _name(track.name, kind)
+    if type(track.enabled) is not bool:
+        raise ValueError(f"{kind} enabled must be boolean")
+    if type(track.start_tick) is not int or not 0 <= track.start_tick <= MAX_START_TICK:
+        raise ValueError(f"{kind} start tick is outside the project clock limit")
+
+
+def frame_start_tick(index: int, fps: int) -> int:
+    return index * CLOCK_FPS // fps
+
+
+def frame_at_tick(tick: int, fps: int) -> int:
+    return tick * fps // CLOCK_FPS
+
+
+def animation_duration_ticks(animation: ProjectAnimation) -> int:
+    return (animation.frame_count * CLOCK_FPS + animation.fps - 1) // animation.fps
+
+
+@dataclass
+class AnimationTrack:
+    id: str
+    name: str
+    animation: ProjectAnimation
+    source_kind: str = "animation"
+    enabled: bool = True
+    start_tick: int = 0
+
+    def __post_init__(self) -> None:
+        _track_common(self, "Visual track")
+        if self.source_kind not in SOURCE_KINDS:
+            raise ValueError("Unknown visual source kind")
+        if not isinstance(self.animation, ProjectAnimation):
+            raise ValueError("Visual track needs an animation")
+        self.animation.validate()
+
+    @property
+    def duration_ticks(self) -> int:
+        return animation_duration_ticks(self.animation)
+
+    def frame_at_tick(self, tick: int):
+        local = tick - self.start_tick
+        if local < 0 or local >= self.duration_ticks:
+            return None
+        index = frame_at_tick(local, self.animation.fps)
+        return self.animation.frames[index] if index < self.animation.frame_count else None
+
+
+@dataclass
+class AudioTrack:
+    id: str
+    name: str
+    clip: AudioClip
+    enabled: bool = True
+    start_tick: int = 0
+
+    def __post_init__(self) -> None:
+        _track_common(self, "Audio track")
+        if not isinstance(self.clip, AudioClip):
+            raise ValueError("Audio track needs a clip")
+        self.clip.__post_init__()
+
+    @property
+    def duration_ticks(self) -> int:
+        return (max(0, self.clip.duration_ms - self.clip.trim_ms) * CLOCK_FPS + 999) // 1000
 
 
 class Project:
-    """One animation and its save state."""
-
-    def __init__(self, name: str, animation: ProjectAnimation,
+    def __init__(self, name: str, width: int, height: int,
+                 visual_tracks: list[AnimationTrack], audio_tracks: list[AudioTrack] | None = None,
+                 active_visual_track_id: str | None = None, playhead_tick: int = 0,
                  created_at: str | None = None, modified_at: str | None = None,
                  *, initially_saved: bool = False):
-        self.name = _validate_name(name, "Project")
-        if not isinstance(animation, ProjectAnimation):
-            raise ValueError("A project needs one animation")
-        animation.validate()
-        self.animation = animation
+        self.name = _name(name, "Project")
+        PixelDocument._validate_size(width, height)
+        self.width, self.height = width, height
+        self.visual_tracks = list(visual_tracks)
+        self.audio_tracks = list(audio_tracks or [])
+        self.active_visual_track_id = (self.visual_tracks[0].id if self.visual_tracks else None) if active_visual_track_id is None else active_visual_track_id
+        self.playhead_tick = playhead_tick
         self.created_at = created_at or utc_timestamp()
         self.modified_at = modified_at or self.created_at
-        self._saved_structure: tuple[object, ...] | None = None
+        self._saved_content = None
+        self.validate()
         if initially_saved:
             self.mark_saved()
 
     @classmethod
     def create(cls, name: str = "Untitled", width: int = DEFAULT_SIZE,
                height: int = DEFAULT_SIZE, *, initially_saved: bool = False) -> "Project":
-        return cls(name, ProjectAnimation(new_id(), name, width, height),
+        animation = ProjectAnimation(new_id(), name, width, height)
+        return cls(name, width, height, [AnimationTrack(new_id(), name, animation)],
                    initially_saved=initially_saved)
 
     @property
+    def active_track(self) -> AnimationTrack:
+        return next(track for track in self.visual_tracks if track.id == self.active_visual_track_id)
+
+    @property
     def active_document(self) -> PixelDocument:
-        return self.animation.active_frame.drawing
+        return self.active_track.animation.active_frame.drawing
 
     @property
-    def width(self) -> int:
-        return self.animation.width
+    def duration_ticks(self) -> int:
+        return max((track.start_tick + track.duration_ticks for track in
+                    [*self.visual_tracks, *self.audio_tracks]), default=0)
 
-    @property
-    def height(self) -> int:
-        return self.animation.height
+    def validate(self) -> None:
+        _name(self.name, "Project")
+        PixelDocument._validate_size(self.width, self.height)
+        for label, timestamp in (("Created", self.created_at), ("Modified", self.modified_at)):
+            if not isinstance(timestamp, str) or not timestamp or len(timestamp) > 64:
+                raise ValueError(f"{label} timestamp is invalid")
+        if not 1 <= len(self.visual_tracks) <= MAX_VISUAL_TRACKS:
+            raise ValueError("Project needs 1–64 visual tracks")
+        if len(self.audio_tracks) > MAX_AUDIO_TRACKS:
+            raise ValueError("Project exceeds the 64 audio track limit")
+        ids = []
+        rgba_bytes = audio_bytes = 0
+        for track in self.visual_tracks:
+            track.__post_init__()
+            if (track.animation.width, track.animation.height) != (self.width, self.height):
+                raise ValueError("Visual track dimensions differ from project stage")
+            rgba_bytes += track.animation.frame_count * self.width * self.height * 4
+            ids.extend([track.id, track.animation.id, *(frame.id for frame in track.animation.frames)])
+        for track in self.audio_tracks:
+            track.__post_init__()
+            audio_bytes += len(track.clip.data)
+            ids.extend([track.id, track.clip.id])
+        if len(ids) != len(set(ids)):
+            raise ValueError("Duplicate project ID")
+        if rgba_bytes > MAX_PROJECT_RGBA_BYTES:
+            raise ValueError("Project RGBA frames exceed 512 MiB")
+        if audio_bytes > MAX_PROJECT_AUDIO_BYTES:
+            raise ValueError("Project embedded audio exceeds 64 MiB")
+        if self.active_visual_track_id not in {track.id for track in self.visual_tracks}:
+            raise ValueError("Active visual track is missing")
+        if type(self.playhead_tick) is not int or not 0 <= self.playhead_tick <= self.duration_ticks:
+            raise ValueError("Playhead tick is invalid")
+
+    def add_visual_track(self, track: AnimationTrack, *, select: bool = True) -> None:
+        if len(self.visual_tracks) >= MAX_VISUAL_TRACKS:
+            raise ValueError("Project exceeds the 64 visual track limit")
+        track.__post_init__()
+        previous = self.active_visual_track_id
+        self.visual_tracks.append(track)
+        if select:
+            self.active_visual_track_id = track.id
+        try:
+            self.validate()
+        except ValueError:
+            self.visual_tracks.pop()
+            self.active_visual_track_id = previous
+            raise
+
+    def add_audio_track(self, track: AudioTrack) -> None:
+        if len(self.audio_tracks) >= MAX_AUDIO_TRACKS:
+            raise ValueError("Project exceeds the 64 audio track limit")
+        track.__post_init__()
+        self.audio_tracks.append(track)
+        try:
+            self.validate()
+        except ValueError:
+            self.audio_tracks.pop()
+            raise
+
+    def _visual_index(self, track_id: str) -> int:
+        for index, track in enumerate(self.visual_tracks):
+            if track.id == track_id:
+                return index
+        raise ValueError("Visual track is missing")
+
+    def _audio_index(self, track_id: str) -> int:
+        for index, track in enumerate(self.audio_tracks):
+            if track.id == track_id:
+                return index
+        raise ValueError("Audio track is missing")
+
+    def remove_visual_track(self, track_id: str) -> AnimationTrack:
+        if len(self.visual_tracks) == 1:
+            raise ValueError("The final visual track cannot be removed")
+        index = self._visual_index(track_id)
+        removed = self.visual_tracks.pop(index)
+        if self.active_visual_track_id == track_id:
+            self.active_visual_track_id = self.visual_tracks[min(index, len(self.visual_tracks) - 1)].id
+        self.playhead_tick = min(self.playhead_tick, self.duration_ticks)
+        return removed
+
+    def remove_audio_track(self, track_id: str) -> AudioTrack:
+        index = self._audio_index(track_id)
+        removed = self.audio_tracks.pop(index)
+        self.playhead_tick = min(self.playhead_tick, self.duration_ticks)
+        return removed
+
+    def move_visual_track(self, track_id: str, destination: int) -> bool:
+        if not 0 <= destination < len(self.visual_tracks):
+            raise ValueError("Visual track destination is invalid")
+        index = self._visual_index(track_id)
+        if index == destination:
+            return False
+        self.visual_tracks.insert(destination, self.visual_tracks.pop(index))
+        return True
+
+    def select_visual_track(self, track_id: str, frame_id: str | None = None) -> None:
+        track = self.visual_tracks[self._visual_index(track_id)]
+        if frame_id is not None:
+            track.animation.frame_index(frame_id)
+            track.animation.active_frame_id = frame_id
+        self.active_visual_track_id = track_id
+
+    def track(self, track_id: str) -> AnimationTrack | AudioTrack:
+        for track in [*self.visual_tracks, *self.audio_tracks]:
+            if track.id == track_id:
+                return track
+        raise ValueError("Project track is missing")
+
+    def set_enabled(self, track_id: str, enabled: bool) -> None:
+        if type(enabled) is not bool:
+            raise ValueError("Track enabled must be boolean")
+        self.track(track_id).enabled = enabled
+
+    def rename_track(self, track_id: str, name: str) -> None:
+        name = _name(name, "Track")
+        track = self.track(track_id)
+        track.name = name
+        if isinstance(track, AnimationTrack):
+            track.animation.name = name
+
+    def set_start_tick(self, track_id: str, tick: int) -> None:
+        if type(tick) is not int or not 0 <= tick <= MAX_START_TICK:
+            raise ValueError("Track start tick is outside the project clock limit")
+        self.track(track_id).start_tick = tick
+
+    def set_audio_trim(self, track_id: str, trim_ms: int) -> None:
+        track = self.audio_tracks[self._audio_index(track_id)]
+        if type(trim_ms) is not int or not 0 <= trim_ms <= 86_400_000:
+            raise ValueError("Audio trim is outside the 24 hour limit")
+        track.clip.trim_ms = trim_ms
+
+    def set_audio_volume(self, track_id: str, volume: int) -> None:
+        track = self.audio_tracks[self._audio_index(track_id)]
+        if type(volume) is not int or not 0 <= volume <= 200:
+            raise ValueError("Audio volume must be 0–200 percent")
+        track.clip.volume = volume
+
+    def resize_stage(self, width: int, height: int) -> bool:
+        PixelDocument._validate_size(width, height)
+        if (width, height) == (self.width, self.height):
+            return False
+        if sum(t.animation.frame_count for t in self.visual_tracks) * width * height * 4 > MAX_PROJECT_RGBA_BYTES:
+            raise ValueError("Resized project RGBA frames exceed 512 MiB")
+        for track in self.visual_tracks:
+            track.animation.resize_stage(width, height)
+        self.width, self.height = width, height
+        return True
+
+    def composite(self, tick: int) -> PixelDocument:
+        if type(tick) is not int or tick < 0:
+            raise ValueError("Composite tick must be nonnegative")
+        output = Image.new("RGBA", (self.width, self.height))
+        for track in self.visual_tracks:
+            frame = track.frame_at_tick(tick) if track.enabled else None
+            if frame is None:
+                continue
+            source = Image.frombytes("RGBA", (self.width, self.height), bytes(frame.drawing.pixels))
+            output.alpha_composite(source)
+        return PixelDocument(self.width, self.height, output.tobytes())
+
+    def _content(self):
+        return (self.name, self.width, self.height,
+                tuple((t.id, t.name, t.source_kind, t.enabled, t.start_tick,
+                       t.animation.id, t.animation.fps, t.animation.loop,
+                       tuple((f.id, bytes(f.drawing.pixels)) for f in t.animation.frames))
+                      for t in self.visual_tracks),
+                tuple((t.id, t.name, t.enabled, t.start_tick, t.clip.id,
+                       t.clip.media_type, t.clip.data, t.clip.duration_ms,
+                       t.clip.trim_ms, t.clip.volume) for t in self.audio_tracks))
 
     @property
     def dirty(self) -> bool:
-        return (self._saved_structure is None or self._structure() != self._saved_structure or
-                any(frame.drawing.dirty for frame in self.animation.frames))
-
-    def _structure(self) -> tuple[object, ...]:
-        animation = self.animation
-        audio = animation.audio
-        return (self.name, animation.id, animation.width, animation.height,
-                animation.fps, animation.loop, animation.active_frame_id,
-                tuple(frame.id for frame in animation.frames),
-                None if audio is None else
-                (audio.id, audio.media_type, audio.data, audio.start_tick, audio.trim_ms,
-                 audio.volume, audio.muted))
+        return self._saved_content is None or self._content() != self._saved_content
 
     def mark_saved(self) -> None:
-        for frame in self.animation.frames:
-            frame.drawing.mark_saved()
-        self._saved_structure = self._structure()
+        for track in self.visual_tracks:
+            for frame in track.animation.frames:
+                frame.drawing.mark_saved()
+        self._saved_content = self._content()
 
-    def replace_animation(self, animation: ProjectAnimation) -> None:
-        if not isinstance(animation, ProjectAnimation):
-            raise ValueError("A project needs one animation")
-        animation.validate()
-        animation.name = self.name
-        self.animation = animation
+    def snapshot(self):
+        return deepcopy((self.width, self.height, self.visual_tracks, self.audio_tracks,
+                         self.active_visual_track_id, self.playhead_tick))
+
+    def restore(self, snapshot) -> None:
+        (self.width, self.height, self.visual_tracks, self.audio_tracks,
+         self.active_visual_track_id, self.playhead_tick) = deepcopy(snapshot)
+        self.validate()

@@ -37,27 +37,27 @@ class ProjectUiTests(unittest.TestCase):
         self.save_settings_patch.stop()
 
     def test_frame_selection_updates_canvas_and_timeline(self):
-        animation = self.project.animation
+        animation = self.project.active_track.animation
         animation.active_frame.drawing.set_pixel(0, 0, (255, 0, 0, 255))
         second = animation.add_frame()
         second.drawing.set_pixel(1, 1, (1, 2, 3, 4))
         self.window._adopt_workspace_document()
         self.assertFalse(hasattr(self.window, "animation_list"))
-        self.assertEqual(self.window.timeline_list.count(), 2)
+        self.assertEqual(len(animation.frames), 2)
         self.assertIs(self.window.document, second.drawing)
-        self.window.timeline_list.setCurrentRow(0)
+        self.window._select_frame(self.project.active_track.id, animation.frames[0].id, 0)
         self.assertIs(self.window.document, animation.frames[0].drawing)
         self.assertEqual(self.window.document.pixel(0, 0), (255, 0, 0, 255))
 
     def test_project_save_and_reopen_preserves_selected_frame(self):
-        animation = self.project.animation
+        animation = self.project.active_track.animation
         second = animation.add_frame()
         second.drawing.set_pixel(1, 1, (1, 2, 3, 4))
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "ui.5graft"
             save_project(path, self.project)
             reopened = load_project(path)
-        self.assertEqual(reopened.animation.frame_count, 2)
+        self.assertEqual(reopened.active_track.animation.frame_count, 2)
         self.assertEqual(reopened.active_document.pixel(1, 1), (1, 2, 3, 4))
 
     def test_discovery_keeps_malformed_item_separate(self):

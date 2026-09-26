@@ -1,0 +1,223 @@
+import os
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
+from PySide6.QtCore import QEvent, QPoint
+
+from fivegraft.animation import AudioClip, ProjectAnimation, new_id
+from fivegraft.main_window import MainWindow
+from fivegraft.project import AnimationTrack, AudioTrack, Project
+from fivegraft.settings import AppSettings
+
+
+class FakeClock:
+    def __init__(self):
+        self.value = 0
+
+    def start(self):
+        self.value = 0
+
+    def elapsed(self):
+        return self.value
+
+
+class MultitrackUiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def make_window(self, project=None):
+        with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
+            return MainWindow(project or Project.create(width=2, height=2, initially_saved=True))
+
+    def close_window(self, window):
+        with patch.object(window, "_confirm_unsaved", return_value=True):
+            window.close()
+
+    def test_row_selection_composite_visibility_reorder_and_undo(self):
+        project = Project.create(width=1, height=1, initially_saved=True)
+        bottom = project.active_track
+        bottom.animation.active_frame.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+        animation = ProjectAnimation(new_id(), "Blue", 1, 1)
+        animation.active_frame.drawing.set_pixel(0, 0, (0, 0, 255, 255))
+        top = AnimationTrack(new_id(), "Blue", animation)
+        project.add_visual_track(top)
+        window = self.make_window(project)
+        try:
+            self.assertEqual(window._stage_display().pixel(0, 0), (0, 0, 255, 255))
+            window._set_track_enabled(top.id, False)
+            self.assertEqual(window._stage_display().pixel(0, 0), (255, 0, 0, 255))
+            window.undo()
+            self.assertEqual(window._stage_display().pixel(0, 0), (0, 0, 255, 255))
+            window.redo()
+            self.assertEqual(window._stage_display().pixel(0, 0), (255, 0, 0, 255))
+            window.undo()
+            window._move_track(bottom.id, 1)
+            self.assertEqual(window._stage_display().pixel(0, 0), (255, 0, 0, 255))
+            window._select_frame(top.id, top.animation.active_frame_id, 0)
+            self.assertIs(window.document, project.active_document)
+            window.document.set_pixel(0, 0, (0, 255, 0, 255))
+            self.assertEqual(project.active_track.animation.active_frame.drawing.pixel(0, 0),
+                             (0, 255, 0, 255))
+            self.assertEqual(project.visual_tracks[1].animation.active_frame.drawing.pixel(0, 0),
+                             (255, 0, 0, 255))
+        finally:
+            self.close_window(window)
+
+    def test_audio_players_seek_and_cleanup(self):
+        project = Project.create(width=1, height=1)
+        for index in range(2):
+            clip = AudioClip(new_id(), "audio/wav", b"RIFFdata" + bytes([index]), 1000)
+            project.add_audio_track(AudioTrack(new_id(), f"Audio {index}", clip,
+                                               start_tick=index * 10))
+        window = self.make_window(project)
+        try:
+            self.assertEqual(len(window._audio_players), 2)
+            paths = [entry[2] for entry in window._audio_players.values()]
+            self.assertTrue(all(path.exists() for path in paths))
+            window.seek(30)
+            self.assertEqual(window.project.playhead_tick, 30)
+            clock = FakeClock()
+            window._play_clock = clock
+            window.toggle_play()
+            clock.value = 5000
+            window._play_step()
+            self.assertEqual(window._play_tick, project.duration_ticks)
+            self.assertFalse(window._play_timer.isActive())
+            with patch("fivegraft.timeline_ui.QMessageBox.question",
+                       return_value=QMessageBox.StandardButton.Yes):
+                window._remove_audio(project.audio_tracks[0].id)
+            self.assertEqual(len(window._audio_players), 1)
+        finally:
+            self.close_window(window)
+        self.assertTrue(all(not path.exists() for path in paths))
+
+    def test_imports_append_atomically_and_labels_are_explicit(self):
+        window = self.make_window()
+        try:
+            labels = [button.text() for button in window.findChildren(QPushButton)]
+            for label in ("+ Animation", "+ Audio", "+ APNG", "+ MP4",
+                          "Export selected row APNG", "Export selected row MP4"):
+                self.assertIn(label, labels)
+            animation = ProjectAnimation(new_id(), "APNG", 2, 2)
+            with (patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName",
+                        return_value=("sample.png", "")),
+                  patch("fivegraft.timeline_ui.load_apng", return_value=(animation, 0.0))):
+                window.import_apng()
+            self.assertEqual([t.source_kind for t in window.project.visual_tracks],
+                             ["animation", "apng"])
+            clip = AudioClip(new_id(), "audio/wav", b"RIFFdata", 1000)
+            movie = ProjectAnimation(new_id(), "Video", 2, 2)
+            with (patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName",
+                        return_value=("sample.mp4", "")),
+                  patch("fivegraft.timeline_ui.probe_mp4",
+                        return_value={"fps": 12, "duration": 1, "has_audio": True}),
+                  patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(12, True)),
+                  patch.object(window, "_progress_callback",
+                               return_value=(type("Progress", (), {"close": lambda self: None})(),
+                                             lambda current, total: True)),
+                  patch("fivegraft.timeline_ui.load_mp4", return_value=(movie, clip))):
+                window.import_mp4()
+            self.assertEqual([t.source_kind for t in window.project.visual_tracks],
+                             ["animation", "apng", "mp4"])
+            self.assertEqual(len(window.project.audio_tracks), 1)
+            second_movie = ProjectAnimation(new_id(), "Video two", 2, 2)
+            second_clip = AudioClip(new_id(), "audio/wav", b"RIFFdata2", 1500)
+            with (patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName",
+                        return_value=("second.mp4", "")),
+                  patch("fivegraft.timeline_ui.probe_mp4",
+                        return_value={"fps": 12, "duration": 1, "has_audio": True}),
+                  patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(12, True)),
+                  patch.object(window, "_progress_callback",
+                               return_value=(type("Progress", (), {"close": lambda self: None})(),
+                                             lambda current, total: True)),
+                  patch("fivegraft.timeline_ui.load_mp4", return_value=(second_movie, second_clip))):
+                window.import_mp4()
+            self.assertEqual([t.source_kind for t in window.project.visual_tracks],
+                             ["animation", "apng", "mp4", "mp4"])
+            self.assertEqual(len(window.project.audio_tracks), 2)
+            self.assertEqual(len(window._audio_players), 2)
+            before = window.project.snapshot()
+            with (patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName",
+                        return_value=("broken.mp4", "")),
+                  patch("fivegraft.timeline_ui.probe_mp4",
+                        return_value={"fps": 12, "duration": 1, "has_audio": True}),
+                  patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(12, True)),
+                  patch.object(window, "_progress_callback",
+                               return_value=(type("Progress", (), {"close": lambda self: None})(),
+                                             lambda current, total: True)),
+                  patch("fivegraft.timeline_ui.load_mp4", side_effect=ValueError("audio failed")),
+                  patch("fivegraft.timeline_ui.QMessageBox.warning")):
+                window.import_mp4()
+            self.assertEqual(len(window.project.visual_tracks), len(before[2]))
+            self.assertEqual(len(window.project.audio_tracks), len(before[3]))
+        finally:
+            self.close_window(window)
+
+    def test_editing_nonintegral_fps_frame_shows_selected_source(self):
+        project = Project.create(width=1, height=1)
+        animation = project.active_track.animation
+        animation.fps = 7
+        second = animation.add_frame()
+        second.drawing.set_pixel(0, 0, (1, 2, 3, 255))
+        window = self.make_window(project)
+        try:
+            window._select_frame(project.active_track.id, second.id, 17)
+            self.assertEqual(window._play_tick, 17)
+            hovered = next(button for button, tick in window._frame_hover_ticks.items() if tick == 18)
+            window.eventFilter(hovered, QEvent(QEvent.Type.Enter))
+            self.assertEqual(window._stage_display().pixel(0, 0), (1, 2, 3, 255))
+            window.eventFilter(hovered, QEvent(QEvent.Type.Leave))
+            window._before_canvas_edit()
+            self.assertEqual(window._play_tick, 18)
+            window.document.set_pixel(0, 0, (4, 5, 6, 255))
+            self.assertEqual(window._stage_display().pixel(0, 0), (4, 5, 6, 255))
+        finally:
+            self.close_window(window)
+
+    def test_ruler_and_rows_share_horizontal_scroll(self):
+        project = Project.create(width=1, height=1)
+        animation = project.active_track.animation
+        for _ in range(40):
+            animation.add_frame()
+        second = ProjectAnimation(new_id(), "Second", 1, 1)
+        project.add_visual_track(AnimationTrack(new_id(), "Second", second, start_tick=70))
+        window = self.make_window(project)
+        try:
+            window.show()
+            self.app.processEvents()
+            ruler = window._timeline_scrolls[0]
+            ruler.horizontalScrollBar().setValue(200)
+            self.assertTrue(all(scroll.horizontalScrollBar().value() == 200
+                                for scroll in window._timeline_scrolls))
+            starts = [lane.mapTo(window, QPoint(0, 0)).x() for lane in window._timeline_lanes]
+            self.assertEqual(starts, [starts[0]] * len(starts))
+            ruler.horizontalScrollBar().setValue(ruler.horizontalScrollBar().maximum())
+            self.assertEqual(len({scroll.horizontalScrollBar().value()
+                                  for scroll in window._timeline_scrolls}), 1)
+        finally:
+            self.close_window(window)
+
+    def test_unsaved_visual_row_removal_requires_confirmation(self):
+        window = self.make_window()
+        try:
+            window.add_animation_track()
+            track_id = window.project.active_track.id
+            with patch("fivegraft.timeline_ui.QMessageBox.question",
+                       return_value=QMessageBox.StandardButton.No):
+                window._remove_visual(track_id)
+            self.assertEqual(len(window.project.visual_tracks), 2)
+            with patch("fivegraft.timeline_ui.QMessageBox.question",
+                       return_value=QMessageBox.StandardButton.Yes):
+                window._remove_visual(track_id)
+            self.assertEqual(len(window.project.visual_tracks), 1)
+        finally:
+            self.close_window(window)
+
+
+if __name__ == "__main__":
+    unittest.main()

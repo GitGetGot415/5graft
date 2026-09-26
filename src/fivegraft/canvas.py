@@ -537,6 +537,8 @@ class CanvasWidget(QWidget):
         if handle == "rotate":
             self._start_rotation(position)
             return
+        if self._floating_block is not None and self.selection is not None and self._contains(self.selection, point):
+            handle = None  # The floating block must remain draggable even when handles overlap it.
         if self.selection is not None and (handle or self._contains(self.selection, point)):
             left, top, right, bottom = self.selection
             self._moving_selection = True

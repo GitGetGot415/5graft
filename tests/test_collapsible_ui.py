@@ -41,7 +41,7 @@ class CollapsibleUiTests(unittest.TestCase):
                 self.assertFalse(project.dirty)
                 save.assert_called()
                 self.assertTrue(window.sections["timeline"].isEnabled())
-                self.assertEqual(window.timeline_list.count(), 1)
+                self.assertEqual(len(window.project.active_track.animation.frames), 1)
             finally:
                 window.close()
 
@@ -70,7 +70,7 @@ class CollapsibleUiTests(unittest.TestCase):
                 window.add_frame()
                 self.assertTrue(stage.header.isEnabled())
                 self.assertTrue(stage.is_expanded())
-                self.assertEqual(window.timeline_list.count(), 2)
+                self.assertEqual(len(window.project.active_track.animation.frames), 2)
             finally:
                 project.mark_saved()
                 window.close()
