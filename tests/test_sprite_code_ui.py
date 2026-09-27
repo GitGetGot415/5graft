@@ -6,7 +6,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QTransform
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QComboBox
+from PySide6.QtWidgets import QApplication, QComboBox, QGraphicsDropShadowEffect
 import pytest
 
 from fivegraft.code import (CostumeCommand, VisibilityCommand, WaitCommand, evaluate_sprite,
@@ -38,7 +38,8 @@ def flush():
 
 
 @pytest.mark.parametrize("click_arrow", [False, True])
-def test_costume_dropdown_opens_from_workspace_click(editor_window, click_arrow):
+@pytest.mark.parametrize("hold_click", [False, True])
+def test_costume_dropdown_opens_from_workspace_click(editor_window, click_arrow, hold_click):
     window = editor_window
     editor = window.code_panel
     window.editor_tabs.setCurrentWidget(editor)
@@ -51,9 +52,14 @@ def test_costume_dropdown_opens_from_workspace_click(editor_window, click_arrow)
     local = QPointF(selector.width() - 6 if click_arrow else selector.width() / 2,
                     selector.height() / 2)
     point = editor.view.mapFromScene(proxy.mapToScene(local))
-    QTest.mousePress(editor.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
+    target = window.windowHandle()
+    window_point = editor.view.viewport().mapTo(window, point)
+    QTest.mouseMove(target, window_point)
+    QTest.mousePress(target, Qt.MouseButton.LeftButton, pos=window_point)
+    if hold_click:
+        QTest.qWait(150)
     assert not selector.view().isVisible()
-    QTest.mouseRelease(editor.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
+    QTest.mouseRelease(target, Qt.MouseButton.LeftButton, pos=window_point)
     flush()
     assert selector.view().isVisible()
     assert editor.drag is None
@@ -109,6 +115,98 @@ def test_costume_popup_covers_other_blocks_and_restores_layer(editor_window, dis
     assert not selector.view().isVisible()
     assert block.zValue() == original_z
     expected = original_costume if dismiss == "escape" else selector.itemData(1)
+    assert editor.program.stacks[0].commands[0].costume_id == expected
+
+
+def test_costume_popup_is_painted_when_style_adds_a_shadow(editor_window):
+    window = editor_window
+    editor = window.code_panel
+    window.editor_tabs.setCurrentWidget(editor)
+    flush()
+    selector = editor.items[editor.program.stacks[0].commands[0].id].input
+    popup = selector.view().window()
+    # Windows 11 polishes the popup before it has a graphics proxy, installing
+    # a widget shadow that stops the embedded popup from painting in the scene.
+    shadow = QGraphicsDropShadowEffect(popup)
+    shadow.setBlurRadius(3)
+    shadow.setOffset(3, 3)
+    popup.setGraphicsEffect(shadow)
+    viewport = editor.view.viewport()
+    point = editor.view.mapFromScene(selector.graphicsProxyWidget().mapToScene(QPointF(selector.rect().center())))
+    QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=point)
+    flush()
+    assert selector.view().isVisible()
+    popup_proxy = popup.graphicsProxyWidget()
+    index = selector.model().index(1, 0)
+    row = selector.view().visualRect(index)
+    row_origin = selector.view().viewport().mapTo(popup, row.topLeft())
+    top_left = editor.view.mapFromScene(popup_proxy.mapToScene(QPointF(row_origin)))
+    snapshot = viewport.grab().toImage()
+    scale = snapshot.devicePixelRatio()
+    # The second costume's blue thumbnail must actually appear in the workspace.
+    assert any(snapshot.pixelColor(x, y).getRgb() == (0, 0, 255, 255)
+               for y in range(round(top_left.y() * scale), round((top_left.y() + row.height()) * scale))
+               for x in range(round(top_left.x() * scale), round((top_left.x() + row.width()) * scale)))
+    choice = top_left + row.center() - row.topLeft()
+    QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=choice)
+    flush()
+    assert not selector.view().isVisible()
+    assert editor.program.stacks[0].commands[0].costume_id == selector.itemData(1)
+
+
+@pytest.mark.parametrize("edge", ["bottom", "right"])
+@pytest.mark.parametrize("many_costumes", [False, True])
+def test_costume_popup_stays_reachable_at_workspace_edges(editor_window, edge, many_costumes):
+    window = editor_window
+    editor = window.code_panel
+    if many_costumes:
+        for _ in range(25):
+            window.project.active_track.sprite.add_costume()
+        window._sprite_edited()
+    window.editor_tabs.setCurrentWidget(editor)
+    flush()
+    block = editor.items[editor.program.stacks[0].commands[0].id]
+    selector = block.input
+    viewport = editor.view.viewport()
+    # Pan before opening so the bounds cannot be assumed to start at (0, 0).
+    editor.view.horizontalScrollBar().setValue(80)
+    editor.view.verticalScrollBar().setValue(50)
+    bounds = editor.view.mapToScene(viewport.rect()).boundingRect()
+    block.setPos(bounds.topLeft() + QPointF(20, 20))
+    if edge == "bottom":
+        block.setY(bounds.bottom() - block.height)
+    else:
+        block.setX(bounds.right() - block.width + 8)
+    history = len(window._sprite_undo)
+    original = selector.currentData()
+    point = editor.view.mapFromScene(selector.graphicsProxyWidget().mapToScene(QPointF(selector.rect().center())))
+    QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=point)
+    flush()
+    assert selector.view().isVisible()
+    popup = selector.view().window()
+    popup_proxy = popup.graphicsProxyWidget()
+    assert bounds.contains(popup_proxy.sceneBoundingRect())
+    assert editor.drag is None
+    assert len(window._sprite_undo) == history
+    # Scroll to an option even when the whole list is taller than the viewport.
+    index = selector.model().index(selector.count() - 1, 0)
+    selector.view().scrollTo(index)
+    flush()
+    row = selector.view().visualRect(index).center()
+    popup_point = selector.view().viewport().mapTo(popup, row)
+    choice = editor.view.mapFromScene(popup_proxy.mapToScene(QPointF(popup_point)))
+    assert viewport.rect().contains(choice)
+    QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=choice)
+    flush()
+    expected = selector.itemData(index.row())
+    assert not selector.view().isVisible()
+    assert editor.program.stacks[0].commands[0].costume_id == expected
+    assert len(window._sprite_undo) == history + 1
+    window.undo()
+    flush()
+    assert editor.program.stacks[0].commands[0].costume_id == original
+    window.redo()
+    flush()
     assert editor.program.stacks[0].commands[0].costume_id == expected
 
 

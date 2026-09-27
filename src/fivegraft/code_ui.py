@@ -124,6 +124,23 @@ class CostumeInput(QComboBox):
         self.view().setPalette(QApplication.palette())
         self._popup.installEventFilter(self)
         super().showPopup()
+        popup_proxy = self._popup.graphicsProxyWidget()
+        if popup_proxy is not None:
+            # Windows 11 can install a widget shadow before Qt embeds this
+            # popup. That effect makes the proxy render an invisible menu.
+            self._popup.setGraphicsEffect(None)
+            # Qt places embedded combo popups using the screen bounds, but
+            # the workspace clips them to its viewport. Keep every menu row
+            # reachable even when the field is next to a workspace edge.
+            view = self.editor.view
+            bounds = view.mapToScene(view.viewport().rect()).boundingRect().adjusted(1, 1, -1, -1)
+            rect = popup_proxy.sceneBoundingRect()
+            popup_proxy.resize(min(rect.width(), bounds.width()), min(rect.height(), bounds.height()))
+            rect = popup_proxy.sceneBoundingRect()
+            position = QPointF(max(bounds.left(), min(rect.left(), bounds.right() - rect.width())),
+                               max(bounds.top(), min(rect.top(), bounds.bottom() - rect.height())))
+            popup_proxy.setPos(popup_proxy.parentItem().mapFromScene(position))
+            self.view().scrollTo(self.view().currentIndex())
 
     def eventFilter(self, watched, event):
         if watched is self._popup and event.type() in (QEvent.Type.Show, QEvent.Type.Hide):
