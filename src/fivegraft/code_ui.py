@@ -968,6 +968,7 @@ class _CodeEditorBase(QWidget):
         if self.drag is not None:
             self.cancel_move()
         switching = self._track_id != track.id or self._project is not self.window.project
+        previous_bounds = self.view.sceneRect()
         if self._track_id is not None:
             self._states[self._track_id] = (self.selected_id, self.view.horizontalScrollBar().value(),
                                            self.view.verticalScrollBar().value())
@@ -984,7 +985,12 @@ class _CodeEditorBase(QWidget):
             self.insertion = None
             self.build_stacks()
             bounds = self.view.scene().itemsBoundingRect().adjusted(-100, -100, 500, 500)
-            self.view.setSceneRect(bounds.united(QRectF(0, 0, 1000, 800)))
+            bounds = bounds.united(QRectF(0, 0, 1000, 800))
+            if not switching:
+                # Moving/deleting blocks must not shrink the scrollable area
+                # and clamp a camera position established by zooming or panning.
+                bounds = bounds.united(previous_bounds)
+            self.view.setSceneRect(bounds)
             self.view.horizontalScrollBar().setValue(state[1])
             self.view.verticalScrollBar().setValue(state[2])
             self._signature = signature
@@ -1125,21 +1131,6 @@ class _CodeEditorBase(QWidget):
             return
         origin = self.items[self.drag["block_id"]].pos()
         self.show_insertion(origin, self.drag["index"] == -1, self.drag["positions"])
-        self._ensure_drag_visible(point)
-
-    def _ensure_drag_visible(self, point):
-        # Scrolling can synchronously resend the mouse move. Avoid recursive
-        # scrolling, and keep the edge margin constant at every zoom level.
-        if getattr(self, "_scrolling_drag", False):
-            return
-        self._scrolling_drag = True
-        try:
-            radius = 20 / self.view.zoom
-            self.view.ensureVisible(QRectF(point.x() - radius, point.y() - radius,
-                                          radius * 2, radius * 2), 20, 20)
-        finally:
-            self._scrolling_drag = False
-
 
     def cancel_move(self):
         if self.drag is not None:

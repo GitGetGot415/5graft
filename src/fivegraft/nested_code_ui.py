@@ -82,7 +82,26 @@ class LiteralInput(QLineEdit):
         menu.exec(event.globalPos())
 
 
-class ReporterLabel(QLabel):
+def widget_scene_point(widget, point):
+    parent = widget
+    while parent.graphicsProxyWidget() is None:
+        parent = parent.parentWidget()
+    offset = QPointF(widget.mapTo(parent, QPoint(0, 0)))
+    return parent.graphicsProxyWidget().mapToScene(offset + point)
+
+
+class BlockLabel(QLabel):
+    def point(self, event):
+        # QGraphicsProxyWidget synthesizes globalPosition without the view's
+        # zoom. Map local widget coordinates through the proxy instead.
+        return widget_scene_point(self, event.position())
+
+    def screen_point(self, point):
+        view = self.editor.view
+        return view.viewport().mapToGlobal(view.mapFromScene(point))
+
+
+class ReporterLabel(BlockLabel):
     def __init__(self, editor, node):
         super().__init__(OPERATOR_LABELS.get(node.kind, BLOCKS[node.kind].label))
         self.editor, self.node = editor, node
@@ -94,16 +113,15 @@ class ReporterLabel(QLabel):
             self.editor.begin_reporter_move(self.node.id, self.point(event), self.parentWidget())
             event.accept()
 
-    def point(self, event):
-        return self.editor.view.mapToScene(self.editor.view.viewport().mapFromGlobal(event.globalPosition().toPoint()))
-
     def mouseMoveEvent(self, event):
-        self.editor.preview_move(self.point(event), event.globalPosition().toPoint())
+        point = self.point(event)
+        self.editor.preview_move(point, self.screen_point(point))
         event.accept()
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
-            self.editor.finish_move(self.point(event), event.globalPosition().toPoint())
+            point = self.point(event)
+            self.editor.finish_move(point, self.screen_point(point))
             event.accept()
 
     def contextMenuEvent(self, event):
@@ -113,14 +131,11 @@ class ReporterLabel(QLabel):
         menu.exec(event.globalPos())
 
 
-class StatementLabel(QLabel):
+class StatementLabel(BlockLabel):
     def __init__(self, editor, node):
         super().__init__(BLOCKS[node.kind].label)
         self.editor, self.node = editor, node
         self.setCursor(Qt.CursorShape.OpenHandCursor)
-
-    def point(self, event):
-        return self.editor.view.mapToScene(self.editor.view.viewport().mapFromGlobal(event.globalPosition().toPoint()))
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -130,10 +145,12 @@ class StatementLabel(QLabel):
                                    single=bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier))
 
     def mouseMoveEvent(self, event):
-        self.editor.preview_move(self.point(event), event.globalPosition().toPoint())
+        point = self.point(event)
+        self.editor.preview_move(point, self.screen_point(point))
 
     def mouseReleaseEvent(self, event):
-        self.editor.finish_move(self.point(event), event.globalPosition().toPoint())
+        point = self.point(event)
+        self.editor.finish_move(point, self.screen_point(point))
 
     def contextMenuEvent(self, event):
         self.editor.select(self.node.id)
@@ -457,7 +474,8 @@ class NestedEditorMixin:
             rect = QRectF(widget.rect())
             rect.translate(widget.mapTo(parent, QPoint(0, 0)))
             rect = parent.graphicsProxyWidget().mapRectToScene(rect)
-            if rect.adjusted(-8, -6, 8, 6).contains(point):
+            x_margin, y_margin = 8 / self.view.zoom, 6 / self.view.zoom
+            if rect.adjusted(-x_margin, -y_margin, x_margin, y_margin).contains(point):
                 candidates.append((rect.width() * rect.height(), node_id, spec, rect))
         return min(candidates, key=lambda c: c[0])[1:] if candidates else None
 
@@ -627,7 +645,7 @@ class NestedEditorMixin:
         set_input(parent, key, deepcopy(default))
         return [node]
 
-    def drop_reporter(self, node_id, point):
+    def drop_reporter(self, node_id, point, *, position=None):
         found = locate_node(self.program, node_id)
         if found is None or found[3].kind not in REPORTERS:
             return
@@ -647,7 +665,9 @@ class NestedEditorMixin:
         if target:
             self.replace_input(program, target[0], target[1].name, moved)
         else:
-            self.detached(program, moved, point)
+            # Socket targeting follows the pointer, but a free drop preserves
+            # the grab offset and therefore the preview's top-left position.
+            self.detached(program, moved, point if position is None else position)
         self.commit(program)
 
     def detach_reporter(self, node_id):
@@ -726,7 +746,7 @@ class NestedEditorMixin:
         self.cancel_move()
         self.select(node_id)
         self.view.setFocus()
-        origin = self.view.mapToScene(self.view.viewport().mapFromGlobal(widget.mapToGlobal(QPoint(0, 0))))
+        origin = widget_scene_point(widget, QPointF())
         self.drag = {"reporter": node_id, "press": point, "origin": origin, "position": origin,
                      "pixmap": widget.drag_pixmap(), "preview": None, "positions": {}, "moved": False}
 
@@ -752,7 +772,6 @@ class NestedEditorMixin:
             target = self.socket_target(point, BLOCKS[node.kind].result, {n.id for n in walk_nodes([node])})
             if target:
                 self.show_socket_insertion(target)
-            self._ensure_drag_visible(point)
 
     def cancel_move(self):
         if self.drag is not None and "reporter" in self.drag:
@@ -793,7 +812,7 @@ class NestedEditorMixin:
                 if deleting:
                     self.delete_node(drag["reporter"])
                 else:
-                    self.drop_reporter(drag["reporter"], point)
+                    self.drop_reporter(drag["reporter"], point, position=drag["position"])
             return
         deleting = self.over_palette(point, screen_position)
         self.preview_move(point, screen_position)
@@ -807,7 +826,7 @@ class NestedEditorMixin:
         if not drag["moved"]:
             return
         if reporter and not deleting:
-            self.drop_reporter(node.id, position)
+            self.drop_reporter(node.id, point, position=position)
             return
         program = deepcopy(self.program)
         source, container, key, _ = locate_node(program, node.id)

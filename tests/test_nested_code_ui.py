@@ -91,6 +91,163 @@ def test_nested_drag_cancel_detach_and_no_self_nesting(window):
     assert e.program.content() == before
 
 
+def test_high_zoom_reporter_drag_preserves_camera(window):
+    reset(window)
+    e = window.code_panel
+    e.create_block("add", QPointF(300, 300))
+    flush()
+    node = e.program.stacks[0].commands[0]
+    item = e.items[node.id]
+    e.view.set_zoom(4)
+    e.view._center_with_space(item.sceneBoundingRect().center())
+    flush()
+    viewport = e.view.viewport()
+    before = e.view.mapToScene(viewport.rect().center())
+    origin = QPointF(item.pos())
+    e.begin_reporter_move(node.id, origin, item.header)
+    for point in (QPoint(3, viewport.height() // 2), QPoint(viewport.width() - 3, viewport.height() // 2)):
+        e.preview_move(e.view.mapToScene(point), viewport.mapToGlobal(point))
+        flush()
+        assert e.view.mapToScene(viewport.rect().center()) == before
+    destination = e.view.mapToScene(QPoint(viewport.width() // 2, 20))
+    e.finish_move(destination)
+    flush()
+    assert e.view.mapToScene(viewport.rect().center()) == before
+    assert e.items[node.id].pos() == QPointF(*e.workspace_position(destination))
+
+
+@pytest.mark.parametrize("zoom", [.5, 1, 4])
+@pytest.mark.parametrize("nested", [False, True])
+def test_operator_mouse_drop_preserves_grab_offset(window, zoom, nested):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QMouseEvent
+    from fivegraft.nested_code_ui import ReporterLabel
+    reset(window)
+    e = window.code_panel
+    e.create_block("set_x" if nested else "add", QPointF(300, 300))
+    flush()
+    owner = e.program.stacks[0].commands[0]
+    if nested:
+        e.insert_reporter(owner.id, "value", "add")
+        flush()
+        node = node_inputs(locate_node(e.program, owner.id)[3])["value"]
+    else:
+        node = owner
+    label = next(w for w in e.items[owner.id].header.findChildren(ReporterLabel) if w.node.id == node.id)
+    view = e.view
+    view.set_zoom(zoom)
+    header = e.items[owner.id].header
+    grip = header.graphicsProxyWidget().mapToScene(QPointF(label.mapTo(header, label.rect().center())))
+    view._center_with_space(grip + QPointF(0, 20))
+    flush()
+    viewport = view.viewport()
+    start = view.mapFromScene(grip)
+    end = start + QPoint(64, 112)
+    before = e.program.content()
+    history = len(window._sprite_undo)
+    QTest.mousePress(viewport, Qt.MouseButton.LeftButton, pos=start)
+    assert e.drag["reporter"] == node.id
+    assert (e.drag["press"] - view.mapToScene(start)).manhattanLength() < 1 / zoom
+    assert e.drag["press"] != e.drag["origin"]
+    event = QMouseEvent(QEvent.Type.MouseMove, QPointF(end), QPointF(viewport.mapToGlobal(end)),
+                        Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(viewport, event)
+    expected = QPointF(*e.workspace_position(e.drag["position"]))
+    assert e.program.content() == before
+    QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=end)
+    flush()
+    assert e.items[node.id].pos() == expected
+    assert len(window._sprite_undo) == history + 1
+    if nested:
+        assert node_inputs(locate_node(e.program, owner.id)[3])["value"] == 0
+    after = e.program.content()
+    window.undo()
+    flush()
+    assert e.program.content() == before
+    window.redo()
+    flush()
+    assert e.program.content() == after
+
+
+def test_operator_drop_targets_pointer_socket_independently_of_free_position(window):
+    reset(window)
+    e = window.code_panel
+    e.create_block("add", QPointF(40, 40))
+    flush()
+    operator = e.program.stacks[0].commands[0]
+    e.create_block("set_x", QPointF(400, 200))
+    flush()
+    motion = e.program.stacks[1].commands[0]
+    e.drop_reporter(operator.id, socket_point(e, motion.id, "value"), position=QPointF(700, 600))
+    flush()
+    assert len(e.program.stacks) == 1
+    assert node_inputs(locate_node(e.program, motion.id)[3])["value"].id == operator.id
+
+
+@pytest.mark.parametrize("under_pointer", [False, True])
+def test_zoomed_operator_drop_uses_visible_socket_not_phantom_coordinates(window, under_pointer):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QMouseEvent
+    from fivegraft.nested_code_ui import ReporterLabel
+    reset(window)
+    e = window.code_panel
+    e.create_block("add", QPointF(300, 300))
+    flush()
+    operator = e.program.stacks[0].commands[0]
+    e.create_block("set_x", QPointF(600, 200))
+    flush()
+    target = e.program.stacks[1]
+    motion = target.commands[0]
+    view = e.view
+    view.set_zoom(4)
+    header = e.items[operator.id].header
+    label = header.findChild(ReporterLabel)
+    grip = header.graphicsProxyWidget().mapToScene(QPointF(label.mapTo(header, label.rect().center())))
+    view._center_with_space(grip + QPointF(0, 20))
+    flush()
+    viewport = view.viewport()
+    start = view.mapFromScene(grip)
+    end = start + QPoint(64, 112)
+    release = view.mapToScene(end)
+    # The old global-coordinate path misread this release by 225 scene units
+    # on each axis. Put a real socket there to reproduce the remote attachment.
+    target_center = release if under_pointer else release - QPointF(225, 225)
+    offset = target_center - socket_point(e, motion.id, "value")
+    target.x += round(offset.x())
+    target.y += round(offset.y())
+    e.rebuild()
+    flush()
+    assert (socket_point(e, motion.id, "value") - target_center).manhattanLength() < 2
+    QTest.mousePress(viewport, Qt.MouseButton.LeftButton, pos=start)
+    event = QMouseEvent(QEvent.Type.MouseMove, QPointF(end), QPointF(viewport.mapToGlobal(end)),
+                        Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(viewport, event)
+    expected = QPointF(*e.workspace_position(e.drag["position"]))
+    assert (e.insertion is not None) == under_pointer
+    QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=end)
+    flush()
+    value = node_inputs(locate_node(e.program, motion.id)[3])["value"]
+    if under_pointer:
+        assert isinstance(value, Block) and value.id == operator.id
+    else:
+        assert value == 0
+        assert e.items[operator.id].pos() == expected
+
+
+@pytest.mark.parametrize("zoom", [.5, 1, 4])
+def test_socket_snap_margin_stays_in_screen_pixels(window, zoom):
+    reset(window)
+    e = window.code_panel
+    e.create_block("set_x", QPointF(300, 300))
+    flush()
+    node = e.program.stacks[0].commands[0]
+    e.view.set_zoom(zoom)
+    control = e.items[node.id].input
+    rect = control.graphicsProxyWidget().mapRectToScene(control.rect())
+    assert e.socket_target(QPointF(rect.right() + 7 / zoom, rect.center().y()), "number") is not None
+    assert e.socket_target(QPointF(rect.right() + 10 / zoom, rect.center().y()), "number") is None
+
+
 def test_ctrl_drag_nested_control_keeps_children_but_leaves_following_siblings(window):
     from fivegraft.nested_code_ui import StatementLabel
     reset(window)

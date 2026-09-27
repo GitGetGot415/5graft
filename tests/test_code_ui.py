@@ -128,6 +128,62 @@ def test_code_background_toggle_is_independent_and_remembered(window):
     assert window.project._content() == before
 
 
+@pytest.mark.parametrize("single,cancel", [(False, False), (True, False), (False, True)])
+def test_high_zoom_drag_at_workspace_edges_keeps_camera_stationary(window, single, cancel):
+    editor = window.code_panel
+    source = editor.program.stacks[0]
+    source.x, source.y = 300, 300
+    editor.rebuild()
+    view = editor.view
+    view.set_zoom(4)
+    block_id = source.commands[0].id if single else source.event.id
+    origin = QPointF(editor.items[block_id].pos())
+    grip = origin + QPointF(12, 16 if single else 30)
+    view._center_with_space(grip)
+    flush()
+    viewport = view.viewport()
+    center = view.mapToScene(viewport.rect().center())
+    before = editor.program.content()
+    history = len(window._sprite_undo)
+    start = view.mapFromScene(grip)
+    modifiers = Qt.KeyboardModifier.ControlModifier if single else Qt.KeyboardModifier.NoModifier
+    QTest.mousePress(viewport, Qt.MouseButton.LeftButton, modifiers, start)
+    middle = viewport.rect().center()
+    for end in (QPoint(5, middle.y()), QPoint(viewport.width() - 5, middle.y()),
+                QPoint(middle.x(), 5), QPoint(middle.x(), viewport.height() - 5),
+                start + QPoint(400, 160)):
+        event = QMouseEvent(QEvent.Type.MouseMove, QPointF(end), QPointF(viewport.mapToGlobal(end)),
+                            Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, modifiers)
+        QApplication.sendEvent(viewport, event)
+        flush()
+        assert view.mapToScene(viewport.rect().center()) == center
+    if cancel:
+        QTest.keyClick(view, Qt.Key.Key_Escape)
+    QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=end)
+    flush()
+    assert view.mapToScene(viewport.rect().center()) == center
+    assert view.zoom == 4
+    if cancel:
+        assert editor.program.content() == before
+        assert len(window._sprite_undo) == history
+    else:
+        assert editor.items[block_id].pos() == origin + QPointF(100, 40)
+        assert len(window._sprite_undo) == history + 1
+
+
+def test_rebuild_preserves_camera_in_zoom_created_navigation_space(window):
+    view = window.code_panel.view
+    view.set_zoom(.25)
+    view._center_with_space(QPointF(-200, -100))
+    view.set_zoom(4)
+    flush()
+    before = view.mapToScene(view.viewport().rect().center())
+    window.code_panel.program.stacks[0].x += 20
+    window.code_panel.rebuild()
+    flush()
+    assert view.mapToScene(view.viewport().rect().center()) == before
+
+
 def test_palette_drop_snap_and_undo(window):
     reset(window)
     editor = window.code_panel
