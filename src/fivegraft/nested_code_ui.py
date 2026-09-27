@@ -133,12 +133,13 @@ class StatementLabel(QLabel):
 
 
 class InputRow(QWidget):
-    def __init__(self, editor, node, *, reporter=False):
+    def __init__(self, editor, node, *, reporter=False, paint_background=True):
         super().__init__()
         from .code_ui import COLORS
         self.editor = editor
         definition = BLOCKS[node.kind]
         self.definition, self.reporter = definition, reporter
+        self.paint_background = paint_background
         self.setAccessibleName(definition.label + (" reporter" if reporter else " block inputs"))
         self.color = COLORS[definition.category]
         self.setStyleSheet("InputRow { background: transparent; border: none; } QLabel { color: white; background: transparent; }")
@@ -165,7 +166,19 @@ class InputRow(QWidget):
                 editor.sockets.append((node.id, spec, widget))
         self.adjustSize()
 
+    def drag_pixmap(self):
+        # A standalone header normally uses its graphics item's background.
+        # Include a background when grabbing just the widget for a drag preview.
+        previous = self.paint_background
+        self.paint_background = True
+        try:
+            return self.grab()
+        finally:
+            self.paint_background = previous
+
     def paintEvent(self, event):
+        if not self.paint_background:
+            return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setBrush(self.color)
@@ -200,12 +213,13 @@ class RichBlockItem(QGraphicsPathItem):
             display.id = block.id
         elif not isinstance(block, Block):
             display = Block(block.id, block.kind, node_inputs(block))
-        self.header = InputRow(editor, display, reporter=kind in REPORTERS)
+        self.header = InputRow(editor, display, reporter=kind in REPORTERS, paint_background=False)
         proxy = QGraphicsProxyWidget(self)
         proxy.setWidget(self.header)
         proxy.setPos(0, 16 if self.hat else 0)
         self.width = self.header.sizeHint().width()
         self.header_height = max(HAT_HEIGHT if self.hat else 32, self.header.sizeHint().height() + (16 if self.hat else 0))
+        self.header.resize(self.width, self.header_height - (16 if self.hat else 0))
         self.height = self.header_height
         self.setToolTip(BLOCKS[kind].help or BLOCKS[kind].label)
         self.layout_shape([])
@@ -742,7 +756,7 @@ class NestedEditorMixin:
         self.view.setFocus()
         origin = self.view.mapToScene(self.view.viewport().mapFromGlobal(widget.mapToGlobal(QPoint(0, 0))))
         self.drag = {"reporter": node_id, "press": point, "origin": origin, "position": origin,
-                     "pixmap": widget.grab(), "preview": None, "positions": {}, "moved": False}
+                     "pixmap": widget.drag_pixmap(), "preview": None, "positions": {}, "moved": False}
 
     def preview_move(self, point, screen_position=None):
         if self.drag is None or "reporter" not in self.drag:
