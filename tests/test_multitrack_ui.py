@@ -214,7 +214,7 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
-    def test_stage_timeline_controls_share_playback_zoom_and_seeking(self):
+    def test_stage_playback_bar_shares_playback_and_seeking(self):
         window = self.make_window()
         try:
             window.show()
@@ -224,15 +224,17 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertLess(panel.geometry().bottom(), window.preview.y())
             with patch("fivegraft.main_window.save_settings"):
                 window.sections["timeline"].set_expanded(False)
-            window.stage_timeline_zoom.setValue(8)
-            self.assertEqual(window.timeline_zoom.value(), 8)
-            self.assertEqual(window._tick_scale, 8)
+            ruler = window.stage_timeline_ruler
+            width = ruler.width()
             window.timeline_zoom.setValue(2)
-            self.assertEqual(window.stage_timeline_zoom.value(), 2)
-            QTest.mouseClick(window.stage_timeline_ruler, Qt.MouseButton.LeftButton,
-                             pos=QPoint(80, 20))
-            self.assertEqual(window.project.playhead_tick, 40)
-            self.assertEqual(window._play_tick, 40)
+            self.app.processEvents()
+            self.assertEqual(ruler.width(), width)
+            point = QPoint(width // 4, 20)
+            QTest.mouseClick(ruler, Qt.MouseButton.LeftButton, pos=point)
+            expected = round(window.project.duration_ticks * point.x() / (width - 1))
+            self.assertEqual(window.project.playhead_tick, expected)
+            self.assertEqual(window._play_tick, expected)
+            window.seek(40)
             clock = FakeClock()
             window._play_clock = clock
             window.stage_play_button.click()
@@ -242,10 +244,9 @@ class MultitrackUiTests(unittest.TestCase):
             clock.value = 3000
             window._play_step()
             self.assertEqual(window._play_tick, 400)
-            scroll = window.stage_timeline_scroll
-            x = round(window._play_tick * window._tick_scale) - scroll.horizontalScrollBar().value()
+            x = round(window._play_tick * ruler.tick_scale())
             self.assertGreaterEqual(x, 0)
-            self.assertLess(x, scroll.viewport().width())
+            self.assertLess(x, ruler.width())
             window.play_button.click()
             self.assertFalse(window._play_timer.isActive())
             self.assertEqual(window.stage_play_button.text(), "Play")
@@ -271,8 +272,34 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertNotIn("stage_timeline", window.sections)
             self.assertNotIn("stage_timeline", window.settings.section_expanded)
             self.assertTrue(window.stage_play_button.isVisible())
-            self.assertTrue(window.stage_timeline_zoom.isVisible())
             self.assertTrue(ruler.isVisible())
+        finally:
+            self.close_window(window)
+
+    def test_stage_playback_bar_fits_duration_after_resize_and_main_zoom(self):
+        window = self.make_window()
+        try:
+            window.show()
+            self.app.processEvents()
+            ruler = window.stage_timeline_ruler
+            for duration in (1, 600, 2_147_483_647):
+                window.project.set_duration_ticks(duration)
+                for width, zoom in ((300, 1), (500, 16)):
+                    window.stage_editor_splitter.setSizes([width, 750])
+                    window.timeline_zoom.setValue(zoom)
+                    window._refresh()
+                    self.app.processEvents()
+                    self.assertAlmostEqual(ruler.tick_scale() * duration, ruler.width() - 1)
+                    QTest.mouseClick(ruler, Qt.MouseButton.LeftButton,
+                                     pos=QPoint(ruler.width() - 1, 15))
+                    self.assertEqual(window._play_tick, duration)
+                    QTest.mouseClick(ruler, Qt.MouseButton.LeftButton, pos=QPoint(0, 15))
+                    self.assertEqual(window._play_tick, 0)
+                    midpoint = (ruler.width() - 1) // 2
+                    QTest.mousePress(ruler, Qt.MouseButton.LeftButton, pos=QPoint(0, 15))
+                    QTest.mouseMove(ruler, QPoint(midpoint, 15))
+                    QTest.mouseRelease(ruler, Qt.MouseButton.LeftButton, pos=QPoint(midpoint, 15))
+                    self.assertEqual(window._play_tick, round(duration * midpoint / (ruler.width() - 1)))
         finally:
             self.close_window(window)
 
