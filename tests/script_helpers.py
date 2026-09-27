@@ -1,6 +1,6 @@
 """Explicit code fixtures for tests that need visible sprites."""
 
-from fivegraft.code import CodeStack, CostumeCommand, EventHat, Program, WaitCommand, VisibilityCommand, new_id
+from fivegraft.code import CodeStack, CostumeCommand, EventHat, Program, WaitCommand, VisibilityCommand, new_id, make_block
 
 
 def script_costumes(sprite, lengths=None, *, start=0, hide=False):
@@ -13,3 +13,13 @@ def script_costumes(sprite, lengths=None, *, start=0, hide=False):
     stack = CodeStack(new_id(), event=EventHat(new_id(), start), commands=commands)
     sprite.program = Program([stack], [stack.id])
     return sprite.program
+
+
+def script_sound(project, clip, *, start=0, sprite=None):
+    sprite = sprite or project.active_track.sprite
+    project.add_sound(sprite, clip)
+    stack = CodeStack(new_id(), event=EventHat(new_id(), start),
+                      commands=[make_block("start_sound", sound_id=clip.id)])
+    sprite.program.stacks.append(stack)
+    sprite.program.execution_order.append(stack.id)
+    return clip

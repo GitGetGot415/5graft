@@ -1,3 +1,4 @@
+from script_helpers import script_sound
 import os
 from pathlib import Path
 import unittest
@@ -15,7 +16,7 @@ from fivegraft.animation import AudioClip, Sprite, new_id
 from fivegraft.main_window import MainWindow
 from fivegraft.model import PixelDocument
 from fivegraft.png_io import load_png
-from fivegraft.project import SpriteTrack, AudioTrack, Project
+from fivegraft.project import SpriteTrack, Project
 from fivegraft.settings import AppSettings
 from script_helpers import script_costumes
 from fivegraft.code import WaitCommand
@@ -384,7 +385,7 @@ class MultitrackUiTests(unittest.TestCase):
             buttons = window.timeline_panel.findChildren(QPushButton)
             add_row = window.add_row_button
             self.assertEqual([action.text() for action in add_row.menu().actions()],
-                             ["Sprite", "Audio", "APNG", "MP4"])
+                             ["Sprite", "APNG", "MP4"])
             self.assertIs(add_row.parentWidget(), window.sprites_panel)
             self.assertTrue(add_row.isVisible())
             self.assertFalse(any(button.text() == "Add row" for button in buttons))
@@ -560,33 +561,6 @@ class MultitrackUiTests(unittest.TestCase):
             self.close_window(window)
 
 
-    def test_audio_drag_escape_cancels_without_history_or_duration_change(self):
-        project = Project.create(width=1, height=1, initially_saved=True)
-        audio = AudioTrack(new_id(), "Sound", AudioClip(new_id(), "audio/wav", b"RIFF", 1000))
-        project.add_audio_track(audio)
-        with patch.object(MainWindow, "_sync_audio"):
-            window = self.make_window(project)
-        try:
-            window.show()
-            self.app.processEvents()
-            cell = next(b for b in window.track_scroll.findChildren(QPushButton)
-                        if b.accessibleName().startswith("Audio Sound from"))
-            history = len(window._sprite_undo)
-            local = cell.rect().center()
-            end = cell.mapToGlobal(local) + QPoint(80, 0)
-            QTest.mousePress(cell, Qt.MouseButton.LeftButton, pos=local)
-            event = QMouseEvent(QEvent.Type.MouseMove, cell.mapFromGlobal(end), end,
-                                Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
-            self.app.sendEvent(cell, event)
-            self.assertEqual(audio.start_tick, 0)
-            QTest.keyClick(cell, Qt.Key.Key_Escape)
-            QTest.mouseRelease(cell, Qt.MouseButton.LeftButton, pos=local)
-            self.app.processEvents()
-            self.assertEqual(audio.start_tick, 0)
-            self.assertEqual(project.duration_ticks, 600)
-            self.assertEqual(len(window._sprite_undo), history)
-        finally:
-            self.close_window(window)
 
 
     def test_sprite_spans_and_edges_cannot_change_timing(self):
@@ -610,39 +584,6 @@ class MultitrackUiTests(unittest.TestCase):
             self.close_window(window)
 
 
-    def test_audio_controls_order_drag_and_undo(self):
-        project = Project.create(width=1, height=1, initially_saved=True)
-        for name in ("First", "Second", "Third"):
-            project.add_audio_track(AudioTrack(new_id(), name,
-                AudioClip(new_id(), "audio/wav", b"RIFFdata", 1000)))
-        with patch.object(MainWindow, "_sync_audio"):
-            window = self.make_window(project)
-            try:
-                window.show()
-                self.app.processEvents()
-                for name in ("First", "Second", "Third"):
-                    audio_name = next(edit for edit in window.track_scroll.widget().findChildren(QLineEdit)
-                                      if edit.accessibleName() == f"Audio row name {name}")
-                    self.assertFalse(audio_name.parentWidget().findChildren(QSpinBox))
-                def button(name):
-                    return next(b for b in window.track_scroll.widget().findChildren(QPushButton)
-                                if b.accessibleName().startswith(name))
-                controls = button("Raise Second").parentWidget().findChildren(QPushButton)
-                self.assertEqual([b.text() for b in controls], ["↑", "×", "↓"])
-                button("Raise Second").click()
-                self.assertEqual([t.name for t in project.audio_tracks], ["Second", "First", "Third"])
-                QTest.mouseClick(button("Lower Second"), Qt.MouseButton.LeftButton,
-                                 Qt.KeyboardModifier.ShiftModifier)
-                self.assertEqual([t.name for t in project.audio_tracks], ["First", "Third", "Second"])
-                window.undo()
-                self.assertEqual(project.audio_tracks[0].name, "Second")
-                self.app.processEvents()
-                self.drag_cell(button("Audio Second from"), 80)
-                self.assertEqual(project.audio_tracks[0].start_tick, 20)
-                window.undo()
-                self.assertEqual(project.audio_tracks[0].start_tick, 0)
-            finally:
-                self.close_window(window)
 
     def test_joined_controls_follow_appearance(self):
         project = Project.create(width=1, height=1)
@@ -659,54 +600,6 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
-    def test_audio_and_imported_rows_move_across_each_other(self):
-        project = Project.create(width=1, height=1, initially_saved=True)
-        for kind in ("apng", "mp4"):
-            project.add_visual_track(SpriteTrack(
-                new_id(), kind, Sprite(new_id(), kind, 1, 1)))
-        audio = AudioTrack(new_id(), "Sound", AudioClip(new_id(), "audio/wav", b"RIFFdata", 1000))
-        project.add_audio_track(audio)
-        original = list(project.timeline_order)
-        visual_order = [t.id for t in project.visual_tracks]
-        with patch.object(MainWindow, "_sync_audio"):
-            window = self.make_window(project)
-            try:
-                window.show()
-                self.app.processEvents()
-
-                def click(action, track_id, shift=False):
-                    name = f"{action} {project.track(track_id).name}"
-                    button = next(b for b in window.track_scroll.widget().findChildren(QPushButton)
-                                  if b.accessibleName() == name)
-                    QTest.mouseClick(button, Qt.MouseButton.LeftButton,
-                                     Qt.KeyboardModifier.ShiftModifier if shift
-                                     else Qt.KeyboardModifier.NoModifier)
-                    self.app.processEvents()
-                    layout = window.track_scroll.widget().layout()
-                    displayed = [next(b.accessibleName() for b in layout.itemAt(i).widget().findChildren(QPushButton) if b.accessibleName().startswith("Raise "))
-                                 for i in range(len(project.timeline_order))]
-                    self.assertEqual(displayed, [f"Raise {project.track(tid).name}"
-                                                 for tid in project.timeline_order])
-
-                click("Raise", audio.id)
-                self.assertEqual(project.timeline_order, [*original[:2], audio.id, original[2]])
-                click("Raise", audio.id, shift=True)
-                self.assertEqual(project.timeline_order[0], audio.id)
-                self.assertEqual([t.id for t in project.visual_tracks], visual_order)
-                for tid in original[:2]:  # MP4 and APNG can each cross the audio row.
-                    click("Raise", tid, shift=True)
-                    self.assertEqual(project.timeline_order[0], tid)
-                    click("Lower", tid)
-                    self.assertEqual(project.timeline_order[0], audio.id)
-                before = list(project.timeline_order)
-                click("Lower", audio.id, shift=True)
-                self.assertEqual(project.timeline_order[-1], audio.id)
-                window.undo()
-                self.assertEqual(project.timeline_order, before)
-                window.redo()
-                self.assertEqual(project.timeline_order[-1], audio.id)
-            finally:
-                self.close_window(window)
 
     def test_layer_arrows_step_and_shift_to_edges(self):
         project = Project.create(width=1, height=1, initially_saved=True)
@@ -962,10 +855,10 @@ class MultitrackUiTests(unittest.TestCase):
         project = Project.create(width=1, height=1)
         for index in range(2):
             clip = AudioClip(new_id(), "audio/wav", b"RIFFdata" + bytes([index]), 1000)
-            project.add_audio_track(AudioTrack(new_id(), f"Audio {index}", clip,
-                                               start_tick=index * 10))
+            script_sound(project, clip, start=index * 10)
         window = self.make_window(project)
         try:
+            window.seek(30)
             self.assertEqual(len(window._audio_players), 2)
             paths = [entry[2] for entry in window._audio_players.values()]
             self.assertTrue(all(path.exists() for path in paths))
@@ -978,10 +871,7 @@ class MultitrackUiTests(unittest.TestCase):
             window._play_step()
             self.assertEqual(window._play_tick, project.duration_ticks)
             self.assertFalse(window._play_timer.isActive())
-            with patch("fivegraft.timeline_ui.QMessageBox.question",
-                       return_value=QMessageBox.StandardButton.Yes):
-                window._remove_audio(project.audio_tracks[0].id)
-            self.assertEqual(len(window._audio_players), 1)
+            self.assertEqual(len(window._audio_players), 0)
         finally:
             self.close_window(window)
         self.assertTrue(all(not path.exists() for path in paths))
@@ -1052,7 +942,7 @@ class MultitrackUiTests(unittest.TestCase):
                 window.import_mp4()
             self.assertEqual(len(window.project.visual_tracks), 3)
             self.assertIs(window.project.active_track.sprite, movie)
-            self.assertEqual(len(window.project.audio_tracks), 1)
+            self.assertEqual(sum(len(t.sprite.sounds) for t in window.project.visual_tracks), 1)
             second_movie = Sprite(new_id(), "Video two", 2, 2)
             second_clip = AudioClip(new_id(), "audio/wav", b"RIFFdata2", 1500)
             with (patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName",
@@ -1067,7 +957,7 @@ class MultitrackUiTests(unittest.TestCase):
                 window.import_mp4()
             self.assertEqual(len(window.project.visual_tracks), 4)
             self.assertIs(window.project.active_track.sprite, second_movie)
-            self.assertEqual(len(window.project.audio_tracks), 2)
+            self.assertEqual(sum(len(t.sprite.sounds) for t in window.project.visual_tracks), 2)
             self.assertEqual(len(window._audio_players), 2)
             before = window.project.snapshot()
             with (patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName",
@@ -1082,7 +972,7 @@ class MultitrackUiTests(unittest.TestCase):
                   patch("fivegraft.timeline_ui.QMessageBox.warning")):
                 window.import_mp4()
             self.assertEqual(len(window.project.visual_tracks), len(before[2]))
-            self.assertEqual(len(window.project.audio_tracks), len(before[3]))
+            self.assertEqual(sum(len(t.sprite.sounds) for t in window.project.visual_tracks), sum(len(t.sprite.sounds) for t in before[2]))
         finally:
             self.close_window(window)
 

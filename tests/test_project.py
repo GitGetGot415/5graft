@@ -1,9 +1,10 @@
+from script_helpers import script_sound
 import unittest
 from unittest.mock import patch
 
 from fivegraft.animation import AudioClip, Sprite, new_id
 from fivegraft.model import PixelDocument
-from fivegraft.project import SpriteTrack, AudioTrack, Project
+from fivegraft.project import SpriteTrack, Project
 from script_helpers import script_costumes
 
 
@@ -18,13 +19,11 @@ class ProjectTests(unittest.TestCase):
         sprite.add_costume(duplicate=True)
         script_costumes(sprite, [3, 4], start=11)
         source.enabled = False
-        audio = AudioTrack(new_id(), "Sound", AudioClip(new_id(), "audio/wav", b"data", 1000))
-        project.add_audio_track(audio)
-        project.move_track(audio.id, 0)
+        script_sound(project, AudioClip(new_id(), "audio/wav", b"data", 1000))
         project.mark_saved()
         duplicate = project.duplicate_sprite(source.id)
         copied = duplicate.sprite
-        self.assertEqual(project.timeline_order, [audio.id, duplicate.id, source.id])
+        self.assertEqual(project.timeline_order, [duplicate.id, source.id])
         self.assertEqual(project.active_visual_track_id, duplicate.id)
         self.assertFalse(duplicate.enabled)
         self.assertEqual(duplicate.sprite.program.stacks[0].event.tick, 11)
@@ -42,7 +41,7 @@ class ProjectTests(unittest.TestCase):
         another = project.duplicate_sprite(source.id)
         self.assertNotEqual(another.name, duplicate.name)
         self.assertTrue(project.dirty)
-        self.assertEqual(len(project.audio_tracks), 1)
+        self.assertEqual(len(copied.sounds), 1)
         project.validate()
 
     def test_duplicate_sprite_checks_limits_before_copying(self):
@@ -170,24 +169,6 @@ class ProjectTests(unittest.TestCase):
             self.assertEqual(project.duration_ticks, 600)
             self.assertEqual(before, [track.costume_at_tick(t) for t in (2, 3, 3 + length, 3 + length + 2)])
 
-    def test_audio_crossing_visual_rows_is_dirty_and_preserves_pixels(self):
-        project = Project.create(width=1, height=1)
-        project.active_document.set_pixel(0, 0, (1, 2, 3, 255))
-        audio = AudioTrack(new_id(), "Sound", AudioClip(new_id(), "audio/wav", b"RIFFdata", 1000))
-        project.add_audio_track(audio)
-        project.mark_saved()
-        snapshot = project.snapshot()
-        pixels = bytes(project.composite(0).pixels)
-        self.assertTrue(project.move_track(audio.id, 0))
-        self.assertTrue(project.dirty)
-        self.assertEqual(bytes(project.composite(0).pixels), pixels)
-        self.assertFalse(project.move_track(audio.id, 0))
-        project.validate()
-        project.restore(snapshot)
-        self.assertFalse(project.dirty)
-        project.remove_audio_track(audio.id)
-        project.validate()
-        self.assertEqual(project.timeline_order, [project.active_track.id])
 
     def test_tracks_composite_order_visibility_and_timing(self):
         project = Project.create("Layers", 1, 1, initially_saved=True)
@@ -219,9 +200,8 @@ class ProjectTests(unittest.TestCase):
     def test_costume_boundaries_project_end_and_audio(self):
         project = Project.create(width=1, height=1)
         clip = AudioClip(new_id(), "audio/wav", b"RIFFdata", 1001, 1)
-        audio = AudioTrack(new_id(), "Sound", clip, start_tick=200)
-        project.add_audio_track(audio)
-        self.assertEqual(audio.duration_ticks, 120)
+        script_sound(project, clip, start=200)
+        self.assertEqual(project.sound_schedule()[0].duration_ticks, 120)
         self.assertEqual(project.duration_ticks, 600)
 
     def test_validation_removal_snapshots_and_dirty(self):
@@ -232,12 +212,9 @@ class ProjectTests(unittest.TestCase):
             Project.create(width=True)
         with self.assertRaises(ValueError):
             SpriteTrack("bad/id", "Bad", Sprite(new_id(), "A", 2, 2))
-        with self.assertRaises(ValueError):
-            project.set_start_tick(project.active_track.id, 10)
+        self.assertFalse(hasattr(project, "set_start_tick"))
         with self.assertRaises(ValueError):
             project.set_enabled(project.active_track.id, 1)
-        with self.assertRaises(ValueError):
-            project.set_start_tick(project.active_track.id, -1)
         with self.assertRaises(ValueError):
             project.rename_track(project.active_track.id, "")
         first = project.active_document
@@ -255,21 +232,18 @@ class ProjectTests(unittest.TestCase):
         overlay = SpriteTrack(new_id(), "Overlay", sprite)
         project.add_visual_track(overlay)
         clip = AudioClip(new_id(), "audio/wav", b"RIFFdata", 1000)
-        audio = AudioTrack(new_id(), "Sound", clip)
-        project.add_audio_track(audio)
+        project.add_sound(sprite, clip)
         project.mark_saved()
         snapshot = project.snapshot()
         project.rename_track(overlay.id, "Changed")
         project.set_enabled(overlay.id, False)
-        project.set_start_tick(audio.id, 10)
-        project.set_audio_volume(audio.id, 55)
-        project.set_audio_trim(audio.id, 50)
+        clip.volume = 55
+        clip.trim_ms = 50
         overlay.sprite.active_costume.drawing.set_pixel(0, 0, (1, 2, 3, 4))
         self.assertTrue(project.dirty)
         project.restore(snapshot)
         self.assertEqual((project.visual_tracks[1].name, project.visual_tracks[1].enabled), ("Overlay", True))
-        self.assertEqual(project.audio_tracks[0].start_tick, 0)
-        self.assertEqual((project.audio_tracks[0].clip.volume, project.audio_tracks[0].clip.trim_ms),
+        self.assertEqual((project.visual_tracks[1].sprite.sounds[0].volume, project.visual_tracks[1].sprite.sounds[0].trim_ms),
                          (100, 0))
         self.assertEqual(project.visual_tracks[1].sprite.active_costume.drawing.pixel(0, 0),
                          (0, 0, 0, 0))
@@ -304,11 +278,9 @@ class ProjectTests(unittest.TestCase):
             project.add_visual_track(SpriteTrack(new_id(), "Extra",
                                                     Sprite(new_id(), "A", 1, 1)))
         for index in range(64):
-            project.add_audio_track(AudioTrack(new_id(), f"Audio {index}",
-                                               AudioClip(new_id(), "audio/wav", b"x", 1000)))
-        with self.assertRaisesRegex(ValueError, "64 audio"):
-            project.add_audio_track(AudioTrack(new_id(), "Extra",
-                                               AudioClip(new_id(), "audio/wav", b"x", 1000)))
+            project.add_sound(project.active_track.sprite, AudioClip(new_id(), "audio/wav", b"x", 1000))
+        with self.assertRaisesRegex(ValueError, "64 sounds"):
+            project.add_sound(project.active_track.sprite, AudioClip(new_id(), "audio/wav", b"x", 1000))
         project.active_visual_track_id = "missing"
         with self.assertRaisesRegex(ValueError, "Active visual track"):
             project.validate()

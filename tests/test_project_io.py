@@ -1,3 +1,4 @@
+from script_helpers import script_sound
 from io import BytesIO
 import json
 from pathlib import Path
@@ -11,7 +12,7 @@ from PIL import Image
 
 from script_helpers import script_costumes
 from fivegraft.animation import AudioClip, Sprite, new_id
-from fivegraft.project import SpriteTrack, AudioTrack, Project
+from fivegraft.project import SpriteTrack, Project
 from fivegraft.project_io import (FORMAT_ID, SCHEMA_VERSION, ProjectFormatError,
                                   ProjectSaveError, load_project, save_project)
 
@@ -34,8 +35,7 @@ def manifest(**updates):
                            "width": 2, "height": 2, "x": 0, "y": 0,
                            "program": {"stacks": [], "execution_order": []},
                            "costumes": [{"id": "costume_one", "path": "tracks/track_one/costumes/costume_one.png",
-                                       "name": "Costume 1"}]}],
-        "audio_tracks": [],
+                                       "name": "Costume 1"}], "sounds": []}],
     }
     value.update(updates)
     return value
@@ -62,7 +62,7 @@ class ProjectIoTests(unittest.TestCase):
             for name, payload in members.items():
                 archive.writestr(name, payload)
 
-    def test_schema_fourteen_round_trip_multiple_rows_and_audio(self):
+    def test_schema_fifteen_round_trip_multiple_rows_and_audio(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "roundtrip.5graft"
             project = Project.create("Exact pixels", 2, 2)
@@ -74,28 +74,26 @@ class ProjectIoTests(unittest.TestCase):
                                                         enabled=kind == "apng"))
             for index in range(2):
                 clip = AudioClip(new_id(), "audio/wav", b"RIFFdata" + bytes([index]), 1000, 30, 80)
-                project.add_audio_track(AudioTrack(new_id(), f"Audio {index}", clip,
-                                                   bool(index), 8))
+                script_sound(project, clip, start=8)
             project.playhead_tick = 19
-            project.move_track(project.audio_tracks[0].id, 1)
             save_project(path, project)
             self.assertFalse(project.dirty)
             with zipfile.ZipFile(path) as archive:
                 saved = json.loads(archive.read("manifest.json"))
-                self.assertEqual(saved["schema_version"], 14)
+                self.assertEqual(saved["schema_version"], 15)
                 self.assertEqual(len(saved["visual_tracks"]), 3)
                 for row in saved["visual_tracks"]:
                     self.assertNotIn("source_kind", row)
                     with Image.open(BytesIO(archive.read(row["costumes"][0]["path"]))) as image:
                         self.assertEqual(image.size, (row["width"], row["height"]))
-                self.assertEqual(len(saved["audio_tracks"]), 2)
+                self.assertEqual(len(saved["visual_tracks"][2]["sounds"]), 2)
             loaded = load_project(path)
             self.assertEqual(loaded.timeline_order, project.timeline_order)
             self.assertEqual([t.name for t in loaded.visual_tracks], ["Exact pixels", "apng", "mp4"])
             self.assertEqual([t.enabled for t in loaded.visual_tracks], [True, True, False])
             self.assertEqual(loaded.visual_tracks[1].sprite.active_costume.drawing.pixel(1, 1),
                              (255, 0, 127, 3))
-            self.assertEqual(loaded.audio_tracks[1].clip.volume, 80)
+            self.assertEqual(loaded.visual_tracks[2].sprite.sounds[1].volume, 80)
             self.assertEqual(loaded.playhead_tick, 19)
             self.assertEqual(loaded.active_visual_track_id, project.active_visual_track_id)
             self.assertFalse(loaded.dirty)

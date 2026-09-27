@@ -1,3 +1,4 @@
+from script_helpers import script_sound
 from fractions import Fraction
 from io import BytesIO
 import json
@@ -13,7 +14,7 @@ from fivegraft.code import (CodeStack, CostumeCommand, EventHat, MotionCommand, 
                             MAX_COMMANDS, MAX_PROJECT_TICK, TICKS_PER_SECOND, new_id)
 from fivegraft.model import PixelDocument
 from fivegraft.png_io import PngError, load_png
-from fivegraft.project import AudioTrack, Project
+from fivegraft.project import Project
 from fivegraft.project_io import ProjectFormatError, load_project, save_project
 from fivegraft.timeline_export import save_timeline_apng
 
@@ -127,8 +128,8 @@ def test_empty_detached_disabled_zero_audio_and_long_wait_ranges():
     detached = CodeStack(new_id(), commands=[WaitCommand(new_id(), MAX_PROJECT_TICK)])
     sprite.program.stacks.append(detached)
     sprite.program.execution_order.append(detached.id)
-    audio = AudioTrack(new_id(), "Trimmed", AudioClip(new_id(), "audio/wav", b"x", 1, 1), start_tick=500)
-    project.add_audio_track(audio)
+    audio = AudioClip(new_id(), "audio/wav", b"x", 1, 1)
+    project.add_sound(sprite, audio)
     assert project.duration_ticks == 600
     stack = attach(sprite, [WaitCommand(new_id(), MAX_PROJECT_TICK)])
     project.active_track.enabled = False
@@ -138,8 +139,9 @@ def test_empty_detached_disabled_zero_audio_and_long_wait_ranges():
     assert len(sprite.program.schedule().actions) == 0
     assert project.active_track.spans(project.duration_ticks) == [(0, MAX_PROJECT_TICK, None, True)]
     stack.commands[0].ticks = 1
-    audio.clip.trim_ms = 0
-    assert audio.duration_ticks == 1  # ceil(1 ms * 120 / 1000)
+    audio.trim_ms = 0
+    script_sound(project, AudioClip(new_id(), "audio/wav", b"x", 1), start=500)
+    assert project.sound_schedule()[0].duration_ticks == 1
     assert project.duration_ticks == MAX_PROJECT_TICK
     audio.enabled = False
     assert project.duration_ticks == MAX_PROJECT_TICK
@@ -205,7 +207,7 @@ def test_schema_roundtrip_keeps_every_identity_selection_and_derived_state(tmp_p
     assert loaded.duration_ticks == 120 and not loaded.dirty
     with zipfile.ZipFile(path) as archive:
         data = json.loads(archive.read("manifest.json"))
-    assert data["schema_version"] == 14
+    assert data["schema_version"] == 15
     assert "definitions" not in data
     for track in data["visual_tracks"]:
         assert "definitions" not in track["program"]

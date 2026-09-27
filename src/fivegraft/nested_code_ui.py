@@ -167,7 +167,7 @@ class InputRow(QWidget):
             v = node.inputs.get(spec.name, spec.default)
             if isinstance(v, Block):
                 widget = InputRow(editor, v, reporter=True)
-            elif spec.type == "costume" or spec.type in INPUT_CHOICES:
+            elif spec.type in ("costume", "sound") or spec.type in INPUT_CHOICES:
                 from .code_ui import ReferenceInput
                 widget = ReferenceInput(editor, node, spec, v)
             else:
@@ -482,6 +482,9 @@ class NestedEditorMixin:
             return CostumeCommand(new_id(), self.window.project.active_track.sprite.active_costume_id)
         if kind in ("show", "hide"):
             return VisibilityCommand(new_id(), kind)
+        if kind in ("start_sound", "play_sound_until_done"):
+            sounds = self.window.project.active_track.sprite.sounds
+            return make_block(kind, sound_id=sounds[0].id if sounds else "")
         return make_block(kind)
 
     def detached(self, program, node, point):
@@ -672,15 +675,18 @@ class NestedEditorMixin:
             copied = deepcopy(stack)
         else:
             copied = CodeStack(new_id(), commands=deepcopy(container[key:] if isinstance(container, list) else [node]))
-        return copied, {c.id: c.name for c in self.window.project.active_track.sprite.costumes}
+        sprite = self.window.project.active_track.sprite
+        return copied, {c.id: c.name for c in sprite.costumes}, {s.id: s.name for s in sprite.sounds}
 
     def insert_copy(self, copied, point, *, snap=True):
         from .code import Program
-        source, costume_names = copied
+        source, costume_names, sound_names = copied
         sprite = self.window.project.active_track.sprite
         costume_mapping = {ref: next((c.id for c in sprite.costumes if c.id == ref or c.name == name), sprite.active_costume_id)
                            for ref, name in costume_names.items()}
-        stack = Program([source], [source.id]).duplicate(costume_mapping).stacks[0]
+        sound_mapping = {ref: next((s.id for s in sprite.sounds if s.id == ref or s.name == name), "")
+                         for ref, name in sound_names.items()}
+        stack = Program([source], [source.id]).duplicate(costume_mapping, sound_mapping).stacks[0]
         stack.x, stack.y = self.workspace_position(point)
         program = deepcopy(self.program)
         reporter = len(stack.commands) == 1 and stack.commands[0].kind in REPORTERS

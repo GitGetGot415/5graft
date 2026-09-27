@@ -140,12 +140,12 @@ def test_simplified_categories_and_control_timeline_hat(window):
     reset(window)
     e = window.code_panel
     assert [e.categories.item(i).text() for i in range(e.categories.count())] == [
-        "Motion", "Looks", "Control", "Operators"]
-    assert set(window.settings.block_colors) == {"Motion", "Looks", "Control", "Operators"}
+        "Motion", "Looks", "Sound", "Control", "Operators"]
+    assert set(window.settings.block_colors) == {"Motion", "Looks", "Sound", "Control", "Operators"}
     assert not {"variable", "list_add", "broadcast", "broadcast_wait", "receive"} & set(e.palette_blocks)
     assert not any("Variables" in button.text() for button in e.findChildren(QPushButton))
     assert not hasattr(e, "inspector")
-    e.categories.setCurrentRow(2)
+    e.categories.setCurrentRow(3)
     assert not e.palette_blocks["event"].isHidden()
     assert category("event") == "Control"
     e.create_block("event", QPointF(40, 40))
@@ -168,15 +168,15 @@ def test_custom_block_colors_refresh_palette_workspace_and_nested_reporters(wind
     items = dict(e.items)
     window.project.mark_saved()
     for colors in (
-        {"Motion": "#123456", "Looks": "#654321", "Control": "#789ABC", "Operators": "#AB3456"},
-        {"Motion": "#CC4455", "Looks": "#55CC66", "Control": "#6655CC", "Operators": "#889922"},
+        {"Motion": "#123456", "Looks": "#654321", "Sound": "#CF63CF", "Control": "#789ABC", "Operators": "#AB3456"},
+        {"Motion": "#CC4455", "Looks": "#55CC66", "Sound": "#D65CD6", "Control": "#6655CC", "Operators": "#889922"},
     ):
         window.settings.block_colors = colors
         window.settings.accent = "#FFFFFF"
         window.settings.secondary = "#000000"
         window._apply_appearance()
         flush()
-        for index, (category_name, kind) in enumerate(zip(colors, ("set_x", "switch_costume", "repeat", "add"))):
+        for index, (category_name, kind) in enumerate(zip(colors, ("set_x", "switch_costume", "start_sound", "repeat", "add"))):
             expected = QColor(colors[category_name])
             assert e.categories.item(index).foreground().color() == expected
             block = e.palette_blocks[kind]

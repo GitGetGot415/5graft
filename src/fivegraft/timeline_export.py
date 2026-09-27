@@ -70,4 +70,4 @@ def save_timeline_mp4(path, project: Project, *,
     frames = project.render_ticks(range(count))
     return _save_mp4_frames(path, project.width, project.height, TICKS_PER_SECOND, count, frames,
                             project.duration_ticks / TICKS_PER_SECOND, background=background,
-                            enlarge=enlarge, progress=progress, audio_tracks=project.audio_tracks)
+                            enlarge=enlarge, progress=progress, audio_tracks=project.sound_schedule())

@@ -40,7 +40,7 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(settings.rotation_snap_range, DEFAULT_ROTATION_SNAP_RANGE)
 
     def test_block_color_defaults_and_validation(self):
-        defaults = {"Motion": "#4C69D1", "Looks": "#9956CA", "Control": "#AE7026", "Operators": "#397D44"}
+        defaults = {"Motion": "#4C69D1", "Looks": "#9956CA", "Sound": "#CF63CF", "Control": "#AE7026", "Operators": "#397D44"}
         self.assertEqual(AppSettings().block_colors, defaults)
         loaded = AppSettings.from_json({"version": 1, "block_colors": {
             "Motion": "#aabbcc", "Looks": "#12345678", "Control": None, "Unknown": "#123456"}})

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from fractions import Fraction
+from dataclasses import replace
 from contextlib import ExitStack
 from collections.abc import Iterable
 import os
@@ -18,7 +19,7 @@ from PIL import Image
 from .animation import (AudioClip, MAX_AUDIO_BYTES, MAX_COSTUMES, Sprite,
                         Costume, new_id)
 from .model import MAX_SIZE, PixelDocument
-from .project import AudioTrack, TICKS_PER_SECOND
+from .project import ScheduledSound, TICKS_PER_SECOND
 
 MAX_VIDEO_FILE_BYTES = 256 * 1024 * 1024
 MAX_DECODED_BYTES = 256 * 1024 * 1024
@@ -215,16 +216,26 @@ def save_mp4(path: str | Path, sprite: Sprite,
     if duration_ticks is None and project is None and not sprite.program.is_static:
         raise MediaError("Dynamic sprite export requires the project's End (duration_ticks)")
     duration = (project.duration_ticks if project is not None else max(1, sprite.program.schedule().end_tick)) if duration_ticks is None else duration_ticks
+    if project is not None:
+        sounds = [replace(s, enabled=True) for s in project.sound_schedule() if s.sprite_id == sprite.id]
+    else:
+        from .runtime import ProjectEvaluator
+        evaluator = ProjectEvaluator.for_sprite(sprite, duration)
+        evaluator.evaluate(duration - 1)
+        clips = {s.id: s for s in sprite.sounds}
+        sounds = [ScheduledSound(str(s.id), sprite.id, clips[s.sound_id].name, clips[s.sound_id],
+                                 s.start_tick, s.end_tick) for s in evaluator.state.sounds]
     return _save_mp4_frames(path, sprite.width, sprite.height, TICKS_PER_SECOND,
                             duration, (project.render_sprite_ticks(sprite, range(duration)) if project is not None else sprite.render_ticks(range(duration))),
-                            duration / TICKS_PER_SECOND, background=background, enlarge=enlarge, progress=progress)
+                            duration / TICKS_PER_SECOND, background=background, enlarge=enlarge, progress=progress,
+                            audio_tracks=sounds)
 
 
 def _save_mp4_frames(path: str | Path, stage_width: int, stage_height: int, fps: int,
                      frame_count: int, frames: Iterable[PixelDocument], duration: float,
                      *, background: tuple[int, int, int], enlarge: int,
                      progress: Callable[[int, int], bool] | None = None,
-                     audio_tracks: Iterable[AudioTrack] = ()) -> tuple[int, int]:
+                     audio_tracks: Iterable[ScheduledSound] = ()) -> tuple[int, int]:
     if not 1 <= frame_count <= MAX_EXPORT_TICKS:
         raise MediaError("MP4 export is limited to one hour (432000 ticks)")
     if type(enlarge) is not int or not 1 <= enlarge <= 8:
@@ -248,18 +259,32 @@ def _save_mp4_frames(path: str | Path, stage_width: int, stage_height: int, fps:
         if audio_tracks:
             audio_folder = Path(resources.enter_context(tempfile.TemporaryDirectory(prefix="5graft-export-audio-")))
             filters = []
+            sources = {}
+            source_labels = {}
             for index, track in enumerate(audio_tracks, 1):
-                source = audio_folder / f"{index}.audio"
-                source.write_bytes(track.clip.data)
+                sources.setdefault(track.clip.id, []).append((index, track))
+            for input_index, events in enumerate(sources.values(), 1):
+                source = audio_folder / f"{input_index}.audio"
+                source.write_bytes(events[0][1].clip.data)
                 command += ["-i", str(source)]
+                if len(events) == 1:
+                    source_labels[events[0][0]] = f"[{input_index}:a:0]"
+                else:
+                    for index, _ in events:
+                        source_labels[index] = f"[source{index}]"
+                    outputs = "".join(source_labels[index] for index, _ in events)
+                    filters.append(f"[{input_index}:a:0]asplit={len(events)}{outputs}")
+            for index, track in enumerate(audio_tracks, 1):
                 clip = track.clip
                 filters.append(
-                    f"[{index}:a:0]atrim=start={clip.trim_ms / 1000}:end={clip.duration_ms / 1000},"
+                    f"{source_labels[index]}atrim=start={clip.trim_ms / 1000}:duration={track.duration_ticks / TICKS_PER_SECOND},"
                     f"asetpts=PTS-STARTPTS,aresample=48000,volume={clip.volume / 100},"
                     f"adelay={track.start_tick * (48000 // TICKS_PER_SECOND)}S:all=1[a{index}]")
             inputs = "".join(f"[a{index}]" for index in range(1, len(audio_tracks) + 1))
             filters.append(f"{inputs}amix=inputs={len(audio_tracks)}:normalize=0,apad[mix]")
-            command += ["-filter_complex", ";".join(filters), "-map", "[mix]", "-c:a", "aac"]
+            filter_path = audio_folder / "mix.txt"
+            filter_path.write_text(";".join(filters), encoding="utf-8")
+            command += ["-filter_complex_script", str(filter_path), "-map", "[mix]", "-c:a", "aac"]
         command += ["-map", "0:v:0"]
         command += ["-vf", f"pad={output_size[0]}:{output_size[1]}:0:0:black",
                     "-c:v", "libx264", "-preset", "medium", "-crf", "18",

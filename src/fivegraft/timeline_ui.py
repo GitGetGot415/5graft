@@ -11,7 +11,7 @@ from PySide6.QtCore import Qt, QEvent, QTimer, QUrl
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
-                               QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea,
+                               QLabel, QMenu, QMessageBox, QPushButton, QScrollArea,
                                QSlider, QSpinBox, QSizePolicy, QVBoxLayout, QWidget)
 
 from .animation import (AudioClip, MAX_SPRITE_RGBA_BYTES, MAX_COSTUMES,
@@ -23,91 +23,13 @@ from .runtime import pixel_position, RuntimeDiagnostic, EvaluationCancelled
 from .media_io import MediaError, load_mp4, probe_mp4, verify_audio
 from .model import DEFAULT_SIZE, PixelDocument
 from .png_io import PngError, load_png
-from .project import (SpriteTrack, AudioTrack, TICKS_PER_SECOND, MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_RGBA_BYTES,
-                      MAX_START_TICK)
+from .project import (SpriteTrack, TICKS_PER_SECOND, MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_RGBA_BYTES)
 
 
 TRACK_HEADER_WIDTH = 120
 FRAME_TOP = 3
 SPRITE_LANE_HEIGHT = 36
 FRAME_HEIGHT = SPRITE_LANE_HEIGHT - 2 * FRAME_TOP
-AUDIO_TOP = 27
-
-
-class TrackButton(QPushButton):
-    """A click selects a cell; a drag previews and then moves its entire row."""
-
-    def __init__(self, text, lane, track_id):
-        super().__init__(text, lane)
-        self.editor = lane.editor
-        self.track_id = track_id
-        self._press = None
-        self._dragging = False
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.editor.stop_playback()
-            self.setFocus()
-            self._press = event.globalPosition().toPoint()
-            self._start_tick = self.editor.project.track(self.track_id).start_tick
-            self._preview_tick = self._start_tick
-            self._scroll_start = self.editor._timeline_offset
-            self._positions = [(widget, widget.pos()) for widget in self.parentWidget().moving_widgets]
-        super().mousePressEvent(event)
-
-    def mouseMoveEvent(self, event):
-        if self._press is not None and event.buttons() & Qt.MouseButton.LeftButton:
-            delta = event.globalPosition().toPoint() - self._press
-            if self._dragging or delta.manhattanLength() >= QApplication.startDragDistance():
-                self._dragging = True
-                self.setDown(False)
-                self.editor._hover_tick = None
-                self.editor.canvas.update()
-                lane = self.parentWidget()
-                viewport = lane.parentWidget()
-                pointer_x = viewport.mapFromGlobal(event.globalPosition().toPoint()).x()
-                scroll = self.editor._timeline_scrolls[0].horizontalScrollBar()
-                if pointer_x < 20:
-                    scroll.setValue(scroll.value() - 20)
-                elif pointer_x > viewport.width() - 20:
-                    scroll.setValue(scroll.value() + 20)
-                pixels = delta.x() + self.editor._timeline_offset - self._scroll_start
-                scale = self.editor._tick_scale
-                self._preview_tick = min(MAX_START_TICK, max(0, self._start_tick + round(pixels / scale)))
-                shift = round(self._preview_tick * scale) - round(self._start_tick * scale)
-                for widget, position in self._positions:
-                    widget.move(position.x() + shift, position.y())
-                needed = max(widget.geometry().right() for widget, _ in self._positions) + 180
-                for other in self.editor._timeline_lanes:
-                    other.setMinimumWidth(max(other.minimumWidth(), needed))
-                event.accept()
-                return
-        super().mouseMoveEvent(event)
-
-    def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._press = None
-            if self._dragging:
-                self._dragging = False
-                self.setDown(False)
-                if self._preview_tick != self._start_tick:
-                    self.editor._set_track_start(self.track_id, self._preview_tick)
-                else:
-                    self.editor._refresh_sprite_ui()
-                event.accept()
-                return
-        super().mouseReleaseEvent(event)
-
-    def keyPressEvent(self, event):
-        if event.key() == Qt.Key.Key_Escape and self._press is not None:
-            self._press = None
-            self._dragging = False
-            self.setDown(False)
-            self.releaseMouse()
-            self.editor._refresh_sprite_ui()
-            event.accept()
-        else:
-            super().keyPressEvent(event)
 
 
 class TimelineEndMarker(QWidget):
@@ -498,8 +420,7 @@ class TimelineMixin:
 
     def _row_order_controls(self, track):
         controls = QWidget()
-        visual = isinstance(track, SpriteTrack)
-        button_height = 18 if visual else 20
+        button_height = 18
         layout = QVBoxLayout(controls)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -507,8 +428,6 @@ class TimelineMixin:
             ("↑", f"Raise {track.name}", lambda: self._step_track(track.id, 1)),
             ("↓", f"Lower {track.name}", lambda: self._step_track(track.id, -1)),
         ]
-        if not visual:
-            actions.insert(1, ("×", f"Remove audio row {track.name}", lambda: self._remove_audio(track.id)))
         controls.setFixedSize(24, button_height * len(actions))
         for index, (label, action, callback) in enumerate(actions):
             button = self._button(label, callback, action)
@@ -527,6 +446,7 @@ class TimelineMixin:
         try:
             sprite = self.project.active_track.sprite
             self.code_panel.sync()
+            self.sounds_panel.refresh()
             self.costume_browser.refresh(self.project.active_track)
             self.sprite_browser.refresh(self.project)
             for field in ("x", "y"):
@@ -567,8 +487,10 @@ class TimelineMixin:
             track_rows = {}
             try:
                 timeline_data = self.project.timeline_data()
+                sound_schedule = self.project.sound_schedule()
             except ValueError as error:
                 timeline_data = {}
+                sound_schedule = []
                 self.statusBar().showMessage(str(error))
             for track in reversed(self.project.visual_tracks):
                 row = QWidget()
@@ -603,7 +525,16 @@ class TimelineMixin:
                 h.addLayout(details, 1)
                 h.addWidget(self._row_order_controls(track))
                 line.addWidget(header)
-                lane = TimeLane(self, length, height=SPRITE_LANE_HEIGHT)
+                sounds = [sound for sound in sound_schedule if sound.sprite_id == track.sprite.id]
+                sound_rows, row_ends = [], []
+                for sound in sounds:
+                    slot = next((i for i, end in enumerate(row_ends) if end <= sound.start_tick), len(row_ends))
+                    if slot == len(row_ends):
+                        row_ends.append(sound.end_tick)
+                    else:
+                        row_ends[slot] = sound.end_tick
+                    sound_rows.append((sound, slot))
+                lane = TimeLane(self, length, height=SPRITE_LANE_HEIGHT + 20 * len(row_ends))
                 lane.setAccessibleName(f"Code output for {track.name}")
                 spans, evaluated_markers = timeline_data.get(track.sprite.id, ([], []))
                 for index, (start, end, costume_id, visible) in enumerate(spans):
@@ -641,52 +572,15 @@ class TimelineMixin:
                     marker.setGeometry(column, 0, 2, 6)
                     marker.setStyleSheet(f"background: {self.settings.accent}")
                     marker.setToolTip(f"Code action at tick {tick}")
-                self._mark_playhead(lane)
-                line.addWidget(self._make_scroll(lane), 1)
-                track_rows[track.id] = row
-            for track in self.project.audio_tracks:
-                row = QWidget()
-                line = QHBoxLayout(row)
-                line.setContentsMargins(0, 0, 0, 0)
-                header = QWidget()
-                header.setFixedWidth(TRACK_HEADER_WIDTH)
-                if track.id == getattr(self, "_selected_audio_track_id", None):
-                    header.setObjectName("selectedTrackHeader")
-                    header.setStyleSheet(f"QWidget#selectedTrackHeader {{ border-left: 3px solid {self.settings.accent}; }}")
-                h = QHBoxLayout(header)
-                h.setContentsMargins(2, 24, 2, 0)
-                h.setSpacing(4)
-                enabled = QCheckBox()
-                enabled.setChecked(track.enabled)
-                enabled.setAccessibleName(f"Enable audio row {track.name}")
-                enabled.toggled.connect(lambda value, tid=track.id: self._set_track_enabled(tid, value))
-                h.addWidget(enabled)
-                name = QLineEdit(track.name)
-                name.setMinimumWidth(60)
-                name.setAccessibleName(f"Audio row name {track.name}")
-                name.setToolTip(track.name)
-                name.editingFinished.connect(lambda edit=name, tid=track.id: self._rename_track(tid, edit.text()))
-                details = QVBoxLayout()
-                details.setSpacing(0)
-                details.addWidget(name)
-                duration = QLabel(f"{track.duration_ticks / TICKS_PER_SECOND:.1f}s")
-                duration.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-                duration.setToolTip(duration.text())
-                details.addWidget(duration)
-                h.addLayout(details, 1)
-                h.addWidget(self._row_order_controls(track))
-                line.addWidget(header)
-                lane = TimeLane(self, length)
-                block = TrackButton(f"{track.name} ({track.duration_ticks / TICKS_PER_SECOND:.2f}s)", lane, track.id)
-                lane.moving_widgets.append(block)
-                block.setGeometry(round(track.start_tick * self._tick_scale), AUDIO_TOP,
-                                  max(1, round(track.duration_ticks * self._tick_scale)), 42)
-                block.setAccessibleName(f"Audio {track.name} from {track.start_tick / TICKS_PER_SECOND:.3f} seconds")
-                block.setToolTip("Drag to change start tick; Escape cancels. Right-click for trim and volume.")
-                block.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-                block.customContextMenuRequested.connect(
-                    lambda position, cell=block, tid=track.id: self._audio_menu(cell, tid, position))
-                block.clicked.connect(lambda checked=False, tid=track.id: self._select_audio(tid))
+                for sound, slot in sound_rows:
+                    block = QPushButton(sound.name, lane)
+                    x = round(sound.start_tick * self._tick_scale)
+                    block.setGeometry(x, SPRITE_LANE_HEIGHT + slot * 20,
+                                      max(1, round(sound.end_tick * self._tick_scale) - x), 18)
+                    block.setAccessibleName(f"{track.name}: sound {sound.name}, ticks {sound.start_tick} to {sound.end_tick}")
+                    block.setToolTip(f"{sound.name}; ticks {sound.start_tick} to {sound.end_tick}. Timing is controlled by Sound blocks.")
+                    block.setStyleSheet(f"background: {self.settings.block_colors['Sound']}; color: white; padding: 0;")
+                    block.clicked.connect(lambda checked=False, tid=track.id, sid=sound.clip.id: self._show_sound(tid, sid))
                 self._mark_playhead(lane)
                 line.addWidget(self._make_scroll(lane), 1)
                 track_rows[track.id] = row
@@ -856,7 +750,6 @@ class TimelineMixin:
 
     def _select_sprite(self, track_id):
         track = self._visual_track(track_id)
-        self._selected_audio_track_id = None
         self._select_costume(track_id, track.sprite.active_costume_id)
 
     def _select_costume(self, track_id, costume_id, tick=-1):
@@ -923,54 +816,14 @@ class TimelineMixin:
         self._refresh_stage_preview()
         self.canvas.update()
 
-    def _select_audio(self, track_id):
-        self._selected_audio_track_id = track_id
-        self._refresh_sprite_ui()
-        self.statusBar().showMessage(f"Selected audio row {self._audio_track(track_id).name}", 3000)
-
     def _visual_track(self, track_id):
         return next(track for track in self.project.visual_tracks if track.id == track_id)
-
-    def _audio_track(self, track_id):
-        return next(track for track in self.project.audio_tracks if track.id == track_id)
 
     def _set_track_enabled(self, track_id, enabled):
         track = self.project.track(track_id)
         if track.enabled != enabled:
             self.project.set_enabled(track_id, enabled)
             self._sprite_edited()
-
-    def _set_track_start(self, track_id, value):
-        track = self.project.track(track_id)
-        if track.start_tick != value:
-            self.project.set_start_tick(track_id, value)
-            self._sprite_edited()
-
-    def _set_audio_trim(self, track_id, value):
-        track = self._audio_track(track_id)
-        if track.clip.trim_ms != value:
-            self.project.set_audio_trim(track_id, value)
-            self._sprite_edited()
-
-    def _audio_menu(self, cell, track_id, position):
-        menu = QMenu(self)
-        menu.addAction("Trim audio…", lambda: self._edit_audio_property(track_id, "trim"))
-        menu.addAction("Audio volume…", lambda: self._edit_audio_property(track_id, "volume"))
-        menu.exec(cell.mapToGlobal(position))
-        menu.deleteLater()
-
-    def _edit_audio_property(self, track_id, field):
-        self.stop_playback()
-        clip = self._audio_track(track_id).clip
-        if field == "trim":
-            value, accepted = QInputDialog.getInt(self, "Trim audio", "Trim from source start (milliseconds)",
-                                                 clip.trim_ms, 0, max(clip.duration_ms, clip.trim_ms))
-            if accepted:
-                self._set_audio_trim(track_id, value)
-        else:
-            value, accepted = QInputDialog.getInt(self, "Audio volume", "Volume (%)", clip.volume, 0, 200)
-            if accepted:
-                self._set_audio_volume(track_id, value)
 
     def _show_sprite_menu(self, track_id, position):
         menu = self._sprite_menu(track_id)
@@ -1034,19 +887,6 @@ class TimelineMixin:
         self.canvas.set_document(self.document)
         self._sprite_edited()
 
-    def _remove_audio(self, track_id):
-        self.stop_playback()
-        track = self._audio_track(track_id)
-        if self.project.dirty and QMessageBox.question(
-                self, "Remove audio row?", f"Remove {track.name}? Unsaved work in this row will be lost.",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
-            return
-        self.project.remove_audio_track(track_id)
-        if getattr(self, "_selected_audio_track_id", None) == track_id:
-            self._selected_audio_track_id = None
-        self._sprite_edited()
-
     def duplicate_sprite(self, *, track_id=None):
         self.stop_playback()
         self.preview.cancel_drag()
@@ -1056,7 +896,6 @@ class TimelineMixin:
         except ValueError as error:
             QMessageBox.warning(self, "Cannot duplicate sprite", str(error))
             return
-        self._selected_audio_track_id = None
         self.document = self.project.active_document
         self.canvas.set_document(self.document)
         self._sprite_edited()
@@ -1240,6 +1079,7 @@ class TimelineMixin:
         self.canvas.commit_floating()
         if self._play_tick >= self.project.duration_ticks:
             self.seek(0)
+        self.sounds_panel.stop_preview()
         self._play_base_tick = self._play_tick
         self._play_clock.start()
         self._seek_audio(play=True)
@@ -1284,55 +1124,44 @@ class TimelineMixin:
             pass
 
     def _sync_audio(self):
-        wanted = {track.id: track for track in self.project.audio_tracks}
-        for track_id in list(self._audio_players):
-            track = wanted.get(track_id)
-            signature = (track.clip.id, track.clip.data) if track else None
-            if track is None or self._audio_players[track_id][3] != signature:
-                self._dispose_audio_player(track_id)
-        for track in self.project.audio_tracks:
-            if track.id in self._audio_players:
-                continue
-            self._audio_failed.discard(track.id)
-            extension = {"audio/wav": ".wav", "audio/mpeg": ".mp3",
-                         "audio/mp4": ".m4a", "audio/aac": ".aac"}[track.clip.media_type]
-            path = None
-            try:
-                descriptor, path = tempfile.mkstemp(prefix="5graft-audio-", suffix=extension)
-                with os.fdopen(descriptor, "wb") as stream:
-                    stream.write(track.clip.data)
-            except OSError as error:
-                if path is not None:
-                    try:
-                        Path(path).unlink()
-                    except OSError:
-                        pass
-                self._audio_failed.add(track.id)
-                self.statusBar().showMessage(f"Audio row {track.name}: {error}", 8000)
-                continue
-            player = QMediaPlayer(self)
-            output = QAudioOutput(self)
-            player.setAudioOutput(output)
-            player.errorOccurred.connect(lambda error, message, tid=track.id:
-                                         self._audio_error(tid, message))
-            player.setSource(QUrl.fromLocalFile(path))
-            self._audio_players[track.id] = (player, output, Path(path),
-                                              (track.clip.id, track.clip.data))
         self._seek_audio(play=self._play_timer.isActive())
 
     def _seek_audio(self, *, play=False, drift_only=False):
-        for track in self.project.audio_tracks:
-            if track.id not in self._audio_players:
+        try:
+            schedule = self.project.sound_schedule()
+        except ValueError as error:
+            schedule = []
+            self.statusBar().showMessage(str(error), 8000)
+        wanted = {s.id: s for s in schedule if s.enabled and s.start_tick <= self._play_tick < s.end_tick
+                  and self._play_tick < self.project.duration_ticks}
+        for voice_id in list(self._audio_players):
+            sound = wanted.get(voice_id)
+            if sound is None or self._audio_players[voice_id][3] != (sound.clip.id, sound.clip.data):
+                self._dispose_audio_player(voice_id)
+        for voice_id, sound in wanted.items():
+            if voice_id not in self._audio_players:
+                extension = {"audio/wav": ".wav", "audio/mpeg": ".mp3",
+                             "audio/mp4": ".m4a", "audio/aac": ".aac"}[sound.clip.media_type]
+                path = None
+                try:
+                    descriptor, path = tempfile.mkstemp(prefix="5graft-sound-", suffix=extension)
+                    with os.fdopen(descriptor, "wb") as stream:
+                        stream.write(sound.clip.data)
+                except OSError as error:
+                    if path is not None:
+                        Path(path).unlink(missing_ok=True)
+                    self.statusBar().showMessage(f"Sound {sound.name}: {error}", 8000)
+                    continue
+                player, output = QMediaPlayer(self), QAudioOutput(self)
+                player.setAudioOutput(output)
+                player.errorOccurred.connect(lambda error, message, vid=voice_id: self._audio_error(vid, message))
+                self._audio_players[voice_id] = (player, output, Path(path), (sound.clip.id, sound.clip.data))
+                player.setSource(QUrl.fromLocalFile(path))
+            player, output, path, signature = self._audio_players[voice_id]
+            if voice_id in self._audio_failed:
                 continue
-            player, output, path, signature = self._audio_players[track.id]
-            if track.id in self._audio_failed:
-                continue
-            output.setVolume(track.clip.volume / 100)
-            local_tick = self._play_tick - track.start_tick
-            if not track.enabled or local_tick < 0 or local_tick >= track.duration_ticks:
-                player.pause()
-                continue
-            position = track.clip.trim_ms + local_tick * 1000 // TICKS_PER_SECOND
+            output.setVolume(sound.clip.volume / 100)
+            position = sound.clip.trim_ms + (self._play_tick - sound.start_tick) * 1000 // TICKS_PER_SECOND
             if not drift_only or abs(player.position() - position) > 100:
                 player.setPosition(position)
             if play and player.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
@@ -1344,14 +1173,12 @@ class TimelineMixin:
         self._audio_failed.add(track_id)
         if track_id in self._audio_players:
             self._audio_players[track_id][0].stop()
-        name = next((track.name for track in self.project.audio_tracks if track.id == track_id), track_id)
-        self.statusBar().showMessage(f"Audio row {name}: {message}", 8000)
+        self.statusBar().showMessage(f"Sound playback: {message}", 8000)
 
-    def _set_audio_volume(self, track_id, value):
-        track = self._audio_track(track_id)
-        if track.clip.volume != value:
-            self.project.set_audio_volume(track_id, value)
-            self._sprite_edited()
+    def _show_sound(self, track_id, sound_id):
+        self._select_sprite(track_id)
+        self.editor_tabs.setCurrentWidget(self.sounds_panel)
+        self.sounds_panel.select_sound(sound_id)
 
     def import_audio(self):
         self.stop_playback()
@@ -1365,26 +1192,18 @@ class TimelineMixin:
         try:
             if media_type is None:
                 raise ValueError("Choose a supported audio file")
-            remaining = MAX_PROJECT_AUDIO_BYTES - sum(len(track.clip.data)
-                                                       for track in self.project.audio_tracks)
+            remaining = MAX_PROJECT_AUDIO_BYTES - self.project.audio_bytes
             if source.stat().st_size > remaining:
                 raise ValueError("Project embedded audio would exceed 64 MiB")
             duration = verify_audio(source)
-            clip = AudioClip(new_id(), media_type, source.read_bytes(), duration)
-            self.project.add_audio_track(AudioTrack(new_id(), source.stem[:255], clip,
-                                                   start_tick=self._play_tick))
+            clip = AudioClip(new_id(), media_type, source.read_bytes(), duration, name=source.stem[:255])
+            self.project.add_sound(self.project.active_track.sprite, clip)
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, "Audio could not be imported", str(error))
             return
         self.last_folder = str(source.parent)
         self._sprite_edited()
-
-    def remove_audio(self):
-        if self.project.audio_tracks:
-            selected = getattr(self, "_selected_audio_track_id", None)
-            if selected not in {track.id for track in self.project.audio_tracks}:
-                selected = self.project.audio_tracks[-1].id
-            self._remove_audio(selected)
+        self.sounds_panel.select_sound(clip.id)
 
     def _append_import(self, sprite, name, clip=None):
         self.stop_playback()
@@ -1392,13 +1211,17 @@ class TimelineMixin:
         sprite.set_position(0, 0)
         name = name[:255]
         track = SpriteTrack(new_id(), name, sprite)
-        audio = (AudioTrack(new_id(), name.replace(" video", " audio")[:255], clip,
-                            start_tick=self._play_tick) if clip else None)
+        if clip is not None:
+            from .code import CodeStack, EventHat, make_block
+            clip.name = name.replace(" video", " audio")[:255]
+            sprite.sounds.append(clip)
+            sound_stack = CodeStack(new_id(), event=EventHat(new_id(), self._play_tick),
+                                    commands=[make_block("start_sound", sound_id=clip.id)])
+            sprite.program.stacks.append(sound_stack)
+            sprite.program.execution_order.append(sound_stack.id)
         snapshot = self.project.snapshot()
         try:
             self.project.add_visual_track(track)
-            if audio is not None:
-                self.project.add_audio_track(audio)
         except ValueError:
             self.project.restore(snapshot)
             self._adopt_workspace_document()
@@ -1557,7 +1380,6 @@ class TimelineMixin:
         from .evaluation_ui import EvaluationProgress
         self.project.evaluation_progress = EvaluationProgress(self)
         self.project_path = path
-        self._selected_audio_track_id = None
         self._play_tick = project.playhead_tick
         self._sprite_undo.clear()
         self._sprite_redo.clear()
@@ -1572,6 +1394,7 @@ class TimelineMixin:
         if self._closing_to_browser or self._confirm_unsaved():
             event.accept()
             self.stop_playback()
+            self.sounds_panel.dispose()
             for track_id in list(self._audio_players):
                 self._dispose_audio_player(track_id)
             if self.project_browser is not None:

@@ -1,3 +1,4 @@
+from script_helpers import script_sound
 import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -14,7 +15,6 @@ from fivegraft.app import apply_app_font
 from fivegraft.code import CostumeCommand, WaitCommand, evaluate_position, MAX_POSITION
 from fivegraft.code_ui import BLOCK_HEIGHT, HAT_HEIGHT, MIME_BLOCK, category_color, category
 from fivegraft.main_window import MainWindow
-from fivegraft.project import AudioTrack
 from fivegraft.project_io import load_project, save_project
 from fivegraft.settings import AppSettings
 from test_code import moving_project, program, stack
@@ -478,9 +478,10 @@ def test_row_switch_audio_selection_playback_refresh_and_saved_layout(window, tm
     flush()
     assert editor.selected_id == block_id
     assert editor.view.horizontalScrollBar().value() == 100
-    audio = AudioTrack(new_id(), "Audio", AudioClip(new_id(), "audio/wav", b"RIFF", 1000))
-    window.project.add_audio_track(audio)
-    window._select_audio(audio.id)
+    clip = AudioClip(new_id(), "audio/wav", b"RIFF", 1000)
+    window.project.add_sound(source.sprite, clip)
+    window._refresh_sprite_ui()
+    window._show_sound(source_id, clip.id)
     flush()
     assert window.project.active_visual_track_id == source_id
     assert source.name in editor.name_label.text()

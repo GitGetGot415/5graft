@@ -15,7 +15,6 @@ from .runtime import ProjectEvaluator, pixel_position
 
 MAX_NAME_LENGTH = 255
 MAX_VISUAL_TRACKS = 64
-MAX_AUDIO_TRACKS = 64
 MAX_PROJECT_RGBA_BYTES = 512 * 1024 * 1024
 MAX_PROJECT_AUDIO_BYTES = 64 * 1024 * 1024
 
@@ -82,30 +81,24 @@ class SpriteTrack:
         return spans
 
 
-@dataclass
-class AudioTrack:
+@dataclass(frozen=True)
+class ScheduledSound:
     id: str
+    sprite_id: str
     name: str
     clip: AudioClip
+    start_tick: int
+    end_tick: int
     enabled: bool = True
-    start_tick: int = 0
-
-    def __post_init__(self) -> None:
-        _track_common(self, "Audio track")
-        if type(self.start_tick) is not int or not 0 <= self.start_tick <= MAX_START_TICK:
-            raise ValueError("Audio start tick is outside the project clock limit")
-        if not isinstance(self.clip, AudioClip):
-            raise ValueError("Audio track needs a clip")
-        self.clip.__post_init__()
 
     @property
-    def duration_ticks(self) -> int:
-        return (max(0, self.clip.duration_ms - self.clip.trim_ms) * TICKS_PER_SECOND + 999) // 1000
+    def duration_ticks(self):
+        return self.end_tick - self.start_tick
 
 
 class Project:
     def __init__(self, name: str, width: int, height: int,
-                 visual_tracks: list[SpriteTrack], audio_tracks: list[AudioTrack] | None = None,
+                 visual_tracks: list[SpriteTrack],
                  active_visual_track_id: str | None = None, playhead_tick: int = 0,
                  created_at: str | None = None, modified_at: str | None = None,
                  *, initially_saved: bool = False, timeline_order: list[str] | None = None,
@@ -115,12 +108,11 @@ class Project:
         PixelDocument._validate_size(width, height)
         self.width, self.height = width, height
         self.visual_tracks = list(visual_tracks)
-        self.audio_tracks = list(audio_tracks or [])
         self.execution_order = ([t.sprite.id for t in self.visual_tracks] if execution_order is None else list(execution_order))
         self.random_seed = random_seed
         self._evaluation_cache = None
         self._timeline_cache = None
-        self.timeline_order = ([t.id for t in [*reversed(self.visual_tracks), *self.audio_tracks]]
+        self.timeline_order = ([t.id for t in reversed(self.visual_tracks)]
                                if timeline_order is None else list(timeline_order))
         self.active_visual_track_id = (self.visual_tracks[0].id if self.visual_tracks else None) if active_visual_track_id is None else active_visual_track_id
         self.playhead_tick = playhead_tick
@@ -182,8 +174,6 @@ class Project:
                 raise ValueError(f"{label} timestamp is invalid")
         if not 1 <= len(self.visual_tracks) <= MAX_VISUAL_TRACKS:
             raise ValueError("Project needs 1–64 visual tracks")
-        if len(self.audio_tracks) > MAX_AUDIO_TRACKS:
-            raise ValueError("Project exceeds the 64 audio track limit")
         ids = []
         rgba_bytes = audio_bytes = 0
         for track in self.visual_tracks:
@@ -191,23 +181,19 @@ class Project:
             rgba_bytes += track.sprite.costume_count * track.sprite.width * track.sprite.height * 4
             ids.extend([track.id, track.sprite.id, *(costume.id for costume in track.sprite.costumes)])
             ids.extend(track.sprite.program.ids())
+            ids.extend(sound.id for sound in track.sprite.sounds)
+            audio_bytes += sum(len(sound.data) for sound in track.sprite.sounds)
         if sum(t.sprite.program.byte_size() for t in self.visual_tracks) > MAX_PROJECT_CODE_BYTES:
             raise ValueError("Project code exceeds the manifest code limit")
-        for track in self.audio_tracks:
-            track.__post_init__()
-            audio_bytes += len(track.clip.data)
-            ids.extend([track.id, track.clip.id])
         if len(ids) != len(set(ids)):
             raise ValueError("Duplicate project ID")
         visual_ids = [t.id for t in self.visual_tracks]
-        audio_ids = [t.id for t in self.audio_tracks]
-        track_ids = set(visual_ids + audio_ids)
+        track_ids = set(visual_ids)
         if (any(not isinstance(tid, str) for tid in self.timeline_order)
                 or len(self.timeline_order) != len(track_ids)
                 or set(self.timeline_order) != track_ids):
             raise ValueError("Timeline order must contain every track exactly once")
-        if ([tid for tid in reversed(self.timeline_order) if tid in visual_ids] != visual_ids
-                or [tid for tid in self.timeline_order if tid in audio_ids] != audio_ids):
+        if list(reversed(self.timeline_order)) != visual_ids:
             raise ValueError("Timeline order differs from track order")
         if rgba_bytes > MAX_PROJECT_RGBA_BYTES:
             raise ValueError("Project RGBA costumes exceed 512 MiB")
@@ -256,40 +242,26 @@ class Project:
         costumes = [Costume(new_id(), PixelDocument(sprite.width, sprite.height, bytes(costume.drawing.pixels)),
                         costume.name) for costume in sprite.costumes]
         costume_mapping = {original.id: copied.id for original, copied in zip(sprite.costumes, costumes)}
+        sounds = deepcopy(sprite.sounds)
+        sound_mapping = {}
+        for sound in sounds:
+            old_id, sound.id = sound.id, new_id()
+            sound_mapping[old_id] = sound.id
         selected = sprite.costume_index(sprite.active_costume_id)
         duplicate = Sprite(new_id(), name, sprite.width, sprite.height,
                            costumes=costumes, active_costume_id=costumes[selected].id,
-                           x=sprite.x, y=sprite.y, program=sprite.program.duplicate(costume_mapping))
+                           x=sprite.x, y=sprite.y, program=sprite.program.duplicate(costume_mapping, sound_mapping), sounds=sounds)
         track = SpriteTrack(new_id(), name, duplicate, enabled=source.enabled)
         destination = self.timeline_order.index(source.id)
         self.add_visual_track(track)
         self.move_track(track.id, destination)
         return track
 
-    def add_audio_track(self, track: AudioTrack) -> None:
-        if len(self.audio_tracks) >= MAX_AUDIO_TRACKS:
-            raise ValueError("Project exceeds the 64 audio track limit")
-        track.__post_init__()
-        self.audio_tracks.append(track)
-        self.timeline_order.append(track.id)
-        try:
-            self.validate()
-        except ValueError:
-            self.audio_tracks.pop()
-            self.timeline_order.pop()
-            raise
-
     def _visual_index(self, track_id: str) -> int:
         for index, track in enumerate(self.visual_tracks):
             if track.id == track_id:
                 return index
         raise ValueError("Visual track is missing")
-
-    def _audio_index(self, track_id: str) -> int:
-        for index, track in enumerate(self.audio_tracks):
-            if track.id == track_id:
-                return index
-        raise ValueError("Audio track is missing")
 
     def remove_visual_track(self, track_id: str) -> SpriteTrack:
         if len(self.visual_tracks) == 1:
@@ -303,13 +275,6 @@ class Project:
         self.playhead_tick = min(self.playhead_tick, self.duration_ticks)
         return removed
 
-    def remove_audio_track(self, track_id: str) -> AudioTrack:
-        index = self._audio_index(track_id)
-        removed = self.audio_tracks.pop(index)
-        self.timeline_order.remove(track_id)
-        self.playhead_tick = min(self.playhead_tick, self.duration_ticks)
-        return removed
-
     def move_visual_track(self, track_id: str, destination: int) -> bool:
         if not 0 <= destination < len(self.visual_tracks):
             raise ValueError("Visual track destination is invalid")
@@ -317,14 +282,6 @@ class Project:
         if index == destination:
             return False
         return self.move_track(track_id, self.timeline_order.index(self.visual_tracks[destination].id))
-
-    def move_audio_track(self, track_id: str, destination: int) -> bool:
-        if not 0 <= destination < len(self.audio_tracks):
-            raise ValueError("Audio track destination is invalid")
-        index = self._audio_index(track_id)
-        if index == destination:
-            return False
-        return self.move_track(track_id, self.timeline_order.index(self.audio_tracks[destination].id))
 
     def move_track(self, track_id: str, destination: int) -> bool:
         """Move a row in the top-to-bottom timeline, preserving visual stacking."""
@@ -336,7 +293,6 @@ class Project:
         self.timeline_order.insert(destination, self.timeline_order.pop(index))
         positions = {tid: index for index, tid in enumerate(self.timeline_order)}
         self.visual_tracks.sort(key=lambda track: positions[track.id], reverse=True)
-        self.audio_tracks.sort(key=lambda track: positions[track.id])
         return True
 
     def select_visual_track(self, track_id: str, costume_id: str | None = None) -> None:
@@ -346,8 +302,8 @@ class Project:
             track.sprite.active_costume_id = costume_id
         self.active_visual_track_id = track_id
 
-    def track(self, track_id: str) -> SpriteTrack | AudioTrack:
-        for track in [*self.visual_tracks, *self.audio_tracks]:
+    def track(self, track_id: str) -> SpriteTrack:
+        for track in self.visual_tracks:
             if track.id == track_id:
                 return track
         raise ValueError("Project track is missing")
@@ -363,28 +319,6 @@ class Project:
         track.name = name
         if isinstance(track, SpriteTrack):
             track.sprite.name = name
-
-    def set_start_tick(self, track_id: str, tick: int) -> None:
-        if type(tick) is not int or not 0 <= tick <= MAX_START_TICK:
-            raise ValueError("Track start tick is outside the project clock limit")
-        track = self.track(track_id)
-        if not isinstance(track, AudioTrack):
-            raise ValueError("Sprite timing is controlled by code")
-        track.start_tick = tick
-        self.playhead_tick = min(self.playhead_tick, self.duration_ticks)
-
-    def set_audio_trim(self, track_id: str, trim_ms: int) -> None:
-        track = self.audio_tracks[self._audio_index(track_id)]
-        if type(trim_ms) is not int or not 0 <= trim_ms <= 86_400_000:
-            raise ValueError("Audio trim is outside the 24 hour limit")
-        track.clip.trim_ms = trim_ms
-        self.playhead_tick = min(self.playhead_tick, self.duration_ticks)
-
-    def set_audio_volume(self, track_id: str, volume: int) -> None:
-        track = self.audio_tracks[self._audio_index(track_id)]
-        if type(volume) is not int or not 0 <= volume <= 200:
-            raise ValueError("Audio volume must be 0–200 percent")
-        track.clip.volume = volume
 
     def resize_stage(self, width: int, height: int) -> bool:
         """Change the output stage without modifying sprites or their placement."""
@@ -452,7 +386,9 @@ class Project:
     def evaluation_key(self):
         return (self.width, self.height, self.duration_ticks, self.random_seed, tuple(self.execution_order),
                 tuple((t.sprite.id, t.sprite.x, t.sprite.y, t.sprite.program.content(),
-                       tuple((c.id, c.name) for c in t.sprite.costumes)) for t in self.visual_tracks))
+                       tuple((c.id, c.name) for c in t.sprite.costumes),
+                       tuple((s.id, s.name, s.duration_ms, s.trim_ms, s.volume, id(s.data))
+                             for s in t.sprite.sounds)) for t in self.visual_tracks))
 
     def evaluator(self, *, fresh=False):
         key = self.evaluation_key()
@@ -486,6 +422,35 @@ class Project:
                 previous[sid] = visual
         self._timeline_cache = key, result
         return result
+
+    @property
+    def audio_bytes(self):
+        return sum(len(s.data) for t in self.visual_tracks for s in t.sprite.sounds)
+
+    def add_sound(self, sprite, sound):
+        sound.__post_init__()
+        if self.audio_bytes + len(sound.data) > MAX_PROJECT_AUDIO_BYTES:
+            raise ValueError("Project embedded audio would exceed 64 MiB")
+        sprite.sounds.append(sound)
+        try:
+            self.validate()
+        except ValueError:
+            sprite.sounds.pop()
+            raise
+
+    def sound_schedule(self):
+        key = self.evaluation_key()
+        cached = getattr(self, "_sound_cache", None)
+        if cached is None or cached[0] != key:
+            evaluator = self.evaluator(fresh=True)
+            evaluator.evaluate(self.duration_ticks - 1)
+            self._sound_cache = key, tuple(evaluator.state.sounds)
+        tracks = {t.sprite.id: t for t in self.visual_tracks}
+        clips = {s.id: s for t in self.visual_tracks for s in t.sprite.sounds}
+        return [ScheduledSound(f"{event.sprite_id}:{event.id}", event.sprite_id,
+                               clips[event.sound_id].name, clips[event.sound_id],
+                               event.start_tick, event.end_tick, tracks[event.sprite_id].enabled)
+                for event in self._sound_cache[1] if event.end_tick > event.start_tick]
 
     def state_at(self, sprite_or_track, tick, *, cancel=None):
         sprite = getattr(sprite_or_track, "sprite", sprite_or_track)
@@ -558,11 +523,10 @@ class Project:
                        t.sprite.id,
                        t.sprite.width, t.sprite.height, t.sprite.x, t.sprite.y,
                        t.sprite.program.content(),
-                       tuple((f.id, f.name, bytes(f.drawing.pixels)) for f in t.sprite.costumes))
+                       tuple((f.id, f.name, bytes(f.drawing.pixels)) for f in t.sprite.costumes),
+                       tuple((s.id, s.name, s.media_type, s.data, s.duration_ms, s.trim_ms, s.volume)
+                             for s in t.sprite.sounds))
                       for t in self.visual_tracks),
-                tuple((t.id, t.name, t.enabled, t.start_tick, t.clip.id,
-                       t.clip.media_type, t.clip.data, t.clip.duration_ms,
-                       t.clip.trim_ms, t.clip.volume) for t in self.audio_tracks),
                 tuple(self.timeline_order), tuple(self.execution_order), self.random_seed)
 
     @property
@@ -576,12 +540,12 @@ class Project:
         self._saved_content = self._content()
 
     def snapshot(self):
-        return deepcopy((self.width, self.height, self.visual_tracks, self.audio_tracks,
+        return deepcopy((self.width, self.height, self.visual_tracks,
                          self.active_visual_track_id, self.playhead_tick, self.timeline_order,
                          self._duration_ticks, self.execution_order, self.random_seed))
 
     def restore(self, snapshot) -> None:
-        (self.width, self.height, self.visual_tracks, self.audio_tracks,
+        (self.width, self.height, self.visual_tracks,
          self.active_visual_track_id, self.playhead_tick, self.timeline_order,
          self._duration_ticks, self.execution_order, self.random_seed) = deepcopy(snapshot)
         self._evaluation_cache = None

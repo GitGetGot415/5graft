@@ -5,10 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .model import PixelDocument
-from .code import ID_PATTERN, MIN_POSITION, MAX_POSITION, Program, new_id, sprite_evaluator
+from .code import ID_PATTERN, MIN_POSITION, MAX_POSITION, Program, new_id, node_inputs, sprite_evaluator
 
 MAX_COSTUMES = 4096
 MAX_AUDIO_BYTES = 64 * 1024 * 1024
+MAX_SOUNDS = 64
 MAX_SPRITE_RGBA_BYTES = 512 * 1024 * 1024
 
 
@@ -43,9 +44,12 @@ class AudioClip:
     duration_ms: int
     trim_ms: int = 0
     volume: int = 100
+    name: str = "Sound"
 
     def __post_init__(self) -> None:
         _id(self.id, "Audio clip")
+        if not isinstance(self.name, str) or not self.name.strip() or len(self.name) > 255:
+            raise ValueError("Sound name must contain 1–255 characters")
         if self.media_type not in ("audio/wav", "audio/mpeg", "audio/mp4", "audio/aac"):
             raise ValueError("Unsupported audio media type")
         if type(self.data) is not bytes or not self.data or len(self.data) > MAX_AUDIO_BYTES:
@@ -66,6 +70,7 @@ class Sprite:
     x: int = 0
     y: int = 0
     program: Program = field(default_factory=Program)
+    sounds: list[AudioClip] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         _id(self.id, "Sprite")
@@ -82,7 +87,13 @@ class Sprite:
     def validate(self) -> None:
         if not isinstance(self.program, Program):
             raise ValueError("Sprite needs a code program")
-        self.program.validate({costume.id for costume in self.costumes})
+        self.program.validate({costume.id for costume in self.costumes}, {sound.id for sound in self.sounds})
+        if len(self.sounds) > MAX_SOUNDS:
+            raise ValueError("A sprite can contain at most 64 sounds")
+        if len({s.id for s in self.sounds}) != len(self.sounds):
+            raise ValueError("Duplicate sound IDs")
+        for sound in self.sounds:
+            sound.__post_init__()
         _id(self.id, "Sprite")
         if not isinstance(self.name, str) or not self.name.strip() or len(self.name.strip()) > 255:
             raise ValueError("Sprite name must contain 1–255 characters")
@@ -139,6 +150,11 @@ class Sprite:
         changed = costume.name != name
         costume.name = name
         return changed
+
+    def delete_sound(self, sound_id: str) -> None:
+        if any(node_inputs(n).get("sound_id") == sound_id for n in self.program.nodes()):
+            raise ValueError("Sound is used by code. Retarget or remove its sound blocks first.")
+        self.sounds.remove(next(s for s in self.sounds if s.id == sound_id))
 
     def costume_at(self, index: int) -> Costume:
         _integer(index, "Costume", 0, self.costume_count - 1)

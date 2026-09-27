@@ -47,6 +47,10 @@ for kind in ("show", "hide"):
 define("costume_name", "Looks", "costume name", result="text")
 for axis in ("width", "height"):
     define("stage_" + axis, "Looks", "stage " + axis, result="number")
+define("start_sound", "Sound", "start sound", [N("sound_id", "sound", "")])
+define("play_sound_until_done", "Sound", "play sound until done", [N("sound_id", "sound", "")])
+define("stop_sounds", "Sound", "stop this sprite's sounds")
+
 define("event", "Control", "when timeline tick", [N("tick")])
 define("wait", "Control", "wait", [N("ticks", default=30)],
        help="Wait in ticks (120 per second). Zero continues immediately. The End bar sets project length.")
@@ -68,7 +72,7 @@ define("round", "Operators", "round", [N("value")], result="number")
 MATH_FUNCTIONS = ("abs", "floor", "ceiling", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log", "exp", "10^")
 INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide_easing": EASING_DIRECTIONS}
 define("math", "Operators", "math", [N("function", "function", "abs"), N("value")], result="number")
-CATEGORIES = ("Motion", "Looks", "Control", "Operators")
+CATEGORIES = ("Motion", "Looks", "Sound", "Control", "Operators")
 REPORTERS = tuple(k for k, d in BLOCKS.items() if d.result)
 STATEMENTS = tuple(k for k, d in BLOCKS.items() if not d.result and k != "event")
 

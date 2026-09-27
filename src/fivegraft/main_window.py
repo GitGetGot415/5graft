@@ -661,7 +661,6 @@ class _BaseMainWindow(QMainWindow):
         self.add_row_button.setFixedWidth(100)
         add_menu = QMenu(self.add_row_button)
         for label, callback in (("Sprite", self.add_sprite_track),
-                                ("Audio", self.import_audio),
                                 ("APNG", self.import_apng),
                                 ("MP4", self.import_mp4)):
             add_menu.addAction(label).triggered.connect(callback)
@@ -870,11 +869,15 @@ class _BaseMainWindow(QMainWindow):
         self.editor_tabs = QTabWidget()
         self.editor_tabs.setObjectName("editorTabs")
         self.editor_tabs.setAccessibleName("Editor mode")
-        self.editor_tabs.tabBar().setAccessibleName("Code and Costumes")
+        self.editor_tabs.tabBar().setAccessibleName("Code, Costumes, and Sounds")
         from .code_ui import CodeEditor
         self.code_panel = CodeEditor(self)
         self.editor_tabs.addTab(self.code_panel, "Code")
         self.editor_tabs.addTab(self.editor_panel, "Costumes")
+        from .sound_ui import SoundsPanel
+        self.sounds_panel = SoundsPanel(self)
+        self.editor_tabs.addTab(self.sounds_panel, "Sounds")
+        self.editor_tabs.currentChanged.connect(lambda: self.sounds_panel.stop_preview())
         self.editor_tabs.setCurrentWidget(self.editor_panel)
         self.editor_tabs.setStyleSheet("""
             QTabWidget#editorTabs::pane {

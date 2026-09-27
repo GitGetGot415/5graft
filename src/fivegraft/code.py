@@ -254,7 +254,7 @@ class Program:
                 yield stack.event.id
             yield from (command.id for command in walk_nodes(stack.commands))
 
-    def validate(self, costume_ids=None):
+    def validate(self, costume_ids=None, sound_ids=None):
         if type(self.stacks) is not list or len(self.stacks) > MAX_STACKS:
             raise ValueError(f"Code exceeds {MAX_STACKS} stacks")
         count = 0
@@ -276,7 +276,7 @@ class Program:
                 if count > MAX_COMMANDS:
                     raise ValueError(f"Code exceeds {MAX_COMMANDS} blocks")
                 if isinstance(command, Block):
-                    validate_block(command, costume_ids)
+                    validate_block(command, costume_ids, sound_ids)
                 elif isinstance(command, MotionCommand) and command.kind in MOTION_KINDS:
                     if not isinstance(command.value, Block):
                         integer(command.value, "Motion operand", MIN_POSITION, MAX_POSITION)
@@ -381,7 +381,7 @@ class Program:
         result.validate()
         return result
 
-    def duplicate(self, costume_mapping=None):
+    def duplicate(self, costume_mapping=None, sound_mapping=None):
         result = deepcopy(self)
         mapping = {value: new_id() for value in self.ids()}
         result.execution_order = [mapping[value] for value in result.execution_order]
@@ -396,6 +396,8 @@ class Program:
                 for name, v in node_inputs(command).items():
                     if name == "costume_id":
                         set_input(command, name, (costume_mapping or {}).get(v, v))
+                    elif name == "sound_id":
+                        set_input(command, name, (sound_mapping or {}).get(v, v))
         return result
 
     def schedule(self):
@@ -535,7 +537,9 @@ def validate_socket(v, socket):
         boolean(v)
     elif socket == "number":
         number(v)
-    elif socket == "costume":
+    elif socket == "sound" and v == "":
+        return
+    elif socket in ("costume", "sound"):
         if not isinstance(v, str) or not ID_PATTERN.fullmatch(v):
             raise ValueError(f"Missing {socket} reference")
     elif socket in INPUT_CHOICES:
@@ -545,7 +549,7 @@ def validate_socket(v, socket):
         value(v)
 
 
-def validate_block(node, costume_ids=None):
+def validate_block(node, costume_ids=None, sound_ids=None):
     definition = BLOCKS.get(node.kind)
     if definition is None or node.kind == "event":
         raise ValueError("Unknown code block")
@@ -562,6 +566,8 @@ def validate_block(node, costume_ids=None):
         validate_socket(v, i.type)
         if i.type == "costume" and costume_ids is not None and v not in costume_ids:
             raise ValueError("Switch costume references a missing costume in this sprite")
+        if i.type == "sound" and v and sound_ids is not None and v not in sound_ids:
+            raise ValueError("Sound block references a missing sound in this sprite")
         if not isinstance(v, Block) and i.name in ("ticks", "count"):
             whole(v, i.name, 0, MAX_PROJECT_TICK)
     for body in node.bodies.values():

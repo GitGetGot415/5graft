@@ -216,7 +216,10 @@ class ReferenceInput(CostumeInput):
                                ("type" if spec.name == "curve" else spec.name.replace("_id", "")))
         from .block_registry import INPUT_CHOICES
         options = ([(v, v) for v in INPUT_CHOICES[spec.type]] if spec.type in INPUT_CHOICES else
+                   [(s.name, s.id) for s in editor.window.project.active_track.sprite.sounds] if spec.type == "sound" else
                    [(c.name, c.id) for c in editor.window.project.active_track.sprite.costumes])
+        if spec.type == "sound":
+            options.insert(0, ("Choose sound", ""))
         for label, ref in options:
             self.addItem(label, ref)
         self.setValue(value)
@@ -780,6 +783,7 @@ class _CodeEditorBase(QWidget):
         self.name_label.setText(f"Code: {track.name}")
         signature = (id(self.window.project), track.id, self.program.content(), self.window.project.duration_ticks,
                      tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes),
+                     tuple((s.id, s.name) for s in track.sprite.sounds),
                      self.window.project.random_seed)
         if signature == self._signature:
             return
@@ -792,11 +796,13 @@ class _CodeEditorBase(QWidget):
         track = self.window.project.active_track
         signature = (id(self.window.project), track.id, self.program.content(), self.window.project.duration_ticks,
                      tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes),
+                     tuple((s.id, s.name) for s in track.sprite.sounds),
                      self.window.project.random_seed)
         layout_signature = (id(self.window.project), track.id, tuple(
             (s.id, s.x, s.y, s.event.id if s.event else None, tuple((c.id, c.kind) for c in s.commands))
             for s in self.program.stacks),
-            tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes))
+            tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes),
+            tuple((s.id, s.name) for s in track.sprite.sounds))
         if not self.program.is_static:
             layout_signature += (self.program.content(), self.window.project.random_seed)
         if self._layout_signature == layout_signature:

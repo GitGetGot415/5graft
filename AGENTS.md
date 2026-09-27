@@ -13,14 +13,15 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 - `src/fivegraft/model.py`: RGBA pixel storage, drawing operations, undo and redo. Keep drawing behavior here when it does not need Qt.
 - `src/fivegraft/canvas.py`: canvas painting, pointer handling, and drag previews.
 - `src/fivegraft/tools.py`: ordered tool IDs, labels, icons, and fallbacks.
-- `src/fivegraft/animation.py`: independent RGBA costumes, costume browser order, sprites, and audio clips. Each visual timeline row owns one editable sprite.
+- `src/fivegraft/animation.py`: independent RGBA costumes, costume browser order, sprites, and sprite-owned sound assets. Each visual timeline row owns one editable sprite.
 - `src/fivegraft/animation_io.py` and `src/fivegraft/media_io.py`: APNG and MP4 exchange.
-- `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: multitrack project state, compositing, and the schema 14 PNG archive.
+- `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: multitrack project state, compositing, and the schema 15 PNG/audio archive.
 - `src/fivegraft/code.py`, `src/fivegraft/block_registry.py`, and `src/fivegraft/values.py`: nested program nodes, block definitions, and finite values.
 - `src/fivegraft/runtime.py`: shared deterministic project evaluation, glides, timeline scheduling, and bounded checkpoints.
 - `src/fivegraft/easing.py`: Qt-free glide curves shared by preview and export through the evaluator.
 - `src/fivegraft/code_ui.py` and `src/fivegraft/nested_code_ui.py`: native block workspace, nested sockets/bodies, random seed, and diagnostics.
 - `src/fivegraft/main_window.py` and `src/fivegraft/timeline_ui.py`: tool rail, timeline, playback, labels, tool icons, dialogs, appearance, and shortcuts.
+- `src/fivegraft/sound_ui.py`: sprite sound browser, waveform decoding, preview, trim, and volume.
 - `src/fivegraft/settings.py`: settings schema and shortcut names.
 - `src/fivegraft/resources.py`: development and PyInstaller resource paths. `assets/` contains app and tool icons; `W95F.otf` is at the repository root.
 - `src/fivegraft/app.py`: application startup and font registration.

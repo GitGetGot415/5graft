@@ -1,3 +1,4 @@
+from script_helpers import script_sound
 from array import array
 from io import BytesIO
 import math
@@ -15,7 +16,7 @@ from fivegraft.animation_io import SpriteIoError, save_apng
 from fivegraft.media_io import MediaError, ffmpeg_executable, load_mp4, probe_mp4, save_mp4
 from fivegraft.model import PixelDocument
 from script_helpers import script_costumes
-from fivegraft.project import SpriteTrack, AudioTrack, Project
+from fivegraft.project import SpriteTrack, Project
 from fivegraft.timeline_export import save_timeline_apng, save_timeline_mp4, timeline_mp4_frame_count
 
 
@@ -88,7 +89,7 @@ class TimelineExportTests(unittest.TestCase):
         hidden = SpriteTrack(new_id(), "Hidden", Sprite(new_id(), "Hidden", 2, 2), enabled=False)
         hidden.sprite.active_costume.drawing.set_pixel(0, 0, (0, 255, 0, 255))
         project.add_visual_track(hidden)
-        project.add_audio_track(AudioTrack(new_id(), "Audio tail", AudioClip(new_id(), "audio/wav", b"unused", 1000)))
+        script_sound(project, AudioClip(new_id(), "audio/wav", b"unused", 1000))
         project.mark_saved()
         selection = project.active_visual_track_id
         with tempfile.TemporaryDirectory() as folder:
@@ -146,10 +147,11 @@ class TimelineExportTests(unittest.TestCase):
                 struct.pack("<h", round(12000 * math.sin(2 * math.pi * 440 * i / 48000)))
                 for i in range(36000)))
         for tick in (60, 120):
-            project.add_audio_track(AudioTrack(new_id(), "Tone", AudioClip(
-                new_id(), "audio/wav", data.getvalue(), 1000, trim_ms=250, volume=50), start_tick=tick))
-        project.add_audio_track(AudioTrack(new_id(), "Disabled", AudioClip(
-            new_id(), "audio/wav", b"invalid but disabled", 2300), enabled=False))
+            script_sound(project, AudioClip(
+                new_id(), "audio/wav", data.getvalue(), 1000, trim_ms=250, volume=50), start=tick)
+        disabled = SpriteTrack(new_id(), "Disabled", Sprite(new_id(), "Disabled", 1, 1), enabled=False)
+        project.add_visual_track(disabled)
+        script_sound(project, AudioClip(new_id(), "audio/wav", b"invalid but disabled", 2300), sprite=disabled.sprite)
         project.set_duration_ticks(276)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "timeline.mp4"

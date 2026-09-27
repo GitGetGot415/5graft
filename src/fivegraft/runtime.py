@@ -17,6 +17,16 @@ MAX_INSTRUCTIONS = 100_000
 MAX_INVOCATIONS = 2048
 MAX_CHECKPOINT_BYTES = 8 * 1024 * 1024
 MAX_CHECKPOINTS = 16
+MAX_SOUND_EVENTS = 4096
+
+
+@dataclass(frozen=True)
+class SoundEvent:
+    id: int
+    sprite_id: str
+    sound_id: str
+    start_tick: int
+    end_tick: int
 
 
 class RuntimeDiagnostic(ValueError):
@@ -47,6 +57,7 @@ class Invocation:
     due: int
     condition: str | None = None
     draws: dict = field(default_factory=dict)
+    waiting_sound: int | None = None
 
 
 @dataclass
@@ -57,6 +68,7 @@ class Execution:
     starts: int = 0
     serial: int = 0
     glides: dict = field(default_factory=dict)
+    sounds: list = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -79,6 +91,8 @@ class ProjectEvaluator:
         sprites = {t.sprite.id: t.sprite for t in project.visual_tracks}
         self.programs = {sid: deepcopy(sprites[sid].program) for sid in self.order}
         self.costumes = {sid: {c.id: c.name for c in sprites[sid].costumes} for sid in self.order}
+        self.sounds = {sid: {s.id: (max(0, s.duration_ms - s.trim_ms) * 120 + 999) // 1000
+                             for s in sprites[sid].sounds} for sid in self.order}
         self.nodes = {n.id: n for p in self.programs.values() for n in p.nodes()}
         self.stacks = {s.id: s for p in self.programs.values() for s in p.stacks}
         self.priority = {(sid, st): (i, j) for i, sid in enumerate(self.order)
@@ -194,6 +208,7 @@ class ProjectEvaluator:
 
     def _run(self, task):
         tick = self.state.tick
+        task.waiting_sound = None
         if task.condition:
             node = self.nodes[task.condition]
             self._charge(node, task)
@@ -250,6 +265,26 @@ class ProjectEvaluator:
                 if duration:
                     task.due = tick + duration
                     return
+            elif kind in ("start_sound", "play_sound_until_done"):
+                sound_id = args["sound_id"]
+                duration = self.sounds[task.sprite].get(sound_id, 0)
+                if duration:
+                    if len(self.state.sounds) >= MAX_SOUND_EVENTS:
+                        raise ValueError("Project exceeds 4096 sound playback events")
+                    if sum(s.end_tick > tick for s in self.state.sounds) >= 64:
+                        raise ValueError("Project exceeds 64 simultaneous sounds")
+                    self.state.sounds.append(SoundEvent(len(self.state.sounds), task.sprite, sound_id,
+                                                       tick, min(self.end, tick + duration)))
+                    if kind == "play_sound_until_done":
+                        task.waiting_sound = self.state.sounds[-1].id
+                        task.due = tick + duration
+                        return
+            elif kind == "stop_sounds":
+                self.state.sounds = [replace(s, end_tick=tick) if s.sprite_id == task.sprite and s.end_tick > tick else s
+                                     for s in self.state.sounds]
+                for waiting in self.state.tasks.values():
+                    if waiting.sprite == task.sprite and waiting.waiting_sound is not None:
+                        waiting.due = tick
             elif kind in ("if", "if_else"):
                 body = "else"
                 for condition, candidate in conditional_branches(node):

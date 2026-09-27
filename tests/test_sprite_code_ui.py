@@ -1,3 +1,4 @@
+from script_helpers import script_sound
 import os
 from unittest.mock import patch
 
@@ -12,7 +13,6 @@ import pytest
 from fivegraft.code import (CostumeCommand, VisibilityCommand, WaitCommand, evaluate_sprite,
                             new_id)
 from fivegraft.main_window import MainWindow
-from fivegraft.project import AudioTrack
 from fivegraft.animation import AudioClip
 from fivegraft.settings import AppSettings
 from test_sprite_playback import example
@@ -214,10 +214,10 @@ def test_looks_wait_palette_selectors_names_and_undo(editor_window):
     window = editor_window
     editor = window.code_panel
     sprite = window.project.active_track.sprite
-    assert [editor.categories.item(i).text() for i in range(editor.categories.count())] == ["Motion", "Looks", "Control", "Operators"]
+    assert [editor.categories.item(i).text() for i in range(editor.categories.count())] == ["Motion", "Looks", "Sound", "Control", "Operators"]
     editor.set_category(1)
     assert all(not editor.palette_blocks[k].isHidden() for k in ("switch_costume", "hide", "show"))
-    editor.set_category(2)
+    editor.set_category(3)
     assert not editor.palette_blocks["wait"].isHidden()
     stack = sprite.program.stacks[0]
     selector = editor.items[stack.commands[0].id].input
@@ -352,20 +352,18 @@ def test_referenced_delete_is_explained_and_does_not_commit(editor_window):
 
 def test_audio_trim_volume_dialogs_are_undoable_and_preserve_range(editor_window):
     window = editor_window
-    audio = AudioTrack(new_id(), "Audio", AudioClip(new_id(), "audio/wav", b"x", 2000), start_tick=10)
-    window.project.add_audio_track(audio)
+    clip = AudioClip(new_id(), "audio/wav", b"x", 2000)
+    window.project.add_sound(window.project.active_track.sprite, clip)
     with patch.object(window, "_sync_audio"):
         window._sprite_edited()
         window.seek(250)
         history = len(window._sprite_undo)
-        with patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(2000, True)):
-            window._edit_audio_property(audio.id, "trim")
+        window.sounds_panel.trim.setValue(2000)
         assert window.project.duration_ticks == window._play_tick == 120
         assert len(window._sprite_undo) == history + 1
         window.undo()
         assert window.project.duration_ticks == 120
-        with patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(55, True)):
-            window._edit_audio_property(audio.id, "volume")
-        assert window.project.audio_tracks[0].clip.volume == 55
+        window.sounds_panel.volume.setValue(55)
+        assert window.project.active_track.sprite.sounds[0].volume == 55
         window.undo()
-        assert window.project.audio_tracks[0].clip.volume == 100
+        assert window.project.active_track.sprite.sounds[0].volume == 100

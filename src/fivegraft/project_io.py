@@ -1,4 +1,4 @@
-"""Validated, atomic schema 14 persistence for portable .5graft projects."""
+"""Validated, atomic schema 15 persistence for portable .5graft projects."""
 
 from __future__ import annotations
 
@@ -12,16 +12,16 @@ import zipfile
 
 from PIL import Image, UnidentifiedImageError
 
-from .animation import (AudioClip, Costume, ID_PATTERN, MAX_SPRITE_RGBA_BYTES, MAX_AUDIO_BYTES, MAX_COSTUMES,
+from .animation import (AudioClip, Costume, ID_PATTERN, MAX_SPRITE_RGBA_BYTES, MAX_AUDIO_BYTES, MAX_COSTUMES, MAX_SOUNDS,
                         MIN_POSITION, MAX_POSITION, Sprite)
 from .model import MAX_SIZE, PixelDocument
 from .code import Program, MAX_PROJECT_TICK, MAX_PROJECT_CODE_BYTES
-from .project import (SpriteTrack, AudioTrack, MAX_AUDIO_TRACKS, MAX_PROJECT_AUDIO_BYTES,
-                      MAX_PROJECT_RGBA_BYTES, MAX_START_TICK, MAX_VISUAL_TRACKS, Project,
+from .project import (SpriteTrack, MAX_PROJECT_AUDIO_BYTES,
+                      MAX_PROJECT_RGBA_BYTES, MAX_VISUAL_TRACKS, Project,
                       utc_timestamp)
 
 FORMAT_ID = "5graft-project"
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 MANIFEST_NAME = "manifest.json"
 MAX_MANIFEST_BYTES = 16_000_000
 MAX_PNG_BYTES = 128 * 1024 * 1024
@@ -128,7 +128,7 @@ def _manifest_root(value: object) -> dict:
         qualifier = "newer " if version > SCHEMA_VERSION else ""
         raise ProjectFormatError(f"This project uses an unsupported {qualifier}schema version ({version}).")
     _fields(value, ("format", "schema_version", "name", "created_at", "modified_at", "stage",
-                    "active_visual_track_id", "playhead_tick", "duration_ticks", "timeline_order", "visual_tracks", "audio_tracks",
+                    "active_visual_track_id", "playhead_tick", "duration_ticks", "timeline_order", "visual_tracks",
                     "execution_order", "random_seed"))
     _required_int(value, "duration_ticks", 1, MAX_PROJECT_TICK)
     _required_name(value, "name")
@@ -145,7 +145,7 @@ def load_project(path: str | Path) -> Project:
     try:
         with zipfile.ZipFile(source) as archive:
             entries = archive.infolist()
-            if not entries or len(entries) > MAX_VISUAL_TRACKS * MAX_COSTUMES + MAX_AUDIO_TRACKS + 1:
+            if not entries or len(entries) > MAX_VISUAL_TRACKS * (MAX_COSTUMES + MAX_SOUNDS) + 1:
                 raise ProjectFormatError("The project archive contains too many entries.")
             names = [entry.filename for entry in entries]
             if len(names) != len(set(names)):
@@ -174,15 +174,12 @@ def load_project(path: str | Path) -> Project:
             width = _required_int(stage, "width", 1, MAX_SIZE)
             height = _required_int(stage, "height", 1, MAX_SIZE)
             visual_data = manifest.get("visual_tracks")
-            audio_data = manifest.get("audio_tracks")
             if not isinstance(visual_data, list) or not 1 <= len(visual_data) <= MAX_VISUAL_TRACKS:
                 raise ProjectFormatError("Project needs 1–64 visual tracks.")
-            if not isinstance(audio_data, list) or len(audio_data) > MAX_AUDIO_TRACKS:
-                raise ProjectFormatError("Project exceeds the 64 audio track limit.")
             ids = set()
             members = {MANIFEST_NAME}
             costume_specs = []
-            audio_specs = []
+            sound_specs = {}
             rgba_size = audio_size = 0
             programs = {}
             code_size = 0
@@ -204,7 +201,7 @@ def load_project(path: str | Path) -> Project:
                 claim_id(track_id)
                 _required_name(row, "name")
                 _required_bool(row, "enabled")
-                _fields(row, ("id", "sprite_id", "name", "enabled", "width", "height", "x", "y", "program", "costumes", "active_costume_id"))
+                _fields(row, ("id", "sprite_id", "name", "enabled", "width", "height", "x", "y", "program", "costumes", "active_costume_id", "sounds"))
                 claim_id(_required_id(row, "sprite_id"))
                 _required_id(row, "active_costume_id")
                 row_width = _required_int(row, "width", 1, MAX_SIZE)
@@ -236,29 +233,25 @@ def load_project(path: str | Path) -> Project:
                     claim_id(costume_id)
                     member = costume.get("path")
                     claim_path(member, f"tracks/{track_id}/costumes/{costume_id}.png")
-                program.validate({c["id"] for c in costumes})
+                sounds = row.get("sounds")
+                if not isinstance(sounds, list) or len(sounds) > MAX_SOUNDS:
+                    raise ProjectFormatError("A sprite can contain at most 64 sounds.")
+                sound_specs[row["sprite_id"]] = sounds
+                for sound in sounds:
+                    _fields(sound, ("id", "name", "media_type", "path", "byte_length", "duration_ms", "trim_ms", "volume"))
+                    sound_id = _required_id(sound, "id")
+                    claim_id(sound_id)
+                    _required_name(sound, "name")
+                    _required_int(sound, "duration_ms", 1, 86_400_000)
+                    _required_int(sound, "trim_ms", 0, 86_400_000)
+                    _required_int(sound, "volume", 0, 200)
+                    length = _required_int(sound, "byte_length", 1, MAX_AUDIO_BYTES)
+                    audio_size += length
+                    if audio_size > MAX_PROJECT_AUDIO_BYTES:
+                        raise ProjectFormatError("Project embedded audio exceeds 64 MiB.")
+                    claim_path(sound.get("path"), f"audio/{sound_id}.bin")
+                program.validate({c["id"] for c in costumes}, {s["id"] for s in sounds})
                 costume_specs.append(row)
-            for row in audio_data:
-                _fields(row, ("id", "name", "enabled", "start_tick", "clip_id", "media_type", "path",
-                              "byte_length", "duration_ms", "trim_ms", "volume"))
-                if not isinstance(row, dict):
-                    raise ProjectFormatError("Audio track entry is invalid.")
-                track_id = _required_id(row, "id")
-                clip_id = _required_id(row, "clip_id")
-                claim_id(track_id)
-                claim_id(clip_id)
-                _required_name(row, "name")
-                _required_bool(row, "enabled")
-                _required_int(row, "start_tick", 0, MAX_START_TICK)
-                _required_int(row, "duration_ms", 1, 86_400_000)
-                _required_int(row, "trim_ms", 0, 86_400_000)
-                _required_int(row, "volume", 0, 200)
-                length = _required_int(row, "byte_length", 1, MAX_AUDIO_BYTES)
-                audio_size += length
-                if audio_size > MAX_PROJECT_AUDIO_BYTES:
-                    raise ProjectFormatError("Project embedded audio exceeds 64 MiB.")
-                claim_path(row.get("path"), f"audio/{clip_id}.bin")
-                audio_specs.append(row)
             if set(names) != members:
                 raise ProjectFormatError("The project archive contains unexpected files.")
             execution_order = manifest["execution_order"]
@@ -270,20 +263,18 @@ def load_project(path: str | Path) -> Project:
                 costumes = [Costume(costume["id"], _decode_rgba_png(archive.read(costume["path"]), row["width"], row["height"],
                                                                f"Costume {costume['id']}"), costume["name"])
                           for costume in row["costumes"]]
+                sounds = []
+                for sound in sound_specs[row["sprite_id"]]:
+                    data = archive.read(sound["path"])
+                    if len(data) != sound["byte_length"]:
+                        raise ProjectFormatError("Audio byte length does not match manifest.")
+                    sounds.append(AudioClip(sound["id"], sound["media_type"], data, sound["duration_ms"],
+                                            sound["trim_ms"], sound["volume"], sound["name"]))
                 sprite = Sprite(row["sprite_id"], row["name"], row["width"], row["height"],
                                              costumes, row["active_costume_id"], x=row["x"], y=row["y"],
-                                             program=programs[row["sprite_id"]])
+                                             program=programs[row["sprite_id"]], sounds=sounds)
                 visual_tracks.append(SpriteTrack(row["id"], row["name"], sprite,
                                                     enabled=row["enabled"]))
-            audio_tracks = []
-            for row in audio_specs:
-                data = archive.read(row["path"])
-                if len(data) != row["byte_length"]:
-                    raise ProjectFormatError("Audio byte length does not match manifest.")
-                clip = AudioClip(row["clip_id"], row.get("media_type"), data, row["duration_ms"],
-                                 row["trim_ms"], row["volume"])
-                audio_tracks.append(AudioTrack(row["id"], row["name"], clip,
-                                               row["enabled"], row["start_tick"]))
             active_id = _required_id(manifest, "active_visual_track_id")
             selected = next((track for track in visual_tracks if track.id == active_id), None)
             if selected is None:
@@ -291,7 +282,7 @@ def load_project(path: str | Path) -> Project:
             timeline_order = manifest.get("timeline_order")
             if "timeline_order" in manifest and not isinstance(timeline_order, list):
                 raise ProjectFormatError("Timeline order must be a list.")
-            project = Project(project_name, width, height, visual_tracks, audio_tracks, active_id,
+            project = Project(project_name, width, height, visual_tracks, active_id,
                               _required_int(manifest, "playhead_tick", 0,
                                             MAX_PROJECT_TICK),
                               manifest.get("created_at"), manifest.get("modified_at"),
@@ -331,15 +322,12 @@ def _manifest(project: Project, modified_at: str, project_name: str) -> dict:
              "program": track.sprite.program.payload(),
              "costumes": [{"id": costume.id, "path": f"tracks/{track.id}/costumes/{costume.id}.png",
                          "name": costume.name}
-                        for costume in track.sprite.costumes]}
+                        for costume in track.sprite.costumes],
+             "sounds": [{"id": sound.id, "name": sound.name, "media_type": sound.media_type,
+                         "path": f"audio/{sound.id}.bin", "byte_length": len(sound.data),
+                         "duration_ms": sound.duration_ms, "trim_ms": sound.trim_ms, "volume": sound.volume}
+                        for sound in track.sprite.sounds]}
             for track in project.visual_tracks],
-        "audio_tracks": [
-            {"id": track.id, "name": track.name, "enabled": track.enabled,
-             "start_tick": track.start_tick, "clip_id": track.clip.id,
-             "media_type": track.clip.media_type, "path": f"audio/{track.clip.id}.bin",
-             "byte_length": len(track.clip.data), "duration_ms": track.clip.duration_ms,
-             "trim_ms": track.clip.trim_ms, "volume": track.clip.volume}
-            for track in project.audio_tracks],
     }
 
 
@@ -373,9 +361,9 @@ def save_project(path: str | Path, project: Project) -> None:
                         raise ProjectSaveError("Costume PNG exceeds the 128 MiB member limit")
                     total_size += len(payload)
                     archive.writestr(f"tracks/{track.id}/costumes/{costume.id}.png", payload)
-            for track in project.audio_tracks:
-                total_size += len(track.clip.data)
-                archive.writestr(f"audio/{track.clip.id}.bin", track.clip.data)
+                for sound in track.sprite.sounds:
+                    total_size += len(sound.data)
+                    archive.writestr(f"audio/{sound.id}.bin", sound.data)
             if total_size > MAX_ARCHIVE_UNCOMPRESSED_BYTES:
                 raise ProjectSaveError("Project archive exceeds 4 GiB uncompressed")
         with open(temporary, "rb+") as stream:
