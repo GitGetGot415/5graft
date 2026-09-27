@@ -747,10 +747,11 @@ class _CodeEditorBase(QWidget):
                 apply_input_palette(item.input)
             if hasattr(item, "header"):
                 from .nested_code_ui import LiteralInput
-                for control in item.header.findChildren(LiteralInput):
-                    control.setPalette(palette)
-                for control in item.header.findChildren(CostumeInput):
-                    apply_input_palette(control)
+                for header in item.headers:
+                    for control in header.findChildren(LiteralInput):
+                        control.setPalette(palette)
+                    for control in header.findChildren(CostumeInput):
+                        apply_input_palette(control)
         self.view.resetCachedContent()
         self.view.viewport().update()
 

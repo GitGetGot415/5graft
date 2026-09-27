@@ -10,10 +10,11 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBo
     QListWidget, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
 
 from .block_registry import (BLOCKS, REPORTERS, MATH_FUNCTIONS, accepts,
-                             OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label)
+                             OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label, CONDITIONALS)
 from .code import (Block, CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand,
     VisibilityCommand, MOTION_KINDS, new_id, make_block, node_inputs, set_input, walk_nodes,
-    locate_node, validate_socket, command_payload)
+    locate_node, validate_socket, command_payload, block_input_specs, block_body_names,
+    add_conditional_branch, remove_conditional_branch)
 from .values import DataDefinition, value, text
 from .runtime import RuntimeDiagnostic
 
@@ -143,7 +144,7 @@ class StatementLabel(QLabel):
 
 
 class InputRow(QWidget):
-    def __init__(self, editor, node, *, reporter=False, paint_background=True):
+    def __init__(self, editor, node, *, reporter=False, paint_background=True, specs=None, label_text=None):
         super().__init__()
         from .code_ui import COLORS
         self.editor = editor
@@ -157,12 +158,15 @@ class InputRow(QWidget):
         row.setContentsMargins(14 if reporter else 8, 4, 14 if reporter else 8, 4)
         row.setSpacing(5)
         label = ReporterLabel(editor, node) if reporter else StatementLabel(editor, node)
+        if label_text is not None:
+            label.setText(label_text)
         row.addWidget(label)
-        for spec in definition.inputs:
+        specs = definition.inputs if specs is None else specs
+        for spec in specs:
             if node.kind in OPERATOR_CHOICES and spec.name == "b":
                 from .code_ui import OperatorInput
                 row.addWidget(OperatorInput(editor, node))
-            elif len(definition.inputs) > 1 and node.kind not in OPERATOR_CHOICES:
+            elif len(specs) > 1 and node.kind not in OPERATOR_CHOICES:
                 row.addWidget(QLabel(spec.name.replace("_id", "")))
             v = node.inputs[spec.name]
             if isinstance(v, Block):
@@ -224,7 +228,9 @@ class RichBlockItem(QGraphicsPathItem):
             display.id = block.id
         elif not isinstance(block, Block):
             display = Block(block.id, block.kind, node_inputs(block))
-        self.header = InputRow(editor, display, reporter=kind in REPORTERS, paint_background=False)
+        self.header = InputRow(editor, display, reporter=kind in REPORTERS, paint_background=False,
+                               label_text="if" if kind in CONDITIONALS else None)
+        self.headers = [self.header]
         proxy = QGraphicsProxyWidget(self)
         proxy.setWidget(self.header)
         proxy.setPos(0, 16 if self.hat else 0)
@@ -456,7 +462,19 @@ class NestedEditorMixin:
                 if not rich and item.input is not None and node.kind in (*MOTION_KINDS, "wait"):
                     self.sockets.append((node.id, BLOCKS[node.kind].inputs[0], item.input))
                 openings = []
-                for body_name, body in getattr(node, "bodies", {}).items():
+                for branch_index, body_name in enumerate(block_body_names(node)):
+                    body = node.bodies[body_name]
+                    if branch_index and node.kind in CONDITIONALS:
+                        specs = () if body_name == "else" else (block_input_specs(node)[branch_index],)
+                        row = InputRow(self, node, paint_background=False, specs=specs,
+                                       label_text="else" if body_name == "else" else "else if")
+                        item.headers.append(row)
+                        proxy = QGraphicsProxyWidget(item)
+                        proxy.setWidget(row)
+                        proxy.setPos(18, item.height - 24)
+                        row.resize(row.sizeHint().width(), max(32, row.sizeHint().height()))
+                        item.height = proxy.pos().y() + row.height()
+                        item.width = max(item.width, row.width() + 18)
                     top = y + item.height
                     body_owner = (node.id, body_name)
                     self.targets.append((body_owner, 0, QPointF(x + 24, top), item.width, node.id))
@@ -465,10 +483,26 @@ class NestedEditorMixin:
                     bottom = max(bottom, top + 32)
                     openings.append((top - y, bottom - y))
                     item.height = bottom - y + 24
-                    if body_name == "body" and "else" in node.bodies:
-                        label = self.view.scene().addText("else")
-                        label.setParentItem(item)
-                        label.setPos(24, bottom - y)
+                if node.kind in CONDITIONALS:
+                    for offset, symbol, name, tip, handler, attribute in (
+                            (0, "+", "Add else branch", "Add else; further clicks insert else if before the final else.",
+                             self.add_else_branch, "branch_button"),
+                            (26, "-", "Remove else branch", "Remove the last else if, then else. Its blocks detach beside this block.",
+                             self.remove_else_branch, "remove_branch_button")):
+                        button = QPushButton(symbol)
+                        button.setFixedSize(24, 20)
+                        button.setAccessibleName(name)
+                        button.setToolTip(tip)
+                        button.setCursor(Qt.CursorShape.PointingHandCursor)
+                        button.setStyleSheet("QPushButton { color: rgba(255,255,255,180); background: transparent; border: none; }"
+                                             "QPushButton:hover, QPushButton:focus { color: white; background: rgba(255,255,255,30); }"
+                                             "QPushButton:disabled { color: rgba(255,255,255,60); background: transparent; }")
+                        button.setEnabled(symbol == "+" or "else" in node.bodies)
+                        button.clicked.connect(lambda checked=False, node_id=node.id, change=handler: change(node_id))
+                        proxy = QGraphicsProxyWidget(item)
+                        proxy.setWidget(button)
+                        proxy.setPos(22 + offset, item.height - 22)
+                        setattr(item, attribute, button)
                 if openings:
                     item.layout_shape(openings)
                     item.setZValue(-1)
@@ -616,6 +650,31 @@ class NestedEditorMixin:
         self.selected_id = node.id
         self.commit(program)
 
+    def add_else_branch(self, node_id):
+        program = deepcopy(self.program)
+        found = locate_node(program, node_id)
+        if found is None or found[3].kind not in CONDITIONALS:
+            return
+        add_conditional_branch(found[3])
+        self.selected_id = node_id
+        self.commit(program)
+
+    def remove_else_branch(self, node_id):
+        program = deepcopy(self.program)
+        found = locate_node(program, node_id)
+        if found is None or found[3].kind not in CONDITIONALS or "else" not in found[3].bodies:
+            return
+        condition, body = remove_conditional_branch(found[3])
+        item = self.items[node_id]
+        point = item.pos() + QPointF(item.width + 40, 0)
+        if isinstance(condition, Block):
+            self.detached(program, condition, point)
+            point += QPointF(0, max(header.height() for header in item.headers) + 24)
+        if body:
+            self.detached(program, body[0], point).commands = body
+        self.selected_id = node_id
+        self.commit(program)
+
     def edit_operator(self, node_id, kind):
         program = deepcopy(self.program)
         found = locate_node(program, node_id)
@@ -653,7 +712,7 @@ class NestedEditorMixin:
 
     def add_input_menu(self, menu, node_id):
         node = locate_node(self.program, node_id)[3]
-        for spec in BLOCKS[node.kind].inputs:
+        for spec in block_input_specs(node):
             if spec.type in ("number", "boolean", "text", "value"):
                 self.reporter_menu(menu, node_id, spec)
 
@@ -682,7 +741,7 @@ class NestedEditorMixin:
                 self.remove_stack(program, stack)
             return nodes
         parent = next(n for n in program.nodes() if node_inputs(n).get(key) is node)
-        default = next(i.default for i in BLOCKS[parent.kind].inputs if i.name == key)
+        default = next(i.default for i in block_input_specs(parent) if i.name == key)
         set_input(parent, key, deepcopy(default))
         return [node]
 

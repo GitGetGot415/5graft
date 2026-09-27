@@ -9,7 +9,7 @@ from functools import lru_cache
 import json
 import re
 from uuid import uuid4
-from .block_registry import BLOCKS, REPORTERS, STATEMENTS, accepts, MATH_FUNCTIONS
+from .block_registry import BLOCKS, REPORTERS, STATEMENTS, accepts, MATH_FUNCTIONS, CONDITIONALS, Input
 from .values import value, number, boolean, whole, validate_definitions, definitions_from_payload
 
 ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -54,6 +54,50 @@ def node_inputs(node):
     if isinstance(node, CostumeCommand):
         return {"costume_id": node.costume_id}
     return {}
+
+
+def conditional_branches(node):
+    """Ordered condition/body pairs for a validated conditional node."""
+    return (("condition", "body"),) + tuple(
+        (f"condition_{i}", f"else_if_{i}") for i in range(1, len(node.inputs)))
+
+
+def block_input_specs(node):
+    if node.kind in CONDITIONALS:
+        return tuple(Input(condition, "boolean", False) for condition, _ in conditional_branches(node))
+    return BLOCKS[node.kind].inputs
+
+
+def block_body_names(node):
+    if node.kind in CONDITIONALS:
+        names = tuple(body for _, body in conditional_branches(node))
+        return names + (("else",) if "else" in node.bodies or node.kind == "if_else" or len(names) > 1 else ())
+    return BLOCKS[node.kind].bodies
+
+
+def add_conditional_branch(node):
+    if node.kind not in CONDITIONALS:
+        raise ValueError("Only an if block can gain an else branch")
+    if "else" not in node.bodies:
+        node.bodies["else"] = []
+    else:
+        index = len(node.inputs)
+        node.inputs[f"condition_{index}"] = False
+        node.bodies[f"else_if_{index}"] = []
+        node.bodies = {name: node.bodies[name] for name in block_body_names(node)}
+
+
+def remove_conditional_branch(node):
+    """Remove the last else-if, then else, returning its condition and statements."""
+    if node.kind not in CONDITIONALS:
+        raise ValueError("Only an if block can lose an else branch")
+    if len(node.inputs) > 1:
+        index = len(node.inputs) - 1
+        return node.inputs.pop(f"condition_{index}"), node.bodies.pop(f"else_if_{index}")
+    if "else" in node.bodies:
+        node.kind = "if"
+        return None, node.bodies.pop("else")
+    return None, []
 
 
 def set_input(node, name, v):
@@ -517,11 +561,11 @@ def validate_block(node, costume_ids=None):
     definition = BLOCKS.get(node.kind)
     if definition is None or node.kind in ("event", "receive"):
         raise ValueError("Unknown code block")
-    if type(node.inputs) is not dict or set(node.inputs) != {i.name for i in definition.inputs}:
+    if type(node.inputs) is not dict or set(node.inputs) != {i.name for i in block_input_specs(node)}:
         raise ValueError("Invalid block inputs")
-    if type(node.bodies) is not dict or set(node.bodies) != set(definition.bodies):
+    if type(node.bodies) is not dict or set(node.bodies) != set(block_body_names(node)):
         raise ValueError("Invalid block bodies")
-    for i in definition.inputs:
+    for i in block_input_specs(node):
         v = node.inputs[i.name]
         validate_socket(v, i.type)
         if i.type == "costume" and costume_ids is not None and v not in costume_ids:

@@ -90,7 +90,9 @@ OPERATOR_FAMILIES = (("calculate", ("add", "subtract", "multiply", "divide")),
                      ("compare", ("less", "equals", "greater")))
 OPERATOR_CHOICES = {kind: kinds for _, kinds in OPERATOR_FAMILIES for kind in kinds}
 OPERATOR_LABELS = {kind: label for label, kinds in OPERATOR_FAMILIES for kind in kinds}
-PALETTE_KINDS = tuple(k for k in BLOCKS if k not in OPERATOR_CHOICES or k == OPERATOR_CHOICES[k][0])
+CONDITIONALS = ("if", "if_else")
+PALETTE_KINDS = tuple(k for k in BLOCKS if k != "if_else" and
+                      (k not in OPERATOR_CHOICES or k == OPERATOR_CHOICES[k][0]))
 
 
 def palette_label(kind):

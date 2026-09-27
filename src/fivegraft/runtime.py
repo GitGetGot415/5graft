@@ -9,7 +9,7 @@ import math
 import pickle
 
 from .code import (Block, Program, SpriteState, MAX_PROJECT_TICK, integer, node_inputs,
-                   sprite_evaluator)
+                   sprite_evaluator, conditional_branches)
 from .values import (number, boolean, whole, rounded, comparable, equal, value,
                      validate_storage)
 
@@ -275,7 +275,13 @@ class ProjectEvaluator:
                     task.due = tick + duration
                     return
             elif kind in ("if", "if_else"):
-                body = "body" if boolean(read("condition")) else "else"
+                body = "else"
+                for condition, candidate in conditional_branches(node):
+                    if condition != "condition":
+                        self._charge(node, task)
+                    if boolean(read(condition)):
+                        body = candidate
+                        break
                 task.frames.append(Frame(tuple(n.id for n in node.bodies.get(body, []))))
             elif kind in ("repeat", "forever", "repeat_until"):
                 count = whole(read("count"), "Repeat count", 0, MAX_PROJECT_TICK) if kind == "repeat" else 1

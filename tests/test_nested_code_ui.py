@@ -161,6 +161,127 @@ def test_every_palette_block_is_accessible_and_creates_valid_code(window):
     assert set(PALETTE_KINDS) == set(e.palette_blocks)
     assert {"add", "less"} <= set(e.palette_blocks)
     assert not {"subtract", "multiply", "divide", "equals", "greater"} & set(e.palette_blocks)
+    assert "if" in e.palette_blocks and "if_else" not in e.palette_blocks
+
+
+def test_if_plus_adds_ordered_branches_and_preserves_code_undo_save(window, tmp_path):
+    from fivegraft.code import block_body_names
+    from fivegraft.project_io import load_project, save_project
+    reset(window)
+    e = window.code_panel
+    e.create_block("if", QPointF(40, 40))
+    flush()
+    node_id = e.program.stacks[0].commands[0].id
+
+    def add_branch():
+        button = e.items[node_id].branch_button
+        viewport = e.view.viewport()
+        origin = viewport.mapFromGlobal(button.mapToGlobal(button.rect().center()))
+        before = e.program.content()
+        history = len(window._sprite_undo)
+        QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=origin)
+        flush()
+        assert e.drag is None
+        assert len(window._sprite_undo) == history + 1
+        after = e.program.content()
+        window.undo()
+        flush()
+        assert e.program.content() == before
+        window.redo()
+        flush()
+        assert e.program.content() == after
+
+    add_branch()
+    node = locate_node(e.program, node_id)[3]
+    assert block_body_names(node) == ("body", "else")
+    # The existing final else retains its commands as more branches are added.
+    target = next(t[2] for t in e.targets if t[0] == (node_id, "else") and t[1] == 0)
+    e.create_block("hide", target)
+    flush()
+    final_else = deepcopy(locate_node(e.program, node_id)[3].bodies["else"])
+    add_branch()
+    add_branch()
+    node = locate_node(e.program, node_id)[3]
+    assert block_body_names(node) == ("body", "else_if_1", "else_if_2", "else")
+    assert node.bodies["else"] == final_else
+    assert all(any(t[0] == (node_id, name) for t in e.targets) for name in block_body_names(node))
+    e.create_block("less", socket_point(e, node_id, "condition_2"))
+    flush()
+    reporter = locate_node(e.program, node_id)[3].inputs["condition_2"]
+    assert reporter.kind == "less"
+    e.delete_node(reporter.id)
+    flush()
+    assert locate_node(e.program, node_id)[3].inputs["condition_2"] is False
+    window.undo()
+    flush()
+    path = tmp_path / "branches.5graft"
+    save_project(path, window.project)
+    assert load_project(path).active_track.sprite.program.content() == e.program.content()
+
+
+@pytest.mark.parametrize("kind", ["if", "if_else"])
+def test_if_minus_preserves_blocks_and_undoes_each_reduction(window, tmp_path, kind):
+    from fivegraft.code import Program, CodeStack, new_id, add_conditional_branch, block_body_names
+    from fivegraft.project_io import load_project, save_project
+    reset(window)
+    e = window.code_panel
+    branch = make_block(kind, condition=True)
+    while len(block_body_names(branch)) < 4:
+        add_conditional_branch(branch)
+    expression = make_block("less", a=make_block("add", a=1, b=2), b=4)
+    branch.inputs["condition_2"] = expression
+    loop = make_block("repeat", count=2)
+    loop.bodies["body"] = [make_block("change_x", value=5)]
+    branch.bodies["else_if_2"] = [loop, make_block("wait", ticks=3)]
+    branch.bodies["else_if_1"] = [make_block("show")]
+    branch.bodies["else"] = [make_block("hide")]
+    stack = CodeStack(new_id(), 40, 40, commands=[branch])
+    e.commit(Program([stack], [stack.id]))
+    flush()
+    ids = {node.id for node in e.program.nodes()}
+    final_else = deepcopy(branch.bodies["else"])
+
+    for expected in (("body", "else_if_1", "else"), ("body", "else"), ("body",)):
+        button = e.items[branch.id].remove_branch_button
+        assert button.isEnabled()
+        before = e.program.content()
+        history = len(window._sprite_undo)
+        viewport = e.view.viewport()
+        point = viewport.mapFromGlobal(button.mapToGlobal(button.rect().center()))
+        QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=point)
+        flush()
+        assert e.drag is None
+        reduced = locate_node(e.program, branch.id)[3]
+        assert block_body_names(reduced) == expected
+        assert {node.id for node in e.program.nodes()} == ids
+        assert len(window._sprite_undo) == history + 1
+        assert any(s.event is None and s.commands[0].id == expression.id for s in e.program.stacks)
+        assert any(s.event is None and [c.id for c in s.commands] == [loop.id, branch.bodies["else_if_2"][1].id]
+                   for s in e.program.stacks)
+        if "else" in expected:
+            assert reduced.bodies["else"] == final_else
+        window.project.validate()
+        after = e.program.content()
+        window.undo()
+        flush()
+        assert e.program.content() == before
+        window.redo()
+        flush()
+        assert e.program.content() == after
+
+    assert locate_node(e.program, branch.id)[3].kind == "if"
+    assert not e.items[branch.id].remove_branch_button.isEnabled()
+    before = e.program.content()
+    history = len(window._sprite_undo)
+    e.remove_else_branch(branch.id)
+    assert e.program.content() == before and len(window._sprite_undo) == history
+    e.add_else_branch(branch.id)
+    flush()
+    assert e.items[branch.id].remove_branch_button.isEnabled()
+    assert block_body_names(locate_node(e.program, branch.id)[3]) == ("body", "else")
+    path = tmp_path / "reduced.5graft"
+    save_project(path, window.project)
+    assert load_project(path).active_track.sprite.program.content() == e.program.content()
 
 
 @pytest.mark.parametrize("initial, choices, results", [

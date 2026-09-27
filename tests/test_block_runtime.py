@@ -6,7 +6,7 @@ import pytest
 from fivegraft.animation import Sprite
 from fivegraft.block_registry import BLOCKS
 from fivegraft.code import (Block, CodeStack, EventHat, Program, make_block as b, new_id,
-                            translate_path, MAX_DEPTH, MotionCommand, WaitCommand)
+                            translate_path, MAX_DEPTH, MotionCommand, WaitCommand, add_conditional_branch)
 from fivegraft.project import Project, SpriteTrack
 from fivegraft.project_io import save_project, load_project
 from fivegraft.runtime import ProjectEvaluator, RuntimeDiagnostic, EvaluationCancelled, pixel_position
@@ -56,6 +56,56 @@ def test_repeat_until_if_else_and_immediate_wait_until():
     assert p.state_at(s, 3).y == 7
     loop.inputs["condition"] = True
     assert p.state_at(s, 0).y == -7
+
+
+@pytest.mark.parametrize("conditions, chosen", [
+    ((True, True, True), 1), ((False, True, True), 2),
+    ((False, False, True), 3), ((False, False, False), 4),
+])
+def test_if_chain_first_match_wait_and_replay(conditions, chosen):
+    p, s = setup()
+    branch = b("if", condition=conditions[0])
+    for _ in range(3):
+        add_conditional_branch(branch)
+    branch.inputs.update(condition_1=conditions[1], condition_2=conditions[2])
+    for index, name in enumerate(("body", "else_if_1", "else_if_2", "else"), 1):
+        branch.bodies[name] = [b("set_x", value=index), b("wait", ticks=2), b("set_y", value=index)]
+    install(s, script(branch, b("change_x", value=10)))
+    p.validate()
+    evaluator = p.evaluator()
+    for tick in (0, 1, 2, 10, 1, 0, 2):
+        state = evaluator.evaluate(tick).sprites[s.id]
+        assert (state.x, state.y) == ((chosen, 0) if tick < 2 else (chosen + 10, chosen))
+
+
+def test_if_chain_does_not_evaluate_conditions_after_a_match():
+    p, s = setup()
+    branch = b("if", condition=True)
+    add_conditional_branch(branch)
+    add_conditional_branch(branch)
+    branch.inputs["condition_1"] = b("equals", a=b("divide", a=1, b=0), b=1)
+    branch.bodies["body"] = [b("set_x", value=7)]
+    install(s, script(branch))
+    assert p.state_at(s, 0).x == 7
+
+
+@pytest.mark.parametrize("invalid", ["condition_gap", "missing_body", "missing_else", "extra_body"])
+def test_if_chain_rejects_incomplete_branch_structure(invalid):
+    p, s = setup()
+    branch = b("if")
+    add_conditional_branch(branch)
+    add_conditional_branch(branch)
+    if invalid == "condition_gap":
+        branch.inputs["condition_2"] = branch.inputs.pop("condition_1")
+    elif invalid == "missing_body":
+        del branch.bodies["else_if_1"]
+    elif invalid == "missing_else":
+        del branch.bodies["else"]
+    else:
+        branch.bodies["else_if_2"] = []
+    install(s, script(branch))
+    with pytest.raises(ValueError, match="Invalid block"):
+        p.validate()
 
 
 def test_glide_fractional_pixels_competing_writes_and_exact_finish():
