@@ -16,7 +16,8 @@ from PySide6.QtWidgets import (
 from .canvas import image_for
 from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand, VisibilityCommand,
                    operand, COMMAND_KINDS, MOTION_KINDS, MAX_POSITION,
-                   MIN_POSITION, MAX_PROJECT_TICK, MAX_WORKSPACE_COORDINATE, new_id)
+                   MIN_POSITION, MAX_PROJECT_TICK, MAX_WORKSPACE_COORDINATE, new_id, Block)
+from .block_registry import BLOCKS, REPORTERS, CATEGORIES
 
 MIME_BLOCK = "application/x-fivegraft-block"
 BLOCK_HEIGHT = 32
@@ -29,13 +30,16 @@ LABELS = {"set_x": "set x to", "set_y": "set y to",
           "change_x": "change x by", "change_y": "change y by",
           "event": "when timeline tick", "wait": "wait",
           "switch_costume": "switch costume to", "hide": "hide", "show": "show"}
+LABELS.update({k: d.label for k, d in BLOCKS.items()})
 COLORS = {"Motion": QColor("#4C69D1"), "Events": QColor("#BA781C"), "Looks": QColor("#9956CA")}
+COLORS.update({"Control": QColor("#AE7026"), "Operators": QColor("#397D44"),
+               "Variables": QColor("#B25B26"), "Lists": QColor("#A34233")})
 TICK_HELP = ("Absolute, zero-based timeline tick: 120 ticks per second. "
-             "Attached code extends the project range. Waits delay only their own stack.")
+             "The End bar sets project length. Waits delay only their own stack.")
 
 
 def category(kind):
-    return "Events" if kind in ("event", "wait") else "Motion" if kind in MOTION_KINDS else "Looks"
+    return BLOCKS[kind].category
 
 
 def text_width(text, font):
@@ -169,6 +173,32 @@ class CostumeInput(QComboBox):
             self.editor.edit_value(self.block_id, value)
 
 
+class ReferenceInput(CostumeInput):
+    """Use the same native popup handling for every embedded reference selector."""
+
+    def __init__(self, editor, node, spec, value):
+        QComboBox.__init__(self)
+        self.editor, self.block_id, self.saved_value = editor, node.id, value
+        self.input_name = spec.name
+        self.setFixedHeight(INPUT_HEIGHT)
+        self.setAccessibleName(BLOCKS[node.kind].label + ": " + spec.type)
+        from .block_registry import MATH_FUNCTIONS
+        options = [(f, f) for f in MATH_FUNCTIONS] if spec.type == "function" else editor.reference_options(spec.type)
+        for label, ref in options:
+            self.addItem(label, ref)
+        self.setValue(value)
+        self.activated.connect(self.commit)
+        self._popup_z = self._popup = None
+        self._pressed = False
+        apply_input_palette(self)
+
+    def commit(self, _index):
+        value = self.currentData()
+        if value != self.saved_value:
+            self.saved_value = value
+            self.editor.edit_input(self.block_id, self.input_name, value)
+
+
 def block_path(width, hat=False):
     height = HAT_HEIGHT if hat else BLOCK_HEIGHT
     path = QPainterPath()
@@ -188,7 +218,10 @@ def tooltip(kind):
     if kind == "event":
         return TICK_HELP
     if kind == "wait":
-        return "Wait this many ticks before continuing this stack. A final wait counts toward project length."
+        return BLOCKS[kind].help
+    if kind not in (*MOTION_KINDS, * ("switch_costume", "show", "hide")):
+        return BLOCKS[kind].help or ("Read an evaluated value at this point in execution." if kind in REPORTERS else
+                                   "Nested bodies run in order. Each loop iteration yields at least one tick. The End bar sets project length.")
     if kind == "switch_costume":
         return "Select a costume by its stable ID. Switching does not show a hidden sprite."
     if kind in ("hide", "show"):
@@ -336,6 +369,8 @@ class BlockItem(QGraphicsPathItem):
     def contextMenuEvent(self, event):
         self.editor.select(self.block_id)
         menu = QMenu()
+        if self.kind in (*MOTION_KINDS, "wait"):
+            self.editor.add_input_menu(menu, self.block_id)
         menu.addAction("Duplicate", self.editor.duplicate_selected)
         menu.addAction("Copy", self.editor.copy_selected)
         self.editor.add_paste_action(menu, event.scenePos())
@@ -354,6 +389,8 @@ class PaletteBlock(QWidget):
         self.editor, self.kind, self.press = editor, kind, None
         if kind == "event":
             self.label = "when timeline tick [0]\noccurs"
+        elif kind not in (*MOTION_KINDS, "wait", "switch_costume", "hide", "show"):
+            self.label = LABELS[kind]
         else:
             default = ("costume" if kind == "switch_costume" else 30 if kind == "wait"
                        else 10 if kind.startswith("change") else 0)
@@ -449,7 +486,7 @@ class WorkspaceView(QGraphicsView):
     def dragMoveEvent(self, event):
         if event.mimeData().hasFormat(MIME_BLOCK):
             kind = bytes(event.mimeData().data(MIME_BLOCK)).decode()
-            self.editor.show_insertion(self.mapToScene(event.position().toPoint()), kind == "event")
+            self.editor.palette_insertion(self.mapToScene(event.position().toPoint()), kind)
             event.acceptProposedAction()
 
     def dragLeaveEvent(self, event):
@@ -459,7 +496,11 @@ class WorkspaceView(QGraphicsView):
     def dropEvent(self, event):
         if event.mimeData().hasFormat(MIME_BLOCK):
             kind = bytes(event.mimeData().data(MIME_BLOCK)).decode()
-            self.editor.create_block(kind, self.mapToScene(event.position().toPoint()))
+            node_id = bytes(event.mimeData().data("application/x-fivegraft-node")).decode()
+            if node_id:
+                self.editor.drop_reporter(node_id, self.mapToScene(event.position().toPoint()))
+            else:
+                self.editor.create_block(kind, self.mapToScene(event.position().toPoint()))
             self.editor.hide_insertion()
             event.acceptProposedAction()
 
@@ -540,7 +581,7 @@ class BlockDragOverlay(QWidget):
             painter.restore()
 
 
-class CodeEditor(QWidget):
+class _CodeEditorBase(QWidget):
     def __init__(self, window):
         super().__init__()
         self.window = window
@@ -563,10 +604,10 @@ class CodeEditor(QWidget):
         layout.addWidget(self.name_label)
         columns = QHBoxLayout()
         self.categories = QListWidget()
-        self.categories.addItems(["Motion", "Events", "Looks"])
+        self.categories.addItems(CATEGORIES)
         self.categories.setFixedWidth(88)
         self.categories.setAccessibleName("Block categories")
-        for index, name in enumerate(("Motion", "Events", "Looks")):
+        for index, name in enumerate(CATEGORIES):
             self.categories.item(index).setForeground(COLORS[name])
         columns.addWidget(self.categories)
         palette_scroll = QScrollArea()
@@ -578,7 +619,7 @@ class CodeEditor(QWidget):
         palette_layout.setContentsMargins(4, 4, 4, 4)
         self.palette_title = QLabel("Motion")
         palette_layout.addWidget(self.palette_title)
-        self.palette_blocks = {kind: PaletteBlock(self, kind) for kind in (*COMMAND_KINDS, "event")}
+        self.palette_blocks = {kind: PaletteBlock(self, kind) for kind in BLOCKS}
         for block in self.palette_blocks.values():
             palette_layout.addWidget(block)
         palette_layout.addStretch()
@@ -590,6 +631,7 @@ class CodeEditor(QWidget):
         self.categories.currentRowChanged.connect(self.set_category)
         self.categories.setCurrentRow(0)
         self.drag_overlay = BlockDragOverlay(self)
+        self.build_data_controls(layout)
         self.sync()
 
     def refresh_appearance(self):
@@ -609,15 +651,17 @@ class CodeEditor(QWidget):
         return self.window.project.active_track.sprite.program
 
     def set_category(self, index):
-        self.palette_title.setText(("Motion", "Events", "Looks")[index])
+        self.palette_title.setText(CATEGORIES[index])
         for kind, block in self.palette_blocks.items():
             block.setVisible(category(kind) == self.palette_title.text())
 
     def sync(self):
+        self.refresh_inspector()
         track = self.window.project.active_track
         self.name_label.setText(f"Code: {track.name}")
         signature = (id(self.window.project), track.id, self.program.content(), self.window.project.duration_ticks,
-                     tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes))
+                     tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes),
+                     self.definition_signature())
         if signature == self._signature:
             return
         if not self._pending:
@@ -628,11 +672,14 @@ class CodeEditor(QWidget):
         self._pending = False
         track = self.window.project.active_track
         signature = (id(self.window.project), track.id, self.program.content(), self.window.project.duration_ticks,
-                     tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes))
+                     tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes),
+                     self.definition_signature())
         layout_signature = (id(self.window.project), track.id, tuple(
             (s.id, s.x, s.y, s.event.id if s.event else None, tuple((c.id, c.kind) for c in s.commands))
             for s in self.program.stacks),
             tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes))
+        if not self.program.is_static or self.program.definitions or self.window.project.definitions:
+            layout_signature += (self.program.content(), self.definition_signature())
         if self._layout_signature == layout_signature:
             # Operand edits, undo, timing changes, and stage dragging keep the
             # same controls alive so keyboard focus and selection survive.
@@ -664,17 +711,7 @@ class CodeEditor(QWidget):
             self.view.scene().clear()
             self.items.clear()
             self.insertion = None
-            for stack in self.program.stacks:
-                y = stack.y
-                blocks = ([(stack.event, "event", -1)] if stack.event else []) + [
-                    (c, c.kind, index) for index, c in enumerate(stack.commands)]
-                for block, kind, index in blocks:
-                    item = BlockItem(self, stack, block, kind, index)
-                    self.view.scene().addItem(item)
-                    item.setPos(stack.x, y)
-                    item.setSelected(block.id == self.selected_id)
-                    self.items[block.id] = item
-                    y += item.height
+            self.build_stacks()
             bounds = self.view.scene().itemsBoundingRect().adjusted(-100, -100, 500, 500)
             self.view.setSceneRect(bounds.united(QRectF(0, 0, 1000, 800)))
             self.view.horizontalScrollBar().setValue(state[1])
@@ -728,64 +765,13 @@ class CodeEditor(QWidget):
         return tuple(max(-MAX_WORKSPACE_COORDINATE, min(MAX_WORKSPACE_COORDINATE, round(v)))
                      for v in (point.x(), point.y()))
 
-    def snap_target(self, point, hat=False, excluded=()):
-        if hat:
-            return None
-        candidates = []
-        for block_id, item in self.items.items():
-            if block_id in excluded:
-                continue
-            target = item.pos() + QPointF(0, item.height)
-            dx, dy = abs(point.x() - target.x()), abs(point.y() - target.y())
-            if dx <= 85 and dy <= 24:
-                candidates.append((dx + dy * 2, item.stack_id, item.index + 1, target))
-        return min(candidates, key=lambda c: c[0])[1:] if candidates else None
 
     def hide_insertion(self):
         if self.insertion is not None:
             self.view.scene().removeItem(self.insertion)
             self.insertion = None
 
-    def show_insertion(self, point, hat=False, excluded=()):
-        self.hide_insertion()
-        target = self.snap_target(point, hat, excluded)
-        if target:
-            stack = next(s for s in self.program.stacks if s.id == target[0])
-            previous = stack.event if target[1] == 0 else stack.commands[target[1] - 1]
-            path = QPainterPath()
-            path.moveTo(0, 0)
-            path.lineTo(self.items[previous.id].width, 0)
-            self.insertion = self.view.scene().addPath(path, QPen(self.palette().text().color(), 5))
-            self.insertion.setPos(target[2])
-            self.insertion.setZValue(1000)
-        return target
 
-    def create_block(self, kind, point):
-        if kind not in (*COMMAND_KINDS, "event"):
-            return
-        program = deepcopy(self.program)
-        x, y = self.workspace_position(point)
-        if kind == "event":
-            block = EventHat(new_id())
-        elif kind == "wait":
-            block = WaitCommand(new_id(), 30)
-        elif kind == "switch_costume":
-            block = CostumeCommand(new_id(), self.window.project.active_track.sprite.active_costume_id)
-        elif kind in ("hide", "show"):
-            block = VisibilityCommand(new_id(), kind)
-        else:
-            block = MotionCommand(new_id(), kind, 10 if kind.startswith("change") else 0)
-        target = self.snap_target(point, kind == "event")
-        if target:
-            stack = next(s for s in program.stacks if s.id == target[0])
-            stack.commands.insert(target[1], block)
-        else:
-            stack = CodeStack(new_id(), x, y, block if kind == "event" else None,
-                              [] if kind == "event" else [block])
-            program.stacks.append(stack)
-            program.execution_order.append(stack.id)
-        self.selected_id = block.id
-        self.commit(program)
 
     def edit_value(self, block_id, value):
         if self._track_id != self.window.project.active_visual_track_id:
@@ -806,16 +792,6 @@ class CodeEditor(QWidget):
                 command.value = value
         self.commit(program)
 
-    def selected_blocks(self):
-        stack, index = self.locate(self.program, self.selected_id)
-        if stack is None:
-            return None
-        copied = deepcopy(stack)
-        if index >= 0:
-            copied.event = None
-            copied.commands = copied.commands[index:]
-        costumes = self.window.project.active_track.sprite.costumes
-        return copied, {costume.id: costume.name for costume in costumes}
 
     def copy_selected(self):
         copied = self.selected_blocks()
@@ -837,62 +813,13 @@ class CodeEditor(QWidget):
         if self._block_clipboard is not None:
             self.insert_copy(self._block_clipboard, point)
 
-    def insert_copy(self, copied, point, *, snap=True):
-        stack, costume_names = copied
-        stack = deepcopy(stack)
-        stack.id = new_id()
-        stack.x, stack.y = self.workspace_position(point)
-        if stack.event is not None:
-            stack.event.id = new_id()
-        sprite = self.window.project.active_track.sprite
-        costume_ids = {costume.id for costume in sprite.costumes}
-        for command in stack.commands:
-            command.id = new_id()
-            if isinstance(command, CostumeCommand) and command.costume_id not in costume_ids:
-                name = costume_names.get(command.costume_id)
-                command.costume_id = next((costume.id for costume in sprite.costumes
-                                           if costume.name == name), sprite.active_costume_id)
-        program = deepcopy(self.program)
-        target = self.snap_target(point, stack.event is not None) if snap else None
-        if target:
-            destination = next(s for s in program.stacks if s.id == target[0])
-            destination.commands[target[1]:target[1]] = stack.commands
-        else:
-            program.stacks.append(stack)
-            program.execution_order.append(stack.id)
-        self.selected_id = stack.event.id if stack.event else stack.commands[0].id
-        self.commit(program)
 
     @staticmethod
     def remove_stack(program, stack):
         program.stacks.remove(stack)
         program.execution_order.remove(stack.id)
 
-    def delete_selected(self, *, whole_stack=False):
-        if self.drag:
-            self.cancel_move()
-            return
-        program = deepcopy(self.program)
-        stack, index = self.locate(program, self.selected_id)
-        if stack is None:
-            return
-        if whole_stack or index == -1:
-            self.remove_stack(program, stack)
-        else:
-            del stack.commands[index]
-            if not stack.commands and stack.event is None:
-                self.remove_stack(program, stack)
-        self.selected_id = None
-        self.commit(program)
 
-    def begin_move(self, block_id, point):
-        self.window.stop_playback()
-        stack, index = self.locate(self.program, block_id)
-        ids = ([stack.event.id] if index == -1 else []) + [c.id for c in stack.commands[max(0, index):]]
-        self.drag = {"block_id": block_id, "press": point, "index": index,
-                     "positions": {value: self.items[value].pos() for value in ids}, "moved": False,
-                     "inputs": {value: self.items[value].input.grab() for value in ids
-                                if self.items[value].input is not None}}
 
     def over_palette(self, point, screen_position=None):
         if screen_position is None:
@@ -929,65 +856,6 @@ class CodeEditor(QWidget):
         self.show_insertion(origin, self.drag["index"] == -1, self.drag["positions"])
         self.view.ensureVisible(QRectF(point.x() - 20, point.y() - 20, 40, 40), 20, 20)
 
-    def finish_move(self, point, screen_position=None):
-        if self.drag is None:
-            return
-        deleting = self.over_palette(point, screen_position)
-        self.preview_move(point, screen_position)
-        drag, self.drag = self.drag, None
-        self.hide_insertion()
-        self.show_palette_delete(False)
-        if not drag["moved"]:
-            return
-        program = deepcopy(self.program)
-        source, index = self.locate(program, drag["block_id"])
-        position = self.items[drag["block_id"]].pos()
-        target = self.snap_target(position, index == -1, drag["positions"])
-        x, y = self.workspace_position(position)
-        # Remove the transient geometry even if snapping/clamping makes the
-        # drop a no-op, or validation rejects it. A successful commit will
-        # render the new layout on the next event-loop turn.
-        for block_id, original in drag["positions"].items():
-            if deleting:
-                # The rebuild is deferred: hide deleted blocks before resetting
-                # their geometry so they cannot flash back into the workspace.
-                self.items[block_id].hide()
-            self.items[block_id].setPos(original)
-            self.items[block_id].setZValue(0)
-        if deleting:
-            if index == -1:
-                self.remove_stack(program, source)
-            else:
-                del source.commands[index:]
-                if not source.commands and source.event is None:
-                    self.remove_stack(program, source)
-            self.selected_id = None
-            self.commit(program)
-            if self.program is not program:
-                for block_id in drag["positions"]:
-                    self.items[block_id].show()
-            return
-        if index == -1:
-            source.x, source.y = x, y
-        elif target and target[:2] == (source.id, index):
-            self.rebuild()
-            return
-        else:
-            commands = source.commands[index:]
-            source.commands = source.commands[:index]
-            if target:
-                destination = next(s for s in program.stacks if s.id == target[0])
-                destination.commands[target[1]:target[1]] = commands
-                if not source.commands and source.event is None:
-                    self.remove_stack(program, source)
-            elif index == 0 and source.event is None:
-                source.commands = commands
-                source.x, source.y = x, y
-            else:
-                detached = CodeStack(new_id(), x, y, commands=commands)
-                program.stacks.append(detached)
-                program.execution_order.append(detached.id)
-        self.commit(program)
 
     def cancel_move(self):
         if self.drag is not None:
@@ -997,3 +865,10 @@ class CodeEditor(QWidget):
                 self.items[value].setZValue(0)
         self.hide_insertion()
         self.show_palette_delete(False)
+
+
+from .nested_code_ui import NestedEditorMixin
+
+
+class CodeEditor(NestedEditorMixin, _CodeEditorBase):
+    """The native workspace with recursive sockets and structured bodies."""

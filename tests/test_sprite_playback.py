@@ -205,7 +205,7 @@ def test_schema_roundtrip_keeps_every_identity_selection_and_derived_state(tmp_p
     assert loaded.duration_ticks == 120 and not loaded.dirty
     with zipfile.ZipFile(path) as archive:
         data = json.loads(archive.read("manifest.json"))
-    assert data["schema_version"] == 12
+    assert data["schema_version"] == 13
     assert data["duration_ticks"] == 120 and "tick_rate" not in data
     assert all(not {"fps", "loop", "start_tick"} & row.keys() for row in data["visual_tracks"])
     assert all(set(c) == {"id", "name", "path"} for row in data["visual_tracks"] for c in row["costumes"])
@@ -229,6 +229,7 @@ def test_import_quantization_collisions_long_import_and_resource_limits(tmp_path
     assert len(large.program.stacks[0].commands) == MAX_COMMANDS
     project = Project.create(width=1, height=1)
     project.active_track.sprite = large
+    project.execution_order = [large.id]
     save_project(tmp_path / "large.5graft", project)
     loaded = load_project(tmp_path / "large.5graft")
     assert loaded.active_track.duration_ticks == 4097

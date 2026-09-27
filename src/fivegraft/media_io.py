@@ -209,12 +209,14 @@ def _check_encoder() -> None:
 
 
 def save_mp4(path: str | Path, sprite: Sprite,
-             *, duration_ticks: int | None = None, background: tuple[int, int, int] = (255, 255, 255),
+             *, duration_ticks: int | None = None, project=None, background: tuple[int, int, int] = (255, 255, 255),
              enlarge: int = 1,
              progress: Callable[[int, int], bool] | None = None) -> tuple[int, int]:
-    duration = max(1, sprite.program.schedule().end_tick) if duration_ticks is None else duration_ticks
+    if duration_ticks is None and project is None and not sprite.program.is_static:
+        raise MediaError("Dynamic sprite export requires the project's End (duration_ticks)")
+    duration = (project.duration_ticks if project is not None else max(1, sprite.program.schedule().end_tick)) if duration_ticks is None else duration_ticks
     return _save_mp4_frames(path, sprite.width, sprite.height, TICKS_PER_SECOND,
-                            duration, sprite.render_ticks(range(duration)),
+                            duration, (project.render_sprite_ticks(sprite, range(duration)) if project is not None else sprite.render_ticks(range(duration))),
                             duration / TICKS_PER_SECOND, background=background, enlarge=enlarge, progress=progress)
 
 

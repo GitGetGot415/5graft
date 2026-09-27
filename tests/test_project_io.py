@@ -28,10 +28,11 @@ def manifest(**updates):
         "created_at": "2026-01-01T00:00:00Z", "modified_at": "2026-01-01T00:00:00Z",
         "stage": {"width": 2, "height": 2}, "active_visual_track_id": "track_one",
         "timeline_order": ["track_one"], "playhead_tick": 0, "duration_ticks": 600,
+        "execution_order": ["sprite_one"], "definitions": [], "random_seed": 0,
         "visual_tracks": [{"id": "track_one", "name": "One",
                            "enabled": True, "sprite_id": "sprite_one", "active_costume_id": "costume_one",
                            "width": 2, "height": 2, "x": 0, "y": 0,
-                           "program": {"stacks": [], "execution_order": []},
+                           "program": {"stacks": [], "execution_order": [], "definitions": []},
                            "costumes": [{"id": "costume_one", "path": "tracks/track_one/costumes/costume_one.png",
                                        "name": "Costume 1"}]}],
         "audio_tracks": [],
@@ -61,7 +62,7 @@ class ProjectIoTests(unittest.TestCase):
             for name, payload in members.items():
                 archive.writestr(name, payload)
 
-    def test_schema_twelve_round_trip_multiple_rows_and_audio(self):
+    def test_schema_thirteen_round_trip_multiple_rows_and_audio(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "roundtrip.5graft"
             project = Project.create("Exact pixels", 2, 2)
@@ -81,7 +82,7 @@ class ProjectIoTests(unittest.TestCase):
             self.assertFalse(project.dirty)
             with zipfile.ZipFile(path) as archive:
                 saved = json.loads(archive.read("manifest.json"))
-                self.assertEqual(saved["schema_version"], 12)
+                self.assertEqual(saved["schema_version"], 13)
                 self.assertEqual(len(saved["visual_tracks"]), 3)
                 for row in saved["visual_tracks"]:
                     self.assertNotIn("source_kind", row)

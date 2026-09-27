@@ -394,6 +394,8 @@ class _BaseMainWindow(QMainWindow):
         self.project_browser = project_browser
         self.settings = project_browser.settings if project_browser is not None else load_settings()
         self.project = project or Project.create(initially_saved=True)
+        from .evaluation_ui import EvaluationProgress
+        self.project.evaluation_progress = EvaluationProgress(self)
         self.project_path = Path(project_path) if project_path is not None else None
         self.document = self.project.active_document
         self.active_color: RGBA = QColor(self.settings.accent).getRgb()
@@ -1051,8 +1053,8 @@ class _BaseMainWindow(QMainWindow):
             return
         self.canvas.commit_floating()
         try:
-            save_apng(destination, sprite, duration_ticks=self.project.duration_ticks)
-        except SpriteIoError as error:
+            save_apng(destination, sprite, project=self.project, duration_ticks=self.project.duration_ticks)
+        except ValueError as error:
             QMessageBox.warning(self, "APNG could not be exported", str(error))
             return
         self.last_folder = str(destination.parent)

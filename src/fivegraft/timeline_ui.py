@@ -18,7 +18,8 @@ from .animation import (AudioClip, MAX_SPRITE_RGBA_BYTES, MAX_COSTUMES,
                         MIN_POSITION, MAX_POSITION, Sprite, new_id)
 from .animation_io import SpriteIoError, load_apng
 from .canvas import image_for
-from .code import MAX_PROJECT_TICK, clamp_translation, evaluate_position, translate_path
+from .code import MAX_PROJECT_TICK, clamp_translation, translate_path
+from .runtime import pixel_position, RuntimeDiagnostic, EvaluationCancelled
 from .media_io import MediaError, load_mp4, probe_mp4, verify_audio
 from .model import DEFAULT_SIZE, PixelDocument
 from .png_io import PngError, load_png
@@ -557,6 +558,11 @@ class TimelineMixin:
                 self._timeline_lanes[0].setMinimumWidth(length)
                 self._timeline_lanes[0].update()
             track_rows = {}
+            try:
+                timeline_data = self.project.timeline_data()
+            except ValueError as error:
+                timeline_data = {}
+                self.statusBar().showMessage(str(error))
             for track in reversed(self.project.visual_tracks):
                 row = QWidget()
                 line = QHBoxLayout(row)
@@ -581,12 +587,12 @@ class TimelineMixin:
                 name.setAccessibleName(f"Visual row name {track.name}")
                 name.setToolTip(f"{track.name}; right-click its sprite card to rename")
                 h.addWidget(name, 1)
-                h.addWidget(QLabel(f"{track.duration_ticks / TICKS_PER_SECOND:.1f}s"))
+                h.addWidget(QLabel(f"{(track.duration_ticks if track.sprite.program.is_static else self.project.duration_ticks) / TICKS_PER_SECOND:.1f}s"))
                 h.addWidget(self._row_order_controls(track))
                 line.addWidget(header)
                 lane = TimeLane(self, length, height=SPRITE_LANE_HEIGHT)
                 lane.setAccessibleName(f"Code output for {track.name}")
-                spans = track.spans(self.project.duration_ticks)
+                spans, evaluated_markers = timeline_data.get(track.sprite.id, ([], []))
                 for index, (start, end, costume_id, visible) in enumerate(spans):
                     costume = (track.sprite.costumes[track.sprite.costume_index(costume_id)]
                                if costume_id is not None else None)
@@ -609,11 +615,17 @@ class TimelineMixin:
                         button.setIcon(QIcon(QPixmap.fromImage(image)))
                     button.clicked.connect(lambda checked=False, tid=track.id, cid=costume_id,
                                            tick=start: self._select_costume(tid, cid, tick))
-                for tick in track.sprite.program.event_ticks():
+                marker_ticks = track.sprite.program.event_ticks() if track.sprite.program.is_static else evaluated_markers
+                marker_columns = set()
+                for tick in marker_ticks:
                     if tick >= self.project.duration_ticks:
                         continue
+                    column = round(tick * self._tick_scale)
+                    if column in marker_columns:
+                        continue
+                    marker_columns.add(column)
                     marker = QWidget(lane)
-                    marker.setGeometry(round(tick * self._tick_scale), 0, 2, 6)
+                    marker.setGeometry(column, 0, 2, 6)
                     marker.setStyleSheet(f"background: {self.settings.accent}")
                     marker.setToolTip(f"Code action at tick {tick}")
                 self._mark_playhead(lane)
@@ -725,7 +737,12 @@ class TimelineMixin:
             project.resize_stage(width, height)
         drag = getattr(self, "_stage_drag", None)
         overrides = {drag["track_id"]: drag["position"]} if drag is not None else None
-        return project.composite(tick, position_overrides=overrides)
+        try:
+            return project.composite(tick, position_overrides=overrides)
+        except (RuntimeDiagnostic, EvaluationCancelled) as error:
+            self.stop_playback()
+            self.statusBar().showMessage(str(error))
+            return PixelDocument(project.width, project.height)
 
     def _pick_stage_sprite(self, x, y):
         self.stop_playback()
@@ -733,15 +750,25 @@ class TimelineMixin:
         self._hover_tick = None
         self._showing_previous_costume = False
         tick = self._visible_timeline_tick(self._play_tick)
+        try:
+            self.project.evaluator().evaluate(tick)
+        except (RuntimeDiagnostic, EvaluationCancelled) as error:
+            self.statusBar().showMessage(str(error))
+            return False
         for track in reversed(self.project.visual_tracks):
-            costume = track.costume_at_tick(tick) if track.enabled else None
+            costume = track.costume_at_tick(tick, self.project) if track.enabled else None
             if costume is None:
                 continue
             sprite = track.sprite
-            displayed = evaluate_position(sprite, tick)
+            displayed = pixel_position(self.project.state_at(sprite, tick))
             local_x, local_y = x - displayed[0], y - displayed[1]
             if costume.drawing.in_bounds(local_x, local_y):
                 self._select_costume(track.id, costume.id, self._play_tick)
+                try:
+                    clamp_translation(sprite, 0, 0)
+                except ValueError as error:
+                    self.statusBar().showMessage(str(error))
+                    return False
                 self._stage_drag = {"track_id": track.id, "origin": (sprite.x, sprite.y),
                                     "display_origin": displayed, "tick": tick, "delta": (0, 0),
                                     "position": displayed}
@@ -783,7 +810,11 @@ class TimelineMixin:
             return self.document
         tick = self._stage_preview_tick()
         track = self.project.active_track
-        costume = track.costume_at_tick(tick)
+        try:
+            costume = track.costume_at_tick(tick, self.project)
+        except (RuntimeDiagnostic, EvaluationCancelled) as error:
+            self.statusBar().showMessage(str(error))
+            return PixelDocument(track.sprite.width, track.sprite.height)
         return costume.drawing if costume is not None else PixelDocument(track.sprite.width, track.sprite.height)
 
     def _hover_costume(self, item):
@@ -1108,9 +1139,14 @@ class TimelineMixin:
         track = self.project.active_track
         sprite = track.sprite
         drag = getattr(self, "_stage_drag", None)
-        position = drag["position"] if drag is not None else evaluate_position(sprite, self._stage_preview_tick())
+        try:
+            position = drag["position"] if drag is not None else pixel_position(self.project.state_at(sprite, self._stage_preview_tick()))
+        except (RuntimeDiagnostic, EvaluationCancelled) as error:
+            self.preview.selection_bounds = None
+            self.statusBar().showMessage(str(error))
+            return
         self.preview.selection_bounds = ((*position, sprite.width, sprite.height)
-                                         if track.enabled and track.costume_at_tick(self._stage_preview_tick()) is not None else None)
+                                         if track.enabled and track.costume_at_tick(self._stage_preview_tick(), self.project) is not None else None)
         self.preview.setToolTip("Drag anywhere inside an sprite's bounds to move it, including transparent pixels; Escape cancels. "
                                f"Project stage: {self.project.width} x {self.project.height}")
 
@@ -1372,7 +1408,7 @@ class TimelineMixin:
             return
         try:
             info = probe_mp4(path)
-        except MediaError as error:
+        except (MediaError, RuntimeDiagnostic, EvaluationCancelled) as error:
             QMessageBox.warning(self, "MP4 could not be imported", str(error))
             return
         sample_ticks, accepted = QInputDialog.getInt(self, "MP4 sampling", "Sample every N ticks (120 ticks/second)",
@@ -1436,9 +1472,9 @@ class TimelineMixin:
             return
         progress, update = self._progress_callback("Encoding selected row MP4", self.project.duration_ticks)
         try:
-            save_mp4(destination, sprite, duration_ticks=self.project.duration_ticks, background=(color.red(), color.green(), color.blue()),
+            save_mp4(destination, sprite, project=self.project, duration_ticks=self.project.duration_ticks, background=(color.red(), color.green(), color.blue()),
                      enlarge=enlarge, progress=update)
-        except MediaError as error:
+        except (MediaError, RuntimeDiagnostic, EvaluationCancelled) as error:
             QMessageBox.warning(self, "MP4 could not be exported", str(error))
         finally:
             progress.close()
@@ -1455,7 +1491,7 @@ class TimelineMixin:
         try:
             save_timeline_apng(destination, self.project, progress=update)
             self.last_folder = str(destination.parent)
-        except SpriteIoError as error:
+        except (SpriteIoError, RuntimeDiagnostic, EvaluationCancelled) as error:
             QMessageBox.warning(self, "APNG could not be exported", str(error))
         finally:
             progress.close()
@@ -1465,7 +1501,7 @@ class TimelineMixin:
         from .timeline_export import save_timeline_mp4, timeline_mp4_frame_count
         try:
             count = timeline_mp4_frame_count(self.project)
-        except MediaError as error:
+        except (MediaError, RuntimeDiagnostic, EvaluationCancelled) as error:
             QMessageBox.warning(self, "MP4 could not be exported", str(error))
             return
         enlarge, accepted = QInputDialog.getInt(self, "Timeline MP4 enlargement",
@@ -1487,7 +1523,7 @@ class TimelineMixin:
                               background=(color.red(), color.green(), color.blue()),
                               enlarge=enlarge, progress=update)
             self.last_folder = str(destination.parent)
-        except MediaError as error:
+        except (MediaError, RuntimeDiagnostic, EvaluationCancelled) as error:
             QMessageBox.warning(self, "MP4 could not be exported", str(error))
         finally:
             progress.close()
@@ -1498,6 +1534,8 @@ class TimelineMixin:
         for track_id in list(self._audio_players):
             self._dispose_audio_player(track_id)
         self.project = project
+        from .evaluation_ui import EvaluationProgress
+        self.project.evaluation_progress = EvaluationProgress(self)
         self.project_path = path
         self._selected_audio_track_id = None
         self._play_tick = project.playhead_tick

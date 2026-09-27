@@ -1,4 +1,4 @@
-"""Validated, atomic schema 12 persistence for portable .5graft projects."""
+"""Validated, atomic schema 13 persistence for portable .5graft projects."""
 
 from __future__ import annotations
 
@@ -15,13 +15,14 @@ from PIL import Image, UnidentifiedImageError
 from .animation import (AudioClip, Costume, ID_PATTERN, MAX_SPRITE_RGBA_BYTES, MAX_AUDIO_BYTES, MAX_COSTUMES,
                         MIN_POSITION, MAX_POSITION, Sprite)
 from .model import MAX_SIZE, PixelDocument
-from .code import Program, MAX_PROJECT_TICK
+from .code import Program, MAX_PROJECT_TICK, MAX_PROJECT_CODE_BYTES, node_inputs
+from .values import definitions_from_payload
 from .project import (SpriteTrack, AudioTrack, MAX_AUDIO_TRACKS, MAX_PROJECT_AUDIO_BYTES,
                       MAX_PROJECT_RGBA_BYTES, MAX_START_TICK, MAX_VISUAL_TRACKS, Project,
                       utc_timestamp)
 
 FORMAT_ID = "5graft-project"
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 MANIFEST_NAME = "manifest.json"
 MAX_MANIFEST_BYTES = 16_000_000
 MAX_PNG_BYTES = 128 * 1024 * 1024
@@ -128,7 +129,8 @@ def _manifest_root(value: object) -> dict:
         qualifier = "newer " if version > SCHEMA_VERSION else ""
         raise ProjectFormatError(f"This project uses an unsupported {qualifier}schema version ({version}).")
     _fields(value, ("format", "schema_version", "name", "created_at", "modified_at", "stage",
-                    "active_visual_track_id", "playhead_tick", "duration_ticks", "timeline_order", "visual_tracks", "audio_tracks"))
+                    "active_visual_track_id", "playhead_tick", "duration_ticks", "timeline_order", "visual_tracks", "audio_tracks",
+                    "definitions", "execution_order", "random_seed"))
     _required_int(value, "duration_ticks", 1, MAX_PROJECT_TICK)
     _required_name(value, "name")
     for key in ("created_at", "modified_at"):
@@ -165,6 +167,8 @@ def load_project(path: str | Path) -> Project:
                 raise ProjectFormatError("The project archive is missing manifest.json.")
             manifest = _manifest_root(json.loads(archive.read(MANIFEST_NAME).decode("utf-8"),
                                                  object_pairs_hook=_object_without_duplicate_keys))
+            definitions = definitions_from_payload(manifest["definitions"], messages=True)
+            random_seed = _required_int(manifest, "random_seed", 0, 2 ** 63 - 1)
             stage = manifest.get("stage")
             if not isinstance(stage, dict):
                 raise ProjectFormatError("Project stage is missing.")
@@ -177,11 +181,13 @@ def load_project(path: str | Path) -> Project:
                 raise ProjectFormatError("Project needs 1–64 visual tracks.")
             if not isinstance(audio_data, list) or len(audio_data) > MAX_AUDIO_TRACKS:
                 raise ProjectFormatError("Project exceeds the 64 audio track limit.")
-            ids = set()
+            ids = {d.id for d in definitions}
             members = {MANIFEST_NAME}
             costume_specs = []
             audio_specs = []
             rgba_size = audio_size = 0
+            programs = {}
+            code_size = 0
 
             def claim_id(value):
                 if value in ids:
@@ -208,6 +214,19 @@ def load_project(path: str | Path) -> Project:
                 _required_int(row, "x", MIN_POSITION, MAX_POSITION)
                 _required_int(row, "y", MIN_POSITION, MAX_POSITION)
                 program = Program.from_payload(row.get("program"))
+                code_size += program.byte_size()
+                if code_size > MAX_PROJECT_CODE_BYTES:
+                    raise ProjectFormatError("Project code exceeds the manifest code limit")
+                programs[row["sprite_id"]] = program
+                scope = {d.id: d.kind for d in [*definitions, *program.definitions]}
+                for stack in program.stacks:
+                    if stack.event and stack.event.message_id is not None and scope.get(stack.event.message_id) != "message":
+                        raise ProjectFormatError("Receiver references a missing message")
+                for node in program.nodes():
+                    for name, ref in node_inputs(node).items():
+                        expected = {"variable_id": "variable", "list_id": "list", "message_id": "message"}.get(name)
+                        if expected and (not isinstance(ref, str) or scope.get(ref) != expected):
+                            raise ProjectFormatError(f"Block references a missing {expected} in this scope")
                 for code_id in program.ids():
                     claim_id(code_id)
                 costumes = row.get("costumes")
@@ -228,6 +247,7 @@ def load_project(path: str | Path) -> Project:
                     claim_id(costume_id)
                     member = costume.get("path")
                     claim_path(member, f"tracks/{track_id}/costumes/{costume_id}.png")
+                program.validate({c["id"] for c in costumes})
                 costume_specs.append(row)
             for row in audio_data:
                 _fields(row, ("id", "name", "enabled", "start_tick", "clip_id", "media_type", "path",
@@ -252,6 +272,10 @@ def load_project(path: str | Path) -> Project:
                 audio_specs.append(row)
             if set(names) != members:
                 raise ProjectFormatError("The project archive contains unexpected files.")
+            execution_order = manifest["execution_order"]
+            if (type(execution_order) is not list or len(execution_order) != len(programs)
+                    or any(type(ref) is not str for ref in execution_order) or set(execution_order) != set(programs)):
+                raise ProjectFormatError("Invalid project execution order")
             visual_tracks = []
             for row in costume_specs:
                 costumes = [Costume(costume["id"], _decode_rgba_png(archive.read(costume["path"]), row["width"], row["height"],
@@ -259,7 +283,7 @@ def load_project(path: str | Path) -> Project:
                           for costume in row["costumes"]]
                 sprite = Sprite(row["sprite_id"], row["name"], row["width"], row["height"],
                                              costumes, row["active_costume_id"], x=row["x"], y=row["y"],
-                                             program=Program.from_payload(row["program"]))
+                                             program=programs[row["sprite_id"]])
                 visual_tracks.append(SpriteTrack(row["id"], row["name"], sprite,
                                                     enabled=row["enabled"]))
             audio_tracks = []
@@ -283,7 +307,8 @@ def load_project(path: str | Path) -> Project:
                                             MAX_PROJECT_TICK),
                               manifest.get("created_at"), manifest.get("modified_at"),
                               initially_saved=True, timeline_order=timeline_order,
-                              duration_ticks=manifest["duration_ticks"])
+                              duration_ticks=manifest["duration_ticks"],
+                              definitions=definitions, execution_order=execution_order, random_seed=random_seed)
             return project
     except ProjectFormatError:
         raise
@@ -307,6 +332,9 @@ def _manifest(project: Project, modified_at: str, project_name: str) -> dict:
         "playhead_tick": project.playhead_tick,
         "duration_ticks": project.duration_ticks,
         "timeline_order": project.timeline_order,
+        "execution_order": project.execution_order,
+        "random_seed": project.random_seed,
+        "definitions": [d.payload() for d in project.definitions],
         "visual_tracks": [
             {"id": track.id, "sprite_id": track.sprite.id, "name": track.name,
              "enabled": track.enabled, "active_costume_id": track.sprite.active_costume_id,
@@ -345,7 +373,7 @@ def save_project(path: str | Path, project: Project) -> None:
         with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED,
                              compresslevel=6, strict_timestamps=False) as archive:
             manifest_bytes = json.dumps(_manifest(project, modified_at, project_name), indent=2,
-                                        ensure_ascii=False).encode("utf-8") + b"\n"
+                                        ensure_ascii=False, allow_nan=False).encode("utf-8") + b"\n"
             if len(manifest_bytes) > MAX_MANIFEST_BYTES:
                 raise ProjectSaveError("Project manifest exceeds the 16 MiB limit")
             archive.writestr(MANIFEST_NAME, manifest_bytes)

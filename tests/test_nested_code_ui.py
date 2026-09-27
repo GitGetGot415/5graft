@@ -1,0 +1,229 @@
+import os
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from copy import deepcopy
+
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtWidgets import QApplication, QMenu
+from PySide6.QtTest import QTest
+
+from fivegraft.code import Block, locate_node, make_block, node_inputs
+from fivegraft.block_registry import BLOCKS
+from fivegraft.nested_code_ui import LiteralInput
+from test_code_ui import window, flush, reset
+
+
+def socket_point(editor, node_id, name):
+    widget = next(w for n, s, w in editor.sockets if n == node_id and s.name == name)
+    parent = widget
+    while parent.graphicsProxyWidget() is None:
+        parent = parent.parentWidget()
+    point = QPoint(8, widget.height() // 2) if not isinstance(widget, LiteralInput) and widget is not parent else widget.rect().center()
+    return parent.graphicsProxyWidget().mapToScene(QPointF(widget.mapTo(parent, point)))
+
+
+def test_nested_bodies_reporter_drops_replacement_and_atomic_undo(window):
+    reset(window)
+    e = window.code_panel
+    e.create_block("event", QPointF(40, 40))
+    flush()
+    e.create_block("repeat", QPointF(40, 88))
+    flush()
+    repeat = e.program.stacks[0].commands[0]
+    target = next(t[2] for t in e.targets if t[0] == (repeat.id, "body") and t[1] == 0)
+    e.create_block("set_x", target)
+    flush()
+    repeat = e.program.stacks[0].commands[0]
+    motion = repeat.bodies["body"][0]
+    history = len(window._sprite_undo)
+    e.create_block("add", socket_point(e, motion.id, "value"))
+    flush()
+    expression = node_inputs(locate_node(e.program, motion.id)[3])["value"]
+    assert isinstance(expression, Block) and expression.kind == "add"
+    assert len(window._sprite_undo) == history + 1
+    e.create_block("x_position", socket_point(e, expression.id, "a"))
+    flush()
+    expr = node_inputs(locate_node(e.program, motion.id)[3])["value"]
+    assert expr.inputs["a"].kind == "x_position"
+    before = e.program.content()
+    e.create_block("stage_width", socket_point(e, motion.id, "value"))
+    flush()
+    assert any(s.event is None and s.commands[0].id == expr.id for s in e.program.stacks)
+    window.undo()
+    flush()
+    assert e.program.content() == before
+    window.redo()
+    flush()
+    window.project.validate()
+
+
+def test_nested_drag_cancel_detach_and_no_self_nesting(window):
+    reset(window)
+    e = window.code_panel
+    e.create_block("event", QPointF(40, 40))
+    flush()
+    e.create_block("if_else", QPointF(40, 88))
+    flush()
+    branch = e.program.stacks[0].commands[0]
+    target = next(t[2] for t in e.targets if t[0] == (branch.id, "else") and t[1] == 0)
+    e.create_block("show", target)
+    flush()
+    branch = e.program.stacks[0].commands[0]
+    child = branch.bodies["else"][0]
+    before = e.program.content()
+    origin = e.items[branch.id].pos()
+    e.begin_move(branch.id, origin)
+    e.preview_move(origin + QPointF(100, 100))
+    assert branch.id in e.drag["positions"] and child.id in e.drag["positions"]
+    assert e.snap_target(target, excluded=e.drag["positions"]) is None
+    e.cancel_move()
+    assert before == e.program.content()
+    origin = e.items[child.id].pos()
+    e.begin_move(child.id, origin)
+    e.finish_move(QPointF(700, 400))
+    flush()
+    assert not e.program.stacks[0].commands[0].bodies["else"]
+    assert e.program.stacks[1].commands[0].id == child.id
+    window.undo()
+    flush()
+    assert e.program.content() == before
+
+
+def test_literal_keyboard_commit_cancel_and_boolean_socket_types(window):
+    reset(window)
+    e = window.code_panel
+    e.create_block("go_to", QPointF(40, 40))
+    flush()
+    node = e.program.stacks[0].commands[0]
+    control = next(w for n, s, w in e.sockets if n == node.id and s.name == "x")
+    assert isinstance(control, LiteralInput)
+    control.setFocus()
+    control.selectAll()
+    QTest.keyClicks(control, "12.5")
+    QTest.keyClick(control, Qt.Key.Key_Escape)
+    flush()
+    assert node.inputs["x"] == 0
+    control.setFocus()
+    control.selectAll()
+    QTest.keyClicks(control, "12.5")
+    QTest.keyClick(control, Qt.Key.Key_Return)
+    flush()
+    assert e.program.stacks[0].commands[0].inputs["x"] == 12.5
+    e.create_block("if", QPointF(400, 400))
+    flush()
+    branch = e.program.stacks[-1].commands[0]
+    point = socket_point(e, branch.id, "condition")
+    assert e.socket_target(point, "number") is None
+    assert e.socket_target(point, "boolean") is not None
+
+
+def test_definitions_inspector_reference_deletion_and_undo(window):
+    reset(window)
+    e = window.code_panel
+    shared = e.add_definition("speed", initial=2)
+    local = e.add_definition("offset", initial=5, local=True)
+    flush()
+    assert shared and local
+    e.create_block("event", QPointF(40, 40))
+    flush()
+    e.create_block("set_variable", QPointF(40, 88))
+    flush()
+    node = e.program.stacks[0].commands[0]
+    e.edit_input(node.id, "value", 9)
+    flush()
+    assert "speed: 9" in e.inspector.text() and "offset: 5" in e.inspector.text()
+    assert shared.initial == 2
+    before = window.project._content()
+    assert not e.delete_definition(shared.id)
+    assert window.project._content() == before
+    assert "referenced" in e.diagnostic.text()
+    assert e.delete_definition(local.id)
+    flush()
+    window.undo()
+    flush()
+    assert any(d.id == local.id for d in e.program.definitions)
+
+
+def test_every_palette_block_is_accessible_and_creates_valid_code(window):
+    reset(window)
+    e = window.code_panel
+    e.add_definition("v", initial=0)
+    e.add_definition("items", "list", [])
+    e.add_definition("go", "message", "")
+    flush()
+    for i, kind in enumerate(BLOCKS):
+        e.create_block(kind, QPointF(600 + i * 1000, 500))
+        flush()
+        assert e.palette_blocks[kind].accessibleName()
+        window.project.validate()
+    assert set(BLOCKS) == set(e.palette_blocks)
+
+
+def test_shared_rename_and_seed_undo_refresh_selectors(window):
+    reset(window)
+    e = window.code_panel
+    definition = e.add_definition("before", initial=1)
+    flush()
+    e.create_block("variable", QPointF(40, 40))
+    flush()
+    e.commit_data(lambda: setattr(definition, "name", "after"))
+    flush()
+    from PySide6.QtWidgets import QComboBox
+    def labels():
+        return [c.currentText() for item in e.items.values() if hasattr(item, "header")
+                for c in item.header.findChildren(QComboBox)]
+    assert "after (project)" in labels()
+    window.undo()
+    flush()
+    assert "before (project)" in labels()
+    e.commit_data(lambda: setattr(window.project, "random_seed", 1234))
+    flush()
+    window.undo()
+    flush()
+    assert window.project.random_seed == 0
+
+
+def test_reporter_self_drop_and_wrong_type_leave_code_unchanged(window):
+    reset(window)
+    e = window.code_panel
+    e.create_block("add", QPointF(40, 40))
+    e.create_block("if", QPointF(500, 300))
+    flush()
+    reporter = e.program.stacks[0].commands[0]
+    condition = e.program.stacks[1].commands[0]
+    before = e.program.content()
+    e.drop_reporter(reporter.id, socket_point(e, reporter.id, "a"))
+    assert e.program.content() == before
+    e.drop_reporter(reporter.id, socket_point(e, condition.id, "condition"))
+    assert e.program.content() == before
+
+
+def test_rich_label_mouse_drag_moves_whole_subtree(window):
+    reset(window)
+    e = window.code_panel
+    e.create_block("repeat", QPointF(60, 60))
+    flush()
+    repeat = e.program.stacks[0].commands[0]
+    from fivegraft.nested_code_ui import StatementLabel
+    label = e.items[repeat.id].header.findChild(StatementLabel)
+    # Exercise the native proxy widget route used by actual mouse gestures.
+    QTest.mousePress(label, Qt.MouseButton.LeftButton, pos=QPoint(5, 5))
+    QTest.mouseMove(label, QPoint(100, 80))
+    QTest.mouseRelease(label, Qt.MouseButton.LeftButton, pos=QPoint(100, 80))
+    flush()
+    assert e.program.stacks[0].x != 60 or e.program.stacks[0].y != 60
+
+
+def test_runtime_failure_is_displayed_during_preview_and_hover(window):
+    reset(window)
+    from fivegraft.code import Program, CodeStack, EventHat, new_id
+    e = window.code_panel
+    command = make_block("set_x", value=make_block("divide", a=1, b=0))
+    stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[command])
+    e.commit(Program([stack], [stack.id]))
+    flush()
+    assert "tick 0" in e.diagnostic.text()
+    assert not window._pick_stage_sprite(0, 0)
+    window._hover_tick = 0
+    assert window._sprite_display().visible_bounds() is None
+    assert not window._play_timer.isActive()

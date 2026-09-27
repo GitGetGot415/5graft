@@ -217,7 +217,7 @@ def test_looks_wait_palette_selectors_names_and_undo(editor_window):
     assert [editor.categories.item(i).text() for i in range(3)] == ["Motion", "Events", "Looks"]
     editor.set_category(2)
     assert all(not editor.palette_blocks[k].isHidden() for k in ("switch_costume", "hide", "show"))
-    editor.set_category(1)
+    editor.set_category(3)
     assert not editor.palette_blocks["wait"].isHidden()
     stack = sprite.program.stacks[0]
     selector = editor.items[stack.commands[0].id].input

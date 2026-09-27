@@ -92,15 +92,20 @@ def load_apng(path: str | Path, *, start_tick: int = 0) -> tuple[Sprite, float]:
 
 
 def save_apng(path: str | Path, sprite: Sprite, *, duration_ticks: int | None = None,
-              loop: int = 1) -> None:
+              loop: int = 1, project=None, progress=None) -> None:
     """Export evaluated local costumes and visibility, without stage position."""
-    from .timeline_export import split_spans
-    duration = max(1, sprite.program.schedule().end_tick) if duration_ticks is None else duration_ticks
-    boundaries = sorted({0, duration, *(t for t in sprite.program.event_ticks() if t < duration)})
-    spans = split_spans(boundaries)
-    drawings = sprite.render_ticks(t for t, _ in spans)
+    from .timeline_export import split_spans, evaluated_spans
+    if duration_ticks is None and project is None and not sprite.program.is_static:
+        raise SpriteIoError("Dynamic sprite export requires the project's End (duration_ticks)")
+    duration = (project.duration_ticks if project is not None else max(1, sprite.program.schedule().end_tick)) if duration_ticks is None else duration_ticks
+    if project is not None or not sprite.program.is_static:
+        spans = evaluated_spans(project, sprite=sprite, duration=duration, progress=progress)
+    else:
+        spans = split_spans(sorted({0, duration, *(t for t in sprite.program.event_ticks() if t < duration)}))
+    drawings = (project.render_sprite_ticks(sprite, (t for t, _ in spans)) if project is not None else
+                sprite.render_ticks(t for t, _ in spans))
     _save_apng_frames(path, sprite.width, sprite.height, len(spans),
-                      ((drawing, length, TICKS_PER_SECOND) for drawing, (_, length) in zip(drawings, spans)), loop=loop)
+                      ((drawing, length, TICKS_PER_SECOND) for drawing, (_, length) in zip(drawings, spans)), loop=loop, progress=progress)
 
 
 def _save_apng_frames(path: str | Path, width: int, height: int, frame_count: int,

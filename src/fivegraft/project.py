@@ -10,7 +10,10 @@ from PIL import Image
 from .animation import AudioClip, Costume, ID_PATTERN, Sprite, new_id
 from .model import DEFAULT_SIZE, DEFAULT_STAGE_SIZE, PixelDocument
 from .code import (TICKS_PER_SECOND, MAX_START_TICK, MAX_PROJECT_TICK, MAX_PROJECT_CODE_BYTES,
-                   evaluate_sprite, sprite_evaluator, clamp_translation, translate_path)
+                   evaluate_sprite, sprite_evaluator, clamp_translation, translate_path, node_inputs)
+from .values import validate_definitions, validate_storage
+from .runtime import ProjectEvaluator, pixel_position
+import json
 
 MAX_NAME_LENGTH = 255
 MAX_VISUAL_TRACKS = 64
@@ -54,24 +57,30 @@ class SpriteTrack:
     def duration_ticks(self) -> int:
         return self.sprite.program.schedule().end_tick
 
-    def costume_at_tick(self, tick: int):
-        state = evaluate_sprite(self.sprite, tick)
+    def costume_at_tick(self, tick: int, project=None):
+        state = project.state_at(self.sprite, tick) if project is not None else evaluate_sprite(self.sprite, tick)
         if not state.visible or state.costume_id is None:
             return None
         return self.sprite.costumes[self.sprite.costume_index(state.costume_id)]
 
-    def spans(self, duration: int):
+    def spans(self, duration: int, project=None):
         """Merge adjacent equal costume/visibility states without expanding ticks."""
-        boundaries = sorted({0, duration, *(t for t in self.sprite.program.event_ticks() if t < duration)})
+        if project is not None:
+            return project.timeline_data()[self.sprite.id][0]
+        evaluator = project.evaluator() if project is not None else ProjectEvaluator.for_sprite(self.sprite, duration)
+        boundaries = evaluator.change_ticks()
         spans = []
-        evaluate = sprite_evaluator(self.sprite)
-        for start, end in zip(boundaries, boundaries[1:]):
-            state = evaluate(start)
+        for start in boundaries:
+            state = evaluator.evaluate(start).sprites[self.sprite.id]
             key = (state.costume_id, state.visible)
             if spans and spans[-1][2:] == key:
-                spans[-1] = (spans[-1][0], end, *key)
+                continue
             else:
-                spans.append((start, end, *key))
+                if spans:
+                    spans[-1] = (spans[-1][0], start, *spans[-1][2:])
+                spans.append((start, duration, *key))
+                if len(spans) > 4096:
+                    raise ValueError("Timeline exceeds 4096 visible spans")
         return spans
 
 
@@ -102,12 +111,18 @@ class Project:
                  active_visual_track_id: str | None = None, playhead_tick: int = 0,
                  created_at: str | None = None, modified_at: str | None = None,
                  *, initially_saved: bool = False, timeline_order: list[str] | None = None,
-                 duration_ticks: int = 5 * TICKS_PER_SECOND):
+                 duration_ticks: int = 5 * TICKS_PER_SECOND, definitions=None,
+                 execution_order=None, random_seed: int = 0):
         self.name = _name(name, "Project")
         PixelDocument._validate_size(width, height)
         self.width, self.height = width, height
         self.visual_tracks = list(visual_tracks)
         self.audio_tracks = list(audio_tracks or [])
+        self.definitions = list(definitions or [])
+        self.execution_order = ([t.sprite.id for t in self.visual_tracks] if execution_order is None else list(execution_order))
+        self.random_seed = random_seed
+        self._evaluation_cache = None
+        self._timeline_cache = None
         self.timeline_order = ([t.id for t in [*reversed(self.visual_tracks), *self.audio_tracks]]
                                if timeline_order is None else list(timeline_order))
         self.active_visual_track_id = (self.visual_tracks[0].id if self.visual_tracks else None) if active_visual_track_id is None else active_visual_track_id
@@ -155,6 +170,13 @@ class Project:
         return True
 
     def validate(self) -> None:
+        validate_definitions(self.definitions, messages=True)
+        if type(self.random_seed) is not int or not 0 <= self.random_seed <= 2 ** 63 - 1:
+            raise ValueError("Random seed must be an integer from 0 to 2^63−1")
+        sprite_ids = {t.sprite.id for t in self.visual_tracks}
+        if (type(self.execution_order) is not list or len(self.execution_order) != len(sprite_ids)
+                or any(type(s) is not str for s in self.execution_order) or set(self.execution_order) != sprite_ids):
+            raise ValueError("Project execution order must contain every sprite exactly once")
         if type(self._duration_ticks) is not int or not 1 <= self._duration_ticks <= MAX_PROJECT_TICK:
             raise ValueError("Project duration is outside the project clock limit")
         _name(self.name, "Project")
@@ -166,13 +188,24 @@ class Project:
             raise ValueError("Project needs 1–64 visual tracks")
         if len(self.audio_tracks) > MAX_AUDIO_TRACKS:
             raise ValueError("Project exceeds the 64 audio track limit")
-        ids = []
+        ids = [d.id for d in self.definitions]
         rgba_bytes = audio_bytes = 0
         for track in self.visual_tracks:
             track.__post_init__()
             rgba_bytes += track.sprite.costume_count * track.sprite.width * track.sprite.height * 4
             ids.extend([track.id, track.sprite.id, *(costume.id for costume in track.sprite.costumes)])
             ids.extend(track.sprite.program.ids())
+            definitions = {d.id: d.kind for d in [*self.definitions, *track.sprite.program.definitions]}
+            for stack in track.sprite.program.stacks:
+                if stack.event and stack.event.message_id is not None and definitions.get(stack.event.message_id) != "message":
+                    raise ValueError("Receiver references a missing message")
+            for node in track.sprite.program.nodes():
+                for name, v in node_inputs(node).items():
+                    expected = {"variable_id": "variable", "list_id": "list", "message_id": "message"}.get(name)
+                    if expected and (not isinstance(v, str) or definitions.get(v) != expected):
+                        raise ValueError(f"Block {node.id} references a missing {expected} in this scope")
+        validate_storage({d.id: d.initial for d in [*self.definitions,
+                         *(d for t in self.visual_tracks for d in t.sprite.program.definitions)] if d.kind != "message"})
         if sum(t.sprite.program.byte_size() for t in self.visual_tracks) > MAX_PROJECT_CODE_BYTES:
             raise ValueError("Project code exceeds the manifest code limit")
         for track in self.audio_tracks:
@@ -206,6 +239,7 @@ class Project:
         track.__post_init__()
         previous = self.active_visual_track_id
         self.visual_tracks.append(track)
+        self.execution_order.append(track.sprite.id)
         self.timeline_order.insert(0, track.id)
         if select:
             self.active_visual_track_id = track.id
@@ -213,6 +247,7 @@ class Project:
             self.validate()
         except ValueError:
             self.visual_tracks.pop()
+            self.execution_order.pop()
             self.timeline_order.pop(0)
             self.active_visual_track_id = previous
             raise
@@ -276,6 +311,7 @@ class Project:
             raise ValueError("The final visual track cannot be removed")
         index = self._visual_index(track_id)
         removed = self.visual_tracks.pop(index)
+        self.execution_order.remove(removed.sprite.id)
         self.timeline_order.remove(track_id)
         if self.active_visual_track_id == track_id:
             self.active_visual_track_id = self.visual_tracks[min(index, len(self.visual_tracks) - 1)].id
@@ -388,19 +424,19 @@ class Project:
 
     def visible_bounds(self) -> tuple[int, int, int, int] | None:
         """Union of visible pixels at costume/motion boundaries, inclusive."""
-        bounds = []
-        for track in self.visual_tracks:
-            if not track.enabled:
-                continue
-            sprite = track.sprite
-            evaluate = sprite_evaluator(sprite)
-            costumes = {c.id: c for c in sprite.costumes}
-            for tick in self.track_visual_boundaries(track):
-                state = evaluate(tick)
+        bounds = None
+        evaluator = self.evaluator(fresh=True)
+        tracks = [t for t in self.visual_tracks if t.enabled]
+        costumes = {c.id: c for t in tracks for c in t.sprite.costumes}
+        for tick in evaluator.change_ticks():
+            states = evaluator.evaluate(tick).sprites
+            for track in tracks:
+                sprite = track.sprite
+                state = states[sprite.id]
                 if not state.visible or state.costume_id is None:
                     continue
                 costume = costumes[state.costume_id]
-                x, y = state.x, state.y
+                x, y = pixel_position(state)
                 left, top = max(0, x), max(0, y)
                 right = min(self.width, x + sprite.width)
                 bottom = min(self.height, y + sprite.height)
@@ -410,27 +446,81 @@ class Project:
                 alpha = image.getchannel("A").crop((left - x, top - y, right - x, bottom - y))
                 bound = alpha.getbbox()
                 if bound is not None:
-                    bounds.append((left + bound[0], top + bound[1],
-                                   left + bound[2] - 1, top + bound[3] - 1))
-        if not bounds:
-            return None
-        return (min(b[0] for b in bounds), min(b[1] for b in bounds),
-                max(b[2] for b in bounds), max(b[3] for b in bounds))
+                    current = (left + bound[0], top + bound[1], left + bound[2] - 1, top + bound[3] - 1)
+                    bounds = current if bounds is None else (min(bounds[0], current[0]), min(bounds[1], current[1]),
+                                                             max(bounds[2], current[2]), max(bounds[3], current[3]))
+        return bounds
 
     @staticmethod
     def track_visual_boundaries(track: SpriteTrack) -> set[int]:
         return {0, *track.sprite.program.event_ticks()}
 
-    def visual_boundaries(self) -> list[int]:
-        boundaries = {0, self.duration_ticks}
-        for track in self.visual_tracks:
-            if track.enabled:
-                boundaries.update(t for t in self.track_visual_boundaries(track)
-                                  if 0 <= t < self.duration_ticks)
-        return sorted(boundaries)
+    def visual_boundaries(self, *, cancel=None) -> list[int]:
+        evaluator = self.evaluator(fresh=True)
+        boundaries = []
+        for tick in evaluator.change_ticks(cancel=cancel):
+            boundaries.append(tick)
+            if len(boundaries) > 432000:
+                raise ValueError("Animation sampling exceeds 432000 boundaries")
+        return [*boundaries, self.duration_ticks]
+
+    def evaluation_key(self):
+        return (self.width, self.height, self.duration_ticks, self.random_seed, tuple(self.execution_order),
+                json.dumps([d.payload() for d in self.definitions], sort_keys=True),
+                tuple((t.sprite.id, t.sprite.x, t.sprite.y, t.sprite.program.content(),
+                       tuple((c.id, c.name) for c in t.sprite.costumes)) for t in self.visual_tracks))
+
+    def evaluator(self, *, fresh=False):
+        key = self.evaluation_key()
+        if fresh:
+            return ProjectEvaluator(self)
+        if self._evaluation_cache is None or self._evaluation_cache[0] != key:
+            self._evaluation_cache = key, ProjectEvaluator(self)
+        return self._evaluation_cache[1]
+
+    def timeline_data(self):
+        key = self.evaluation_key()
+        if self._timeline_cache is not None and self._timeline_cache[0] == key:
+            return self._timeline_cache[1]
+        evaluator = self.evaluator(fresh=True)
+        result = {sid: ([], []) for sid in self.execution_order}
+        previous = {}
+        for tick in evaluator.change_ticks():
+            states = evaluator.evaluate(tick).sprites
+            for sid, state in states.items():
+                spans, markers = result[sid]
+                appearance = state.costume_id, state.visible
+                visual = (*pixel_position(state), *appearance)
+                if not spans or spans[-1][2:] != appearance:
+                    if spans:
+                        spans[-1] = (spans[-1][0], tick, *spans[-1][2:])
+                    spans.append((tick, self.duration_ticks, *appearance))
+                    if len(spans) > 4096:
+                        raise ValueError("Timeline exceeds 4096 visible spans")
+                if visual != previous.get(sid) and len(markers) < 4096:
+                    markers.append(tick)
+                previous[sid] = visual
+        self._timeline_cache = key, result
+        return result
+
+    def state_at(self, sprite_or_track, tick, *, cancel=None):
+        sprite = getattr(sprite_or_track, "sprite", sprite_or_track)
+        return self.evaluator().evaluate(tick, cancel=cancel).sprites[sprite.id]
+
+    def render_sprite_ticks(self, sprite, ticks):
+        evaluator = self.evaluator(fresh=True)
+        costumes = {c.id: c.drawing for c in sprite.costumes}
+        blank = PixelDocument(sprite.width, sprite.height)
+        for tick in ticks:
+            state = evaluator.evaluate(tick).sprites[sprite.id]
+            yield costumes[state.costume_id] if state.visible and state.costume_id else blank
 
     def crop_to_content(self) -> bool:
         """Trim stage borders, translating rows without cropping their pixels."""
+        for track in self.visual_tracks:
+            clamp_translation(track.sprite, 0, 0)
+            if any(n.kind in ("stage_width", "stage_height") for n in track.sprite.program.nodes()):
+                raise ValueError("Crop is unavailable while code reads stage dimensions. Edit those inputs first.")
         left, top, right, bottom = self.visible_bounds() or (0, 0, 0, 0)
         width, height = right - left + 1, bottom - top + 1
         if (left, top, width, height) == (0, 0, self.width, self.height):
@@ -447,26 +537,27 @@ class Project:
 
     def render_ticks(self, ticks):
         """Stream a fixed code schedule without retaining one image per tick."""
-        evaluators = {t.id: sprite_evaluator(t.sprite) for t in self.visual_tracks if t.enabled}
+        evaluator = self.evaluator(fresh=True)
         costumes = {t.id: {c.id: c for c in t.sprite.costumes} for t in self.visual_tracks if t.enabled}
         for tick in ticks:
-            yield self.composite(tick, _evaluators=evaluators, _costumes=costumes)
+            yield self.composite(tick, _evaluation=evaluator.evaluate(tick), _costumes=costumes)
 
-    def composite(self, tick: int, *, position_overrides=None, _evaluators=None, _costumes=None) -> PixelDocument:
+    def composite(self, tick: int, *, position_overrides=None, _evaluation=None, _costumes=None) -> PixelDocument:
         if type(tick) is not int or tick < 0:
             raise ValueError("Composite tick must be nonnegative")
         output = Image.new("RGBA", (self.width, self.height))
+        evaluation = _evaluation or self.evaluator().evaluate(tick)
         for track in self.visual_tracks:
             if not track.enabled:
                 continue
             sprite = track.sprite
-            state = _evaluators[track.id](tick) if _evaluators is not None else evaluate_sprite(sprite, tick)
+            state = evaluation.sprites[sprite.id]
             if not state.visible or state.costume_id is None:
                 continue
             costume = (_costumes[track.id][state.costume_id] if _costumes is not None else
                        sprite.costumes[sprite.costume_index(state.costume_id)])
             x, y = ((position_overrides or {}).get(track.id)
-                    or (state.x, state.y))
+                    or pixel_position(state))
             left, top = max(0, x), max(0, y)
             right = min(self.width, x + sprite.width)
             bottom = min(self.height, y + sprite.height)
@@ -488,7 +579,8 @@ class Project:
                 tuple((t.id, t.name, t.enabled, t.start_tick, t.clip.id,
                        t.clip.media_type, t.clip.data, t.clip.duration_ms,
                        t.clip.trim_ms, t.clip.volume) for t in self.audio_tracks),
-                tuple(self.timeline_order))
+                tuple(self.timeline_order), tuple(self.execution_order), self.random_seed,
+                json.dumps([d.payload() for d in self.definitions], sort_keys=True))
 
     @property
     def dirty(self) -> bool:
@@ -503,10 +595,11 @@ class Project:
     def snapshot(self):
         return deepcopy((self.width, self.height, self.visual_tracks, self.audio_tracks,
                          self.active_visual_track_id, self.playhead_tick, self.timeline_order,
-                         self._duration_ticks))
+                         self._duration_ticks, self.execution_order, self.random_seed, self.definitions))
 
     def restore(self, snapshot) -> None:
         (self.width, self.height, self.visual_tracks, self.audio_tracks,
          self.active_visual_track_id, self.playhead_tick, self.timeline_order,
-         self._duration_ticks) = deepcopy(snapshot)
+         self._duration_ticks, self.execution_order, self.random_seed, self.definitions) = deepcopy(snapshot)
+        self._evaluation_cache = None
         self.validate()

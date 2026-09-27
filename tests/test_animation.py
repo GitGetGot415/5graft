@@ -60,7 +60,7 @@ class SpriteTests(unittest.TestCase):
             with zipfile.ZipFile(path) as archive:
                 manifest = json.loads(archive.read("manifest.json"))
                 members = {name: archive.read(name) for name in archive.namelist()}
-                self.assertEqual(manifest["schema_version"], 12)
+                self.assertEqual(manifest["schema_version"], 13)
             self.assertEqual(len(manifest["visual_tracks"][0]["costumes"]), 2)
             self.assertEqual(len([name for name in members if name.startswith("tracks/")]), 2)
             loaded = load_project(path)
