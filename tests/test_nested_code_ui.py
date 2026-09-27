@@ -360,8 +360,10 @@ def test_every_palette_block_is_accessible_and_creates_valid_code(window):
         assert e.palette_blocks[kind].accessibleName()
         window.project.validate()
     assert set(PALETTE_KINDS) == set(e.palette_blocks)
-    assert {"add", "less"} <= set(e.palette_blocks)
-    assert not {"subtract", "multiply", "divide", "equals", "greater"} & set(e.palette_blocks)
+    assert {"add", "less", "and", "go_to"} <= set(e.palette_blocks)
+    assert not {"subtract", "multiply", "divide", "equals", "greater", "or",
+                "set_x", "set_y", "change_x", "change_y",
+                "repeat_until", "forever", "wait_until"} & set(e.palette_blocks)
     assert "if" in e.palette_blocks and "if_else" not in e.palette_blocks
 
 
@@ -407,7 +409,7 @@ def test_custom_block_colors_refresh_palette_workspace_and_nested_reporters(wind
         window.settings.secondary = "#000000"
         window._apply_appearance()
         flush()
-        for index, (category_name, kind) in enumerate(zip(colors, ("set_x", "switch_costume", "start_sound", "repeat", "add"))):
+        for index, (category_name, kind) in enumerate(zip(colors, ("go_to", "switch_costume", "start_sound", "repeat", "add"))):
             expected = QColor(colors[category_name])
             assert e.categories.item(index).foreground().color() == expected
             block = e.palette_blocks[kind]
@@ -543,6 +545,7 @@ def test_if_minus_preserves_blocks_and_undoes_each_reduction(window, tmp_path, k
 @pytest.mark.parametrize("initial, choices, results", [
     ("add", ("add", "subtract", "multiply", "divide"), (15, 9, 36, 4)),
     ("less", ("less", "equals", "greater"), (False, False, True)),
+    ("and", ("and", "or"), (False, True)),
 ])
 def test_operator_selector_preserves_nested_inputs_undo_and_save(window, tmp_path, initial, choices, results):
     from fivegraft.code import Program, CodeStack, EventHat, new_id
@@ -552,12 +555,14 @@ def test_operator_selector_preserves_nested_inputs_undo_and_save(window, tmp_pat
     reset(window)
     e = window.code_panel
     expression = make_block(initial, a=make_block("add", a=8, b=4), b=3)
-    if initial == "less":
+    if initial == "and":
+        expression = make_block(initial, a=make_block("equals", a=8, b=8), b=False)
+    if initial in ("less", "and"):
         command = make_block("if_else", condition=expression)
-        command.bodies["body"] = [make_block("set_x", value=1)]
-        command.bodies["else"] = [make_block("set_x", value=0)]
+        command.bodies["body"] = [make_block("go_to", x=1)]
+        command.bodies["else"] = [make_block("go_to", x=0)]
     else:
-        command = make_block("set_x", value=expression)
+        command = make_block("go_to", x=expression)
     stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[command])
     e.commit(Program([stack], [stack.id]))
     flush()
@@ -591,6 +596,54 @@ def test_operator_selector_preserves_nested_inputs_undo_and_save(window, tmp_pat
     restored = load_project(path)
     assert restored.active_track.sprite.program.content() == e.program.content()
     assert restored.evaluator().evaluate(0).sprites[window.project.active_track.sprite.id].x == results[-1]
+
+
+def test_go_to_mode_input_order_undo_and_save(window, tmp_path):
+    from PySide6.QtWidgets import QLabel
+    from fivegraft.code import Program, CodeStack, EventHat, new_id
+    from fivegraft.code_ui import ReferenceInput
+    from fivegraft.project_io import load_project, save_project
+
+    reset(window)
+    e = window.code_panel
+    motion = make_block("go_to", x=make_block("y_position"), y=-3)
+    window.project.active_track.sprite.set_position(10, 20)
+    stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[motion])
+    e.commit(Program([stack], [stack.id]))
+    flush()
+    header = e.items[motion.id].header
+    controls = [header.layout().itemAt(i).widget() for i in range(header.layout().count())]
+    assert isinstance(controls[1], ReferenceInput)
+    assert [w.text() for w in controls if isinstance(w, QLabel)] == ["position", "x", "y"]
+    combo = controls[1]
+    assert combo.accessibleName() == "position: mode"
+    assert [combo.itemText(i) for i in range(combo.count())] == ["set", "change"]
+    assert combo.currentData() == "set"
+    sprite = window.project.active_track.sprite
+    state = window.project.state_at(sprite, 0)
+    assert (state.x, state.y) == (20, -3)
+    before = e.program.content()
+    history = len(window._sprite_undo)
+    combo.setCurrentIndex(combo.findData("change"))
+    combo.activated.emit(combo.currentIndex())
+    flush()
+    assert len(window._sprite_undo) == history + 1
+    node = locate_node(e.program, motion.id)[3]
+    assert node.inputs == {**motion.inputs, "mode": "change"}
+    state = window.project.state_at(window.project.active_track.sprite, 0)
+    assert (state.x, state.y) == (30, 17)
+    after = e.program.content()
+    window.undo()
+    flush()
+    assert e.program.content() == before
+    window.redo()
+    flush()
+    assert e.program.content() == after
+    path = tmp_path / "coordinate-mode.5graft"
+    save_project(path, window.project)
+    loaded = load_project(path)
+    assert loaded.active_track.sprite.program.content() == after
+    assert loaded.state_at(loaded.active_track.sprite, 0) == state
 
 
 def test_seed_dialog_undo_redo(window):

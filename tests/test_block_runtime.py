@@ -45,6 +45,85 @@ def test_loops_waits_conditions_atomic_go_to_and_replay():
     assert s.x == 0 and p.duration_ticks == 20
 
 
+@pytest.mark.parametrize("mode, expected", [("set", (3, 2)), ("change", (5, 5))])
+def test_go_to_modes_read_both_inputs_before_writing_and_replay(mode, expected):
+    p, s = setup()
+    s.set_position(2, 3)
+    install(s, script(b("go_to", mode=mode, x=b("y_position"), y=b("x_position")), tick=2))
+    evaluator = p.evaluator()
+    for tick in (0, 2, 19, 1, 2):
+        state = evaluator.evaluate(tick).sprites[s.id]
+        assert (state.x, state.y) == ((2, 3) if tick < 2 else expected)
+
+
+def test_translate_path_preserves_go_to_change_amounts():
+    p, s = setup()
+    install(s, script(b("go_to", x=4, y=5), b("wait", ticks=2),
+                      b("go_to", mode="change", x=-2, y=3)))
+    before = deepcopy(s)
+    translate_path(s, 10, -5)
+    assert s.program.stacks[0].commands[-1].inputs == {"mode": "change", "x": -2, "y": 3}
+    for tick in (0, 2, 19):
+        old = ProjectEvaluator.for_sprite(before).evaluate(tick).sprites[s.id]
+        current = p.state_at(s, tick)
+        assert (current.x, current.y) == (old.x + 10, old.y - 5)
+
+
+def test_go_to_change_interrupts_glide_at_current_position():
+    p, s = setup()
+    install(s, script(b("glide", ticks=4, x=8, y=12)),
+            script(b("go_to", mode="change", x=-1, y=0), tick=2))
+    for tick in (2, 4, 19, 2):
+        state = p.state_at(s, tick)
+        assert (state.x, state.y) == (3, 6)
+
+
+def test_go_to_modes_export_matches_preview(monkeypatch, tmp_path):
+    from PIL import Image
+    from fivegraft.timeline_export import save_timeline_apng, save_timeline_mp4
+
+    p, s = setup()
+    p.set_duration_ticks(6)
+    install(s, script(b("switch_costume", costume_id=s.active_costume_id),
+                      b("go_to", x=4, y=5), b("wait", ticks=2),
+                      b("go_to", mode="change", x=-2, y=3)))
+    expected = [bytes(p.composite(t).pixels) for t in range(6)]
+    assert p.composite(2).pixel(2, 8) == (1, 2, 3, 255)
+    path = tmp_path / "motion.png"
+    save_timeline_apng(path, p)
+    decoded = []
+    with Image.open(path) as image:
+        for i in range(image.n_frames):
+            image.seek(i)
+            decoded.extend([image.convert("RGBA").tobytes()] * round(image.info["duration"] * 120 / 1000))
+    assert decoded == expected
+    frames = []
+    monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames",
+                        lambda path, w, h, fps, count, drawings, *args, **kwargs:
+                        frames.extend(bytes(d.pixels) for d in drawings))
+    save_timeline_mp4(tmp_path / "motion.mp4", p)
+    assert frames == expected
+
+
+@pytest.mark.parametrize("mode", [None, "add", 1, b("x_position")])
+def test_invalid_go_to_mode_is_rejected(mode):
+    p, s = setup()
+    install(s, script(b("go_to", mode=mode)))
+    with pytest.raises(ValueError):
+        p.validate()
+
+
+@pytest.mark.parametrize("kind, left", [("and", False), ("or", True)])
+def test_boolean_choices_short_circuit(kind, left):
+    p, s = setup()
+    condition = b(kind, a=left, b=b("equals", a=b("divide", a=1, b=0), b=0))
+    branch = b("if_else", condition=condition)
+    branch.bodies["body"] = [b("go_to", x=1)]
+    branch.bodies["else"] = [b("go_to", x=2)]
+    install(s, script(branch))
+    assert p.state_at(s, 0).x == (1 if left else 2)
+
+
 def test_repeat_until_if_else_and_immediate_wait_until():
     p, s = setup()
     loop = b("repeat_until", condition=b("greater", a=b("x_position"), b=2))

@@ -507,7 +507,8 @@ def translation_limits(sprite, axis):
         raise ValueError("Whole-path translation is unavailable for expression-driven motion. Edit its inputs instead.")
     values = [getattr(sprite, axis)] + [
         node_inputs(c)["value"] for c in sprite.program.nodes() if c.kind == f"set_{axis}"] + [
-        node_inputs(c)[axis] for c in sprite.program.nodes() if c.kind in ("go_to", "glide")]
+        node_inputs(c)[axis] for c in sprite.program.nodes()
+        if c.kind == "glide" or c.kind == "go_to" and c.inputs["mode"] == "set"]
     return MIN_POSITION - min(values), MAX_POSITION - max(values)
 
 
@@ -524,7 +525,7 @@ def translate_path(sprite, dx, dy):
     for command in sprite.program.nodes():
         if command.kind in ("set_x", "set_y"):
             set_input(command, "value", node_inputs(command)["value"] + (dx if command.kind == "set_x" else dy))
-        elif command.kind in ("go_to", "glide"):
+        elif command.kind == "glide" or command.kind == "go_to" and command.inputs["mode"] == "set":
             command.inputs["x"] += dx
             command.inputs["y"] += dy
 

@@ -186,7 +186,7 @@ class InputRow(QWidget):
             if node.kind in OPERATOR_CHOICES and spec.name == "b":
                 from .code_ui import OperatorInput
                 row.addWidget(OperatorInput(editor, node))
-            elif len(specs) > 1 and node.kind not in OPERATOR_CHOICES:
+            elif len(specs) > 1 and node.kind not in OPERATOR_CHOICES and spec.name != "mode":
                 row.addWidget(QLabel("type" if spec.name == "curve" else spec.name.replace("_id", "")))
             v = node.inputs.get(spec.name, spec.default)
             if isinstance(v, Block):

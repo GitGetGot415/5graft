@@ -252,6 +252,8 @@ class ProjectEvaluator:
             elif kind in ("go_to", "glide"):
                 duration = whole(read("ticks"), "Glide ticks", 0, MAX_PROJECT_TICK) if kind == "glide" else 0
                 x, y = num("x"), num("y")
+                if kind == "go_to" and args["mode"] == "change":
+                    x, y = state.x + x, state.y + y
                 self._write_position(task.sprite, x=x if duration == 0 else state.x, y=y if duration == 0 else state.y)
                 if duration:
                     for axis, target in (("x", x), ("y", y)):

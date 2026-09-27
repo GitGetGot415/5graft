@@ -34,7 +34,9 @@ N = Input
 for kind, label in (("set_x", "set x to"), ("set_y", "set y to"),
                     ("change_x", "change x by"), ("change_y", "change y by")):
     define(kind, "Motion", label, [N("value", default=10 if kind.startswith("change") else 0)])
-define("go_to", "Motion", "go to", [N("x"), N("y")])
+define("go_to", "Motion", "position", [N("mode", "coordinate_mode", "set"), N("x"), N("y")],
+       help="Set X/Y to absolute coordinates or change X/Y by signed amounts. "
+            "Both inputs are evaluated before either coordinate changes.")
 define("glide", "Motion", "glide", [N("x"), N("y"), N("ticks", default=120),
        N("curve", "glide_curve", "linear", optional=True), N("easing", "glide_easing", "in out", optional=True)],
        help="Glide to X/Y over ticks using a curve and easing direction. Back and elastic can overshoot. "
@@ -70,7 +72,8 @@ for kind in ("and", "or"):
 define("not", "Operators", "not", [N("value", "boolean", False)], result="boolean")
 define("round", "Operators", "round", [N("value")], result="number")
 MATH_FUNCTIONS = ("abs", "floor", "ceiling", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log", "exp", "10^")
-INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide_easing": EASING_DIRECTIONS}
+INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide_easing": EASING_DIRECTIONS,
+                 "coordinate_mode": ("set", "change")}
 define("math", "Operators", "math", [N("function", "function", "abs"), N("value")], result="number")
 CATEGORIES = ("Motion", "Looks", "Sound", "Control", "Operators")
 REPORTERS = tuple(k for k, d in BLOCKS.items() if d.result)
@@ -78,11 +81,14 @@ STATEMENTS = tuple(k for k, d in BLOCKS.items() if not d.result and k != "event"
 
 # Shared UI families; the chosen operation remains the node's executable kind.
 OPERATOR_FAMILIES = (("calculate", ("add", "subtract", "multiply", "divide")),
-                     ("compare", ("less", "equals", "greater")))
+                     ("compare", ("less", "equals", "greater")),
+                     ("boolean", ("and", "or")))
 OPERATOR_CHOICES = {kind: kinds for _, kinds in OPERATOR_FAMILIES for kind in kinds}
 OPERATOR_LABELS = {kind: label for label, kinds in OPERATOR_FAMILIES for kind in kinds}
 CONDITIONALS = ("if", "if_else")
-PALETTE_KINDS = tuple(k for k in BLOCKS if k != "if_else" and
+PALETTE_KINDS = tuple(k for k in BLOCKS if k not in (
+                      "if_else", "set_x", "set_y", "change_x", "change_y",
+                      "repeat_until", "forever", "wait_until") and
                       (k not in OPERATOR_CHOICES or k == OPERATOR_CHOICES[k][0]))
 
 
