@@ -109,6 +109,28 @@ def test_looks_wait_palette_selectors_names_and_undo(editor_window):
     assert selector.currentText() == "Blink renamed"
 
 
+def test_costume_field_fits_selected_name_and_undo(editor_window):
+    window = editor_window
+    sprite = window.project.active_track.sprite
+    sprite.rename_costume(sprite.costumes[1].id, "A much longer costume name")
+    window._sprite_edited()
+    flush()
+    editor = window.code_panel
+    command = editor.program.stacks[0].commands[0]
+    item = editor.items[command.id]
+    selector = item.input
+    compact_width = item.width
+    assert selector.width() < 120
+    selector.setCurrentIndex(1)
+    selector.activated.emit(1)
+    flush()
+    assert item.width > compact_width
+    assert selector.width() > selector.fontMetrics().horizontalAdvance(selector.currentText())
+    window.undo()
+    flush()
+    assert editor.items[command.id].width == compact_width
+
+
 def test_new_block_variants_snap_detach_cancel_and_do_not_extend_when_detached(editor_window):
     window = editor_window
     editor = window.code_panel

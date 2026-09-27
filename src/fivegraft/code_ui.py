@@ -5,12 +5,12 @@ from __future__ import annotations
 from copy import deepcopy
 import math
 
-from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QDrag, QFontMetricsF, QIcon, QPixmap, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget,
     QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QListWidget, QMenu,
-    QMessageBox, QScrollArea, QSpinBox, QComboBox, QVBoxLayout, QWidget,
+    QMessageBox, QScrollArea, QSpinBox, QComboBox, QStyle, QStyleOptionComboBox, QVBoxLayout, QWidget,
 )
 
 from .canvas import image_for
@@ -51,7 +51,7 @@ class CostumeInput(QComboBox):
     def __init__(self, editor, block_id, value):
         super().__init__()
         self.editor, self.block_id, self.saved_value = editor, block_id, value
-        self.setFixedSize(195, 26)
+        self.setFixedHeight(26)
         self.setAccessibleName("Switch costume target")
         for costume in editor.window.project.active_track.sprite.costumes:
             thumbnail = image_for(costume.drawing).scaled(24, 24, Qt.AspectRatioMode.KeepAspectRatio,
@@ -61,6 +61,16 @@ class CostumeInput(QComboBox):
         self.activated.connect(self.commit)
         self._popup_z = None
         self._popup = None
+
+    def fit_width(self):
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        width = text_width(self.currentText(), self.font())
+        if not self.itemIcon(self.currentIndex()).isNull():
+            width += self.iconSize().width() + 4
+        size = self.style().sizeFromContents(QStyle.ContentsType.CT_ComboBox, option,
+                                            QSize(width, 26), self)
+        self.setFixedWidth(max(40, size.width()))
 
     def showPopup(self):
         self._popup = self.view().window()
@@ -142,11 +152,23 @@ class OperandInput(QSpinBox):
         self.setValue(value)
         self.setKeyboardTracking(False)
         self.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
-        self.setFixedSize(112, 26)
+        self.setFixedHeight(26)
         self.setAccessibleName("Timeline tick" if kind == "event" else LABELS[kind] + " operand")
         self.setToolTip(tooltip(kind) + " Enter or leave the field to commit; Escape cancels.")
         self.setStyleSheet("QSpinBox { background: #FFFFFF; color: #202030; border: 1px solid #CCCCDD; border-radius: 10px; padding: 2px 5px; }")
         self.editingFinished.connect(self.commit)
+
+    def fit_width(self):
+        # Include the frame, stylesheet padding, and room for the text cursor.
+        self.setFixedWidth(max(36, text_width(self.lineEdit().text(), self.font()) + 20))
+
+    def setValue(self, value):
+        super().setValue(value)
+        # QSpinBox suppresses line-edit signals when setting text itself,
+        # including restoring an uncommitted edit with Escape.
+        proxy = self.graphicsProxyWidget()
+        if proxy is not None:
+            proxy.parentItem().layout_contents()
 
     def commit(self):
         if self.editor._rebuilding:
@@ -190,14 +212,25 @@ class BlockItem(QGraphicsPathItem):
             self.input = CostumeInput(editor, block.id, block.costume_id)
         elif kind not in ("hide", "show"):
             self.input = OperandInput(editor, block.id, kind, block.tick if self.hat else operand(block))
+        if self.input is not None:
+            proxy = QGraphicsProxyWidget(self)
+            proxy.setWidget(self.input)
+            changed = (self.input.currentTextChanged if isinstance(self.input, CostumeInput)
+                       else self.input.lineEdit().textChanged)
+            changed.connect(self.layout_contents)
+        self.layout_contents()
+        self.refresh_pen()
+
+    def layout_contents(self):
+        kind = self.kind
         text_y = 21 if self.hat else 7
         self.label_rect = QRectF(BLOCK_PADDING, text_y, text_width(LABELS[kind], QApplication.font()), 29)
         right = self.label_rect.right()
         if self.input is not None:
-            proxy = QGraphicsProxyWidget(self)
-            proxy.setWidget(self.input)
+            self.input.fit_width()
+            proxy = self.input.graphicsProxyWidget()
             proxy.setPos(right + CONTENT_GAP, 24 if self.hat else 10)
-            right = proxy.pos().x() + proxy.size().width()
+            right = proxy.pos().x() + self.input.width()
         self.suffix = "occurs" if self.hat else "ticks" if kind == "wait" else ""
         self.suffix_rect = QRectF()
         if self.suffix:
@@ -206,7 +239,6 @@ class BlockItem(QGraphicsPathItem):
             right = self.suffix_rect.right()
         self.width = block_width(right - BLOCK_PADDING, self.hat)
         self.setPath(block_path(self.width, self.hat))
-        self.refresh_pen()
 
     def refresh_pen(self):
         color = COLORS[category(self.kind)]

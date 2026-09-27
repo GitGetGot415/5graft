@@ -4,7 +4,7 @@
 
 The stage starts blank. In **Code**, add an **Events** hat, **when timeline tick [0] occurs**, and attach a purple **Looks** block, **switch costume to [costume]**, to make a sprite appear. **hide** and **show** change visibility without resetting its costume or position. Blue **Motion** blocks set or change its X/Y position. **Events > wait [N] ticks** delays only the following commands in that stack. The shared clock is fixed at **120 ticks per second**.
 
-Blocks in the Code palette and workspace fit their labels and input controls, with compact padding. Short blocks such as **hide** and **show** take up less space. Open costume dropdowns appear above surrounding blocks.
+Blocks in the Code palette and workspace fit their labels and input controls, with compact padding. Number fields and costume dropdowns shrink to fit their current values and expand for longer numbers or names. Short blocks such as **hide** and **show** take up less space. Open costume dropdowns appear above surrounding blocks.
 
 For example, switch to Idle, wait 30 ticks, switch to Blink, wait 10, hide, wait 20, show, then wait 60. Idle appears at ticks 0-29, Blink at 30-39, nothing at 40-59, and Blink at 60-119. The project lasts 120 ticks. A final wait counts toward duration; a last instantaneous action gets one visible tick. Empty hats and detached stacks contribute no time. Code and audio determine project length automatically, including disabled rows; an empty project has one blank tick. The final state persists until another command changes it or playback ends.
 

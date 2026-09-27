@@ -179,6 +179,35 @@ def test_numeric_edit_enter_escape_delete_and_single_history(window):
     assert editor.program.stacks[0].commands[0].value == -32
 
 
+def test_number_field_fits_typing_cancel_and_undo(window):
+    editor = window.code_panel
+    command = editor.program.stacks[0].commands[0]
+    item = editor.items[command.id]
+    control = item.input
+    compact_width = item.width
+    assert control.width() < 60
+    control.setFocus()
+    control.selectAll()
+    QTest.keyClicks(control, str(-MAX_POSITION))
+    assert command.value == 5
+    assert item.width > compact_width
+    assert control.width() >= control.fontMetrics().horizontalAdvance(control.text()) + 12
+    QTest.keyClick(control, Qt.Key.Key_Escape)
+    flush()
+    assert item.width == compact_width
+    editor.edit_value(command.id, -MAX_POSITION)
+    flush()
+    expanded_width = item.width
+    assert expanded_width > compact_width
+    assert editor.items[command.id].input is control
+    window.undo()
+    flush()
+    assert editor.items[command.id].width == compact_width
+    window.redo()
+    flush()
+    assert editor.items[command.id].width == expanded_width
+
+
 def test_delete_reconnects_neighbors_hat_and_detached_stack(window):
     editor = window.code_panel
     last = editor.program.stacks[-1]
