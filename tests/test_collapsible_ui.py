@@ -41,38 +41,38 @@ class CollapsibleUiTests(unittest.TestCase):
                 self.assertFalse(project.dirty)
                 save.assert_called()
                 self.assertTrue(window.sections["timeline"].isEnabled())
-                self.assertEqual(len(window.project.active_track.animation.frames), 1)
+                self.assertEqual(len(window.project.active_track.sprite.costumes), 1)
             finally:
                 window.close()
 
-    def test_animation_sections_are_available_with_the_default_animation(self):
+    def test_sprite_sections_are_available_with_the_default_sprite(self):
         for appearance in ("Light", "Dark"):
             with self.subTest(appearance=appearance):
                 with patch("fivegraft.main_window.load_settings",
                            return_value=AppSettings(appearance=appearance)):
                     window = MainWindow(Project.create(initially_saved=True))
                 try:
-                    for key in ("animation_stage", "onion_skins", "animation_exchange", "timeline"):
+                    for key in ("sprite_stage", "onion_skins", "sprite_exchange", "timeline"):
                         self.assertTrue(window.sections[key].header.isEnabled())
                     self.assertNotIn("audio", window.sections)
-                    self.assertIn("Export", window.sections["animation_exchange"].header.text())
+                    self.assertIn("Export", window.sections["sprite_exchange"].header.text())
                     self.assertTrue(window.resize_button.isEnabled())
                 finally:
                     window.close()
 
-    def test_stage_section_stays_open_when_frames_change(self):
+    def test_stage_section_stays_open_when_costumes_change(self):
         project = Project.create(initially_saved=True)
         with (patch("fivegraft.main_window.load_settings", return_value=AppSettings()),
               patch("fivegraft.main_window.save_settings")):
             window = MainWindow(project)
             try:
-                stage = window.sections["animation_stage"]
-                self.assertNotIn("animations", window.sections)
+                stage = window.sections["sprite_stage"]
+                self.assertNotIn("sprites", window.sections)
                 stage.set_expanded(True)
-                window.add_frame()
+                window.add_costume()
                 self.assertTrue(stage.header.isEnabled())
                 self.assertTrue(stage.is_expanded())
-                self.assertEqual(len(window.project.active_track.animation.frames), 2)
+                self.assertEqual(len(window.project.active_track.sprite.costumes), 2)
             finally:
                 project.mark_saved()
                 window.close()

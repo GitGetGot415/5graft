@@ -239,7 +239,7 @@ class ProjectBrowser(QMainWindow):
             if choice != QMessageBox.StandardButton.Yes:
                 return
         project = Project.create(name, dialog.width_input.value(), dialog.height_input.value(),
-                                 animation_width=DEFAULT_SIZE, animation_height=DEFAULT_SIZE)
+                                 sprite_width=DEFAULT_SIZE, sprite_height=DEFAULT_SIZE)
         try:
             save_project(destination, project)
         except ProjectError as error:

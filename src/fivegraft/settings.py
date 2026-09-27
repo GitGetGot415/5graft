@@ -23,8 +23,8 @@ MAX_ROTATION_SNAP_RANGE = 22.5
 DEFAULT_SECTION_EXPANDED = {
     "image_align": False,
     "onion_skins": False,
-    "animation_stage": False,
-    "animation_exchange": False,
+    "sprite_stage": False,
+    "sprite_exchange": False,
     "timeline": True,
 }
 DEFAULT_TOOL_SHORTCUTS = {tool: info.symbol for tool, info in TOOL_INFO.items() if info.shortcut}

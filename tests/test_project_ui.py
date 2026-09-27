@@ -44,17 +44,17 @@ class ProjectUiTests(unittest.TestCase):
         self.window.close()
         self.save_settings_patch.stop()
 
-    def test_frame_selection_updates_canvas_and_timeline(self):
-        animation = self.project.active_track.animation
-        animation.active_frame.drawing.set_pixel(0, 0, (255, 0, 0, 255))
-        second = animation.add_frame()
+    def test_costume_selection_updates_canvas_and_timeline(self):
+        sprite = self.project.active_track.sprite
+        sprite.active_costume.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+        second = sprite.add_costume()
         second.drawing.set_pixel(1, 1, (1, 2, 3, 4))
         self.window._adopt_workspace_document()
-        self.assertFalse(hasattr(self.window, "animation_list"))
-        self.assertEqual(len(animation.frames), 2)
+        self.assertFalse(hasattr(self.window, "sprite_list"))
+        self.assertEqual(len(sprite.costumes), 2)
         self.assertIs(self.window.document, second.drawing)
-        self.window._select_frame(self.project.active_track.id, animation.frames[0].id, 0)
-        self.assertIs(self.window.document, animation.frames[0].drawing)
+        self.window._select_costume(self.project.active_track.id, sprite.costumes[0].id, 0)
+        self.assertIs(self.window.document, sprite.costumes[0].drawing)
         self.assertEqual(self.window.document.pixel(0, 0), (255, 0, 0, 255))
 
     def test_projects_menu_keeps_project_commands_available(self):
@@ -67,15 +67,15 @@ class ProjectUiTests(unittest.TestCase):
             menu.actions()[3].trigger()
             self.assertTrue(self.window.project_path.exists())
 
-    def test_project_save_and_reopen_preserves_selected_frame(self):
-        animation = self.project.active_track.animation
-        second = animation.add_frame()
+    def test_project_save_and_reopen_preserves_selected_costume(self):
+        sprite = self.project.active_track.sprite
+        second = sprite.add_costume()
         second.drawing.set_pixel(1, 1, (1, 2, 3, 4))
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "ui.5graft"
             save_project(path, self.project)
             reopened = load_project(path)
-        self.assertEqual(reopened.active_track.animation.frame_count, 2)
+        self.assertEqual(reopened.active_track.sprite.costume_count, 2)
         self.assertEqual(reopened.active_document.pixel(1, 1), (1, 2, 3, 4))
 
     def test_discovery_keeps_malformed_item_separate(self):

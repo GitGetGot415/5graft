@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from .canvas import CanvasWidget, StagePreviewWidget, GRID_ZOOM_THRESHOLD, image_for
-from .frame_browser import FrameBrowser
+from .frame_browser import CostumeBrowser
 from .appearance import apply_palette, apply_window_icon
 from .color_picker import ColorPicker, color_to_hex, parse_hex
 from .model import DEFAULT_SIZE, DEFAULT_STAGE_SIZE, MAX_SIZE, PixelDocument, RGBA
@@ -27,7 +27,7 @@ from .png_io import PngError, load_png, save_png
 from .project import Project
 from .timeline_ui import TimelineMixin
 from .project_io import ProjectError, load_project, save_project
-from .animation_io import AnimationIoError, save_apng
+from .animation_io import SpriteIoError, save_apng
 from .resources import asset_path, recolor_accent_pixels
 from .settings import (ACTION_LABELS, DEFAULT_TOOL_SHORTCUTS, MAX_ROTATION_SNAP_RANGE, RECENT_COLOR_LIMIT,
                        AppSettings, default_shortcuts, load_settings, save_settings, shortcut_conflict)
@@ -45,8 +45,8 @@ CONTROL_ICONS = {
 ZOOM_BUTTON_SIZE = 30
 
 
-def _fit_frame(document: PixelDocument, width: int, height: int) -> PixelDocument:
-    """Copy a PNG into a frame, aligned at the top left."""
+def _fit_costume(document: PixelDocument, width: int, height: int) -> PixelDocument:
+    """Copy a PNG into a costume, aligned at the top left."""
     pixels = bytearray(width * height * 4)
     row_width = min(width, document.width) * 4
     for y in range(min(height, document.height)):
@@ -236,7 +236,7 @@ class CanvasResizeDialog(CanvasSizeDialog):
             self.preview_label = QLabel()
             self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.preview_label.setAccessibleName("Canvas resize crop and padding preview")
-            self.preview_label.setToolTip("Selected frame after resizing; all frames will be resized on OK")
+            self.preview_label.setToolTip("Selected costume after resizing; all costumes will be resized on OK")
             self.layout().insertWidget(self.layout().count() - 1, self.preview_label)
             current_image = image_for(canvas_document)
 
@@ -400,19 +400,18 @@ class _BaseMainWindow(QMainWindow):
         self._shortcuts: list[QShortcut] = []
         self._closing_to_browser = False
         self.sections: dict[str, CollapsibleSection] = {}
-        self._refreshing_animations = False
-        self._animation_undo: list[tuple] = []
-        self._animation_redo: list[tuple] = []
-        self._animation_checkpoint = self.project.snapshot()
+        self._refreshing_sprites = False
+        self._sprite_undo: list[tuple] = []
+        self._sprite_redo: list[tuple] = []
+        self._sprite_checkpoint = self.project.snapshot()
         self._play_tick = self.project.playhead_tick
-        self._showing_previous_frame = False
+        self._showing_previous_costume = False
         self._hover_tick: int | None = None
         self._timeline_thumbnails: dict[str, tuple[tuple[int, int], QIcon]] = {}
         self._play_timer = QTimer(self)
         self._play_timer.timeout.connect(self._play_step)
         self._play_clock = QElapsedTimer()
         self._play_base_tick = 0
-        self._loops_done = 0
         self._audio_players = {}
         self._audio_failed = set()
         self._build_ui()
@@ -486,7 +485,7 @@ class _BaseMainWindow(QMainWindow):
         self.projects_button.setMenu(projects_menu)
         top.addWidget(self.projects_button)
         for label, method in (
-            ("Import PNGs", self.import_png_frames), ("Export Frame PNG", self.export_frame_png),
+            ("Import PNGs", self.import_png_costumes), ("Export Costume PNG", self.export_costume_png),
         ):
             button = QPushButton(label)
             button.setAccessibleName(label)
@@ -494,7 +493,7 @@ class _BaseMainWindow(QMainWindow):
             top.addWidget(button)
             if label == "Import PNGs":
                 self.open_button = button
-            elif label == "Export Frame PNG":
+            elif label == "Export Costume PNG":
                 self.save_button = button
         top.addSpacing(8)
         self.history_controls = QWidget()
@@ -565,9 +564,9 @@ class _BaseMainWindow(QMainWindow):
         self.stage_dimensions = QLabel()
         self.stage_dimensions.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.resize_button = self._add_resize_header(
-            stage_layout, self.stage_dimensions, "Resize project stage", self.resize_animation_stage)
+            stage_layout, self.stage_dimensions, "Resize project stage", self.resize_sprite_stage)
         self.preview = StagePreviewWidget()
-        self.preview.pick_animation = self._pick_stage_animation
+        self.preview.pick_sprite = self._pick_stage_sprite
         self.preview.move_preview.connect(self._preview_stage_move)
         self.preview.move_finished.connect(self._finish_stage_move)
         self.stage_zoom_controls = QWidget()
@@ -610,7 +609,7 @@ class _BaseMainWindow(QMainWindow):
         rail_scroll.setWidgetResizable(True)
         rail_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         rail_scroll.setFixedWidth(210)
-        rail_scroll.setAccessibleName("Tools and animation controls")
+        rail_scroll.setAccessibleName("Tools and sprite controls")
         rail_scroll.setWidget(rail_panel)
         self.controls_tray = rail_scroll
         self.color_button = QPushButton()
@@ -748,7 +747,7 @@ class _BaseMainWindow(QMainWindow):
         self.canvas.rotation_snap_range = self.settings.rotation_snap_range
         self.canvas.rotation_handle_placement = self.settings.rotation_handle_placement
         self.canvas.edited.connect(self._canvas_edited)
-        self.canvas.previous_frame.connect(self._previous_frame_changed)
+        self.canvas.previous_costume.connect(self._previous_costume_changed)
         self.canvas.will_edit.connect(self._before_canvas_edit)
         self.canvas.color_picked.connect(self._picked_color)
         self.canvas.text_requested.connect(self.add_text)
@@ -760,39 +759,39 @@ class _BaseMainWindow(QMainWindow):
         canvas_layout.setContentsMargins(0, 0, 0, 0)
         self.dimensions = QLabel()
         self.dimensions.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.dimensions.setAccessibleName("Selected animation dimensions")
+        self.dimensions.setAccessibleName("Selected sprite dimensions")
         self.canvas_resize_button = self._add_resize_header(
-            canvas_layout, self.dimensions, "Resize selected animation canvas", self.resize_animation_canvas)
+            canvas_layout, self.dimensions, "Resize selected sprite canvas", self.resize_sprite_canvas)
         canvas_layout.addWidget(self.canvas, 1)
-        self._build_animation_sections(rail)
+        self._build_sprite_sections(rail)
         rail.addStretch()
-        self.frame_browser = FrameBrowser()
-        self.frame_browser.frame_selected.connect(self._select_frame)
-        self.frame_browser.frame_moved.connect(self._move_preview_frame)
-        self.frame_browser.drag_started.connect(self.stop_playback)
-        self.frame_browser.frame_menu_requested.connect(
-            lambda tid, fid, tick, position: self._show_frame_menu(
-                self.frame_browser.viewport(), tid, fid, tick, position))
-        self.frame_browser_panel = QWidget()
-        self.frame_browser_panel.setFixedWidth(140)
-        frame_browser_layout = QVBoxLayout(self.frame_browser_panel)
-        frame_browser_layout.setContentsMargins(0, 0, 0, 0)
-        frame_browser_layout.addWidget(self.frame_browser, 1)
-        self.add_preview_frame_button = QPushButton("+ Add frame")
-        self.add_preview_frame_button.setAccessibleName("Append frame to selected animation")
-        self.add_preview_frame_button.setToolTip("Append a blank frame to the selected animation")
-        self.add_preview_frame_button.clicked.connect(lambda: self.add_frame(at_end=True))
-        frame_browser_layout.addWidget(self.add_preview_frame_button)
+        self.costume_browser = CostumeBrowser()
+        self.costume_browser.costume_selected.connect(self._select_costume)
+        self.costume_browser.costume_moved.connect(self._move_preview_costume)
+        self.costume_browser.drag_started.connect(self.stop_playback)
+        self.costume_browser.costume_menu_requested.connect(
+            lambda tid, fid, tick, position: self._show_costume_menu(
+                self.costume_browser.viewport(), tid, fid, tick, position))
+        self.costume_browser_panel = QWidget()
+        self.costume_browser_panel.setFixedWidth(140)
+        costume_browser_layout = QVBoxLayout(self.costume_browser_panel)
+        costume_browser_layout.setContentsMargins(0, 0, 0, 0)
+        costume_browser_layout.addWidget(self.costume_browser, 1)
+        self.add_preview_costume_button = QPushButton("+ Add costume")
+        self.add_preview_costume_button.setAccessibleName("Append costume to selected sprite")
+        self.add_preview_costume_button.setToolTip("Append a blank costume to the selected sprite")
+        self.add_preview_costume_button.clicked.connect(lambda: self.add_costume(at_end=True))
+        costume_browser_layout.addWidget(self.add_preview_costume_button)
         self.add_preview_png_button = QPushButton("+ Add PNG")
-        self.add_preview_png_button.setAccessibleName("Import PNG frames into selected animation")
-        self.add_preview_png_button.setToolTip("Add PNG images as frames after the selected frame")
-        self.add_preview_png_button.clicked.connect(self.import_png_frames)
-        frame_browser_layout.addWidget(self.add_preview_png_button)
+        self.add_preview_png_button.setAccessibleName("Import PNG costumes into selected sprite")
+        self.add_preview_png_button.setToolTip("Add PNG images as costumes after the selected costume")
+        self.add_preview_png_button.clicked.connect(self.import_png_costumes)
+        costume_browser_layout.addWidget(self.add_preview_png_button)
         self.editor_panel = QWidget()
         editor_layout = QHBoxLayout(self.editor_panel)
         editor_layout.setContentsMargins(0, 0, 0, 0)
         editor_layout.setSpacing(6)
-        editor_layout.addWidget(self.frame_browser_panel)
+        editor_layout.addWidget(self.costume_browser_panel)
         editor_layout.addWidget(self.controls_tray)
         editor_layout.addWidget(self.canvas_panel, 1)
         self.editor_tabs = QTabWidget()
@@ -885,80 +884,81 @@ class _BaseMainWindow(QMainWindow):
         self.onion_enabled.toggled.connect(self._onion_enabled_changed)
         layout.addWidget(self.onion_enabled)
 
-        frame_options = QWidget()
-        frame_layout = QVBoxLayout(frame_options)
-        frame_layout.setContentsMargins(0, 0, 0, 0)
-        frame_layout.setSpacing(5)
+        costume_options = QWidget()
+        costume_layout = QVBoxLayout(costume_options)
+        costume_layout.setContentsMargins(0, 0, 0, 0)
+        costume_layout.setSpacing(5)
         counts = QHBoxLayout()
-        self.animation_previous = QSpinBox()
-        self.animation_next = QSpinBox()
-        for label, control in (("Past", self.animation_previous), ("Future", self.animation_next)):
+        self.sprite_previous = QSpinBox()
+        self.sprite_next = QSpinBox()
+        for label, control in (("Before", self.sprite_previous), ("After", self.sprite_next)):
             control.setRange(0, 4)
             control.setValue(1)
-            control.setAccessibleName(f"{label} frame count")
+            control.setAccessibleName(f"{label} costume neighbor count")
+            control.setToolTip("Adjacent costumes in browser order, independent of playback")
             control.valueChanged.connect(self._update_onion_documents)
             column = QVBoxLayout()
             column.addWidget(QLabel(label))
             column.addWidget(control)
             counts.addLayout(column)
-        frame_layout.addLayout(counts)
-        self.animation_past_opacity = QSlider(Qt.Orientation.Horizontal)
-        self.animation_future_opacity = QSlider(Qt.Orientation.Horizontal)
-        for label, control in (("Past opacity", self.animation_past_opacity),
-                               ("Future opacity", self.animation_future_opacity)):
+        costume_layout.addLayout(counts)
+        self.sprite_past_opacity = QSlider(Qt.Orientation.Horizontal)
+        self.sprite_future_opacity = QSlider(Qt.Orientation.Horizontal)
+        for label, control in (("Before opacity", self.sprite_past_opacity),
+                               ("After opacity", self.sprite_future_opacity)):
             control.setRange(5, 90)
             control.setValue(30)
             control.setAccessibleName(label)
             control.valueChanged.connect(self._update_onion_documents)
-            frame_layout.addWidget(QLabel(label))
-            frame_layout.addWidget(control)
-        self.animation_past_tint = QComboBox()
-        self.animation_future_tint = QComboBox()
-        for label, control in (("Past tint", self.animation_past_tint),
-                               ("Future tint", self.animation_future_tint)):
+            costume_layout.addWidget(QLabel(label))
+            costume_layout.addWidget(control)
+        self.sprite_past_tint = QComboBox()
+        self.sprite_future_tint = QComboBox()
+        for label, control in (("Before tint", self.sprite_past_tint),
+                               ("After tint", self.sprite_future_tint)):
             control.addItems(["Original", "Blue", "Red", "Green"])
             control.setAccessibleName(label)
             control.currentTextChanged.connect(self._update_onion_documents)
-            frame_layout.addWidget(QLabel(label))
-            frame_layout.addWidget(control)
-        layout.addWidget(frame_options)
+            costume_layout.addWidget(QLabel(label))
+            costume_layout.addWidget(control)
+        layout.addWidget(costume_options)
 
 
-    def _previous_frame_changed(self, active: bool) -> None:
-        self._showing_previous_frame = active
+    def _previous_costume_changed(self, active: bool) -> None:
+        self._showing_previous_costume = active
         self._refresh_stage_preview()
         self.canvas.update()
 
 
-    def delete_frame(self) -> None:
-        animation = self.project.active_track.animation
+    def delete_costume(self) -> None:
+        sprite = self.project.active_track.sprite
         self.stop_playback()
         self.canvas.commit_floating()
         try:
-            animation.delete_frame(animation.active_frame_id)
+            sprite.delete_costume(sprite.active_costume_id)
         except ValueError as error:
-            QMessageBox.information(self, "Cannot delete frame", str(error))
+            QMessageBox.information(self, "Cannot delete costume", str(error))
             return
-        self._frame_list_changed()
+        self._costume_list_changed()
 
-    def move_frame(self, offset: int) -> None:
-        animation = self.project.active_track.animation
+    def move_costume(self, offset: int) -> None:
+        sprite = self.project.active_track.sprite
         self.stop_playback()
         self.canvas.commit_floating()
-        if animation.move_frame(animation.active_frame_id, offset):
-            self._frame_list_changed()
+        if sprite.move_costume(sprite.active_costume_id, offset):
+            self._costume_list_changed()
 
-    def _move_preview_frame(self, track_id: str, frame_id: str, index: int) -> None:
+    def _move_preview_costume(self, track_id: str, costume_id: str, index: int) -> None:
         track = self.project.active_track
         if track.id != track_id:
-            self.frame_browser.refresh(track)
+            self.costume_browser.refresh(track)
             return
-        animation = track.animation
+        sprite = track.sprite
         self.stop_playback()
         self.canvas.commit_floating()
-        if animation.move_frame(frame_id, index - animation.frame_index(frame_id)):
-            animation.active_frame_id = frame_id
-            self._frame_list_changed()
+        if sprite.move_costume(costume_id, index - sprite.costume_index(costume_id)):
+            sprite.active_costume_id = costume_id
+            self._costume_list_changed()
 
 
     def _progress_callback(self, title: str, maximum: int):
@@ -976,10 +976,10 @@ class _BaseMainWindow(QMainWindow):
         return dialog, update
 
 
-    def _choose_animation_export(self, title: str, suffix: str, *, name: str | None = None) -> Path | None:
-        animation = self.project.active_track.animation
+    def _choose_sprite_export(self, title: str, suffix: str, *, name: str | None = None) -> Path | None:
+        sprite = self.project.active_track.sprite
         path, _ = QFileDialog.getSaveFileName(self, title,
-                                              str(Path(self.last_folder) / f"{name or animation.name}{suffix}"),
+                                              str(Path(self.last_folder) / f"{name or sprite.name}{suffix}"),
                                               f"{suffix.upper()} files (*{suffix})")
         if not path:
             return None
@@ -993,49 +993,49 @@ class _BaseMainWindow(QMainWindow):
             return None
         return destination
 
-    def export_frame_png(self) -> bool:
-        animation = self.project.active_track.animation
-        destination = self._choose_animation_export("Export frame as PNG", ".png")
+    def export_costume_png(self) -> bool:
+        sprite = self.project.active_track.sprite
+        destination = self._choose_sprite_export("Export costume as PNG", ".png")
         if destination is None:
             return False
         self.canvas.commit_floating()
         try:
-            save_png(destination, animation.active_frame.drawing)
+            save_png(destination, sprite.active_costume.drawing)
         except (PngError, OSError) as error:
-            QMessageBox.warning(self, "Frame could not be exported", str(error))
+            QMessageBox.warning(self, "Costume could not be exported", str(error))
             return False
         self.last_folder = str(destination.parent)
         return True
 
     def export_apng(self) -> None:
-        animation = self.project.active_track.animation
-        destination = self._choose_animation_export("Export selected row APNG", ".png")
+        sprite = self.project.active_track.sprite
+        destination = self._choose_sprite_export("Export selected row APNG", ".png")
         if destination is None:
             return
         self.canvas.commit_floating()
         try:
-            save_apng(destination, animation)
-        except AnimationIoError as error:
+            save_apng(destination, sprite, duration_ticks=self.project.duration_ticks)
+        except SpriteIoError as error:
             QMessageBox.warning(self, "APNG could not be exported", str(error))
             return
         self.last_folder = str(destination.parent)
 
     def _update_onion_documents(self) -> None:
-        animation = self.project.active_track.animation
+        sprite = self.project.active_track.sprite
         previous: list[PixelDocument] = []
         future: list[PixelDocument] = []
         if self.onion_enabled.isChecked():
-            index = animation.frame_index(animation.active_frame_id)
-            for distance in range(1, self.animation_previous.value() + 1):
+            index = sprite.costume_index(sprite.active_costume_id)
+            for distance in range(1, self.sprite_previous.value() + 1):
                 if index - distance >= 0:
-                    previous.append(animation.frames[index - distance].drawing)
-            for distance in range(1, self.animation_next.value() + 1):
-                if index + distance < animation.frame_count:
-                    future.append(animation.frames[index + distance].drawing)
-        self.canvas.set_onion_documents(previous, self.animation_past_opacity.value() / 100,
-                                        future, "top left", self.animation_future_opacity.value() / 100,
-                                        self._onion_tint(self.animation_past_tint.currentText()),
-                                        self._onion_tint(self.animation_future_tint.currentText()))
+                    previous.append(sprite.costumes[index - distance].drawing)
+            for distance in range(1, self.sprite_next.value() + 1):
+                if index + distance < sprite.costume_count:
+                    future.append(sprite.costumes[index + distance].drawing)
+        self.canvas.set_onion_documents(previous, self.sprite_past_opacity.value() / 100,
+                                        future, "top left", self.sprite_future_opacity.value() / 100,
+                                        self._onion_tint(self.sprite_past_tint.currentText()),
+                                        self._onion_tint(self.sprite_future_tint.currentText()))
 
     @staticmethod
     def _onion_tint(name: str) -> QColor | None:
@@ -1055,12 +1055,12 @@ class _BaseMainWindow(QMainWindow):
         self.canvas.clear_selection()
         if self.document.align_image(horizontal, vertical):
             self._canvas_edited()
-            message = ("Current frame centered" if (horizontal, vertical) == ("center", "center")
-                       else f"Current frame aligned {vertical} {horizontal}")
+            message = ("Current costume centered" if (horizontal, vertical) == ("center", "center")
+                       else f"Current costume aligned {vertical} {horizontal}")
             self.statusBar().showMessage(message, 2500)
         else:
             position = "centered" if (horizontal, vertical) == ("center", "center") else f"aligned {vertical} {horizontal}"
-            self.statusBar().showMessage(f"Current frame is empty or already {position}", 2500)
+            self.statusBar().showMessage(f"Current costume is empty or already {position}", 2500)
 
     def _bind_shortcuts(self) -> None:
         for shortcut in self._shortcuts:
@@ -1084,8 +1084,8 @@ class _BaseMainWindow(QMainWindow):
             button.setToolTip(TOOL_INFO[tool].label + (f" ({QKeySequence(sequence).toString(QKeySequence.SequenceFormat.NativeText)})" if sequence else ""))
         self.project_open_action.setToolTip("Open Project " + self._shortcut_text("open"))
         self.project_save_action.setToolTip("Save Project " + self._shortcut_text("save"))
-        self.open_button.setToolTip("Import PNG images as animation frames")
-        self.save_button.setToolTip("Export the active frame as PNG")
+        self.open_button.setToolTip("Import PNG images as sprite costumes")
+        self.save_button.setToolTip("Export the active costume as PNG")
         self.undo_button.setToolTip("Undo " + self._shortcut_text("undo"))
         self.redo_button.setToolTip("Redo " + self._shortcut_text("redo"))
         self.zoom_in_button.setToolTip("Zoom in " + self._shortcut_text("zoom_in"))
@@ -1180,7 +1180,7 @@ class _BaseMainWindow(QMainWindow):
         for section in self.sections.values():
             section.set_accent(self.settings.accent, dark)
         self._style_zoom_controls(dark)
-        self._refresh_animation_ui()
+        self._refresh_sprite_ui()
         self._refresh_asset_icons(dark)
         self._style_tool_buttons()
         self._refresh_color_button()
@@ -1245,7 +1245,7 @@ class _BaseMainWindow(QMainWindow):
 
 
     def _refresh_alignment_actions(self) -> None:
-        target = "active frame"
+        target = "active costume"
         for (vertical, horizontal), button in self.image_alignment_buttons.items():
             name = ("center" if (vertical, horizontal) == ("center", "center")
                     else f"{vertical} {horizontal}")
@@ -1313,12 +1313,12 @@ class _BaseMainWindow(QMainWindow):
         if self.canvas.has_floating_selection:
             self.canvas.clear_selection(commit_floating=False)
             return
-        self._restore_animation_history(self._animation_undo, self._animation_redo)
+        self._restore_sprite_history(self._sprite_undo, self._sprite_redo)
 
     def redo(self) -> None:
         if self.canvas.has_floating_selection:
             return
-        self._restore_animation_history(self._animation_redo, self._animation_undo)
+        self._restore_sprite_history(self._sprite_redo, self._sprite_undo)
 
 
     def _record_color(self, color: RGBA) -> None:
@@ -1380,7 +1380,7 @@ class _BaseMainWindow(QMainWindow):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         project = Project.create(name.strip(), dialog.width_input.value(), dialog.height_input.value(),
-                                 animation_width=DEFAULT_SIZE, animation_height=DEFAULT_SIZE)
+                                 sprite_width=DEFAULT_SIZE, sprite_height=DEFAULT_SIZE)
         suggested = Path(self.settings.project_folder) / f"{name.strip()}.5graft"
         path = self._choose_project_save_path(suggested, allow_current=False)
         if path is None:
@@ -1438,7 +1438,7 @@ class _BaseMainWindow(QMainWindow):
         except ProjectError as error:
             QMessageBox.warning(self, "Project could not be saved", str(error))
             return False
-        self._animation_checkpoint = self._animation_state()
+        self._sprite_checkpoint = self._sprite_state()
         self._refresh()
         return True
 
@@ -1456,7 +1456,7 @@ class _BaseMainWindow(QMainWindow):
         self.settings.project_folder = str(destination.parent)
         self.last_folder = str(destination.parent)
         self._save_settings_quietly()
-        self._animation_checkpoint = self._animation_state()
+        self._sprite_checkpoint = self._sprite_state()
         self._refresh()
         return True
 

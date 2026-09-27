@@ -54,7 +54,7 @@ def checker_texture(dark: bool, light: tuple[str, str]) -> QImage:
 
 
 class StagePreviewWidget(QWidget):
-    """Fitted stage display with pixel-snapped animation placement drags."""
+    """Fitted stage display with pixel-snapped sprite placement drags."""
 
     move_preview = Signal(int, int)
     move_finished = Signal(bool)
@@ -65,7 +65,7 @@ class StagePreviewWidget(QWidget):
         self.setMinimumSize(280, 250)
         self.setAccessibleName("Project stage preview")
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.pick_animation = None
+        self.pick_sprite = None
         self._press = None
         self.selection_bounds = None
         self.image = QImage()
@@ -157,12 +157,12 @@ class StagePreviewWidget(QWidget):
         if event.button() != Qt.MouseButton.LeftButton or self.image.isNull():
             return
         rect = self.image_rect()
-        if not rect.contains(event.position()) or self.pick_animation is None:
+        if not rect.contains(event.position()) or self.pick_sprite is None:
             return
         scale = rect.width() / self.image.width()
         x = math.floor((event.position().x() - rect.x()) / scale)
         y = math.floor((event.position().y() - rect.y()) / scale)
-        if self.pick_animation(x, y):
+        if self.pick_sprite(x, y):
             self._press = event.position()
             self._drag_scale = scale
             self.setFocus()
@@ -261,7 +261,7 @@ class CanvasWidget(QWidget):
     zoom_changed = Signal(float)
     selection_changed = Signal()
     operation_rejected = Signal(str)
-    previous_frame = Signal(bool)
+    previous_costume = Signal(bool)
     will_edit = Signal()
     text_requested = Signal(int, int)
 
@@ -340,7 +340,7 @@ class CanvasWidget(QWidget):
             self.fit_to_window()
 
     def set_display_provider(self, provider) -> None:
-        """Preview a timeline frame without changing the selected drawing document."""
+        """Preview a timeline costume without changing the selected drawing document."""
         self.display_provider = provider
         self.update()
 
@@ -1191,7 +1191,7 @@ class CanvasWidget(QWidget):
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 - Qt method
         if event.key() == Qt.Key.Key_H and not event.isAutoRepeat():
-            self.previous_frame.emit(True)
+            self.previous_costume.emit(True)
             return
         if event.key() == Qt.Key.Key_Shift and not event.isAutoRepeat():
             self._shift_pressed = True
@@ -1218,7 +1218,7 @@ class CanvasWidget(QWidget):
 
     def keyReleaseEvent(self, event: QKeyEvent) -> None:  # noqa: N802 - Qt method
         if event.key() == Qt.Key.Key_H and not event.isAutoRepeat():
-            self.previous_frame.emit(False)
+            self.previous_costume.emit(False)
             return
         if event.key() == Qt.Key.Key_Shift and not event.isAutoRepeat():
             self._shift_pressed = False
@@ -1235,7 +1235,7 @@ class CanvasWidget(QWidget):
         super().keyReleaseEvent(event)
 
     def focusOutEvent(self, event) -> None:  # noqa: N802 - Qt method
-        self.previous_frame.emit(False)
+        self.previous_costume.emit(False)
         self._space_pressed = False
         self._shift_pressed = False
         super().focusOutEvent(event)

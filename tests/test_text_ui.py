@@ -93,7 +93,7 @@ def test_text_placement_cancel_commit_undo_and_eyedropper_layout(app):
             QTest.keyClick(window.canvas, Qt.Key.Key_Return if commit else Qt.Key.Key_Escape)
             assert not window.canvas.has_floating_selection
         assert bytes(window.document.pixels) != before
-        assert len(window._animation_undo) == 1
+        assert len(window._sprite_undo) == 1
         window.undo()
         assert bytes(window.document.pixels) == before
         window.redo()

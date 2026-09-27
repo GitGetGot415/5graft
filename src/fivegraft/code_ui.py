@@ -1,4 +1,4 @@
-"""Native, painted block workspace for per-animation timeline motion."""
+"""Native, painted block workspace for per-sprite timeline motion."""
 
 from __future__ import annotations
 
@@ -6,14 +6,16 @@ from copy import deepcopy
 import math
 
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QDrag, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QDrag, QIcon, QPixmap, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget,
     QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QListWidget, QMenu,
-    QMessageBox, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
+    QMessageBox, QScrollArea, QSpinBox, QComboBox, QVBoxLayout, QWidget,
 )
 
-from .code import (CodeStack, EventHat, MotionCommand, MOTION_KINDS, MAX_POSITION,
+from .canvas import image_for
+from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand, VisibilityCommand,
+                   operand, COMMAND_KINDS, MOTION_KINDS, MAX_POSITION,
                    MIN_POSITION, MAX_PROJECT_TICK, MAX_WORKSPACE_COORDINATE, new_id)
 
 MIME_BLOCK = "application/x-fivegraft-block"
@@ -23,10 +25,38 @@ BLOCK_WIDTH = 260
 HAT_WIDTH = 370
 LABELS = {"set_x": "set x to", "set_y": "set y to",
           "change_x": "change x by", "change_y": "change y by",
-          "event": "when timeline tick"}
-COLORS = {"Motion": QColor("#4C69D1"), "Events": QColor("#BA781C")}
+          "event": "when timeline tick", "wait": "wait",
+          "switch_costume": "switch costume to", "hide": "hide", "show": "show"}
+COLORS = {"Motion": QColor("#4C69D1"), "Events": QColor("#BA781C"), "Looks": QColor("#9956CA")}
 TICK_HELP = ("Absolute, zero-based timeline tick: 120 ticks per second. "
-             "Tick 120 is one second from project start, independent of row start, FPS, or holds.")
+             "Attached code extends the project range. Waits delay only their own stack.")
+
+
+def category(kind):
+    return "Events" if kind in ("event", "wait") else "Motion" if kind in MOTION_KINDS else "Looks"
+
+
+class CostumeInput(QComboBox):
+    def __init__(self, editor, block_id, value):
+        super().__init__()
+        self.editor, self.block_id, self.saved_value = editor, block_id, value
+        self.setFixedSize(195, 26)
+        self.setAccessibleName("Switch costume target")
+        for costume in editor.window.project.active_track.sprite.costumes:
+            thumbnail = image_for(costume.drawing).scaled(24, 24, Qt.AspectRatioMode.KeepAspectRatio,
+                                                         Qt.TransformationMode.FastTransformation)
+            self.addItem(QIcon(QPixmap.fromImage(thumbnail)), costume.name, costume.id)
+        self.setValue(value)
+        self.activated.connect(self.commit)
+
+    def setValue(self, value):
+        self.setCurrentIndex(self.findData(value))
+
+    def commit(self, _index):
+        value = self.currentData()
+        if value != self.saved_value:
+            self.saved_value = value
+            self.editor.edit_value(self.block_id, value)
 
 
 def block_path(width, hat=False):
@@ -55,10 +85,16 @@ def block_path(width, hat=False):
 def tooltip(kind):
     if kind == "event":
         return TICK_HELP
+    if kind == "wait":
+        return "Wait this many ticks before continuing this stack. A final wait counts toward project length."
+    if kind == "switch_costume":
+        return "Select a costume by its stable ID. Switching does not show a hidden sprite."
+    if kind in ("hide", "show"):
+        return "Change visibility without resetting the costume or motion."
     direction = "rightward" if kind.endswith("x") else "downward"
     action = ("Assign an absolute stage coordinate." if kind.startswith("set") else
               "Add this signed amount to the currently evaluated coordinate.")
-    return f"{action} Coordinates use the animation's top-left corner and increase {direction}."
+    return f"{action} Coordinates use the sprite's top-left corner and increase {direction}."
 
 
 class OperandInput(QSpinBox):
@@ -66,8 +102,8 @@ class OperandInput(QSpinBox):
         super().__init__()
         self.editor, self.block_id, self.kind = editor, block_id, kind
         self.saved_value = value
-        self.setRange(0 if kind == "event" else MIN_POSITION,
-                      MAX_PROJECT_TICK if kind == "event" else MAX_POSITION)
+        self.setRange(0 if kind in ("event", "wait") else MIN_POSITION,
+                      (MAX_PROJECT_TICK - (kind == "event")) if kind in ("event", "wait") else MAX_POSITION)
         self.setValue(value)
         self.setKeyboardTracking(False)
         self.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
@@ -109,23 +145,26 @@ class BlockItem(QGraphicsPathItem):
         self.editor, self.stack_id, self.block_id = editor, stack.id, block.id
         self.kind, self.index = kind, index
         self.hat = kind == "event"
-        self.width = HAT_WIDTH if self.hat else BLOCK_WIDTH
+        self.width = HAT_WIDTH if self.hat or kind == "switch_costume" else BLOCK_WIDTH
         self.height = HAT_HEIGHT if self.hat else BLOCK_HEIGHT
         super().__init__(block_path(self.width, self.hat))
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.setToolTip(tooltip(kind))
-        self.input = OperandInput(editor, block.id, kind, block.tick if self.hat else block.value)
-        proxy = QGraphicsProxyWidget(self)
-        proxy.setWidget(self.input)
-        proxy.setPos(161 if self.hat else 129, 24 if self.hat else 10)
-        self.outside = self.hat and block.tick >= editor.window.project.duration_ticks
-        if self.outside:
-            self.setToolTip(TICK_HELP + " Outside the current playback range; does not extend it.")
+        self.input = None
+        if kind == "switch_costume":
+            self.input = CostumeInput(editor, block.id, block.costume_id)
+        elif kind not in ("hide", "show"):
+            self.input = OperandInput(editor, block.id, kind, block.tick if self.hat else operand(block))
+        if self.input is not None:
+            proxy = QGraphicsProxyWidget(self)
+            proxy.setWidget(self.input)
+            proxy.setPos(161 if self.hat or kind == "switch_costume" else 60 if kind == "wait" else 129,
+                         24 if self.hat else 10)
         self.refresh_pen()
 
     def refresh_pen(self):
-        color = COLORS["Events" if self.hat else "Motion"]
+        color = COLORS[category(self.kind)]
         self.setBrush(color)
         self.setPen(QPen(QColor("#FFFFFF") if self.isSelected() else color.darker(140),
                          3 if self.isSelected() else 1))
@@ -138,12 +177,12 @@ class BlockItem(QGraphicsPathItem):
         painter.drawPath(self.path())
         painter.setFont(QApplication.font())
         painter.setPen(QColor("#FFFFFF"))
-        painter.drawText(QRectF(10, 21 if self.hat else 7, 150 if self.hat else 119, 29),
+        painter.drawText(QRectF(10, 21 if self.hat else 7, 150 if self.hat or self.kind == "switch_costume" else 119, 29),
                          Qt.AlignmentFlag.AlignVCenter, LABELS[self.kind])
         if self.hat:
             painter.drawText(QRectF(281, 21, 80, 29), Qt.AlignmentFlag.AlignVCenter, "occurs")
-            if self.outside:
-                painter.drawText(QRectF(87, 0, 275, 16), "Outside playback range")
+        elif self.kind == "wait":
+            painter.drawText(QRectF(180, 7, 70, 29), Qt.AlignmentFlag.AlignVCenter, "ticks")
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -188,7 +227,7 @@ class PaletteBlock(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.translate(3, 3)
-        color = COLORS["Events" if self.kind == "event" else "Motion"]
+        color = COLORS[category(self.kind)]
         painter.setPen(QPen(self.palette().text().color() if self.hasFocus() else color.darker(140), 2))
         painter.setBrush(color)
         painter.drawPath(block_path(210, self.kind == "event"))
@@ -197,9 +236,12 @@ class PaletteBlock(QWidget):
             painter.drawText(QRectF(10, 20, 195, 36), Qt.AlignmentFlag.AlignVCenter,
                              "when timeline tick [0]\noccurs")
         else:
-            default = 10 if self.kind.startswith("change") else 0
-            painter.drawText(QRectF(10, 8, 195, 30), Qt.AlignmentFlag.AlignVCenter,
-                             f"{LABELS[self.kind]} [{default}]")
+            default = ("costume" if self.kind == "switch_costume" else 30 if self.kind == "wait"
+                       else 10 if self.kind.startswith("change") else 0)
+            label = LABELS[self.kind] if self.kind in ("hide", "show") else f"{LABELS[self.kind]} [{default}]"
+            if self.kind == "wait":
+                label += " ticks"
+            painter.drawText(QRectF(10, 8, 195, 30), Qt.AlignmentFlag.AlignVCenter, label)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -235,8 +277,8 @@ class WorkspaceView(QGraphicsView):
         self.setScene(QGraphicsScene(self))
         self.editor = editor
         self.setAcceptDrops(True)
-        self.setAccessibleName("Motion scripting workspace")
-        self.setToolTip("Drag blocks to connect them. Drag a motion block to move its suffix. Middle-drag to pan. Delete removes the selected block; Escape cancels a drag.")
+        self.setAccessibleName("Sprite scripting workspace")
+        self.setToolTip("Drag blocks to connect them. Drag a block to move its suffix. Middle-drag to pan. Delete removes the selected block; Escape cancels a drag.")
         self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.setMinimumWidth(180)
@@ -321,7 +363,7 @@ class CodeEditor(QWidget):
     def __init__(self, window):
         super().__init__()
         self.window = window
-        self.setAccessibleName("Animation code editor")
+        self.setAccessibleName("Sprite code editor")
         self._track_id = None
         self._project = None
         self._signature = None
@@ -335,14 +377,14 @@ class CodeEditor(QWidget):
         self.insertion = None
         layout = QVBoxLayout(self)
         self.name_label = QLabel()
-        self.name_label.setAccessibleName("Animation owning this code")
+        self.name_label.setAccessibleName("Sprite owning this code")
         layout.addWidget(self.name_label)
         columns = QHBoxLayout()
         self.categories = QListWidget()
-        self.categories.addItems(["Motion", "Events"])
+        self.categories.addItems(["Motion", "Events", "Looks"])
         self.categories.setFixedWidth(88)
         self.categories.setAccessibleName("Block categories")
-        for index, name in enumerate(("Motion", "Events")):
+        for index, name in enumerate(("Motion", "Events", "Looks")):
             self.categories.item(index).setForeground(COLORS[name])
         columns.addWidget(self.categories)
         palette_scroll = QScrollArea()
@@ -353,7 +395,7 @@ class CodeEditor(QWidget):
         palette_layout.setContentsMargins(4, 4, 4, 4)
         self.palette_title = QLabel("Motion")
         palette_layout.addWidget(self.palette_title)
-        self.palette_blocks = {kind: PaletteBlock(self, kind) for kind in (*MOTION_KINDS, "event")}
+        self.palette_blocks = {kind: PaletteBlock(self, kind) for kind in (*COMMAND_KINDS, "event")}
         for block in self.palette_blocks.values():
             palette_layout.addWidget(block)
         palette_layout.addStretch()
@@ -363,7 +405,7 @@ class CodeEditor(QWidget):
         columns.addWidget(self.view, 1)
         layout.addLayout(columns, 1)
         help_label = QLabel("120 ticks = 1 second. Same-tick events run in stack creation order.\n"
-                            "Drag to connect; disconnected motion blocks do not run. Delete removes one motion block or a hat's entire stack.")
+                            "Drag to connect; disconnected blocks do not run. Delete removes one block or a hat's entire stack.")
         help_label.setWordWrap(True)
         layout.addWidget(help_label)
         self.categories.currentRowChanged.connect(self.set_category)
@@ -372,17 +414,18 @@ class CodeEditor(QWidget):
 
     @property
     def program(self):
-        return self.window.project.active_track.animation.program
+        return self.window.project.active_track.sprite.program
 
     def set_category(self, index):
-        self.palette_title.setText("Events" if index == 1 else "Motion")
+        self.palette_title.setText(("Motion", "Events", "Looks")[index])
         for kind, block in self.palette_blocks.items():
-            block.setVisible((kind == "event") == (index == 1))
+            block.setVisible(category(kind) == self.palette_title.text())
 
     def sync(self):
         track = self.window.project.active_track
         self.name_label.setText(f"Code: {track.name}")
-        signature = (id(self.window.project), track.id, self.program.content(), self.window.project.duration_ticks)
+        signature = (id(self.window.project), track.id, self.program.content(), self.window.project.duration_ticks,
+                     tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes))
         if signature == self._signature:
             return
         if not self._pending:
@@ -392,24 +435,23 @@ class CodeEditor(QWidget):
     def rebuild(self):
         self._pending = False
         track = self.window.project.active_track
-        signature = (id(self.window.project), track.id, self.program.content(), self.window.project.duration_ticks)
+        signature = (id(self.window.project), track.id, self.program.content(), self.window.project.duration_ticks,
+                     tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes))
         layout_signature = (id(self.window.project), track.id, tuple(
             (s.id, s.x, s.y, s.event.id if s.event else None, tuple((c.id, c.kind) for c in s.commands))
-            for s in self.program.stacks))
+            for s in self.program.stacks),
+            tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes))
         if self._layout_signature == layout_signature:
             # Operand edits, undo, timing changes, and stage dragging keep the
             # same controls alive so keyboard focus and selection survive.
             for stack in self.program.stacks:
                 blocks = ([(stack.event, stack.event.tick)] if stack.event else []) + [
-                    (c, c.value) for c in stack.commands]
+                    (c, operand(c)) for c in stack.commands]
                 for block, value in blocks:
                     item = self.items[block.id]
-                    if item.input.saved_value != value:
+                    if item.input is not None and item.input.saved_value != value:
                         item.input.saved_value = value
                         item.input.setValue(value)
-                    if item.hat:
-                        item.outside = value >= self.window.project.duration_ticks
-                        item.setToolTip(TICK_HELP + (" Outside the current playback range; does not extend it." if item.outside else ""))
                     item.update()
             self._signature = signature
             return
@@ -471,19 +513,22 @@ class CodeEditor(QWidget):
             return
         self.window.stop_playback()
         self.window.canvas.commit_floating()
-        animation = self.window.project.active_track.animation
-        old = animation.program
-        checkpoint = self.window._animation_state()
+        sprite = self.window.project.active_track.sprite
+        old = sprite.program
+        old_tick = self.window.project.playhead_tick
+        checkpoint = self.window._sprite_state()
         try:
-            animation.program = program
+            sprite.program = program
+            self.window.project.playhead_tick = min(old_tick, self.window.project.duration_ticks)
             self.window.project.validate()
         except ValueError as error:
-            animation.program = old
+            sprite.program = old
+            self.window.project.playhead_tick = old_tick
             QMessageBox.warning(self, "Code could not be changed", str(error))
             self.rebuild()
             return
-        self.window._animation_checkpoint = checkpoint
-        self.window._animation_edited()
+        self.window._sprite_checkpoint = checkpoint
+        self.window._sprite_edited()
         self.sync()
 
     @staticmethod
@@ -522,11 +567,20 @@ class CodeEditor(QWidget):
         return target
 
     def create_block(self, kind, point):
-        if kind not in (*MOTION_KINDS, "event"):
+        if kind not in (*COMMAND_KINDS, "event"):
             return
         program = deepcopy(self.program)
         x, y = self.workspace_position(point)
-        block = EventHat(new_id()) if kind == "event" else MotionCommand(new_id(), kind, 10 if kind.startswith("change") else 0)
+        if kind == "event":
+            block = EventHat(new_id())
+        elif kind == "wait":
+            block = WaitCommand(new_id(), 30)
+        elif kind == "switch_costume":
+            block = CostumeCommand(new_id(), self.window.project.active_track.sprite.active_costume_id)
+        elif kind in ("hide", "show"):
+            block = VisibilityCommand(new_id(), kind)
+        else:
+            block = MotionCommand(new_id(), kind, 10 if kind.startswith("change") else 0)
         target = self.snap_target(point, kind == "event")
         if target:
             stack = next(s for s in program.stacks if s.id == target[0])
@@ -549,7 +603,13 @@ class CodeEditor(QWidget):
         if index == -1:
             stack.event.tick = value
         else:
-            stack.commands[index].value = value
+            command = stack.commands[index]
+            if isinstance(command, WaitCommand):
+                command.ticks = value
+            elif isinstance(command, CostumeCommand):
+                command.costume_id = value
+            elif isinstance(command, MotionCommand):
+                command.value = value
         self.commit(program)
 
     @staticmethod

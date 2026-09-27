@@ -6,6 +6,7 @@ import wave
 
 from fivegraft.media_io import MediaError, ffmpeg_executable, load_mp4, probe_mp4, save_mp4, verify_audio
 from fivegraft.project import Project
+from script_helpers import script_costumes
 
 
 class MediaIoTests(unittest.TestCase):
@@ -13,19 +14,19 @@ class MediaIoTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             silent = Path(folder) / "silent.mp4"
             project = Project.create(width=3, height=3)
-            animation = project.active_track.animation
-            animation.fps = 2
-            animation.active_frame.drawing.set_pixel(0, 0, (255, 0, 0, 255))
-            self.assertEqual(save_mp4(silent, animation), (4, 4))
+            sprite = project.active_track.sprite
+            script_costumes(sprite, [60])
+            sprite.active_costume.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+            self.assertEqual(save_mp4(silent, sprite), (4, 4))
             self.assertEqual(probe_mp4(silent)["width"], 4)
-            imported, audio = load_mp4(silent, fps=2)
-            self.assertEqual(imported.frame_count, 1)
+            imported, audio = load_mp4(silent, sample_ticks=60)
+            self.assertEqual(imported.costume_count, 1)
             self.assertIsNone(audio)
             with self.assertRaisesRegex(MediaError, "canceled"):
-                load_mp4(silent, fps=2, progress=lambda current, total: False)
+                load_mp4(silent, sample_ticks=60, progress=lambda current, total: False)
             canceled = Path(folder) / "canceled.mp4"
             with self.assertRaisesRegex(MediaError, "canceled"):
-                save_mp4(canceled, animation, progress=lambda current, total: False)
+                save_mp4(canceled, sprite, progress=lambda current, total: False)
             self.assertFalse(canceled.exists())
 
             sound = Path(folder) / "sound.mp4"
@@ -37,8 +38,8 @@ class MediaIoTests(unittest.TestCase):
                 "-c:v", "libx264", "-c:a", "aac", "-shortest", str(sound),
             ], capture_output=True, timeout=20)
             self.assertEqual(generated.returncode, 0, generated.stderr.decode(errors="replace"))
-            imported, audio = load_mp4(sound, fps=2)
-            self.assertEqual(imported.frame_count, 2)
+            imported, audio = load_mp4(sound, sample_ticks=60)
+            self.assertEqual(imported.costume_count, 2)
             self.assertIsNotNone(audio)
             self.assertGreaterEqual(audio.duration_ms, 900)
             save_mp4(output, imported)
@@ -75,8 +76,8 @@ class MediaIoTests(unittest.TestCase):
                 "-c:v", "libx264", "-c:a", "aac", str(source),
             ], capture_output=True, timeout=20)
             self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
-            animation, audio = load_mp4(source, fps=1)
-            self.assertEqual(animation.frame_count, 1)
+            sprite, audio = load_mp4(source, sample_ticks=120)
+            self.assertEqual(sprite.costume_count, 1)
             self.assertIsNotNone(audio)
             self.assertGreaterEqual(audio.duration_ms, 1900)
 

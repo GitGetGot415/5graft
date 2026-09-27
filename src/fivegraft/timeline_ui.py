@@ -14,23 +14,23 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFormLayout
                                QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea,
                                QSlider, QSpinBox, QSizePolicy, QVBoxLayout, QWidget)
 
-from .animation import (AudioClip, MAX_ANIMATION_RGBA_BYTES, MAX_FRAMES, MAX_FRAME_DURATION,
-                        MIN_POSITION, MAX_POSITION, ProjectAnimation, new_id)
-from .animation_io import AnimationIoError, load_apng
+from .animation import (AudioClip, MAX_SPRITE_RGBA_BYTES, MAX_COSTUMES,
+                        MIN_POSITION, MAX_POSITION, Sprite, new_id)
+from .animation_io import SpriteIoError, load_apng
 from .canvas import image_for
 from .code import clamp_translation, evaluate_position, translate_path
 from .media_io import MediaError, load_mp4, probe_mp4, verify_audio
 from .model import DEFAULT_SIZE, PixelDocument
 from .menu_button import MenuButton
 from .png_io import PngError, load_png
-from .project import (AnimationTrack, AudioTrack, CLOCK_FPS, MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_RGBA_BYTES,
-                      MAX_START_TICK, frame_start_tick)
+from .project import (SpriteTrack, AudioTrack, TICKS_PER_SECOND, MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_RGBA_BYTES,
+                      MAX_START_TICK)
 
 
 TRACK_HEADER_WIDTH = 280
 FRAME_TOP = 3
-ANIMATION_LANE_HEIGHT = 54
-FRAME_HEIGHT = ANIMATION_LANE_HEIGHT - 2 * FRAME_TOP
+SPRITE_LANE_HEIGHT = 54
+FRAME_HEIGHT = SPRITE_LANE_HEIGHT - 2 * FRAME_TOP
 AUDIO_TOP = 27
 
 
@@ -47,6 +47,7 @@ class TrackButton(QPushButton):
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self.editor.stop_playback()
+            self.setFocus()
             self._press = event.globalPosition().toPoint()
             self._start_tick = self.editor.project.track(self.track_id).start_tick
             self._preview_tick = self._start_tick
@@ -92,104 +93,18 @@ class TrackButton(QPushButton):
                 if self._preview_tick != self._start_tick:
                     self.editor._set_track_start(self.track_id, self._preview_tick)
                 else:
-                    self.editor._refresh_animation_ui()
+                    self.editor._refresh_sprite_ui()
                 event.accept()
                 return
         super().mouseReleaseEvent(event)
 
-
-class FrameDurationHandle(QWidget):
-    """Resize a selected frame's hold; only the widget geometry changes during a drag."""
-
-    def __init__(self, lane, cell, track, index):
-        super().__init__(lane)
-        self.editor = lane.editor
-        self.cell = cell
-        self.track_id = track.id
-        self.frame_id = track.animation.frames[index].id
-        self.index = index
-        self._press = None
-        self.setCursor(Qt.CursorShape.SizeHorCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setAccessibleName(f"Resize duration of {track.name} frame {index + 1}")
-        self.setToolTip("Drag to change this frame's duration in whole frame intervals; Escape cancels")
-        self.setGeometry(cell.geometry().right() - 4, FRAME_TOP, 9, cell.height())
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setPen(QPen(QColor(self.editor.settings.accent), 1))
-        painter.drawLine(4, 4, 4, self.height() - 5)
-        painter.setPen(QPen(QColor("#111111"), 1))
-        painter.setBrush(QColor("#FFFFFF"))
-        painter.drawRect(0, self.height() // 2 - 4, 8, 8)
-
-    def mousePressEvent(self, event):
-        if event.button() != Qt.MouseButton.LeftButton:
-            return
-        self.editor.stop_playback()
-        self.setFocus()
-        track = self.editor._visual_track(self.track_id)
-        self._original_duration = track.animation.frames[self.index].duration_frames
-        self._preview_duration = self._original_duration
-        self._start_interval = track.animation.frame_start(self.index)
-        self._fps = track.animation.fps
-        self._start_tick = track.start_tick
-        self._press = event.globalPosition().toPoint()
-        self._scroll_start = self.editor._timeline_offset
-        self._geometry = self.cell.geometry()
-        self._positions = [(widget, widget.pos()) for widget in self.parentWidget().moving_widgets
-                           if widget not in (self, self.cell)]
-        self.editor._hover_tick = None
-        self.editor.canvas.update()
-        event.accept()
-
-    def mouseMoveEvent(self, event):
-        if self._press is None or not event.buttons() & Qt.MouseButton.LeftButton:
-            return
-        lane = self.parentWidget()
-        viewport = lane.parentWidget()
-        pointer_x = viewport.mapFromGlobal(event.globalPosition().toPoint()).x()
-        scroll = self.editor._timeline_scrolls[0].horizontalScrollBar()
-        if pointer_x < 20:
-            scroll.setValue(scroll.value() - 20)
-        elif pointer_x > viewport.width() - 20:
-            scroll.setValue(scroll.value() + 20)
-        pixels = (event.globalPosition().toPoint().x() - self._press.x()
-                  + self.editor._timeline_offset - self._scroll_start)
-        scale = self.editor._tick_scale
-        intervals = round(pixels * self._fps / (scale * CLOCK_FPS))
-        self._preview_duration = max(1, min(MAX_FRAME_DURATION, self._original_duration + intervals))
-        end_tick = self._start_tick + frame_start_tick(self._start_interval + self._preview_duration, self._fps)
-        width = max(1, round(end_tick * scale) - self._geometry.x())
-        shift = width - self._geometry.width()
-        self.cell.resize(width, self.cell.height())
-        self.move(self.cell.geometry().right() - 4, FRAME_TOP)
-        for widget, position in self._positions:
-            if position.x() > self._geometry.right():
-                widget.move(position.x() + shift, position.y())
-            elif position.y() < FRAME_TOP:
-                widget.move(max(0, self._geometry.x() + (width - widget.width()) // 2), position.y())
-        needed = max(widget.geometry().right() for widget in lane.moving_widgets) + 180
-        for other in self.editor._timeline_lanes:
-            other.setMinimumWidth(max(other.minimumWidth(), needed))
-        self.editor.statusBar().showMessage(f"Frame duration: {self._preview_duration} frame intervals")
-        event.accept()
-
-    def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton and self._press is not None:
-            self._press = None
-            if self._preview_duration != self._original_duration:
-                self.editor._set_frame_duration(self.track_id, self.frame_id, self._preview_duration)
-            else:
-                self.editor._refresh_animation_ui()
-            event.accept()
-
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape and self._press is not None:
             self._press = None
+            self._dragging = False
+            self.setDown(False)
             self.releaseMouse()
-            self.editor._refresh_animation_ui()
-            self.editor.statusBar().clearMessage()
+            self.editor._refresh_sprite_ui()
             event.accept()
         else:
             super().keyPressEvent(event)
@@ -253,10 +168,10 @@ class TimeLane(QWidget):
 
 
 class TimelineMixin:
-    """Overrides the former single-animation editor path."""
+    """Shared timeline and sprite editor controls."""
 
-    def _build_animation_sections(self, root):
-        layout = self._add_section(root, "animation_stage", "Selected row and stage").content_layout
+    def _build_sprite_sections(self, root):
+        layout = self._add_section(root, "sprite_stage", "Selected row and stage").content_layout
         geometry_controls = QWidget()
         geometry_controls.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         form = QFormLayout(geometry_controls)
@@ -265,42 +180,26 @@ class TimelineMixin:
         form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.DontWrapRows)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        self.animation_fps = QSpinBox()
-        self.animation_fps.setRange(1, 120)
-        self.animation_fps.setKeyboardTracking(False)
-        self.animation_fps.setAccessibleName("Selected animation FPS")
-        self.animation_fps.setToolTip("Frames per second for the selected animation")
-        self.animation_fps.valueChanged.connect(
-            lambda value: self._set_track_fps(self.project.active_visual_track_id, value))
-        form.addRow("FPS", self.animation_fps)
         for field, label, low, high, tooltip in (
                 ("x", "Start X", MIN_POSITION, MAX_POSITION, "Starting top-left X, increasing rightward. Edits only the start; stage dragging translates the whole motion path."),
                 ("y", "Start Y", MIN_POSITION, MAX_POSITION, "Starting top-left Y, increasing downward. Edits only the start; stage dragging translates the whole motion path.")):
             control = QSpinBox()
             control.setRange(low, high)
             control.setKeyboardTracking(False)
-            control.setAccessibleName(f"Selected animation {label}")
+            control.setAccessibleName(f"Selected sprite {label}")
             control.setToolTip(tooltip)
-            control.valueChanged.connect(lambda value, field=field: self._animation_geometry_changed(field, value))
-            setattr(self, f"animation_{field}", control)
+            control.valueChanged.connect(lambda value, field=field: self._sprite_geometry_changed(field, value))
+            setattr(self, f"sprite_{field}", control)
             form.addRow(label, control)
-        self.animation_loop = QSpinBox()
-        self.animation_loop.setRange(0, 65535)
-        self.animation_loop.setToolTip("APNG export metadata; timeline rows play once")
-        self.animation_loop.valueChanged.connect(self._loop_changed)
         layout.addWidget(geometry_controls)
-        loop_row = QHBoxLayout()
-        loop_row.addWidget(QLabel("APNG loops"))
-        loop_row.addWidget(self.animation_loop, 1)
-        layout.addLayout(loop_row)
-        self.duplicate_animation_button = QPushButton("Duplicate animation")
-        self.duplicate_animation_button.setAccessibleName("Duplicate selected animation")
-        self.duplicate_animation_button.setToolTip("Copy this animation and all its frames into a new row")
-        self.duplicate_animation_button.clicked.connect(self.duplicate_animation)
-        layout.addWidget(self.duplicate_animation_button)
+        self.duplicate_sprite_button = QPushButton("Duplicate sprite")
+        self.duplicate_sprite_button.setAccessibleName("Duplicate selected sprite")
+        self.duplicate_sprite_button.setToolTip("Copy this sprite and all its costumes into a new row")
+        self.duplicate_sprite_button.clicked.connect(self.duplicate_sprite)
+        layout.addWidget(self.duplicate_sprite_button)
         self._build_onion_section(root)
-        exchange = self._add_section(root, "animation_exchange", "Export").content_layout
-        for label, callback in (("Export selected frame PNG", self.export_frame_png),
+        exchange = self._add_section(root, "sprite_exchange", "Export").content_layout
+        for label, callback in (("Export selected costume PNG", self.export_costume_png),
                                 ("Export selected row APNG", self.export_apng),
                                 ("Export selected row MP4", self.export_mp4),
                                 ("Export entire timeline APNG", self.export_timeline_apng),
@@ -333,13 +232,13 @@ class TimelineMixin:
         commands.addWidget(QLabel("Time zoom"))
         self.timeline_zoom = QSlider(Qt.Orientation.Horizontal)
         self.timeline_zoom.setAccessibleName("Time zoom")
-        self.timeline_zoom.setToolTip("Zoom the timeline ruler and frames")
+        self.timeline_zoom.setToolTip("Zoom the timeline ruler and costumes")
         self.timeline_zoom.setRange(1, 16)
         self.timeline_zoom.setValue(4)
         self.timeline_zoom.valueChanged.connect(self._timeline_zoom_changed)
         commands.addWidget(self.timeline_zoom, 1)
         controls_layout.addWidget(command_row)
-        controls_layout.addWidget(QLabel(f"Time / {CLOCK_FPS} ticks per second"))
+        controls_layout.addWidget(QLabel(f"Time / {TICKS_PER_SECOND} ticks per second"))
         self._zoom_requested = 4
         self._tick_scale = 4.0
         self._timeline_scrolls = []
@@ -364,7 +263,7 @@ class TimelineMixin:
 
     def _timeline_zoom_changed(self, scale):
         self._zoom_requested = scale
-        self._refresh_animation_ui()
+        self._refresh_sprite_ui()
 
     def _make_scroll(self, lane):
         scroll = QScrollArea()
@@ -435,7 +334,7 @@ class TimelineMixin:
 
     def _row_order_controls(self, track):
         controls = QWidget()
-        visual = isinstance(track, AnimationTrack)
+        visual = isinstance(track, SpriteTrack)
         button_height = 18 if visual else 20
         controls.setFixedSize(24, button_height * 3)
         layout = QVBoxLayout(controls)
@@ -457,22 +356,19 @@ class TimelineMixin:
             layout.addWidget(button)
         return controls
 
-    def _refresh_animation_ui(self):
-        if not hasattr(self, "track_scroll") or self._refreshing_animations:
+    def _refresh_sprite_ui(self):
+        if not hasattr(self, "track_scroll") or self._refreshing_sprites:
             return
-        self._refreshing_animations = True
+        self._refreshing_sprites = True
         try:
-            animation = self.project.active_track.animation
+            sprite = self.project.active_track.sprite
             self.code_panel.sync()
-            self.frame_browser.refresh(self.project.active_track)
-            for field in ("fps", "x", "y"):
-                control = getattr(self, f"animation_{field}")
+            self.costume_browser.refresh(self.project.active_track)
+            for field in ("x", "y"):
+                control = getattr(self, f"sprite_{field}")
                 control.blockSignals(True)
-                control.setValue(getattr(animation, field))
+                control.setValue(getattr(sprite, field))
                 control.blockSignals(False)
-            self.animation_loop.blockSignals(True)
-            self.animation_loop.setValue(animation.loop)
-            self.animation_loop.blockSignals(False)
             old = self.track_scroll.takeWidget()
             if old is not None:
                 old.deleteLater()
@@ -480,16 +376,16 @@ class TimelineMixin:
             rows = QVBoxLayout(content)
             rows.setContentsMargins(0, 0, 0, 0)
             rows.setSpacing(2)
-            # Seeking across frames refreshes the row controls. Keep the ruler and
+            # Seeking across costumes refreshes the row controls. Keep the ruler and
             # its scroll area alive so Qt retains the mouse grab throughout a drag.
             self._timeline_scrolls = self._timeline_scrolls[:1]
             self._timeline_lanes = self._timeline_lanes[:1]
             self._playhead_markers = []
-            self._frame_hover_ticks = {}
+            self._costume_hover_ticks = {}
             self._tick_scale = min(self._zoom_requested,
-                                   16_000_000 / max(1, self.project.duration_ticks + CLOCK_FPS))
+                                   16_000_000 / max(1, self.project.duration_ticks + TICKS_PER_SECOND))
             length = max(600, self.track_scroll.viewport().width() - TRACK_HEADER_WIDTH,
-                         round((self.project.duration_ticks + CLOCK_FPS) * self._tick_scale),
+                         round((self.project.duration_ticks + TICKS_PER_SECOND) * self._tick_scale),
                          round(self.project.duration_ticks * self._tick_scale) + 180)
             if not self._timeline_lanes:
                 self.ruler_layout.addWidget(self._make_scroll(TimeLane(self, length, True)), 1)
@@ -523,50 +419,42 @@ class TimelineMixin:
                 name.setAccessibleName(f"Visual row name {track.name}")
                 name.editingFinished.connect(lambda edit=name, tid=track.id: self._rename_track(tid, edit.text()))
                 h.addWidget(name, 1)
-                h.addWidget(QLabel(f"{track.duration_ticks / CLOCK_FPS:.1f}s"))
+                if isinstance(track, SpriteTrack):
+                    select = self._button("Edit", lambda tid=track.id: self._select_costume(tid, None), f"Select sprite {track.name}")
+                    h.addWidget(select)
+                h.addWidget(QLabel(f"{track.duration_ticks / TICKS_PER_SECOND:.1f}s"))
                 h.addWidget(self._row_order_controls(track))
                 line.addWidget(header)
-                lane = TimeLane(self, length, height=ANIMATION_LANE_HEIGHT)
-                lane.setAccessibleName(f"Frames for {track.name}")
-                interval = 0
-                selected_cell = None
-                for index, frame in enumerate(track.animation.frames):
-                    start = track.start_tick + frame_start_tick(interval, track.animation.fps)
-                    end = track.start_tick + frame_start_tick(interval + frame.duration_frames, track.animation.fps)
+                lane = TimeLane(self, length, height=SPRITE_LANE_HEIGHT)
+                lane.setAccessibleName(f"Code output for {track.name}")
+                spans = track.spans(self.project.duration_ticks)
+                for index, (start, end, costume_id, visible) in enumerate(spans):
+                    costume = (track.sprite.costumes[track.sprite.costume_index(costume_id)]
+                               if costume_id is not None else None)
+                    label = "Hidden" if not visible else costume.name if costume else "No costume selected"
                     x = round(start * self._tick_scale)
-                    if x > length:
-                        break
                     width = max(1, round(end * self._tick_scale) - x)
-                    button = TrackButton(str(index + 1) if width >= 24 else "", lane, track.id)
-                    lane.moving_widgets.append(button)
+                    button = QPushButton(label if width >= 45 else "", lane)
                     button.setGeometry(x, FRAME_TOP, width, FRAME_HEIGHT)
-                    button.setAccessibleName(f"{track.name} frame {index + 1} at {start / CLOCK_FPS:.3f} seconds")
-                    button.setToolTip(f"{button.accessibleName()}; duration {frame.duration_frames} frame intervals")
+                    button.setAccessibleName(f"{track.name}: {label}, ticks {start} to {end}")
+                    button.setToolTip(f"{label}; start tick {start}, end tick {end} (exclusive); {end - start} ticks")
                     button.setMouseTracking(True)
                     button.installEventFilter(self)
-                    button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-                    button.customContextMenuRequested.connect(
-                        lambda position, cell=button, tid=track.id, fid=frame.id, tick=start:
-                        self._show_frame_menu(cell, tid, fid, tick, position))
-                    first_visible = track.start_tick + (interval * CLOCK_FPS + track.animation.fps - 1) // track.animation.fps
-                    interval += frame.duration_frames
-                    self._frame_hover_ticks[button] = first_visible
-                    selected = (frame.id == track.animation.active_frame_id
+                    self._costume_hover_ticks[button] = start
+                    selected = (costume_id == track.sprite.active_costume_id
                                 and track.id == self.project.active_visual_track_id)
-                    self._style_segment(button, index, track.animation.frame_count, selected=selected)
-                    if selected:
-                        selected_cell = (button, index)
-                    if width >= 35:
-                        image = image_for(frame.drawing).scaled(20, 20, Qt.AspectRatioMode.KeepAspectRatio,
+                    self._style_segment(button, index, len(spans), selected=selected)
+                    if width >= 35 and costume is not None and visible:
+                        image = image_for(costume.drawing).scaled(20, 20, Qt.AspectRatioMode.KeepAspectRatio,
                                                                 Qt.TransformationMode.FastTransformation)
                         button.setIcon(QIcon(QPixmap.fromImage(image)))
-                    button.clicked.connect(lambda checked=False, tid=track.id, fid=frame.id,
-                                           tick=start: self._select_frame(tid, fid, tick))
-                if selected_cell is not None:
-                    cell, index = selected_cell
-                    handle = FrameDurationHandle(lane, cell, track, index)
-                    lane.moving_widgets.append(handle)
-                    handle.raise_()
+                    button.clicked.connect(lambda checked=False, tid=track.id, cid=costume_id,
+                                           tick=start: self._select_costume(tid, cid, tick))
+                for tick in track.sprite.program.event_ticks():
+                    marker = QWidget(lane)
+                    marker.setGeometry(round(tick * self._tick_scale), 0, 2, 6)
+                    marker.setStyleSheet(f"background: {self.settings.accent}")
+                    marker.setToolTip(f"Code action at tick {tick}")
                 self._mark_playhead(lane)
                 line.addWidget(self._make_scroll(lane), 1)
                 track_rows[track.id] = row
@@ -592,15 +480,22 @@ class TimelineMixin:
                 name.setAccessibleName(f"Audio row name {track.name}")
                 name.editingFinished.connect(lambda edit=name, tid=track.id: self._rename_track(tid, edit.text()))
                 h.addWidget(name, 1)
-                h.addWidget(QLabel(f"{track.duration_ticks / CLOCK_FPS:.1f}s"))
+                if isinstance(track, SpriteTrack):
+                    select = self._button("Edit", lambda tid=track.id: self._select_costume(tid, None), f"Select sprite {track.name}")
+                    h.addWidget(select)
+                h.addWidget(QLabel(f"{track.duration_ticks / TICKS_PER_SECOND:.1f}s"))
                 h.addWidget(self._row_order_controls(track))
                 line.addWidget(header)
                 lane = TimeLane(self, length)
-                block = TrackButton(f"{track.name} ({track.duration_ticks / CLOCK_FPS:.2f}s)", lane, track.id)
+                block = TrackButton(f"{track.name} ({track.duration_ticks / TICKS_PER_SECOND:.2f}s)", lane, track.id)
                 lane.moving_widgets.append(block)
                 block.setGeometry(round(track.start_tick * self._tick_scale), AUDIO_TOP,
                                   max(1, round(track.duration_ticks * self._tick_scale)), 42)
-                block.setAccessibleName(f"Audio {track.name} from {track.start_tick / CLOCK_FPS:.3f} seconds")
+                block.setAccessibleName(f"Audio {track.name} from {track.start_tick / TICKS_PER_SECOND:.3f} seconds")
+                block.setToolTip("Drag to change start tick; Escape cancels. Right-click for trim and volume.")
+                block.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+                block.customContextMenuRequested.connect(
+                    lambda position, cell=block, tid=track.id: self._audio_menu(cell, tid, position))
                 block.clicked.connect(lambda checked=False, tid=track.id: self._select_audio(tid))
                 self._mark_playhead(lane)
                 line.addWidget(self._make_scroll(lane), 1)
@@ -618,7 +513,7 @@ class TimelineMixin:
             add_row.setAccessibleName("Add row")
             add_row.setFixedWidth(140)
             add_menu = QMenu(add_row)
-            for label, callback in (("Animation", self.add_animation_track),
+            for label, callback in (("Sprite", self.add_sprite_track),
                                     ("Audio", self.import_audio),
                                     ("APNG", self.import_apng),
                                     ("MP4", self.import_mp4)):
@@ -629,40 +524,34 @@ class TimelineMixin:
             self.track_scroll.setWidget(content)
             self._update_time_label()
         finally:
-            self._refreshing_animations = False
+            self._refreshing_sprites = False
 
-    def _animation_state(self):
+    def _sprite_state(self):
         return self.project.snapshot()
 
-    def _animation_edited(self):
+    def _sprite_edited(self):
         self.preview.cancel_drag()
-        self._animation_undo.append(self._animation_checkpoint)
-        self._animation_undo = self._animation_undo[-12:]
-        self._animation_redo.clear()
+        self._sprite_undo.append(self._sprite_checkpoint)
+        self._sprite_undo = self._sprite_undo[-12:]
+        self._sprite_redo.clear()
         self._play_tick = min(self._play_tick, self.project.duration_ticks)
         self.project.playhead_tick = self._play_tick
-        self._animation_checkpoint = self._animation_state()
+        self._sprite_checkpoint = self._sprite_state()
         self._hover_tick = None
         self._sync_audio()
         self._refresh()
 
     def _canvas_edited(self):
-        self._animation_edited()
+        self._sprite_edited()
 
     def _before_canvas_edit(self):
         self.stop_playback()
-        track = self.project.active_track
-        visible = track.frame_at_tick(self._play_tick)
-        if visible is None or visible.id != track.animation.active_frame_id:
-            index = track.animation.frame_index(track.animation.active_frame_id)
-            first_visible_tick = (track.animation.frame_start(index) * CLOCK_FPS + track.animation.fps - 1) // track.animation.fps
-            self.seek(track.start_tick + first_visible_tick, keep_frame=True)
 
     def _adopt_workspace_document(self):
         self.document = self.project.active_document
         self.canvas.set_document(self.document)
-        self.canvas.set_display_provider(self._animation_display)
-        self._animation_checkpoint = self._animation_state()
+        self.canvas.set_display_provider(self._sprite_display)
+        self._sprite_checkpoint = self._sprite_state()
         self._sync_audio()
         self._refresh()
 
@@ -675,7 +564,7 @@ class TimelineMixin:
         if drag is not None:
             return drag["tick"]
         tick = self._hover_tick if self._hover_tick is not None else self._play_tick
-        if self._showing_previous_frame:
+        if self._showing_previous_costume:
             tick = max(0, tick - 1)
         return self._visible_timeline_tick(tick)
 
@@ -683,29 +572,29 @@ class TimelineMixin:
         tick = self._stage_preview_tick()
         project = self.project
         if width is not None and height is not None:
-            # A resize preview shares read-only animations without changing the project.
+            # A resize preview shares read-only sprites without changing the project.
             project = copy(project)
             project.resize_stage(width, height)
         drag = getattr(self, "_stage_drag", None)
         overrides = {drag["track_id"]: drag["position"]} if drag is not None else None
         return project.composite(tick, position_overrides=overrides)
 
-    def _pick_stage_animation(self, x, y):
+    def _pick_stage_sprite(self, x, y):
         self.stop_playback()
         self.canvas.commit_floating()
         self._hover_tick = None
-        self._showing_previous_frame = False
+        self._showing_previous_costume = False
         tick = self._visible_timeline_tick(self._play_tick)
         for track in reversed(self.project.visual_tracks):
-            frame = track.frame_at_tick(tick) if track.enabled else None
-            if frame is None:
+            costume = track.costume_at_tick(tick) if track.enabled else None
+            if costume is None:
                 continue
-            animation = track.animation
-            displayed = evaluate_position(animation, tick)
+            sprite = track.sprite
+            displayed = evaluate_position(sprite, tick)
             local_x, local_y = x - displayed[0], y - displayed[1]
-            if frame.drawing.in_bounds(local_x, local_y):
-                self._select_frame(track.id, frame.id, self._play_tick)
-                self._stage_drag = {"track_id": track.id, "origin": (animation.x, animation.y),
+            if costume.drawing.in_bounds(local_x, local_y):
+                self._select_costume(track.id, costume.id, self._play_tick)
+                self._stage_drag = {"track_id": track.id, "origin": (sprite.x, sprite.y),
                                     "display_origin": displayed, "tick": tick, "delta": (0, 0),
                                     "position": displayed}
                 return True
@@ -716,13 +605,13 @@ class TimelineMixin:
         drag = getattr(self, "_stage_drag", None)
         if drag is None:
             return
-        animation = self._visual_track(drag["track_id"]).animation
-        dx, dy = clamp_translation(animation, dx, dy)
+        sprite = self._visual_track(drag["track_id"]).sprite
+        dx, dy = clamp_translation(sprite, dx, dy)
         drag["delta"] = (dx, dy)
         x, y = drag["display_origin"]
         drag["position"] = (x + dx, y + dy)
         start_x, start_y = drag["origin"]
-        for control, value in zip((self.animation_x, self.animation_y), (start_x + dx, start_y + dy)):
+        for control, value in zip((self.sprite_x, self.sprite_y), (start_x + dx, start_y + dy)):
             control.blockSignals(True)
             control.setValue(value)
             control.blockSignals(False)
@@ -734,89 +623,93 @@ class TimelineMixin:
         if drag is None:
             return
         if commit and drag["delta"] != (0, 0):
-            animation = self._visual_track(drag["track_id"]).animation
-            translate_path(animation, *drag["delta"])
-            self._animation_edited()
+            sprite = self._visual_track(drag["track_id"]).sprite
+            translate_path(sprite, *drag["delta"])
+            self._sprite_edited()
         else:
             self._refresh()
 
-    def _animation_display(self):
-        """Keep editing and temporal previews in the selected animation's coordinates."""
-        if self._hover_tick is None and not self._showing_previous_frame:
+    def _sprite_display(self):
+        """Keep editing and temporal previews in the selected sprite's coordinates."""
+        if self._hover_tick is None and not self._showing_previous_costume:
             return self.document
         tick = self._stage_preview_tick()
         track = self.project.active_track
-        frame = track.frame_at_tick(tick)
-        return frame.drawing if frame is not None else PixelDocument(track.animation.width, track.animation.height)
+        costume = track.costume_at_tick(tick)
+        return costume.drawing if costume is not None else PixelDocument(track.sprite.width, track.sprite.height)
 
-    def _hover_frame(self, item):
+    def _hover_costume(self, item):
         self._hover_tick = item.data(Qt.ItemDataRole.UserRole)
         self._refresh_stage_preview()
         self.canvas.update()
 
     def eventFilter(self, watched, event):
-        if (watched in getattr(self, "_frame_hover_ticks", {}) and event.type() == QEvent.Type.Enter
+        if (watched in getattr(self, "_costume_hover_ticks", {}) and event.type() == QEvent.Type.Enter
                 and not QApplication.mouseButtons() & Qt.MouseButton.LeftButton):
-            self._hover_tick = self._frame_hover_ticks[watched]
+            self._hover_tick = self._costume_hover_ticks[watched]
             self.canvas.update()
-        elif watched in getattr(self, "_frame_hover_ticks", {}) and event.type() == QEvent.Type.Leave:
+        elif watched in getattr(self, "_costume_hover_ticks", {}) and event.type() == QEvent.Type.Leave:
             self._hover_tick = None
             self.canvas.update()
-        if watched in getattr(self, "_frame_hover_ticks", {}) and event.type() in (QEvent.Type.Enter, QEvent.Type.Leave):
+        if watched in getattr(self, "_costume_hover_ticks", {}) and event.type() in (QEvent.Type.Enter, QEvent.Type.Leave):
             self._refresh_stage_preview()
         return super().eventFilter(watched, event)
 
-    def _select_frame(self, track_id, frame_id, tick):
+    def _select_costume(self, track_id, costume_id, tick=-1):
         self.stop_playback()
         self.canvas.commit_floating()
-        same_animation = track_id == self.project.active_visual_track_id
-        self.project.select_visual_track(track_id, frame_id)
+        same_sprite = track_id == self.project.active_visual_track_id
+        self.project.select_visual_track(track_id, costume_id)
         self.document = self.project.active_document
-        self.canvas.set_document(self.document, preserve_view=same_animation)
-        self.seek(tick, keep_frame=True)
+        self.canvas.set_document(self.document, preserve_view=same_sprite)
+        if tick >= 0:
+            self.seek(tick)
         self._refresh()
         track = self.project.active_track
         self.statusBar().showMessage(
-            f"Editing {track.name} / frame {track.animation.frame_index(frame_id) + 1}", 4000)
+            f"Editing {track.name} / costume {track.sprite.costume_index(track.sprite.active_costume_id) + 1}", 4000)
 
-    def _show_frame_menu(self, cell, track_id, frame_id, tick, position):
-        menu = self._frame_menu(track_id, frame_id, tick)
+    def _show_costume_menu(self, cell, track_id, costume_id, tick, position):
+        menu = self._costume_menu(track_id, costume_id, tick)
         menu.exec(cell.mapToGlobal(position))
         menu.deleteLater()
 
-    def _frame_menu(self, track_id, frame_id, tick):
+    def _costume_menu(self, track_id, costume_id, tick):
         menu = QMenu(self)
-        duplicate = menu.addAction("Duplicate frame")
-        delete = menu.addAction("Delete frame")
+        rename = menu.addAction("Rename costume")
+        rename.triggered.connect(lambda: self._rename_costume(track_id, costume_id))
+        duplicate = menu.addAction("Duplicate costume")
+        delete = menu.addAction("Delete costume")
         track = next(track for track in self.project.visual_tracks if track.id == track_id)
-        delete.setEnabled(track.animation.frame_count > 1)
+        delete.setEnabled(track.sprite.costume_count > 1)
         duplicate.triggered.connect(
-            lambda: self._apply_frame_menu_action(track_id, frame_id, tick, self.duplicate_frame))
+            lambda: self._apply_costume_menu_action(track_id, costume_id, tick, self.duplicate_costume))
         delete.triggered.connect(
-            lambda: self._apply_frame_menu_action(track_id, frame_id, tick, self.delete_frame))
+            lambda: self._apply_costume_menu_action(track_id, costume_id, tick, self.delete_costume))
         return menu
 
-    def _apply_frame_menu_action(self, track_id, frame_id, tick, action):
-        self._select_frame(track_id, frame_id, tick)
+    def _rename_costume(self, track_id, costume_id):
+        sprite = self._visual_track(track_id).sprite
+        costume = sprite.costumes[sprite.costume_index(costume_id)]
+        name, accepted = QInputDialog.getText(self, "Rename costume", "Name", text=costume.name)
+        if accepted:
+            try:
+                if sprite.rename_costume(costume_id, name):
+                    self._sprite_edited()
+            except ValueError as error:
+                QMessageBox.warning(self, "Cannot rename costume", str(error))
+
+    def _apply_costume_menu_action(self, track_id, costume_id, tick, action):
+        self._select_costume(track_id, costume_id, tick)
         action()
 
-    def seek(self, tick, *, keep_frame=False):
+    def seek(self, tick):
         self.preview.cancel_drag()
         self.stop_playback()
         self._play_tick = min(max(0, tick), self.project.duration_ticks)
         self.project.playhead_tick = self._play_tick
         self._hover_tick = None
-        frame_changed = False
-        if not keep_frame:
-            frame = self.project.active_track.frame_at_tick(self._visible_timeline_tick(self._play_tick))
-            if frame is not None and frame.id != self.project.active_track.animation.active_frame_id:
-                self.project.active_track.animation.active_frame_id = frame.id
-                self.document = frame.drawing
-                self.canvas.set_document(self.document, preserve_view=True)
-                frame_changed = True
         self._seek_audio()
-        if frame_changed:
-            self._refresh_animation_ui()
         for lane in self._timeline_lanes:
             lane.update()
         self._position_playhead()
@@ -826,7 +719,7 @@ class TimelineMixin:
 
     def _select_audio(self, track_id):
         self._selected_audio_track_id = track_id
-        self._refresh_animation_ui()
+        self._refresh_sprite_ui()
         self.statusBar().showMessage(f"Selected audio row {self._audio_track(track_id).name}", 3000)
 
     def _visual_track(self, track_id):
@@ -839,19 +732,39 @@ class TimelineMixin:
         track = self.project.track(track_id)
         if track.enabled != enabled:
             self.project.set_enabled(track_id, enabled)
-            self._animation_edited()
+            self._sprite_edited()
 
     def _set_track_start(self, track_id, value):
         track = self.project.track(track_id)
         if track.start_tick != value:
             self.project.set_start_tick(track_id, value)
-            self._animation_edited()
+            self._sprite_edited()
 
     def _set_audio_trim(self, track_id, value):
         track = self._audio_track(track_id)
         if track.clip.trim_ms != value:
             self.project.set_audio_trim(track_id, value)
-            self._animation_edited()
+            self._sprite_edited()
+
+    def _audio_menu(self, cell, track_id, position):
+        menu = QMenu(self)
+        menu.addAction("Trim audio…", lambda: self._edit_audio_property(track_id, "trim"))
+        menu.addAction("Audio volume…", lambda: self._edit_audio_property(track_id, "volume"))
+        menu.exec(cell.mapToGlobal(position))
+        menu.deleteLater()
+
+    def _edit_audio_property(self, track_id, field):
+        self.stop_playback()
+        clip = self._audio_track(track_id).clip
+        if field == "trim":
+            value, accepted = QInputDialog.getInt(self, "Trim audio", "Trim from source start (milliseconds)",
+                                                 clip.trim_ms, 0, max(clip.duration_ms, clip.trim_ms))
+            if accepted:
+                self._set_audio_trim(track_id, value)
+        else:
+            value, accepted = QInputDialog.getInt(self, "Audio volume", "Volume (%)", clip.volume, 0, 200)
+            if accepted:
+                self._set_audio_volume(track_id, value)
 
     def _rename_track(self, track_id, name):
         track = self.project.track(track_id)
@@ -859,10 +772,10 @@ class TimelineMixin:
             return
         if not name.strip() or len(name.strip()) > 255:
             QMessageBox.warning(self, "Invalid row name", "Use a name of 1–255 characters.")
-            self._refresh_animation_ui()
+            self._refresh_sprite_ui()
             return
         self.project.rename_track(track_id, name)
-        self._animation_edited()
+        self._sprite_edited()
 
     def _step_track(self, track_id, direction):
         order = self.project.timeline_order
@@ -872,12 +785,12 @@ class TimelineMixin:
             destination = order.index(track_id) - direction
         destination = max(0, min(len(order) - 1, destination))
         if self.project.move_track(track_id, destination):
-            self._animation_edited()
+            self._sprite_edited()
 
     def _move_track(self, track_id, destination):
         destination = max(0, min(len(self.project.visual_tracks) - 1, destination))
         if self.project.move_visual_track(track_id, destination):
-            self._animation_edited()
+            self._sprite_edited()
 
     def _remove_visual(self, track_id):
         self.stop_playback()
@@ -886,14 +799,14 @@ class TimelineMixin:
             return
         track = self._visual_track(track_id)
         if self.project.dirty and QMessageBox.question(
-                self, "Remove visual row?", f"Remove {track.name} and its frames? Unsaved work in this row will be lost.",
+                self, "Remove visual row?", f"Remove {track.name} and its costumes? Unsaved work in this row will be lost.",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return
         self.project.remove_visual_track(track_id)
         self.document = self.project.active_document
         self.canvas.set_document(self.document)
-        self._animation_edited()
+        self._sprite_edited()
 
     def _remove_audio(self, track_id):
         self.stop_playback()
@@ -906,26 +819,26 @@ class TimelineMixin:
         self.project.remove_audio_track(track_id)
         if getattr(self, "_selected_audio_track_id", None) == track_id:
             self._selected_audio_track_id = None
-        self._animation_edited()
+        self._sprite_edited()
 
-    def duplicate_animation(self):
+    def duplicate_sprite(self):
         self.stop_playback()
         self.preview.cancel_drag()
         self.canvas.commit_floating()
         try:
-            self.project.duplicate_animation(self.project.active_visual_track_id)
+            self.project.duplicate_sprite(self.project.active_visual_track_id)
         except ValueError as error:
-            QMessageBox.warning(self, "Cannot duplicate animation", str(error))
+            QMessageBox.warning(self, "Cannot duplicate sprite", str(error))
             return
         self._selected_audio_track_id = None
         self.document = self.project.active_document
         self.canvas.set_document(self.document)
-        self._animation_edited()
+        self._sprite_edited()
 
-    def add_animation_track(self):
+    def add_sprite_track(self):
         self.stop_playback()
-        animation = ProjectAnimation(new_id(), "Animation", DEFAULT_SIZE, DEFAULT_SIZE)
-        track = AnimationTrack(new_id(), "Animation", animation, start_tick=self._play_tick)
+        sprite = Sprite(new_id(), "Sprite", DEFAULT_SIZE, DEFAULT_SIZE)
+        track = SpriteTrack(new_id(), "Sprite", sprite)
         try:
             self.project.add_visual_track(track)
         except ValueError as error:
@@ -933,103 +846,80 @@ class TimelineMixin:
             return
         self.document = self.project.active_document
         self.canvas.set_document(self.document)
-        self._animation_edited()
+        self._sprite_edited()
 
-    def _frame_list_changed(self):
-        track = self.project.active_track
-        index = track.animation.frame_index(track.animation.active_frame_id)
-        tick = track.start_tick + frame_start_tick(track.animation.frame_start(index), track.animation.fps)
+    def _costume_list_changed(self):
         self.document = self.project.active_document
         self.canvas.set_document(self.document, preserve_view=True)
-        self._play_tick = tick
-        self.project.playhead_tick = tick
-        self._animation_edited()
+        self._sprite_edited()
 
-    def _check_new_frames(self, count, animation=None):
-        animation = animation or self.project.active_track.animation
-        if self.project.rgba_bytes + count * animation.width * animation.height * 4 > MAX_PROJECT_RGBA_BYTES:
-            raise ValueError("Project RGBA frames would exceed 512 MiB")
+    def _check_new_costumes(self, count, sprite=None):
+        sprite = sprite or self.project.active_track.sprite
+        if self.project.rgba_bytes + count * sprite.width * sprite.height * 4 > MAX_PROJECT_RGBA_BYTES:
+            raise ValueError("Project RGBA costumes would exceed 512 MiB")
 
-    def add_frame(self, *, track_id=None, at_end=False):
+    def add_costume(self, *, track_id=None, at_end=False):
         self.stop_playback()
         self.canvas.commit_floating()
         track = self.project.active_track if track_id is None else self._visual_track(track_id)
         try:
-            self._check_new_frames(1, track.animation)
-            track.animation.add_frame(index=track.animation.frame_count if at_end else None)
+            self._check_new_costumes(1, track.sprite)
+            track.sprite.add_costume(index=track.sprite.costume_count if at_end else None)
         except ValueError as error:
-            QMessageBox.information(self, "Cannot add frame", str(error))
+            QMessageBox.information(self, "Cannot add costume", str(error))
             return
         if track.id == self.project.active_visual_track_id:
-            self._frame_list_changed()
+            self._costume_list_changed()
         else:
-            self._animation_edited()
+            self._sprite_edited()
 
-    def duplicate_frame(self):
+    def duplicate_costume(self):
         self.stop_playback()
         self.canvas.commit_floating()
         try:
-            self._check_new_frames(1)
-            self.project.active_track.animation.add_frame(duplicate=True)
+            self._check_new_costumes(1)
+            self.project.active_track.sprite.add_costume(duplicate=True)
         except ValueError as error:
-            QMessageBox.information(self, "Cannot duplicate frame", str(error))
+            QMessageBox.information(self, "Cannot duplicate costume", str(error))
             return
-        self._frame_list_changed()
+        self._costume_list_changed()
 
-    def _set_track_fps(self, track_id, value):
-        animation = self._visual_track(track_id).animation
-        if animation.fps != value:
-            self.stop_playback()
-            animation.fps = value
-            self._animation_edited()
-
-    def _set_frame_duration(self, track_id, frame_id, duration):
-        self.stop_playback()
-        animation = self._visual_track(track_id).animation
-        if animation.set_frame_duration(frame_id, duration):
-            self._animation_edited()
-
-    def _loop_changed(self, value):
-        animation = self.project.active_track.animation
-        if animation.loop != value:
-            animation.loop = value
-            self._animation_edited()
-
-    def _animation_geometry_changed(self, field, value):
-        animation = self.project.active_track.animation
-        if getattr(animation, field) == value:
+    def _sprite_geometry_changed(self, field, value):
+        sprite = self.project.active_track.sprite
+        if getattr(sprite, field) == value:
             return
         self.stop_playback()
         self.canvas.commit_floating()
         try:
-            animation.set_position(value if field == "x" else animation.x,
-                                   value if field == "y" else animation.y)
+            sprite.set_position(value if field == "x" else sprite.x,
+                                   value if field == "y" else sprite.y)
         except ValueError as error:
-            QMessageBox.warning(self, "Animation could not be changed", str(error))
-            self._refresh_animation_ui()
+            QMessageBox.warning(self, "Sprite could not be changed", str(error))
+            self._refresh_sprite_ui()
             return
-        self._animation_edited()
+        self._sprite_edited()
 
     def _update_time_label(self):
         track = self.project.active_track
-        frame = track.animation.frame_index(track.animation.active_frame_id) + 1
-        self.time_label.setText(f"{track.name} / frame {frame}/{track.animation.frame_count} · "
-                                f"{self._play_tick / CLOCK_FPS:.3f}/{self.project.duration_ticks / CLOCK_FPS:.3f}s")
+        costume = track.sprite.costume_index(track.sprite.active_costume_id) + 1
+        self.time_label.setText(f"{track.name} / costume {costume}/{track.sprite.costume_count} · "
+                                f"tick {self._play_tick}/{self.project.duration_ticks} · "
+                                f"{TICKS_PER_SECOND} ticks/second")
 
     def _refresh(self, *, preserve_view=False):
         self._play_tick = min(self._play_tick, self.project.duration_ticks)
         self.project.playhead_tick = self._play_tick
         track = self.project.active_track
         self.setWindowTitle(f"{'*' if self.project.dirty else ''}{self.project.name} · "
-                            f"{track.name} / frame {track.animation.frame_index(track.animation.active_frame_id) + 1} - 5graft")
+                            f"{track.name} / costume {track.sprite.costume_index(track.sprite.active_costume_id) + 1} - 5graft")
         self.dimensions.setText(f"Canvas {self.document.width} x {self.document.height}")
-        self.dimensions.setToolTip(f"Selected animation; project stage: {self.project.width} x {self.project.height}")
-        self.undo_button.setEnabled(bool(self._animation_undo))
-        self.redo_button.setEnabled(bool(self._animation_redo))
+        self.dimensions.setToolTip(f"Selected sprite; project stage: {self.project.width} x {self.project.height}")
+        self.undo_button.setEnabled(bool(self._sprite_undo))
+        self.redo_button.setEnabled(bool(self._sprite_redo))
         self._update_zoom_label(self.canvas.zoom)
         self._refresh_color_button()
         self._refresh_stage_preview(preserve_view=preserve_view)
-        self._refresh_animation_ui()
+        self._refresh_sprite_ui()
         self._update_onion_documents()
         self.canvas.update()
         self._refresh_selection_actions()
@@ -1039,60 +929,60 @@ class TimelineMixin:
         self.stage_dimensions.setText(f"Stage {self.project.width} x {self.project.height}")
         self.preview.set_image(image_for(self._stage_display()), preserve_view=preserve_view)
         track = self.project.active_track
-        animation = track.animation
+        sprite = track.sprite
         drag = getattr(self, "_stage_drag", None)
-        position = drag["position"] if drag is not None else evaluate_position(animation, self._stage_preview_tick())
-        self.preview.selection_bounds = ((*position, animation.width, animation.height)
-                                         if track.enabled and track.frame_at_tick(self._stage_preview_tick()) is not None else None)
-        self.preview.setToolTip("Drag anywhere inside an animation's bounds to move it, including transparent pixels; Escape cancels. "
+        position = drag["position"] if drag is not None else evaluate_position(sprite, self._stage_preview_tick())
+        self.preview.selection_bounds = ((*position, sprite.width, sprite.height)
+                                         if track.enabled and track.costume_at_tick(self._stage_preview_tick()) is not None else None)
+        self.preview.setToolTip("Drag anywhere inside an sprite's bounds to move it, including transparent pixels; Escape cancels. "
                                f"Project stage: {self.project.width} x {self.project.height}")
 
-    def _restore_animation_history(self, source, destination):
+    def _restore_sprite_history(self, source, destination):
         self.preview.cancel_drag()
         if not source:
             return
         self.stop_playback()
-        destination.append(self._animation_state())
+        destination.append(self._sprite_state())
         self.project.restore(source.pop())
         self._play_tick = self.project.playhead_tick
         self.document = self.project.active_document
         self.canvas.set_document(self.document, preserve_view=True)
-        self._animation_checkpoint = self._animation_state()
+        self._sprite_checkpoint = self._sprite_state()
         self._sync_audio()
         self._refresh(preserve_view=True)
 
-    def resize_animation_canvas(self):
+    def resize_sprite_canvas(self):
         from .main_window import CanvasResizeDialog
         self.stop_playback()
         self.canvas.commit_floating()
-        animation = self.project.active_track.animation
+        sprite = self.project.active_track.sprite
         dialog = CanvasResizeDialog(
-            animation.width, animation.height, self,
-            canvas_document=animation.active_frame.drawing,
-            explanation="Resize every frame of the selected animation without scaling. "
+            sprite.width, sprite.height, self,
+            canvas_document=sprite.active_costume.drawing,
+            explanation="Resize every costume of the selected sprite without scaling. "
                         "Growing adds transparency; shrinking crops the right or bottom edge.")
         if dialog.exec() != dialog.DialogCode.Accepted:
             return
         try:
-            changed = self.project.resize_animation(
+            changed = self.project.resize_sprite(
                 self.project.active_visual_track_id, dialog.width_input.value(), dialog.height_input.value())
         except ValueError as error:
-            QMessageBox.warning(self, "Animation could not be resized", str(error))
+            QMessageBox.warning(self, "Sprite could not be resized", str(error))
             return
         if changed:
             self.canvas.document_resized()
-            self._animation_edited()
+            self._sprite_edited()
 
-    def resize_animation_stage(self):
+    def resize_sprite_stage(self):
         from .main_window import CanvasResizeDialog
         self.stop_playback()
         self.canvas.commit_floating()
         crop_bounds = self.project.visible_bounds()
         dialog = CanvasResizeDialog(self.project.width, self.project.height, self,
                                     crop_document=self._stage_display(), crop_bounds=crop_bounds,
-                                    explanation="Change the project output area without resizing animation frames. "
+                                    explanation="Change the project output area without resizing sprite costumes. "
                                     "Manual resizing keeps row positions. Cropping trims stage borders and shifts "
-                                    "row positions together; animation pixels are preserved.",
+                                    "row positions together; sprite pixels are preserved.",
                                     preview_document=self._stage_display)
         dialog.setWindowTitle("Resize project stage")
         if dialog.exec() != dialog.DialogCode.Accepted:
@@ -1107,7 +997,7 @@ class TimelineMixin:
             QMessageBox.warning(self, "Stage could not be resized", str(error))
             return
         if changed:
-            self._animation_edited()
+            self._sprite_edited()
 
     def toggle_play(self):
         self.preview.cancel_drag()
@@ -1131,18 +1021,11 @@ class TimelineMixin:
 
     def _play_step(self):
         tick = min(self.project.duration_ticks,
-                   self._play_base_tick + self._play_clock.elapsed() * CLOCK_FPS // 1000)
+                   self._play_base_tick + self._play_clock.elapsed() * TICKS_PER_SECOND // 1000)
         if tick == self._play_tick:
             return
         self._play_tick = tick
         self.project.playhead_tick = tick
-        frame = self.project.active_track.frame_at_tick(self._visible_timeline_tick(tick))
-        if frame is not None and frame.id != self.project.active_track.animation.active_frame_id:
-            self.project.active_track.animation.active_frame_id = frame.id
-            self.document = frame.drawing
-            self.canvas.set_document(self.document, preserve_view=True)
-            self._update_onion_documents()
-            self.frame_browser.select_frame(self.project.active_track.animation.frame_index(frame.id))
         self._seek_audio(play=True, drift_only=True)
         for lane in self._timeline_lanes:
             lane.update()
@@ -1214,7 +1097,7 @@ class TimelineMixin:
             if not track.enabled or local_tick < 0 or local_tick >= track.duration_ticks:
                 player.pause()
                 continue
-            position = track.clip.trim_ms + local_tick * 1000 // CLOCK_FPS
+            position = track.clip.trim_ms + local_tick * 1000 // TICKS_PER_SECOND
             if not drift_only or abs(player.position() - position) > 100:
                 player.setPosition(position)
             if play and player.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
@@ -1233,7 +1116,7 @@ class TimelineMixin:
         track = self._audio_track(track_id)
         if track.clip.volume != value:
             self.project.set_audio_volume(track_id, value)
-            self._animation_edited()
+            self._sprite_edited()
 
     def import_audio(self):
         self.stop_playback()
@@ -1259,7 +1142,7 @@ class TimelineMixin:
             QMessageBox.warning(self, "Audio could not be imported", str(error))
             return
         self.last_folder = str(source.parent)
-        self._animation_edited()
+        self._sprite_edited()
 
     def remove_audio(self):
         if self.project.audio_tracks:
@@ -1268,12 +1151,12 @@ class TimelineMixin:
                 selected = self.project.audio_tracks[-1].id
             self._remove_audio(selected)
 
-    def _append_import(self, animation, name, clip=None):
+    def _append_import(self, sprite, name, clip=None):
         self.stop_playback()
         self.canvas.commit_floating()
-        animation.set_position(0, 0)
+        sprite.set_position(0, 0)
         name = name[:255]
-        track = AnimationTrack(new_id(), name, animation, start_tick=self._play_tick)
+        track = SpriteTrack(new_id(), name, sprite)
         audio = (AudioTrack(new_id(), name.replace(" video", " audio")[:255], clip,
                             start_tick=self._play_tick) if clip else None)
         snapshot = self.project.snapshot()
@@ -1287,7 +1170,7 @@ class TimelineMixin:
             raise
         self.document = self.project.active_document
         self.canvas.set_document(self.document)
-        self._animation_edited()
+        self._sprite_edited()
 
     def import_apng(self):
         self.stop_playback()
@@ -1295,13 +1178,13 @@ class TimelineMixin:
         if not path:
             return
         try:
-            animation, error_ms = load_apng(path)
-            self._append_import(animation, Path(path).stem or "Imported APNG")
-        except (AnimationIoError, ValueError) as error:
+            sprite, error_ms = load_apng(path, start_tick=self._play_tick)
+            self._append_import(sprite, Path(path).stem or "Imported APNG")
+        except (SpriteIoError, ValueError) as error:
             QMessageBox.warning(self, "APNG could not be imported", str(error))
             return
         self.last_folder = str(Path(path).parent)
-        self.statusBar().showMessage(f"APNG imported at {animation.fps} FPS; delay error {error_ms:.2f} ms", 6000)
+        self.statusBar().showMessage(f"APNG imported at 120 ticks/second; boundary approximation {error_ms:.2f} ms; final hide adds one blank tick", 6000)
 
     def import_mp4(self):
         self.stop_playback()
@@ -1313,55 +1196,55 @@ class TimelineMixin:
         except MediaError as error:
             QMessageBox.warning(self, "MP4 could not be imported", str(error))
             return
-        fps, accepted = QInputDialog.getInt(self, "MP4 sampling", "Output FPS (1–120)",
-                                             max(1, min(120, round(info["fps"]))), 1, 120)
+        sample_ticks, accepted = QInputDialog.getInt(self, "MP4 sampling", "Sample every N ticks (120 ticks/second)",
+                                                      max(1, min(120, round(120 / info["fps"]))), 1, 120)
         if not accepted:
             return
-        progress, update = self._progress_callback("Decoding MP4", min(4096, round(info["duration"] * fps)))
+        progress, update = self._progress_callback("Decoding MP4", min(4096, round(info["duration"] * 120 / sample_ticks)))
         try:
-            animation, clip = load_mp4(path, fps=fps, progress=update)
-            self._append_import(animation, f"{Path(path).stem} video", clip)
+            sprite, clip = load_mp4(path, sample_ticks=sample_ticks, start_tick=self._play_tick, progress=update)
+            self._append_import(sprite, f"{Path(path).stem} video", clip)
         except (MediaError, ValueError) as error:
             QMessageBox.warning(self, "MP4 could not be imported", str(error))
             return
         finally:
             progress.close()
         self.last_folder = str(Path(path).parent)
+        self.statusBar().showMessage(f"MP4 sampled every {sample_ticks} ticks; source changes are approximated to that grid; final hide adds one blank tick", 8000)
 
-    def import_png_frames(self, *, track_id=None):
-        from .main_window import _fit_frame
+    def import_png_costumes(self, *, track_id=None):
+        from .main_window import _fit_costume
         track = self.project.active_track if track_id is None else self._visual_track(track_id)
-        animation = track.animation
-        paths, _ = QFileDialog.getOpenFileNames(self, "Import PNG frames", self.last_folder,
+        sprite = track.sprite
+        paths, _ = QFileDialog.getOpenFileNames(self, "Import PNG costumes", self.last_folder,
                                                  "PNG images (*.png)")
         if not paths:
             return
         try:
-            count = animation.frame_count + len(paths)
-            if count > MAX_FRAMES or count * animation.width * animation.height * 4 > MAX_ANIMATION_RGBA_BYTES:
-                raise ValueError("Selected PNGs exceed the animation frame or 512 MiB limit")
-            self._check_new_frames(len(paths), animation)
-            documents = [_fit_frame(load_png(path), animation.width, animation.height)
+            count = sprite.costume_count + len(paths)
+            if count > MAX_COSTUMES or count * sprite.width * sprite.height * 4 > MAX_SPRITE_RGBA_BYTES:
+                raise ValueError("Selected PNGs exceed the sprite costume or 512 MiB limit")
+            self._check_new_costumes(len(paths), sprite)
+            documents = [_fit_costume(load_png(path), sprite.width, sprite.height)
                          for path in sorted(paths, key=str.lower)]
         except (PngError, ValueError) as error:
-            QMessageBox.warning(self, "Cannot import PNG frames", str(error))
+            QMessageBox.warning(self, "Cannot import PNG costumes", str(error))
             return
         self.stop_playback()
         self.canvas.commit_floating()
-        insert = animation.frame_index(animation.active_frame_id) + 1
+        insert = sprite.costume_index(sprite.active_costume_id) + 1
         for document in documents:
-            animation.add_frame(document, index=insert)
+            sprite.add_costume(document, index=insert)
             insert += 1
         self.last_folder = str(Path(paths[0]).parent)
-        self._animation_edited()
+        self._sprite_edited()
         if track.id == self.project.active_visual_track_id:
-            self._select_frame(track.id, animation.active_frame_id,
-                               track.start_tick + frame_start_tick(animation.frame_start(insert - 1), animation.fps))
+            self._select_costume(track.id, sprite.active_costume_id)
 
     def export_mp4(self):
         from .main_window import QColorDialog
         from .media_io import save_mp4
-        animation = self.project.active_track.animation
+        sprite = self.project.active_track.sprite
         enlarge, accepted = QInputDialog.getInt(self, "Selected-row MP4 enlargement",
                                                  "Nearest-neighbor scale (1–8)", 1, 1, 8)
         if not accepted:
@@ -1369,12 +1252,12 @@ class TimelineMixin:
         color = QColorDialog.getColor(QColor("#FFFFFF"), self, "Opaque video background")
         if not color.isValid():
             return
-        destination = self._choose_animation_export("Export selected row MP4", ".mp4")
+        destination = self._choose_sprite_export("Export selected row MP4", ".mp4")
         if destination is None:
             return
-        progress, update = self._progress_callback("Encoding selected row MP4", animation.duration_frames)
+        progress, update = self._progress_callback("Encoding selected row MP4", self.project.duration_ticks)
         try:
-            save_mp4(destination, animation, background=(color.red(), color.green(), color.blue()),
+            save_mp4(destination, sprite, duration_ticks=self.project.duration_ticks, background=(color.red(), color.green(), color.blue()),
                      enlarge=enlarge, progress=update)
         except MediaError as error:
             QMessageBox.warning(self, "MP4 could not be exported", str(error))
@@ -1383,7 +1266,7 @@ class TimelineMixin:
 
     def export_timeline_apng(self):
         from .timeline_export import save_timeline_apng
-        destination = self._choose_animation_export("Export entire timeline APNG", ".png",
+        destination = self._choose_sprite_export("Export entire timeline APNG", ".png",
                                                      name=self.project.name)
         if destination is None:
             return
@@ -1393,7 +1276,7 @@ class TimelineMixin:
         try:
             save_timeline_apng(destination, self.project, progress=update)
             self.last_folder = str(destination.parent)
-        except AnimationIoError as error:
+        except SpriteIoError as error:
             QMessageBox.warning(self, "APNG could not be exported", str(error))
         finally:
             progress.close()
@@ -1401,12 +1284,8 @@ class TimelineMixin:
     def export_timeline_mp4(self):
         from .main_window import QColorDialog
         from .timeline_export import save_timeline_mp4, timeline_mp4_frame_count
-        fps, accepted = QInputDialog.getInt(self, "Timeline MP4 frame rate",
-                                           "Export FPS (120 preserves every timeline tick)", 120, 1, 120)
-        if not accepted:
-            return
         try:
-            count = timeline_mp4_frame_count(self.project, fps)
+            count = timeline_mp4_frame_count(self.project)
         except MediaError as error:
             QMessageBox.warning(self, "MP4 could not be exported", str(error))
             return
@@ -1417,7 +1296,7 @@ class TimelineMixin:
         color = QColorDialog.getColor(QColor("#FFFFFF"), self, "Opaque video background")
         if not color.isValid():
             return
-        destination = self._choose_animation_export("Export entire timeline MP4", ".mp4",
+        destination = self._choose_sprite_export("Export entire timeline MP4", ".mp4",
                                                      name=self.project.name)
         if destination is None:
             return
@@ -1425,7 +1304,7 @@ class TimelineMixin:
         self.canvas.commit_floating()
         progress, update = self._progress_callback("Encoding entire timeline MP4", count)
         try:
-            save_timeline_mp4(destination, self.project, fps=fps,
+            save_timeline_mp4(destination, self.project,
                               background=(color.red(), color.green(), color.blue()),
                               enlarge=enlarge, progress=update)
             self.last_folder = str(destination.parent)
@@ -1443,9 +1322,9 @@ class TimelineMixin:
         self.project_path = path
         self._selected_audio_track_id = None
         self._play_tick = project.playhead_tick
-        self._animation_undo.clear()
-        self._animation_redo.clear()
-        self._animation_checkpoint = self._animation_state()
+        self._sprite_undo.clear()
+        self._sprite_redo.clear()
+        self._sprite_checkpoint = self._sprite_state()
         if path is not None:
             self.last_folder = str(path.parent)
             self.settings.project_folder = str(path.parent)

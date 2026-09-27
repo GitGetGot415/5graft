@@ -1,0 +1,173 @@
+import os
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QEvent, QPointF
+from PySide6.QtWidgets import QApplication, QComboBox
+import pytest
+
+from fivegraft.code import (CostumeCommand, VisibilityCommand, WaitCommand, evaluate_sprite,
+                            new_id)
+from fivegraft.main_window import MainWindow
+from fivegraft.project import AudioTrack
+from fivegraft.animation import AudioClip
+from fivegraft.settings import AppSettings
+from test_sprite_playback import example
+
+
+@pytest.fixture
+def editor_window():
+    app = QApplication.instance() or QApplication([])
+    with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
+        window = MainWindow(example())
+    window.show()
+    app.processEvents()
+    yield window
+    with patch.object(window, "_confirm_unsaved", return_value=True):
+        window.close()
+    window.deleteLater()
+    app.processEvents()
+
+
+def flush():
+    QApplication.processEvents()
+    QApplication.processEvents()
+
+
+def test_looks_wait_palette_selectors_names_and_undo(editor_window):
+    window = editor_window
+    editor = window.code_panel
+    sprite = window.project.active_track.sprite
+    assert [editor.categories.item(i).text() for i in range(3)] == ["Motion", "Events", "Looks"]
+    editor.set_category(2)
+    assert all(not editor.palette_blocks[k].isHidden() for k in ("switch_costume", "hide", "show"))
+    editor.set_category(1)
+    assert not editor.palette_blocks["wait"].isHidden()
+    stack = sprite.program.stacks[0]
+    selector = editor.items[stack.commands[0].id].input
+    assert isinstance(selector, QComboBox)
+    assert [selector.itemText(i) for i in range(2)] == ["Idle", "Blink"]
+    assert all(not selector.itemIcon(i).isNull() for i in range(2))
+    assert editor.items[stack.commands[4].id].input is None  # hide has no operand
+    assert editor.items[stack.commands[6].id].input is None
+    history = len(window._sprite_undo)
+    selector.setCurrentIndex(1)
+    selector.activated.emit(1)
+    flush()
+    assert evaluate_sprite(sprite, 0).costume_id == sprite.costumes[1].id
+    assert len(window._sprite_undo) == history + 1
+    window.undo()
+    flush()
+    assert evaluate_sprite(window.project.active_track.sprite, 0).costume_id == sprite.costumes[0].id
+    window.redo()
+    flush()
+    assert evaluate_sprite(window.project.active_track.sprite, 0).costume_id == sprite.costumes[1].id
+    window.project.active_track.sprite.move_costume(sprite.costumes[1].id, -1)
+    window.project.active_track.sprite.rename_costume(sprite.costumes[1].id, "Blink renamed")
+    window._sprite_edited()
+    flush()
+    selector = editor.items[stack.commands[0].id].input
+    assert selector.currentData() == sprite.costumes[1].id
+    assert selector.currentText() == "Blink renamed"
+
+
+def test_new_block_variants_snap_detach_cancel_and_do_not_extend_when_detached(editor_window):
+    window = editor_window
+    editor = window.code_panel
+    for kind, cls in (("wait", WaitCommand), ("hide", VisibilityCommand),
+                      ("show", VisibilityCommand), ("switch_costume", CostumeCommand)):
+        duration = window.project.duration_ticks
+        editor.create_block(kind, QPointF(650, 600))
+        flush()
+        detached = editor.program.stacks[-1]
+        command = detached.commands[0]
+        assert isinstance(command, cls) and detached.event is None
+        assert window.project.duration_ticks == duration
+        point = editor.items[command.id].pos()
+        before = editor.program.content()
+        editor.begin_move(command.id, point)
+        editor.preview_move(point + QPointF(60, 30))
+        editor.cancel_move()
+        assert editor.program.content() == before
+        editor.select(command.id)
+        editor.delete_selected()
+        flush()
+
+
+def test_playback_scrub_hover_end_and_hidden_hit_testing_keep_edit_selection(editor_window):
+    window = editor_window
+    project = window.project
+    sprite = project.active_track.sprite
+    selected = sprite.active_costume_id
+    document = window.document
+    project.mark_saved()
+    for tick, expected in ((0, (255, 0, 0, 255)), (30, (0, 0, 255, 255)),
+                           (40, (0, 0, 0, 0)), (80, (0, 0, 255, 255)),
+                           (120, (0, 0, 255, 255)), (29, (255, 0, 0, 255))):
+        window.seek(tick)
+        assert window._stage_display().pixel(0, 0) == expected
+        assert sprite.active_costume_id == selected and window.document is document
+    window.seek(40)
+    assert not window._pick_stage_sprite(0, 0)
+    assert window.preview.selection_bounds is None
+    cell = next(c for c, tick in window._costume_hover_ticks.items() if tick == 60)
+    window.eventFilter(cell, QEvent(QEvent.Type.Enter))
+    assert window._stage_display().pixel(0, 0) == (0, 0, 255, 255)
+    window.eventFilter(cell, QEvent(QEvent.Type.Leave))
+    assert not project.dirty
+    # An explicit span click is allowed to change the editing costume.
+    cell = next(c for c, tick in window._costume_hover_ticks.items() if tick == 0)
+    cell.click()
+    assert sprite.active_costume_id == sprite.costumes[0].id
+    assert not project.dirty
+
+
+def test_duration_shrink_clamps_playhead_with_single_undo_and_redo(editor_window):
+    window = editor_window
+    window.seek(120)
+    project = window.project
+    last_wait = project.active_track.sprite.program.stacks[0].commands[-1]
+    history = len(window._sprite_undo)
+    window.code_panel.edit_value(last_wait.id, 0)
+    flush()
+    assert project.duration_ticks == 61
+    assert project.playhead_tick == window._play_tick == 61
+    assert len(window._sprite_undo) == history + 1
+    window.undo()
+    assert project.duration_ticks == project.playhead_tick == 120
+    window.redo()
+    assert project.duration_ticks == project.playhead_tick == 61
+
+
+def test_referenced_delete_is_explained_and_does_not_commit(editor_window):
+    window = editor_window
+    sprite = window.project.active_track.sprite
+    before = window.project._content()
+    history = len(window._sprite_undo)
+    with patch("fivegraft.main_window.QMessageBox.information") as message:
+        window.delete_costume()
+    assert "Retarget or remove" in message.call_args.args[2]
+    assert window.project._content() == before
+    assert len(window._sprite_undo) == history
+
+
+def test_audio_trim_volume_dialogs_are_undoable_and_recompute_range(editor_window):
+    window = editor_window
+    audio = AudioTrack(new_id(), "Audio", AudioClip(new_id(), "audio/wav", b"x", 2000), start_tick=10)
+    window.project.add_audio_track(audio)
+    with patch.object(window, "_sync_audio"):
+        window._sprite_edited()
+        window.seek(250)
+        history = len(window._sprite_undo)
+        with patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(2000, True)):
+            window._edit_audio_property(audio.id, "trim")
+        assert window.project.duration_ticks == window._play_tick == 120
+        assert len(window._sprite_undo) == history + 1
+        window.undo()
+        assert window.project.duration_ticks == 250
+        with patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(55, True)):
+            window._edit_audio_property(audio.id, "volume")
+        assert window.project.audio_tracks[0].clip.volume == 55
+        window.undo()
+        assert window.project.audio_tracks[0].clip.volume == 100

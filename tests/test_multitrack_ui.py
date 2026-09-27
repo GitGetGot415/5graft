@@ -10,12 +10,13 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtGui import QColor, QMouseEvent, QDropEvent
 
-from fivegraft.animation import AudioClip, ProjectAnimation, new_id
+from fivegraft.animation import AudioClip, Sprite, new_id
 from fivegraft.main_window import MainWindow
 from fivegraft.model import PixelDocument
-from fivegraft.project import AnimationTrack, AudioTrack, Project
+from fivegraft.project import SpriteTrack, AudioTrack, Project
 from fivegraft.settings import AppSettings
-from fivegraft.timeline_ui import FrameDurationHandle
+from script_helpers import script_costumes
+from fivegraft.code import WaitCommand
 
 
 class FakeClock:
@@ -51,13 +52,13 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertEqual(splitter.count(), 2)
             self.assertEqual([splitter.widget(i) for i in range(2)],
                              [window.stage_panel, window.editor_tabs])
-            self.assertIs(window.frame_browser_panel.parentWidget(), window.editor_panel)
+            self.assertIs(window.costume_browser_panel.parentWidget(), window.editor_panel)
             self.assertIs(window.controls_tray.parentWidget(), window.editor_panel)
             self.assertIs(window.canvas_panel.parentWidget(), window.editor_panel)
             tray = window.controls_tray.widget()
             self.assertTrue(tray.isAncestorOf(window.tool_buttons["brush"]))
             self.assertTrue(tray.isAncestorOf(window.copy_selection_button))
-            for key in ("image_align", "animation_stage", "onion_skins", "animation_exchange"):
+            for key in ("image_align", "sprite_stage", "onion_skins", "sprite_exchange"):
                 self.assertTrue(tray.isAncestorOf(window.sections[key]))
                 window.sections[key].set_expanded(True)
             self.app.processEvents()
@@ -69,7 +70,7 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertLess(resized[0], original[0])
             self.assertGreater(resized[1], original[1])
             self.assertGreater(window.canvas_panel.width(), canvas_width)
-            self.assertEqual(window.frame_browser_panel.width(), 140)
+            self.assertEqual(window.costume_browser_panel.width(), 140)
             self.assertEqual(window.controls_tray.width(), 210)
             self.assertGreater(window.controls_tray.verticalScrollBar().maximum(), 0)
             self.assertFalse(window.project.dirty)
@@ -79,23 +80,23 @@ class MultitrackUiTests(unittest.TestCase):
     def test_narrow_tray_alignment_and_row_controls_fit(self):
         window = self.make_window()
         try:
-            for key in ("image_align", "animation_stage", "onion_skins"):
+            for key in ("image_align", "sprite_stage", "onion_skins"):
                 window.sections[key].set_expanded(True)
             window.show()
             self.app.processEvents()
             viewport = window.controls_tray.viewport()
             self.assertLessEqual(window.controls_tray.widget().width(), viewport.width())
-            self.assertEqual(window.sections["animation_stage"].header.text(), "Selected row and stage")
-            self.assertEqual(window.duplicate_animation_button.text(), "Duplicate animation")
-            for field in (window.animation_fps, window.animation_x, window.animation_y):
-                self.assertEqual(field.height(), window.animation_previous.height())
-                self.assertEqual(field.fontMetrics().height(), window.animation_previous.fontMetrics().height())
+            self.assertEqual(window.sections["sprite_stage"].header.text(), "Selected row and stage")
+            self.assertEqual(window.duplicate_sprite_button.text(), "Duplicate sprite")
+            for field in (window.sprite_x, window.sprite_y):
+                self.assertEqual(field.height(), window.sprite_previous.height())
+                self.assertEqual(field.fontMetrics().height(), window.sprite_previous.fontMetrics().height())
                 label = field.parentWidget().layout().labelForField(field)
                 self.assertEqual(label.geometry().center().y(), field.geometry().center().y())
                 self.assertLess(label.geometry().right(), field.geometry().left())
             controls = list(window.image_alignment_buttons.values()) + [
-                window.animation_fps, window.animation_x, window.animation_y,
-                window.animation_loop, window.duplicate_animation_button]
+                window.sprite_x, window.sprite_y,
+                window.duplicate_sprite_button]
             for control in controls:
                 left = control.mapTo(viewport, QPoint(0, 0)).x()
                 self.assertGreaterEqual(left, 0)
@@ -104,51 +105,51 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
-    def test_frame_browser_selects_and_refreshes_frames(self):
+    def test_costume_browser_selects_and_refreshes_costumes(self):
         project = Project.create(width=2, height=2, initially_saved=True)
-        animation = project.active_track.animation
-        animation.add_frame()
-        animation.active_frame.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+        sprite = project.active_track.sprite
+        sprite.add_costume()
+        sprite.active_costume.drawing.set_pixel(0, 0, (255, 0, 0, 255))
         project.mark_saved()
         window = self.make_window(project)
         try:
-            browser = window.frame_browser
+            browser = window.costume_browser
             self.assertEqual(browser.count(), 2)
             self.assertEqual(browser.currentRow(), 1)
-            self.assertEqual(browser.item(1).text(), "Frame 2\n2 x 2")
+            self.assertEqual(browser.item(1).text(), "Costume 2\n2 x 2")
             self.assertFalse(browser.item(1).icon().isNull())
             browser.setCurrentRow(0)
-            self.assertIs(window.document, animation.frames[0].drawing)
-            self.assertEqual(window._play_tick, project.active_track.start_tick)
+            self.assertIs(window.document, sprite.costumes[0].drawing)
+            self.assertEqual(window._play_tick, 0)
             self.assertFalse(project.dirty)
-            window.add_frame()
+            window.add_costume()
             self.assertEqual(browser.count(), 3)
             self.assertEqual(browser.currentRow(), 1)
             window.undo()
             self.assertEqual(browser.count(), 2)
             window.redo()
             self.assertEqual(browser.count(), 3)
-            window.delete_frame()
+            window.delete_costume()
             self.assertEqual(browser.count(), 2)
-            window.add_animation_track()
+            window.add_sprite_track()
             self.assertEqual(browser.count(), 1)
-            self.assertEqual(browser.item(0).text(), "Frame 1\n256 x 256")
+            self.assertEqual(browser.item(0).text(), "Costume 1\n256 x 256")
         finally:
             self.close_window(window)
 
-    def test_frame_browser_add_button_appends_and_supports_undo(self):
+    def test_costume_browser_add_button_appends_and_supports_undo(self):
         window = self.make_window()
         try:
-            window.add_frame()
-            browser = window.frame_browser
+            window.add_costume()
+            browser = window.costume_browser
             browser.setCurrentRow(0)
-            history = len(window._animation_undo)
-            window.add_preview_frame_button.click()
+            history = len(window._sprite_undo)
+            window.add_preview_costume_button.click()
             self.assertEqual(browser.count(), 3)
             self.assertEqual(browser.currentRow(), 2)
-            self.assertEqual(window.project.active_track.animation.frame_count, 3)
+            self.assertEqual(window.project.active_track.sprite.costume_count, 3)
             self.assertFalse(any(window.document.pixels))
-            self.assertEqual(len(window._animation_undo), history + 1)
+            self.assertEqual(len(window._sprite_undo), history + 1)
             window.undo()
             self.assertEqual(browser.count(), 2)
             window.redo()
@@ -157,20 +158,20 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
-    def test_frame_browser_context_menu_targets_clicked_card(self):
+    def test_costume_browser_context_menu_targets_clicked_card(self):
         window = self.make_window()
         try:
-            window.add_frame()
+            window.add_costume()
             window.show()
             self.app.processEvents()
-            browser = window.frame_browser
+            browser = window.costume_browser
             first = browser.item(0)
             position = browser.visualItemRect(first).center()
-            with patch.object(window, "_show_frame_menu") as show_menu:
+            with patch.object(window, "_show_costume_menu") as show_menu:
                 browser.customContextMenuRequested.emit(position)
                 show_menu.assert_called_once_with(
                     browser.viewport(), *first.data(Qt.ItemDataRole.UserRole), position)
-            with patch.object(window, "_show_frame_menu") as show_menu:
+            with patch.object(window, "_show_costume_menu") as show_menu:
                 browser.customContextMenuRequested.emit(QPoint(-1, -1))
                 show_menu.assert_not_called()
         finally:
@@ -217,10 +218,10 @@ class MultitrackUiTests(unittest.TestCase):
             buttons = window.timeline_panel.findChildren(QPushButton)
             add_row = next(button for button in buttons if button.text() == "Add row")
             self.assertEqual([action.text() for action in add_row.menu().actions()],
-                             ["Animation", "Audio", "APNG", "MP4"])
+                             ["Sprite", "Audio", "APNG", "MP4"])
             self.assertIs(add_row.parentWidget(), window.track_scroll.widget())
             self.assertFalse(any(button.text() in ("+", "Add PNG") for button in buttons))
-            self.assertFalse(any(button.accessibleName().startswith("Move frame ") for button in buttons))
+            self.assertFalse(any(button.accessibleName().startswith("Move costume ") for button in buttons))
             toolbar_labels = [button.text() for button in buttons
                               if button.parentWidget() is window.timeline_panel]
             self.assertNotIn("Add row", toolbar_labels)
@@ -238,23 +239,22 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertEqual(controls.parentWidget().width(), 280)
             self.assertLess(add_row.width(), controls.parentWidget().width())
             self.assertFalse({label.text() for label in window.track_scroll.findChildren(QLabel)}
-                             & {"ANIMATION", "AUDIO", "MP4", "APNG"})
+                             & {"SPRITE", "AUDIO", "MP4", "APNG"})
 
-            window.add_preview_frame_button.click()
-            self.assertEqual(len(window.project.active_track.animation.frames), 2)
+            window.add_preview_costume_button.click()
+            self.assertEqual(len(window.project.active_track.sprite.costumes), 2)
             add_row.menu().actions()[0].trigger()
             self.assertEqual(len(window.project.visual_tracks), 2)
         finally:
             self.close_window(window)
 
-    def test_preview_add_appends_and_timeline_strip_ends_at_last_frame(self):
+    def test_preview_add_appends_and_timeline_strip_ends_at_last_costume(self):
         project = Project.create(width=1, height=1, initially_saved=True)
-        animation = project.active_track.animation
-        first = animation.active_frame
-        second = animation.add_frame()
-        animation.active_frame_id = first.id
-        animation.fps = 7
-        project.active_track.start_tick = 3
+        sprite = project.active_track.sprite
+        first = sprite.active_costume
+        second = sprite.add_costume()
+        sprite.active_costume_id = first.id
+        script_costumes(sprite, [17, 18], start=3)
         window = self.make_window(project)
         try:
             window.show()
@@ -262,72 +262,34 @@ class MultitrackUiTests(unittest.TestCase):
                 window._timeline_zoom_changed(scale)
                 self.app.processEvents()
                 lane = window._timeline_lanes[1]
-                last = list(window._frame_hover_ticks)[-1]
+                last = list(window._costume_hover_ticks)[-1]
                 self.assertFalse(any(button.text() == "+" for button in lane.findChildren(QPushButton)))
                 self.assertIn("border-top-right-radius", last.styleSheet())
-            history = len(window._animation_undo)
-            window.add_preview_frame_button.click()
-            self.assertEqual([frame.id for frame in animation.frames[:2]], [first.id, second.id])
-            self.assertEqual(animation.frame_count, 3)
-            self.assertEqual(bytes(animation.frames[-1].drawing.pixels), bytes(4))
-            self.assertEqual(animation.active_frame_id, animation.frames[-1].id)
-            self.assertEqual(len(window._animation_undo), history + 1)
+            history = len(window._sprite_undo)
+            window.add_preview_costume_button.click()
+            self.assertEqual([costume.id for costume in sprite.costumes[:2]], [first.id, second.id])
+            self.assertEqual(sprite.costume_count, 3)
+            self.assertEqual(bytes(sprite.costumes[-1].drawing.pixels), bytes(4))
+            self.assertEqual(sprite.active_costume_id, sprite.costumes[-1].id)
+            self.assertEqual(len(window._sprite_undo), history + 1)
             window.undo()
-            self.assertEqual(project.active_track.animation.frame_count, 2)
+            self.assertEqual(project.active_track.sprite.costume_count, 2)
             window.redo()
-            self.assertEqual(project.active_track.animation.frame_count, 3)
+            self.assertEqual(project.active_track.sprite.costume_count, 3)
         finally:
             self.close_window(window)
 
-    def test_row_fps_targets_its_animation_and_supports_undo(self):
-        project = Project.create(width=1, height=1, initially_saved=True)
-        target = project.active_track
-        target.animation.fps = 12
-        active = AnimationTrack(new_id(), "Other", ProjectAnimation(new_id(), "Other", 1, 1))
-        project.add_visual_track(active, select=False)
-        window = self.make_window(project)
+    def test_timing_controls_are_code_only(self):
+        window = self.make_window()
         try:
-            window.show()
-            self.app.processEvents()
-
-            window.sections["animation_stage"].set_expanded(True)
-            self.app.processEvents()
-            self.assertEqual(len(window.track_scroll.widget().findChildren(QSpinBox)), 0)
-            control = window.animation_fps
-            self.assertTrue(window.sections["animation_stage"].isAncestorOf(control))
-            self.assertEqual((control.minimum(), control.maximum(), control.value()), (1, 120, 12))
-            original_active_fps = active.animation.fps
-            selected_document = window.document
-            history = len(window._animation_undo)
-            control.setFocus()
-            control.selectAll()
-            QTest.keyClicks(control, "24")
-            self.assertEqual(target.animation.fps, 12)
-            QTest.keyClick(control, Qt.Key.Key_Return)
-            self.app.processEvents()
-            self.assertEqual(target.animation.fps, 24)
-            self.assertEqual(target.duration_ticks, 5)
-            self.assertEqual(active.animation.fps, original_active_fps)
-            self.assertEqual(project.active_visual_track_id, target.id)
-            self.assertIs(window.document, selected_document)
-            self.assertEqual(len(window._animation_undo), history + 1)
-            target_cell = next(cell for cell in window._frame_hover_ticks
-                               if cell.track_id == target.id)
-            self.assertEqual(target_cell.width(), round(5 * window._tick_scale))
-
-            window.undo()
-            self.assertEqual(project.track(target.id).animation.fps, 12)
-            self.assertEqual(control.value(), 12)
-            window.redo()
-            self.assertEqual(project.track(target.id).animation.fps, 24)
-            self.assertEqual(control.value(), 24)
-            window._select_frame(active.id, active.animation.active_frame_id, 0)
-            self.assertEqual(control.value(), original_active_fps)
-            control.setValue(30)
-            self.assertEqual(project.active_track.animation.fps, 30)
-            self.assertEqual(project.track(target.id).animation.fps, 24)
+            self.assertFalse(hasattr(window, "sprite_fps"))
+            self.assertFalse(hasattr(window, "sprite_loop"))
+            self.assertFalse(hasattr(window.project.active_track, "start_tick"))
+            self.assertFalse(hasattr(window.project.active_track.sprite.active_costume, "duration_costumes"))
+            self.assertEqual(window.project.duration_ticks, 1)
         finally:
             self.close_window(window)
+
 
     def drag_cell(self, cell, pixels, before_release=None):
         local = cell.rect().center()
@@ -342,113 +304,78 @@ class MultitrackUiTests(unittest.TestCase):
         QTest.mouseRelease(cell, Qt.MouseButton.LeftButton, pos=cell.mapFromGlobal(end))
         self.app.processEvents()
 
-    def test_frame_duration_drag_previews_then_commits_once_and_undoes(self):
-        project = Project.create(width=1, height=1, initially_saved=True)
-        animation = project.active_track.animation
-        first = animation.active_frame
-        first.drawing.set_pixel(0, 0, (255, 0, 0, 255))
-        second = animation.add_frame()
-        second.drawing.set_pixel(0, 0, (0, 0, 255, 255))
-        animation.active_frame_id = first.id
+    def test_wait_edit_updates_spans_and_duration_in_one_undo_step(self):
+        project = Project.create(width=1, height=1)
+        sprite = project.active_track.sprite
+        sprite.add_costume()
+        script_costumes(sprite, [10, 10])
         window = self.make_window(project)
         try:
-            window.show()
             self.app.processEvents()
-            handle = window.track_scroll.widget().findChild(FrameDurationHandle)
-            cells = list(window._frame_hover_ticks)
-            history = len(window._animation_undo)
-
-            def preview():
-                self.assertEqual(first.duration_frames, 1)
-                self.assertEqual(animation.frame_count, 2)
-                self.assertEqual(len(window._animation_undo), history)
-                self.assertEqual(cells[0].width(), 120)
-                self.assertEqual(cells[1].x(), 120)
-                self.assertEqual(first.drawing.pixel(0, 0), (255, 0, 0, 255))
-                self.assertEqual(second.drawing.pixel(0, 0), (0, 0, 255, 255))
-
-            self.drag_cell(handle, 80, preview)
-            self.assertEqual(first.duration_frames, 3)
-            self.assertEqual(animation.frame_count, 2)
+            wait = sprite.program.stacks[0].commands[1]
+            history = len(window._sprite_undo)
+            window.code_panel.edit_value(wait.id, 30)
+            self.app.processEvents()
             self.assertEqual(project.duration_ticks, 40)
-            self.assertEqual(project.active_track.start_tick, 0)
-            self.assertEqual(len(window._animation_undo), history + 1)
-            self.assertEqual(project.active_track.frame_at_tick(29).id, first.id)
-            self.assertEqual(project.active_track.frame_at_tick(30).id, second.id)
+            self.assertEqual(sorted(window._costume_hover_ticks.values()), [0, 30])
+            self.assertEqual(len(window._sprite_undo), history + 1)
             window.undo()
-            self.assertEqual(project.active_track.animation.frames[0].duration_frames, 1)
-            window.redo()
-            self.assertEqual(project.active_track.animation.frames[0].duration_frames, 3)
-            self.app.processEvents()
-            handle = window.track_scroll.widget().findChild(FrameDurationHandle)
-            self.drag_cell(handle, -200)
-            self.assertEqual(project.active_track.animation.frames[0].duration_frames, 1)
             self.assertEqual(project.duration_ticks, 20)
-        finally:
-            self.close_window(window)
-
-    def test_last_frame_duration_drag_and_escape_cancel(self):
-        project = Project.create(width=1, height=1, initially_saved=True)
-        window = self.make_window(project)
-        try:
-            window.show()
-            self.app.processEvents()
-            handle = window.track_scroll.widget().findChild(FrameDurationHandle)
-            self.drag_cell(handle, 40)
-            self.assertEqual(project.active_track.animation.active_frame.duration_frames, 2)
-            history = len(window._animation_undo)
-            handle = window.track_scroll.widget().findChild(FrameDurationHandle)
-            local = handle.rect().center()
-            end = handle.mapToGlobal(local) + QPoint(80, 0)
-            QTest.mousePress(handle, Qt.MouseButton.LeftButton, pos=local)
-            event = QMouseEvent(QEvent.Type.MouseMove, handle.mapFromGlobal(end), end,
-                                Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton,
-                                Qt.KeyboardModifier.NoModifier)
-            self.app.sendEvent(handle, event)
-            QTest.keyClick(handle, Qt.Key.Key_Escape)
-            self.app.processEvents()
-            self.assertEqual(project.active_track.animation.active_frame.duration_frames, 2)
-            self.assertEqual(len(window._animation_undo), history)
-            cell = next(iter(window._frame_hover_ticks))
-            self.assertEqual(cell.width(), 80)
-            handle = window.track_scroll.widget().findChild(FrameDurationHandle)
-            QTest.mouseClick(handle, Qt.MouseButton.LeftButton)
-            self.assertEqual(len(window._animation_undo), history)
-        finally:
-            self.close_window(window)
-
-    def test_animation_drag_previews_whole_row_and_commits_once(self):
-        project = Project.create(width=1, height=1, initially_saved=True)
-        track = project.active_track
-        track.animation.add_frame()
-        window = self.make_window(project)
-        try:
-            window.show()
-            self.app.processEvents()
-            cells = list(window._frame_hover_ticks)
-            selected = track.animation.active_frame_id
-            positions = [cell.x() for cell in cells]
-            self.assertEqual(cells[0].geometry().right() + 1, cells[1].x())
-            history = len(window._animation_undo)
-
-            def preview():
-                self.assertEqual(track.start_tick, 0)
-                self.assertEqual(len(window._animation_undo), history)
-                self.assertEqual([cell.x() for cell in cells], [x + 80 for x in positions])
-
-            self.drag_cell(cells[0], 80, preview)
-            self.assertEqual(track.start_tick, 20)
-            self.assertEqual(track.animation.active_frame_id, selected)
-            self.assertEqual(len(window._animation_undo), history + 1)
-            window.undo()
-            self.assertEqual(project.active_track.start_tick, 0)
             window.redo()
-            self.assertEqual(project.active_track.start_tick, 20)
-            self.app.processEvents()
-            self.drag_cell(next(iter(window._frame_hover_ticks)), -160)
-            self.assertEqual(project.active_track.start_tick, 0)
+            self.assertEqual(project.duration_ticks, 40)
         finally:
             self.close_window(window)
+
+
+    def test_audio_drag_escape_cancels_without_history_or_duration_change(self):
+        project = Project.create(width=1, height=1, initially_saved=True)
+        audio = AudioTrack(new_id(), "Sound", AudioClip(new_id(), "audio/wav", b"RIFF", 1000))
+        project.add_audio_track(audio)
+        with patch.object(MainWindow, "_sync_audio"):
+            window = self.make_window(project)
+        try:
+            window.show()
+            self.app.processEvents()
+            cell = next(b for b in window.track_scroll.findChildren(QPushButton)
+                        if b.accessibleName().startswith("Audio Sound from"))
+            history = len(window._sprite_undo)
+            local = cell.rect().center()
+            end = cell.mapToGlobal(local) + QPoint(80, 0)
+            QTest.mousePress(cell, Qt.MouseButton.LeftButton, pos=local)
+            event = QMouseEvent(QEvent.Type.MouseMove, cell.mapFromGlobal(end), end,
+                                Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+            self.app.sendEvent(cell, event)
+            self.assertEqual(audio.start_tick, 0)
+            QTest.keyClick(cell, Qt.Key.Key_Escape)
+            QTest.mouseRelease(cell, Qt.MouseButton.LeftButton, pos=local)
+            self.app.processEvents()
+            self.assertEqual(audio.start_tick, 0)
+            self.assertEqual(project.duration_ticks, 120)
+            self.assertEqual(len(window._sprite_undo), history)
+        finally:
+            self.close_window(window)
+
+
+    def test_sprite_spans_and_edges_cannot_change_timing(self):
+        project = Project.create(width=1, height=1)
+        sprite = project.active_track.sprite
+        sprite.add_costume()
+        script_costumes(sprite)
+        window = self.make_window(project)
+        try:
+            window.show()
+            self.app.processEvents()
+            before = project._content()
+            history = len(window._sprite_undo)
+            cells = list(window._costume_hover_ticks)
+            self.drag_cell(cells[0], 80)
+            self.assertEqual(project._content(), before)
+            self.assertEqual(len(window._sprite_undo), history)
+            self.assertFalse(window._timeline_lanes[1].moving_widgets)
+            self.assertEqual(cells[0].contextMenuPolicy(), Qt.ContextMenuPolicy.DefaultContextMenu)
+        finally:
+            self.close_window(window)
+
 
     def test_audio_controls_order_drag_and_undo(self):
         project = Project.create(width=1, height=1, initially_saved=True)
@@ -485,14 +412,16 @@ class MultitrackUiTests(unittest.TestCase):
                 self.close_window(window)
 
     def test_joined_controls_follow_appearance(self):
-        window = self.make_window()
+        project = Project.create(width=1, height=1)
+        script_costumes(project.active_track.sprite)
+        window = self.make_window(project)
         try:
             window.show()
             for appearance, background in (("Dark", "#35353c"), ("Light", "#e8e8ee")):
                 window.settings.appearance = appearance
                 window._apply_appearance()
                 self.app.processEvents()
-                cell = next(iter(window._frame_hover_ticks))
+                cell = next(iter(window._costume_hover_ticks))
                 self.assertEqual(cell.grab().toImage().pixelColor(5, 5).name(), background)
         finally:
             self.close_window(window)
@@ -500,8 +429,8 @@ class MultitrackUiTests(unittest.TestCase):
     def test_audio_and_imported_rows_move_across_each_other(self):
         project = Project.create(width=1, height=1, initially_saved=True)
         for kind in ("apng", "mp4"):
-            project.add_visual_track(AnimationTrack(
-                new_id(), kind, ProjectAnimation(new_id(), kind, 1, 1)))
+            project.add_visual_track(SpriteTrack(
+                new_id(), kind, Sprite(new_id(), kind, 1, 1)))
         audio = AudioTrack(new_id(), "Sound", AudioClip(new_id(), "audio/wav", b"RIFFdata", 1000))
         project.add_audio_track(audio)
         original = list(project.timeline_order)
@@ -521,7 +450,7 @@ class MultitrackUiTests(unittest.TestCase):
                                      else Qt.KeyboardModifier.NoModifier)
                     self.app.processEvents()
                     layout = window.track_scroll.widget().layout()
-                    displayed = [layout.itemAt(i).widget().findChildren(QPushButton)[0].accessibleName()
+                    displayed = [next(b.accessibleName() for b in layout.itemAt(i).widget().findChildren(QPushButton) if b.accessibleName().startswith("Raise "))
                                  for i in range(len(project.timeline_order))]
                     self.assertEqual(displayed, [f"Raise {project.track(tid).name}"
                                                  for tid in project.timeline_order])
@@ -550,7 +479,7 @@ class MultitrackUiTests(unittest.TestCase):
         project = Project.create(width=1, height=1, initially_saved=True)
         target = project.active_track
         for name in ("Middle", "Top"):
-            project.add_visual_track(AnimationTrack(new_id(), name, ProjectAnimation(new_id(), name, 1, 1)))
+            project.add_visual_track(SpriteTrack(new_id(), name, Sprite(new_id(), name, 1, 1)))
         window = self.make_window(project)
         try:
             window.show()
@@ -575,24 +504,24 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
-    def test_preview_drop_reorders_frames_and_undoes_once(self):
+    def test_preview_drop_reorders_costumes_and_undoes_once(self):
         project = Project.create(width=1, height=1, initially_saved=True)
-        animation = project.active_track.animation
-        first = animation.active_frame
-        first.duration_frames = 3
+        sprite = project.active_track.sprite
+        first = sprite.active_costume
+        first.name = "Idle"
         first.drawing.set_pixel(0, 0, (17, 23, 41, 59))
-        second = animation.add_frame()
-        third = animation.add_frame()
-        animation.active_frame_id = first.id
+        second = sprite.add_costume()
+        third = sprite.add_costume()
+        sprite.active_costume_id = first.id
         project.mark_saved()
         window = self.make_window(project)
         try:
             window.resize(1260, 1000)
             window.show()
             self.app.processEvents()
-            browser = window.frame_browser
+            browser = window.costume_browser
             original = [first.id, second.id, third.id]
-            history = len(window._animation_undo)
+            history = len(window._sprite_undo)
 
             def drop(source, target, after):
                 browser.setCurrentRow(source)
@@ -603,90 +532,87 @@ class MultitrackUiTests(unittest.TestCase):
                 internal_event = type("InternalDrop", (QDropEvent,), {"source": lambda event: browser})
                 event = internal_event(QPointF(pos), Qt.DropAction.MoveAction, mime,
                                        Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
-                browser._dragged_frame = browser.currentItem().data(Qt.ItemDataRole.UserRole)
+                browser._dragged_costume = browser.currentItem().data(Qt.ItemDataRole.UserRole)
                 browser.dropEvent(event)
-                browser._dragged_frame = None
+                browser._dragged_costume = None
                 self.assertTrue(event.isAccepted())
                 self.app.processEvents()
 
             drop(0, 2, True)
-            self.assertEqual([frame.id for frame in animation.frames], [second.id, third.id, first.id])
-            self.assertEqual(animation.active_frame_id, first.id)
+            self.assertEqual([costume.id for costume in sprite.costumes], [second.id, third.id, first.id])
+            self.assertEqual(sprite.active_costume_id, first.id)
             self.assertEqual(browser.currentRow(), 2)
             self.assertIs(window.document, first.drawing)
-            self.assertEqual(first.duration_frames, 3)
+            self.assertEqual(first.name, "Idle")
             self.assertEqual(first.drawing.pixel(0, 0), (17, 23, 41, 59))
-            self.assertEqual(len(window._animation_undo), history + 1)
+            self.assertEqual(len(window._sprite_undo), history + 1)
             window.undo()
-            self.assertEqual([frame.id for frame in project.active_track.animation.frames], original)
+            self.assertEqual([costume.id for costume in project.active_track.sprite.costumes], original)
             window.redo()
             self.assertEqual(browser.currentRow(), 2)
             drop(2, 0, False)
-            self.assertEqual([frame.id for frame in project.active_track.animation.frames], original)
-            history = len(window._animation_undo)
+            self.assertEqual([costume.id for costume in project.active_track.sprite.costumes], original)
+            history = len(window._sprite_undo)
             drop(0, 0, False)
-            self.assertEqual(len(window._animation_undo), history)
+            self.assertEqual(len(window._sprite_undo), history)
         finally:
             self.close_window(window)
 
-    def test_preview_png_button_imports_into_selected_animation(self):
+    def test_preview_png_button_imports_into_selected_sprite(self):
         window = self.make_window()
         try:
             image = PixelDocument(2, 2, bytes((17, 23, 41, 59)) * 4)
             with (patch("fivegraft.timeline_ui.QFileDialog.getOpenFileNames", return_value=(["image.png"], "")),
                   patch("fivegraft.timeline_ui.load_png", return_value=image)):
                 window.add_preview_png_button.click()
-            self.assertEqual(window.project.active_track.animation.frame_count, 2)
+            self.assertEqual(window.project.active_track.sprite.costume_count, 2)
             self.assertEqual(window.document.pixel(0, 0), (17, 23, 41, 59))
             window.undo()
-            self.assertEqual(window.project.active_track.animation.frame_count, 1)
+            self.assertEqual(window.project.active_track.sprite.costume_count, 1)
         finally:
             self.close_window(window)
 
-    def test_frame_context_menu_edits_the_clicked_frame(self):
+    def test_costume_context_menu_edits_the_clicked_costume(self):
         project = Project.create(width=1, height=1, initially_saved=True)
-        animation = project.active_track.animation
-        first = animation.active_frame
+        sprite = project.active_track.sprite
+        first = sprite.active_costume
         first.drawing.set_pixel(0, 0, (255, 0, 0, 255))
-        second = animation.add_frame()
+        second = sprite.add_costume()
         second.drawing.set_pixel(0, 0, (0, 0, 255, 255))
-        animation.active_frame_id = first.id
+        sprite.active_costume_id = first.id
         window = self.make_window(project)
         try:
             bar_labels = [button.text() for button in window.timeline_panel.findChildren(QPushButton)
                           if button.parentWidget() is window.timeline_panel]
             self.assertNotIn("Duplicate", bar_labels)
-            self.assertNotIn("Delete frame", bar_labels)
-            cell = next(button for button in window._frame_hover_ticks
-                        if "frame 2" in button.accessibleName())
-            with patch.object(window, "_show_frame_menu") as show_menu:
-                cell.customContextMenuRequested.emit(QPoint(1, 1))
-                show_menu.assert_called_once()
-            menu = window._frame_menu(project.active_track.id, second.id, 10)
+            self.assertNotIn("Delete costume", bar_labels)
+            menu = window._costume_menu(project.active_track.id, second.id, 10)
             self.assertEqual([action.text() for action in menu.actions()],
-                             ["Duplicate frame", "Delete frame"])
-            menu.actions()[0].trigger()
-            self.assertEqual(animation.frame_count, 3)
-            self.assertEqual(animation.active_frame.drawing.pixel(0, 0), (0, 0, 255, 255))
-
-            menu = window._frame_menu(project.active_track.id, second.id, 10)
+                             ["Rename costume", "Duplicate costume", "Delete costume"])
             menu.actions()[1].trigger()
-            self.assertEqual(animation.frame_count, 2)
-            self.assertNotIn(second.id, [frame.id for frame in animation.frames])
-            remaining = next(frame for frame in animation.frames if frame.id != first.id)
-            window._frame_menu(project.active_track.id, remaining.id, 10).actions()[1].trigger()
-            self.assertFalse(window._frame_menu(project.active_track.id, first.id, 0).actions()[1].isEnabled())
+            self.assertEqual(sprite.costume_count, 3)
+            self.assertEqual(sprite.active_costume.drawing.pixel(0, 0), (0, 0, 255, 255))
+
+            menu = window._costume_menu(project.active_track.id, second.id, 10)
+            menu.actions()[2].trigger()
+            self.assertEqual(sprite.costume_count, 2)
+            self.assertNotIn(second.id, [costume.id for costume in sprite.costumes])
+            remaining = next(costume for costume in sprite.costumes if costume.id != first.id)
+            window._costume_menu(project.active_track.id, remaining.id, 10).actions()[2].trigger()
+            self.assertFalse(window._costume_menu(project.active_track.id, first.id, 0).actions()[2].isEnabled())
         finally:
             self.close_window(window)
 
     def test_row_selection_composite_visibility_reorder_and_undo(self):
         project = Project.create(width=1, height=1, initially_saved=True)
         bottom = project.active_track
-        bottom.animation.active_frame.drawing.set_pixel(0, 0, (255, 0, 0, 255))
-        animation = ProjectAnimation(new_id(), "Blue", 1, 1)
-        animation.active_frame.drawing.set_pixel(0, 0, (0, 0, 255, 255))
-        top = AnimationTrack(new_id(), "Blue", animation)
+        bottom.sprite.active_costume.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+        sprite = Sprite(new_id(), "Blue", 1, 1)
+        sprite.active_costume.drawing.set_pixel(0, 0, (0, 0, 255, 255))
+        top = SpriteTrack(new_id(), "Blue", sprite)
         project.add_visual_track(top)
+        for row in project.visual_tracks:
+            script_costumes(row.sprite)
         window = self.make_window(project)
         try:
             self.assertEqual(window._stage_display().pixel(0, 0), (0, 0, 255, 255))
@@ -699,28 +625,29 @@ class MultitrackUiTests(unittest.TestCase):
             window.undo()
             window._move_track(bottom.id, 1)
             self.assertEqual(window._stage_display().pixel(0, 0), (255, 0, 0, 255))
-            window._select_frame(top.id, top.animation.active_frame_id, 0)
+            window._select_costume(top.id, top.sprite.active_costume_id, 0)
             self.assertIs(window.document, project.active_document)
             window.document.set_pixel(0, 0, (0, 255, 0, 255))
-            self.assertEqual(project.active_track.animation.active_frame.drawing.pixel(0, 0),
+            self.assertEqual(project.active_track.sprite.active_costume.drawing.pixel(0, 0),
                              (0, 255, 0, 255))
-            self.assertEqual(project.visual_tracks[1].animation.active_frame.drawing.pixel(0, 0),
+            self.assertEqual(project.visual_tracks[1].sprite.active_costume.drawing.pixel(0, 0),
                              (255, 0, 0, 255))
         finally:
             self.close_window(window)
 
-    def test_playback_end_holds_final_composite_and_selects_final_frame(self):
+    def test_playback_end_holds_final_composite_and_preserves_editing_costume(self):
         project = Project.create(width=2, height=1)
         bottom = project.active_track
-        bottom.animation.fps = 120
-        bottom.animation.active_frame.drawing.set_pixel(0, 0, (255, 0, 0, 255))
-        animation = ProjectAnimation(new_id(), "Last", 2, 1, fps=120)
-        first = animation.active_frame
+        script_costumes(bottom.sprite, [1], hide=True)
+        bottom.sprite.active_costume.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+        sprite = Sprite(new_id(), "Last", 2, 1)
+        first = sprite.active_costume
         first.drawing.set_pixel(1, 0, (0, 255, 0, 255))
-        last = animation.add_frame()
+        last = sprite.add_costume()
         last.drawing.set_pixel(1, 0, (0, 0, 255, 255))
-        animation.active_frame_id = first.id
-        project.add_visual_track(AnimationTrack(new_id(), "Last", animation))
+        sprite.active_costume_id = first.id
+        script_costumes(sprite, [1, 1])
+        project.add_visual_track(SpriteTrack(new_id(), "Last", sprite))
         project.mark_saved()
         window = self.make_window(project)
         try:
@@ -732,32 +659,34 @@ class MultitrackUiTests(unittest.TestCase):
             window._play_step()
             self.assertFalse(window._play_timer.isActive())
             self.assertEqual(project.playhead_tick, project.duration_ticks)
-            self.assertEqual(animation.active_frame_id, last.id)
-            self.assertIs(window.document, last.drawing)
+            self.assertEqual(sprite.active_costume_id, first.id)
+            self.assertIs(window.document, first.drawing)
             self.assertEqual(window._stage_display().pixel(1, 0), (0, 0, 255, 255))
             self.assertEqual(window._stage_display().pixel(0, 0), (0, 0, 0, 0))
             self.assertEqual(window.preview.image.pixelColor(1, 0).getRgb(), (0, 0, 255, 255))
             self.assertIsNotNone(window.preview.selection_bounds)
             self.assertFalse(project.dirty)
             # Export/model timing still excludes the exact end boundary.
-            self.assertEqual(project.composite(project.duration_ticks).pixel(1, 0), (0, 0, 0, 0))
+            self.assertEqual(project.composite(project.duration_ticks).pixel(1, 0), (0, 0, 255, 255))
             window.seek(0)
             window.seek(project.duration_ticks)
-            self.assertIs(window.document, last.drawing)
+            self.assertIs(window.document, first.drawing)
             self.assertEqual(window._stage_display().pixel(1, 0), (0, 0, 255, 255))
-            self.assertTrue(window._pick_stage_animation(1, 0))
+            self.assertTrue(window._pick_stage_sprite(1, 0))
             window._finish_stage_move(False)
             window.toggle_play()
             self.assertEqual(project.playhead_tick, 0)
-            self.assertIs(window.document, first.drawing)
+            self.assertIs(window.document, last.drawing)
         finally:
             self.close_window(window)
 
-    def test_end_preview_preserves_intentionally_transparent_final_frame(self):
+    def test_end_preview_preserves_intentionally_transparent_final_costume(self):
         project = Project.create(width=1, height=1)
-        animation = project.active_track.animation
-        animation.active_frame.drawing.set_pixel(0, 0, (255, 0, 0, 255))
-        last = animation.add_frame()
+        sprite = project.active_track.sprite
+        sprite.active_costume.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+        last = sprite.add_costume()
+        for row in project.visual_tracks:
+            script_costumes(row.sprite)
         window = self.make_window(project)
         try:
             window.seek(0)
@@ -800,14 +729,14 @@ class MultitrackUiTests(unittest.TestCase):
         project = Project.create(width=2, height=2, initially_saved=True)
         window = self.make_window(project)
         try:
-            buttons = window.sections["animation_exchange"].findChildren(QPushButton)
+            buttons = window.sections["sprite_exchange"].findChildren(QPushButton)
             self.assertEqual([button.text() for button in buttons], [
-                "Export selected frame PNG", "Export selected row APNG", "Export selected row MP4",
+                "Export selected costume PNG", "Export selected row APNG", "Export selected row MP4",
                 "Export entire timeline APNG", "Export entire timeline MP4"])
             progress = Mock()
             update = lambda current, total: True
             destination = Path("timeline.png")
-            with (patch.object(window, "_choose_animation_export", return_value=destination) as choose,
+            with (patch.object(window, "_choose_sprite_export", return_value=destination) as choose,
                   patch.object(window, "_progress_callback", return_value=(progress, update)),
                   patch("fivegraft.timeline_export.save_timeline_apng") as export):
                 buttons[3].click()
@@ -817,13 +746,13 @@ class MultitrackUiTests(unittest.TestCase):
 
             progress.reset_mock()
             destination = Path("timeline.mp4")
-            with (patch.object(window, "_choose_animation_export", return_value=destination),
+            with (patch.object(window, "_choose_sprite_export", return_value=destination),
                   patch.object(window, "_progress_callback", return_value=(progress, update)),
-                  patch("fivegraft.timeline_ui.QInputDialog.getInt", side_effect=[(30, True), (2, True)]),
+                  patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(2, True)),
                   patch("fivegraft.main_window.QColorDialog.getColor", return_value=QColor("#123456")),
                   patch("fivegraft.timeline_export.save_timeline_mp4") as export):
                 buttons[4].click()
-                export.assert_called_once_with(destination, project, fps=30,
+                export.assert_called_once_with(destination, project,
                                                background=(18, 52, 86), enlarge=2, progress=update)
                 progress.close.assert_called_once()
             self.assertFalse(project.dirty)
@@ -837,17 +766,17 @@ class MultitrackUiTests(unittest.TestCase):
             for label in ("Export selected row APNG", "Export selected row MP4",
                           "Export entire timeline APNG", "Export entire timeline MP4"):
                 self.assertIn(label, labels)
-            for label in ("+ Animation", "+ Audio", "+ APNG", "+ MP4"):
+            for label in ("+ Sprite", "+ Audio", "+ APNG", "+ MP4"):
                 self.assertNotIn(label, labels)
-            animation = ProjectAnimation(new_id(), "APNG", 2, 2)
+            sprite = Sprite(new_id(), "APNG", 2, 2)
             with (patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName",
                         return_value=("sample.png", "")),
-                  patch("fivegraft.timeline_ui.load_apng", return_value=(animation, 0.0))):
+                  patch("fivegraft.timeline_ui.load_apng", return_value=(sprite, 0.0))):
                 window.import_apng()
             self.assertEqual(len(window.project.visual_tracks), 2)
-            self.assertIs(window.project.active_track.animation, animation)
+            self.assertIs(window.project.active_track.sprite, sprite)
             clip = AudioClip(new_id(), "audio/wav", b"RIFFdata", 1000)
-            movie = ProjectAnimation(new_id(), "Video", 2, 2)
+            movie = Sprite(new_id(), "Video", 2, 2)
             with (patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName",
                         return_value=("sample.mp4", "")),
                   patch("fivegraft.timeline_ui.probe_mp4",
@@ -859,9 +788,9 @@ class MultitrackUiTests(unittest.TestCase):
                   patch("fivegraft.timeline_ui.load_mp4", return_value=(movie, clip))):
                 window.import_mp4()
             self.assertEqual(len(window.project.visual_tracks), 3)
-            self.assertIs(window.project.active_track.animation, movie)
+            self.assertIs(window.project.active_track.sprite, movie)
             self.assertEqual(len(window.project.audio_tracks), 1)
-            second_movie = ProjectAnimation(new_id(), "Video two", 2, 2)
+            second_movie = Sprite(new_id(), "Video two", 2, 2)
             second_clip = AudioClip(new_id(), "audio/wav", b"RIFFdata2", 1500)
             with (patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName",
                         return_value=("second.mp4", "")),
@@ -874,7 +803,7 @@ class MultitrackUiTests(unittest.TestCase):
                   patch("fivegraft.timeline_ui.load_mp4", return_value=(second_movie, second_clip))):
                 window.import_mp4()
             self.assertEqual(len(window.project.visual_tracks), 4)
-            self.assertIs(window.project.active_track.animation, second_movie)
+            self.assertIs(window.project.active_track.sprite, second_movie)
             self.assertEqual(len(window.project.audio_tracks), 2)
             self.assertEqual(len(window._audio_players), 2)
             before = window.project.snapshot()
@@ -894,34 +823,36 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
-    def test_editing_nonintegral_fps_frame_shows_selected_source(self):
+    def test_costume_editing_does_not_seek_and_hover_uses_code(self):
         project = Project.create(width=1, height=1)
-        animation = project.active_track.animation
-        animation.fps = 7
-        second = animation.add_frame()
+        sprite = project.active_track.sprite
+        second = sprite.add_costume()
         second.drawing.set_pixel(0, 0, (1, 2, 3, 255))
+        script_costumes(sprite, [18, 10])
         window = self.make_window(project)
         try:
-            window._select_frame(project.active_track.id, second.id, 17)
+            window._select_costume(project.active_track.id, second.id, 17)
             self.assertEqual(window._play_tick, 17)
-            hovered = next(button for button, tick in window._frame_hover_ticks.items() if tick == 18)
+            hovered = next(button for button, tick in window._costume_hover_ticks.items() if tick == 18)
             window.eventFilter(hovered, QEvent(QEvent.Type.Enter))
             self.assertEqual(window._stage_display().pixel(0, 0), (1, 2, 3, 255))
             window.eventFilter(hovered, QEvent(QEvent.Type.Leave))
             window._before_canvas_edit()
-            self.assertEqual(window._play_tick, 18)
+            self.assertEqual(window._play_tick, 17)
             window.document.set_pixel(0, 0, (4, 5, 6, 255))
-            self.assertEqual(window._stage_display().pixel(0, 0), (4, 5, 6, 255))
+            self.assertEqual(window.document.pixel(0, 0), (4, 5, 6, 255))
+            self.assertEqual(window._stage_display().pixel(0, 0), (0, 0, 0, 0))
         finally:
             self.close_window(window)
 
-    def test_ruler_drag_survives_frame_changes(self):
+    def test_ruler_drag_survives_costume_changes(self):
         for offset in (0, 200):
             with self.subTest(scroll_offset=offset):
                 project = Project.create(width=1, height=1, initially_saved=True)
-                animation = project.active_track.animation
+                sprite = project.active_track.sprite
                 for _ in range(40):
-                    animation.add_frame()
+                    sprite.add_costume()
+                script_costumes(sprite)
                 window = self.make_window(project)
                 try:
                     window.show()
@@ -939,7 +870,7 @@ class MultitrackUiTests(unittest.TestCase):
                         self.assertTrue(ruler.isVisible())
                         self.assertEqual(scroll.horizontalScrollBar().value(), offset)
                         self.assertEqual(project.playhead_tick, tick)
-                        self.assertIs(window.document, project.active_track.frame_at_tick(tick).drawing)
+                        self.assertIs(window.document, sprite.active_costume.drawing)
                         self.assertIs(window.document, project.active_document)
                         self.assertTrue(all(marker.x() == round(tick * window._tick_scale)
                                             for marker in window._playhead_markers))
@@ -947,7 +878,7 @@ class MultitrackUiTests(unittest.TestCase):
                     point = QPoint(round((base_tick + 1) * window._tick_scale), 10)
                     QTest.mousePress(ruler, Qt.MouseButton.LeftButton, pos=point)
                     check_seek(base_tick + 1)
-                    # Cross frames in both directions, including outside the ruler vertically.
+                    # Cross costumes in both directions, including outside the ruler vertically.
                     for delta, y in ((15, 10), (25, -5), (12, 10)):
                         tick = base_tick + delta
                         point = QPoint(round(tick * window._tick_scale), y)
@@ -968,11 +899,13 @@ class MultitrackUiTests(unittest.TestCase):
 
     def test_ruler_and_rows_share_horizontal_scroll(self):
         project = Project.create(width=1, height=1)
-        animation = project.active_track.animation
+        sprite = project.active_track.sprite
         for _ in range(40):
-            animation.add_frame()
-        second = ProjectAnimation(new_id(), "Second", 1, 1)
-        project.add_visual_track(AnimationTrack(new_id(), "Second", second, start_tick=70))
+            sprite.add_costume()
+        second = Sprite(new_id(), "Second", 1, 1)
+        project.add_visual_track(SpriteTrack(new_id(), "Second", second))
+        for row in project.visual_tracks:
+            script_costumes(row.sprite)
         window = self.make_window(project)
         try:
             window.show()
@@ -992,7 +925,7 @@ class MultitrackUiTests(unittest.TestCase):
     def test_unsaved_visual_row_removal_requires_confirmation(self):
         window = self.make_window()
         try:
-            window.add_animation_track()
+            window.add_sprite_track()
             track_id = window.project.active_track.id
             with patch("fivegraft.timeline_ui.QMessageBox.question",
                        return_value=QMessageBox.StandardButton.No):

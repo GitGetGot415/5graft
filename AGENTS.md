@@ -1,6 +1,6 @@
 # Agent guide for 5graft
 
-5graft means GitGetGot's Grid Grafter. This repository is a small, private PySide6 desktop pixel editor for frame animations stored in portable `.5graft` projects.
+5graft means GitGetGot's Grid Grafter. This repository is a small, private PySide6 desktop pixel editor for code-controlled sprites and costumes stored in portable `.5graft` projects.
 
 Use the spelling "5graft" throughout this project. Correct misspellings immediately.
 
@@ -13,10 +13,10 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 - `src/fivegraft/model.py`: RGBA pixel storage, drawing operations, undo and redo. Keep drawing behavior here when it does not need Qt.
 - `src/fivegraft/canvas.py`: canvas painting, pointer handling, and drag previews.
 - `src/fivegraft/tools.py`: ordered tool IDs, labels, icons, and fallbacks.
-- `src/fivegraft/animation.py`: independent RGBA frames, frame order, animation timing, and audio clips. Each visual timeline row owns one editable animation.
+- `src/fivegraft/animation.py`: independent RGBA costumes, costume browser order, sprites, and audio clips. Each visual timeline row owns one editable sprite.
 - `src/fivegraft/animation_io.py` and `src/fivegraft/media_io.py`: APNG and MP4 exchange.
-- `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: multitrack project state, compositing, and the schema 10 PNG archive.
-- `src/fivegraft/code.py` and `src/fivegraft/code_ui.py`: timeline-tick motion programs, deterministic position evaluation, and the native block workspace.
+- `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: multitrack project state, compositing, and the schema 11 PNG archive.
+- `src/fivegraft/code.py` and `src/fivegraft/code_ui.py`: timeline-tick Motion/Looks/Events programs, deterministic sprite-state evaluation, and the native block workspace.
 - `src/fivegraft/main_window.py` and `src/fivegraft/timeline_ui.py`: tool rail, timeline, playback, labels, tool icons, dialogs, appearance, and shortcuts.
 - `src/fivegraft/settings.py`: settings schema and shortcut names.
 - `src/fivegraft/resources.py`: development and PyInstaller resource paths. `assets/` contains app and tool icons; `W95F.otf` is at the repository root.
@@ -31,8 +31,8 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 - Treat exact red (`#FF0000`) pixels in icon assets as accent markers. Recolor them to the current project accent wherever icons appear, including canvas controls such as `Rotate.png`. Preserve alpha and other colors, keep source assets unchanged, and refresh displayed icons when the accent changes.
 - A drag action should commit once on release; previews must not change document pixels. Keep rectangle endpoints inclusive and handle reverse drags, one-pixel shapes, and edges of the canvas.
 - Preserve exact 8-bit RGBA values in PNG import/export. The checkerboard, pixel grid, and shape preview are display-only.
-- Keep animation frames independent. Importing PNGs copies their pixels; playback and exports use the same frame sequence. Keep onion skins display-only.
-- Keep the app offline. Use native dialogs and keep the existing 1–4096 pixel canvas limit unless the user asks to change it.
+- Keep sprite costumes independent. PNG imports create unused assets; browser order never determines playback. Code controls costumes, visibility, and motion at 120 ticks per second. Derive duration from actions, trailing waits, and audio. Playback and exports share the evaluator. Keep onion skins display-only, using adjacent costumes in browser order.
+- Keep the app offline. Use native dialogs and keep the existing 1â€“4096 pixel canvas limit unless the user asks to change it.
 - This is currently a private repository. Do not add migrations or compatibility layers for old settings unless the user requests them.
 - Update the README when user-visible behavior changes, and keep third-party notices accurate when bundling resources.
 

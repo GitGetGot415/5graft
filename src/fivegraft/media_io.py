@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from fractions import Fraction
 from contextlib import ExitStack
 from collections.abc import Iterable
 import os
@@ -14,14 +15,14 @@ from typing import Callable
 
 from PIL import Image
 
-from .animation import (AudioClip, MAX_AUDIO_BYTES, MAX_FRAMES, ProjectAnimation,
-                        Frame, new_id)
+from .animation import (AudioClip, MAX_AUDIO_BYTES, MAX_COSTUMES, Sprite,
+                        Costume, new_id)
 from .model import MAX_SIZE, PixelDocument
-from .project import AudioTrack, CLOCK_FPS
+from .project import AudioTrack, TICKS_PER_SECOND
 
 MAX_VIDEO_FILE_BYTES = 256 * 1024 * 1024
 MAX_DECODED_BYTES = 256 * 1024 * 1024
-MAX_EXPORT_TICKS = 4096
+MAX_EXPORT_TICKS = 120 * 60 * 60  # one streamed hour at the fixed clock
 
 
 class MediaError(ValueError):
@@ -126,26 +127,27 @@ def _read_exact(stream, count: int) -> bytes:
     return b"".join(parts)
 
 
-def load_mp4(path: str | Path, *, fps: int, width: int | None = None,
+def load_mp4(path: str | Path, *, sample_ticks: int = 1, start_tick: int = 0, width: int | None = None,
              height: int | None = None,
-             progress: Callable[[int, int], bool] | None = None) -> tuple[ProjectAnimation, AudioClip | None]:
+             progress: Callable[[int, int], bool] | None = None) -> tuple[Sprite, AudioClip | None]:
     metadata = probe_mp4(path)
-    if type(fps) is not int or not 1 <= fps <= 120:
-        raise MediaError("FPS must be 1–120")
+    if type(sample_ticks) is not int or not 1 <= sample_ticks <= 120:
+        raise MediaError("Sampling interval must be 1–120 ticks")
+    fps = Fraction(TICKS_PER_SECOND, sample_ticks)
     width = width or int(metadata["width"])
     height = height or int(metadata["height"])
     PixelDocument._validate_size(width, height)
     estimated = round(float(metadata["duration"]) * fps)
-    if estimated > MAX_FRAMES or estimated * width * height * 4 > MAX_DECODED_BYTES:
-        raise MediaError("Chosen FPS and stage exceed 4096 frames or 256 MiB of decoded pixels")
+    if estimated > MAX_COSTUMES or estimated * width * height * 4 > MAX_DECODED_BYTES:
+        raise MediaError("Chosen sampling interval and stage exceed 4096 frames or 256 MiB of decoded pixels")
     command = [ffmpeg_executable(), "-hide_banner", "-loglevel", "error", "-i", str(path),
                "-map", "0:v:0", "-vf",
                f"fps={fps},scale={width}:{height}:flags=neighbor:force_original_aspect_ratio=decrease,"
                f"format=rgba,pad={width}:{height}:0:0:color=black@0",
-               "-frames:v", str(MAX_FRAMES + 1), "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"]
+               "-frames:v", str(MAX_COSTUMES + 1), "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"]
     frame_bytes = width * height * 4
-    animation = ProjectAnimation(new_id(), Path(path).stem or "Imported video", width, height, fps)
-    animation.frames.clear()
+    sprite = Sprite(new_id(), Path(path).stem or "Imported video", width, height)
+    sprite.costumes.clear()
     with tempfile.TemporaryFile() as errors:
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errors,
                                    creationflags=_flags())
@@ -158,9 +160,9 @@ def load_mp4(path: str | Path, *, fps: int, width: int | None = None,
                     break
                 if len(payload) != frame_bytes:
                     raise MediaError("MP4 decoded an incomplete frame")
-                if index >= MAX_FRAMES or (index + 1) * frame_bytes > MAX_DECODED_BYTES:
+                if index >= MAX_COSTUMES or (index + 1) * frame_bytes > MAX_DECODED_BYTES:
                     raise MediaError("MP4 exceeds the decoded frame limit")
-                animation.frames.append(Frame(new_id(), PixelDocument(width, height, payload)))
+                sprite.costumes.append(Costume(new_id(), PixelDocument(width, height, payload), f"Costume {index + 1}"))
                 index += 1
                 if progress is not None and not progress(index, max(estimated, index)):
                     raise MediaError("MP4 import was canceled")
@@ -173,9 +175,9 @@ def load_mp4(path: str | Path, *, fps: int, width: int | None = None,
             if process.poll() is None:
                 process.kill()
                 process.wait()
-    if not animation.frames:
+    if not sprite.costumes:
         raise MediaError("MP4 contains no decoded video frames")
-    animation.active_frame_id = animation.frames[0].id
+    sprite.active_costume_id = sprite.costumes[0].id
     audio = None
     if metadata["has_audio"]:
         with tempfile.TemporaryDirectory() as folder:
@@ -191,8 +193,11 @@ def load_mp4(path: str | Path, *, fps: int, width: int | None = None,
                 raise MediaError("Decoded audio exceeds the 64 MiB project limit")
             duration_ms = verify_audio(audio_path)
             audio = AudioClip(new_id(), "audio/wav", audio_path.read_bytes(), duration_ms)
-    animation.validate()
-    return animation, audio
+    from .animation_io import import_timing
+    end = min(Fraction(str(metadata["duration"])), Fraction(len(sprite.costumes) * sample_ticks, TICKS_PER_SECOND))
+    boundaries = [min(Fraction(i * sample_ticks, TICKS_PER_SECOND), end) for i in range(len(sprite.costumes))] + [end]
+    import_timing(sprite, boundaries, start_tick=start_tick)
+    return sprite, audio
 
 
 def _check_encoder() -> None:
@@ -203,14 +208,14 @@ def _check_encoder() -> None:
         raise MediaError("Bundled FFmpeg lacks H.264 or AAC encoding")
 
 
-def save_mp4(path: str | Path, animation: ProjectAnimation,
-             *, background: tuple[int, int, int] = (255, 255, 255),
+def save_mp4(path: str | Path, sprite: Sprite,
+             *, duration_ticks: int | None = None, background: tuple[int, int, int] = (255, 255, 255),
              enlarge: int = 1,
              progress: Callable[[int, int], bool] | None = None) -> tuple[int, int]:
-    return _save_mp4_frames(path, animation.width, animation.height, animation.fps,
-                            animation.duration_frames,
-                            (frame.drawing for frame in animation.frames for _ in range(frame.duration_frames)),
-                            animation.duration, background=background, enlarge=enlarge, progress=progress)
+    duration = max(1, sprite.program.schedule().end_tick) if duration_ticks is None else duration_ticks
+    return _save_mp4_frames(path, sprite.width, sprite.height, TICKS_PER_SECOND,
+                            duration, sprite.render_ticks(range(duration)),
+                            duration / TICKS_PER_SECOND, background=background, enlarge=enlarge, progress=progress)
 
 
 def _save_mp4_frames(path: str | Path, stage_width: int, stage_height: int, fps: int,
@@ -219,7 +224,7 @@ def _save_mp4_frames(path: str | Path, stage_width: int, stage_height: int, fps:
                      progress: Callable[[int, int], bool] | None = None,
                      audio_tracks: Iterable[AudioTrack] = ()) -> tuple[int, int]:
     if not 1 <= frame_count <= MAX_EXPORT_TICKS:
-        raise MediaError("MP4 export is limited to 4096 frames")
+        raise MediaError("MP4 export is limited to one hour (432000 ticks)")
     if type(enlarge) is not int or not 1 <= enlarge <= 8:
         raise MediaError("Video enlargement must be an integer from 1 to 8")
     if len(background) != 3 or any(type(value) is not int or not 0 <= value <= 255 for value in background):
@@ -249,7 +254,7 @@ def _save_mp4_frames(path: str | Path, stage_width: int, stage_height: int, fps:
                 filters.append(
                     f"[{index}:a:0]atrim=start={clip.trim_ms / 1000}:end={clip.duration_ms / 1000},"
                     f"asetpts=PTS-STARTPTS,aresample=48000,volume={clip.volume / 100},"
-                    f"adelay={track.start_tick * (48000 // CLOCK_FPS)}S:all=1[a{index}]")
+                    f"adelay={track.start_tick * (48000 // TICKS_PER_SECOND)}S:all=1[a{index}]")
             inputs = "".join(f"[a{index}]" for index in range(1, len(audio_tracks) + 1))
             filters.append(f"{inputs}amix=inputs={len(audio_tracks)}:normalize=0,apad[mix]")
             command += ["-filter_complex", ";".join(filters), "-map", "[mix]", "-c:a", "aac"]

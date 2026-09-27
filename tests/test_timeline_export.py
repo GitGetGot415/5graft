@@ -10,30 +10,32 @@ import wave
 
 from PIL import Image
 
-from fivegraft.animation import AudioClip, ProjectAnimation, new_id
-from fivegraft.animation_io import AnimationIoError, save_apng
+from fivegraft.animation import AudioClip, Sprite, new_id
+from fivegraft.animation_io import SpriteIoError, save_apng
 from fivegraft.media_io import MediaError, ffmpeg_executable, load_mp4, probe_mp4, save_mp4
 from fivegraft.model import PixelDocument
-from fivegraft.project import AnimationTrack, AudioTrack, Project
+from script_helpers import script_costumes
+from fivegraft.project import SpriteTrack, AudioTrack, Project
 from fivegraft.timeline_export import save_timeline_apng, save_timeline_mp4, timeline_mp4_frame_count
 
 
 class TimelineExportTests(unittest.TestCase):
-    def test_positioned_animation_exports_own_size_and_timeline_exports_stage(self):
+    def test_positioned_sprite_exports_own_size_and_timeline_exports_stage(self):
         project = Project.create(width=4, height=4)
-        animation = project.active_track.animation
-        animation.resize_canvas(3, 2)
-        animation.set_position(-1, 2)
-        animation.active_frame.drawing = PixelDocument(3, 2, bytes((80, 160, 240, 128)) * 6)
-        animation.active_frame.drawing.set_pixel(0, 0, (7, 8, 9, 0))
+        sprite = project.active_track.sprite
+        sprite.resize_canvas(3, 2)
+        sprite.set_position(-1, 2)
+        sprite.active_costume.drawing = PixelDocument(3, 2, bytes((80, 160, 240, 128)) * 6)
+        sprite.active_costume.drawing.set_pixel(0, 0, (7, 8, 9, 0))
+        script_costumes(sprite)
         with tempfile.TemporaryDirectory() as folder:
             row = Path(folder) / "row.png"
             timeline = Path(folder) / "timeline.png"
-            save_apng(row, animation)
+            save_apng(row, sprite)
             save_timeline_apng(timeline, project)
             with Image.open(row) as image:
                 self.assertEqual(image.size, (3, 2))
-                self.assertEqual(image.convert("RGBA").tobytes(), bytes(animation.active_frame.drawing.pixels))
+                self.assertEqual(image.convert("RGBA").tobytes(), bytes(sprite.active_costume.drawing.pixels))
             with Image.open(timeline) as image:
                 self.assertEqual(image.size, (4, 4))
                 self.assertEqual(image.convert("RGBA").tobytes(), bytes(project.composite(0).pixels))
@@ -41,21 +43,20 @@ class TimelineExportTests(unittest.TestCase):
                 self.assertEqual(image.getpixel((2, 2)), (0, 0, 0, 0))
             row_video = Path(folder) / "row.mp4"
             timeline_video = Path(folder) / "timeline.mp4"
-            self.assertEqual(save_mp4(row_video, animation), (4, 2))
+            self.assertEqual(save_mp4(row_video, sprite), (4, 2))
             self.assertEqual(save_timeline_mp4(timeline_video, project), (4, 4))
             self.assertEqual(probe_mp4(row_video)["height"], 2)
             self.assertEqual(probe_mp4(timeline_video)["height"], 4)
 
     def test_selected_row_and_timeline_exports_keep_frame_holds(self):
         project = Project.create(width=4, height=4)
-        animation = project.active_track.animation
-        animation.fps = 12
-        first = animation.active_frame
+        sprite = project.active_track.sprite
+        first = sprite.active_costume
         first.drawing = PixelDocument(4, 4, bytes((255, 0, 0, 255)) * 16)
-        animation.add_frame(PixelDocument(4, 4, bytes((0, 0, 255, 255)) * 16))
-        animation.set_frame_duration(first.id, 3)
+        sprite.add_costume(PixelDocument(4, 4, bytes((0, 0, 255, 255)) * 16))
+        script_costumes(sprite, [30, 10])
         with tempfile.TemporaryDirectory() as folder:
-            for name, exporter, source in (("row", save_apng, animation), ("timeline", save_timeline_apng, project)):
+            for name, exporter, source in (("row", save_apng, sprite), ("timeline", save_timeline_apng, project)):
                 path = Path(folder) / f"{name}.png"
                 exporter(path, source)
                 with Image.open(path) as image:
@@ -65,27 +66,26 @@ class TimelineExportTests(unittest.TestCase):
                     image.seek(1)
                     self.assertAlmostEqual(image.info["duration"], 1000 / 12)
                     self.assertEqual(image.convert("RGBA").getpixel((0, 0)), (0, 0, 255, 255))
-            for name, exporter, source in (("row", save_mp4, animation), ("timeline", save_timeline_mp4, project)):
+            for name, exporter, source in (("row", save_mp4, sprite), ("timeline", save_timeline_mp4, project)):
                 path = Path(folder) / f"{name}.mp4"
                 exporter(path, source)
-                decoded, _ = load_mp4(path, fps=12)
-                self.assertEqual(decoded.frame_count, 4)
-                self.assertTrue(all(frame.drawing.pixel(0, 0)[0] > 230 for frame in decoded.frames[:3]))
-                self.assertGreater(decoded.frames[3].drawing.pixel(0, 0)[2], 230)
+                decoded, _ = load_mp4(path, sample_ticks=10)
+                self.assertEqual(decoded.costume_count, 4)
+                self.assertTrue(all(frame.drawing.pixel(0, 0)[0] > 230 for frame in decoded.costumes[:3]))
+                self.assertGreater(decoded.costumes[3].drawing.pixel(0, 0)[2], 230)
 
     def test_apng_matches_every_playback_tick_including_gaps_layers_and_audio_tail(self):
         project = Project.create(width=2, height=2)
         bottom = project.active_track
-        bottom.start_tick = 3
-        bottom.animation.fps = 7
-        bottom.animation.active_frame.drawing.set_pixel(0, 0, (31, 63, 95, 128))
-        bottom.animation.add_frame(PixelDocument(2, 2, bytes((12, 34, 56, 255)) * 4))
-        top = AnimationTrack(new_id(), "Overlay", ProjectAnimation(new_id(), "Overlay", 2, 2, fps=13),
-                             start_tick=12)
-        top.animation.active_frame.drawing.set_pixel(0, 0, (240, 50, 110, 127))
+        bottom.sprite.active_costume.drawing.set_pixel(0, 0, (31, 63, 95, 128))
+        bottom.sprite.add_costume(PixelDocument(2, 2, bytes((12, 34, 56, 255)) * 4))
+        top = SpriteTrack(new_id(), "Overlay", Sprite(new_id(), "Overlay", 2, 2))
+        script_costumes(bottom.sprite, [17, 18], start=3, hide=True)
+        script_costumes(top.sprite, [9], start=12, hide=True)
+        top.sprite.active_costume.drawing.set_pixel(0, 0, (240, 50, 110, 127))
         project.add_visual_track(top)
-        hidden = AnimationTrack(new_id(), "Hidden", ProjectAnimation(new_id(), "Hidden", 2, 2), enabled=False)
-        hidden.animation.active_frame.drawing.set_pixel(0, 0, (0, 255, 0, 255))
+        hidden = SpriteTrack(new_id(), "Hidden", Sprite(new_id(), "Hidden", 2, 2), enabled=False)
+        hidden.sprite.active_costume.drawing.set_pixel(0, 0, (0, 255, 0, 255))
         project.add_visual_track(hidden)
         project.add_audio_track(AudioTrack(new_id(), "Audio tail", AudioClip(new_id(), "audio/wav", b"unused", 1000)))
         project.mark_saved()
@@ -110,7 +110,7 @@ class TimelineExportTests(unittest.TestCase):
 
     def test_apng_splits_long_holds_and_cancel_preserves_destination(self):
         project = Project.create(width=1, height=1)
-        project.active_track.start_tick = 70000
+        script_costumes(project.active_track.sprite, start=70000)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "timeline.png"
             save_timeline_apng(path, project)
@@ -122,17 +122,18 @@ class TimelineExportTests(unittest.TestCase):
                     duration += image.info["duration"]
                 self.assertAlmostEqual(duration, project.duration_ticks * 1000 / 120)
             original = path.read_bytes()
-            with self.assertRaisesRegex(AnimationIoError, "canceled"):
+            with self.assertRaisesRegex(SpriteIoError, "canceled"):
                 save_timeline_apng(path, project, progress=lambda current, total: False)
             self.assertEqual(path.read_bytes(), original)
             self.assertEqual(list(Path(folder).iterdir()), [path])
 
     def test_mp4_composites_video_and_mixes_offset_trimmed_audio(self):
         project = Project.create(width=4, height=4)
-        project.active_track.animation.fps = 2
-        project.active_track.animation.frames[0].drawing = PixelDocument(4, 4, bytes((255, 0, 0, 255)) * 16)
-        top = AnimationTrack(new_id(), "Blue", ProjectAnimation(new_id(), "Blue", 4, 4, fps=2), start_tick=120)
-        top.animation.frames[0].drawing = PixelDocument(4, 4, bytes((0, 0, 255, 255)) * 16)
+        script_costumes(project.active_track.sprite, [60], hide=True)
+        project.active_track.sprite.costumes[0].drawing = PixelDocument(4, 4, bytes((255, 0, 0, 255)) * 16)
+        top = SpriteTrack(new_id(), "Blue", Sprite(new_id(), "Blue", 4, 4))
+        script_costumes(top.sprite, [60], start=120, hide=True)
+        top.sprite.costumes[0].drawing = PixelDocument(4, 4, bytes((0, 0, 255, 255)) * 16)
         project.add_visual_track(top)
         data = BytesIO()
         with wave.open(data, "wb") as output:
@@ -149,13 +150,13 @@ class TimelineExportTests(unittest.TestCase):
             new_id(), "audio/wav", b"invalid but disabled", 2300), enabled=False))
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "timeline.mp4"
-            save_timeline_mp4(path, project, fps=20)
+            save_timeline_mp4(path, project)
             self.assertTrue(probe_mp4(path)["has_audio"])
-            animation, _ = load_mp4(path, fps=20)
-            self.assertEqual(animation.frame_count, 46)
+            sprite, _ = load_mp4(path, sample_ticks=6)
+            self.assertEqual(sprite.costume_count, 46)
             for index, expected in ((2, (255, 0, 0)), (12, (255, 255, 255)),
                                     (22, (0, 0, 255)), (40, (255, 255, 255))):
-                actual = animation.frames[index].drawing.pixel(0, 0)
+                actual = sprite.costumes[index].drawing.pixel(0, 0)
                 self.assertTrue(all(abs(a - b) < 20 for a, b in zip(actual, expected)), (index, actual))
             decoded = subprocess.run([ffmpeg_executable(), "-v", "error", "-i", str(path),
                                       "-map", "0:a:0", "-ac", "1", "-ar", "48000",
@@ -180,10 +181,8 @@ class TimelineExportTests(unittest.TestCase):
                 save_timeline_mp4(path, project, progress=lambda current, total: False)
             self.assertEqual(path.read_bytes(), b"original")
             self.assertEqual(list(Path(folder).iterdir()), [path])
-        project.active_track.start_tick = 5000
-        with self.assertRaisesRegex(MediaError, "lower export FPS"):
-            timeline_mp4_frame_count(project, 120)
-        self.assertLess(timeline_mp4_frame_count(project, 30), 4096)
-        for fps in (0, 121, 2.5):
-            with self.assertRaises(MediaError):
-                timeline_mp4_frame_count(project, fps)
+        script_costumes(project.active_track.sprite, [432001])
+        with self.assertRaisesRegex(MediaError, "one hour"):
+            timeline_mp4_frame_count(project)
+        script_costumes(project.active_track.sprite, [5000])
+        self.assertEqual(timeline_mp4_frame_count(project), 5000)

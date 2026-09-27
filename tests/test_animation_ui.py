@@ -2,6 +2,7 @@ import os
 import tempfile
 from pathlib import Path
 import unittest
+from script_helpers import script_costumes
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -12,14 +13,14 @@ from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
 
-from fivegraft.animation import ProjectAnimation, new_id
+from fivegraft.animation import Sprite, new_id
 from fivegraft.main_window import CanvasResizeDialog, MainWindow
-from fivegraft.project import AnimationTrack, Project
+from fivegraft.project import SpriteTrack, Project
 from fivegraft.project_io import load_project, save_project
 from fivegraft.settings import AppSettings
 
 
-class AnimationUiTests(unittest.TestCase):
+class SpriteUiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
@@ -60,7 +61,7 @@ class AnimationUiTests(unittest.TestCase):
             self.assertFalse(window.canvas_checker_button.isChecked())
             self.assertTrue(window.stage_checker_button.isChecked())
             self.assertFalse(project.dirty)
-            self.assertEqual(len(window._animation_undo), 0)
+            self.assertEqual(len(window._sprite_undo), 0)
             for button, zoom in ((window.canvas_checker_button, window.zoom_out_button),
                                   (window.stage_checker_button, window.stage_zoom_out_button)):
                 self.assertFalse(button.icon().isNull())
@@ -75,9 +76,9 @@ class AnimationUiTests(unittest.TestCase):
             window.show()
             self.app.processEvents()
             project.active_document.set_pixel(0, 0, (255, 0, 0, 255))
-            project.resize_animation(project.active_visual_track_id, 12, 10)
+            project.resize_sprite(project.active_visual_track_id, 12, 10)
             project.resize_stage(16, 16)
-            window._animation_edited()
+            window._sprite_edited()
             window.canvas.set_zoom(8)
             window.canvas.pan_x, window.canvas.pan_y = 17, -13
             window.preview.set_zoom(4)
@@ -108,13 +109,13 @@ class AnimationUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
-    def test_frame_navigation_preserves_canvas_view(self):
+    def test_costume_navigation_preserves_canvas_view(self):
         project = Project.create(width=32, height=32)
         window = self.window_for(project)
         try:
             window.show()
             self.app.processEvents()
-            window.add_frame()
+            window.add_costume()
             track = project.active_track
             window.canvas.set_zoom(8)
             window.canvas.pan_x, window.canvas.pan_y = 17, -13
@@ -124,19 +125,19 @@ class AnimationUiTests(unittest.TestCase):
                         window.canvas.pan_y, window.canvas.fit_mode)
 
             expected = view()
-            window._select_frame(track.id, track.animation.frames[0].id, 0)
+            window._select_costume(track.id, track.sprite.costumes[0].id, 0)
             self.assertEqual(view(), expected)
             window.seek(project.duration_ticks - 1)
-            self.assertIs(window.document, track.animation.frames[1].drawing)
+            self.assertIs(window.document, track.sprite.costumes[0].drawing)
             self.assertEqual(view(), expected)
             window.seek(0)
             window._play_base_tick = project.duration_ticks - 1
             with patch.object(window, "_play_clock") as clock:
                 clock.elapsed.return_value = 0
                 window._play_step()
-            self.assertIs(window.document, track.animation.frames[1].drawing)
+            self.assertIs(window.document, track.sprite.costumes[0].drawing)
             self.assertEqual(view(), expected)
-            window.add_frame()
+            window.add_costume()
             self.assertEqual(view(), expected)
         finally:
             self.close_window(window)
@@ -144,6 +145,9 @@ class AnimationUiTests(unittest.TestCase):
     def test_stage_navigation_is_independent_and_dragging_uses_zoomed_coordinates(self):
         project = Project.create(width=16, height=16, initially_saved=True)
         project.active_document.set_pixel(8, 8, (255, 0, 0, 255))
+        project.mark_saved()
+        for row in project.visual_tracks:
+            script_costumes(row.sprite)
         project.mark_saved()
         window = self.window_for(project)
         try:
@@ -185,8 +189,8 @@ class AnimationUiTests(unittest.TestCase):
             QTest.mousePress(stage, Qt.MouseButton.LeftButton, pos=start)
             QTest.mouseMove(stage, end)
             QTest.mouseRelease(stage, Qt.MouseButton.LeftButton, pos=end)
-            self.assertEqual((project.active_track.animation.x, project.active_track.animation.y), (2, 1))
-            self.assertEqual(len(window._animation_undo), 1)
+            self.assertEqual((project.active_track.sprite.x, project.active_track.sprite.y), (2, 1))
+            self.assertEqual(len(window._sprite_undo), 1)
             zoom, pan = stage.zoom, (stage.pan_x, stage.pan_y)
             window.seek(project.duration_ticks)
             self.assertEqual((stage.zoom, (stage.pan_x, stage.pan_y)), (zoom, pan))
@@ -196,22 +200,22 @@ class AnimationUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
-    def test_duplicate_animation_button_selects_copy_and_supports_undo_redo_and_save(self):
+    def test_duplicate_sprite_button_selects_copy_and_supports_undo_redo_and_save(self):
         project = Project.create(width=3, height=2, initially_saved=True)
         source = project.active_track
-        source.animation.active_frame.drawing.set_pixel(1, 1, (1, 2, 3, 4))
-        source.animation.set_position(-1, 5)
+        source.sprite.active_costume.drawing.set_pixel(1, 1, (1, 2, 3, 4))
+        source.sprite.set_position(-1, 5)
         project.mark_saved()
         window = self.window_for(project)
         try:
-            window.duplicate_animation_button.click()
+            window.duplicate_sprite_button.click()
             duplicate_id = project.active_visual_track_id
             self.assertNotEqual(duplicate_id, source.id)
             self.assertEqual(len(project.visual_tracks), 2)
             self.assertIs(window.document, project.active_document)
-            self.assertIsNot(window.document, source.animation.active_frame.drawing)
-            self.assertEqual((window.animation_x.value(), window.animation_y.value()), (-1, 5))
-            self.assertEqual(len(window._animation_undo), 1)
+            self.assertIsNot(window.document, source.sprite.active_costume.drawing)
+            self.assertEqual((window.sprite_x.value(), window.sprite_y.value()), (-1, 5))
+            self.assertEqual(len(window._sprite_undo), 1)
             window.undo()
             self.assertEqual(project.active_visual_track_id, source.id)
             self.assertEqual(len(project.visual_tracks), 1)
@@ -227,18 +231,21 @@ class AnimationUiTests(unittest.TestCase):
                 self.assertEqual(loaded.active_visual_track_id, duplicate_id)
                 self.assertEqual(loaded.active_document.pixel(1, 1), (1, 2, 3, 4))
             with patch("fivegraft.project.MAX_VISUAL_TRACKS", 2), patch.object(QMessageBox, "warning") as warning:
-                window.duplicate_animation_button.click()
+                window.duplicate_sprite_button.click()
                 warning.assert_called_once()
             self.assertEqual(len(project.visual_tracks), 2)
-            self.assertEqual(len(window._animation_undo), 1)
+            self.assertEqual(len(window._sprite_undo), 1)
         finally:
             self.close_window(window)
 
     def test_stage_drag_previews_coordinates_and_commits_once_with_undo(self):
         project = Project.create(width=8, height=8)
-        animation = project.active_track.animation
-        animation.active_frame.drawing.set_pixel(2, 2, (100, 150, 200, 255))
-        animation.add_frame(duplicate=True)
+        sprite = project.active_track.sprite
+        sprite.active_costume.drawing.set_pixel(2, 2, (100, 150, 200, 255))
+        sprite.add_costume(duplicate=True)
+        project.mark_saved()
+        for row in project.visual_tracks:
+            script_costumes(row.sprite)
         project.mark_saved()
         window = self.window_for(project)
         try:
@@ -249,31 +256,34 @@ class AnimationUiTests(unittest.TestCase):
             scale = rect.width() / 8
             start = QPoint(round(rect.x() + 2.5 * scale), round(rect.y() + 2.5 * scale))
             end = start + QPoint(round(-3 * scale), round(2 * scale))
-            pixels = [bytes(f.drawing.pixels) for f in animation.frames]
+            pixels = [bytes(f.drawing.pixels) for f in sprite.costumes]
             QTest.mousePress(preview, Qt.MouseButton.LeftButton, pos=start)
             QTest.mouseMove(preview, end)
-            self.assertEqual((animation.x, animation.y), (0, 0))
+            self.assertEqual((sprite.x, sprite.y), (0, 0))
             self.assertFalse(project.dirty)
-            self.assertEqual((window.animation_x.value(), window.animation_y.value()), (-3, 2))
-            self.assertEqual(len(window._animation_undo), 0)
+            self.assertEqual((window.sprite_x.value(), window.sprite_y.value()), (-3, 2))
+            self.assertEqual(len(window._sprite_undo), 0)
             QTest.mouseRelease(preview, Qt.MouseButton.LeftButton, pos=end)
-            self.assertEqual((animation.x, animation.y), (-3, 2))
-            self.assertEqual(len(window._animation_undo), 1)
-            self.assertEqual([bytes(f.drawing.pixels) for f in animation.frames], pixels)
+            self.assertEqual((sprite.x, sprite.y), (-3, 2))
+            self.assertEqual(len(window._sprite_undo), 1)
+            self.assertEqual([bytes(f.drawing.pixels) for f in sprite.costumes], pixels)
             window.undo()
-            self.assertEqual((project.active_track.animation.x, project.active_track.animation.y), (0, 0))
+            self.assertEqual((project.active_track.sprite.x, project.active_track.sprite.y), (0, 0))
             self.assertFalse(project.dirty)
             window.redo()
-            self.assertEqual((window.animation_x.value(), window.animation_y.value()), (-3, 2))
+            self.assertEqual((window.sprite_x.value(), window.sprite_y.value()), (-3, 2))
         finally:
             self.close_window(window)
 
     def test_stage_picking_includes_transparent_pixels_and_escape_discards_move(self):
         project = Project.create(width=8, height=8)
         bottom = project.active_track
-        bottom.animation.active_frame.drawing.set_pixel(2, 2, (255, 0, 0, 255))
-        top = AnimationTrack(new_id(), "Top", ProjectAnimation(new_id(), "Top", 3, 3, x=1, y=1))
+        bottom.sprite.active_costume.drawing.set_pixel(2, 2, (255, 0, 0, 255))
+        top = SpriteTrack(new_id(), "Top", Sprite(new_id(), "Top", 3, 3, x=1, y=1))
         project.add_visual_track(top, select=False)
+        project.mark_saved()
+        for row in project.visual_tracks:
+            script_costumes(row.sprite)
         project.mark_saved()
         window = self.window_for(project)
         try:
@@ -287,21 +297,21 @@ class AnimationUiTests(unittest.TestCase):
             QTest.mousePress(preview, Qt.MouseButton.LeftButton, pos=start)
             self.assertEqual(project.active_visual_track_id, top.id)
             QTest.mouseMove(preview, end)
-            self.assertEqual((window.animation_x.value(), window.animation_y.value()), (3, 2))
+            self.assertEqual((window.sprite_x.value(), window.sprite_y.value()), (3, 2))
             QTest.keyClick(preview, Qt.Key.Key_Escape)
             QTest.mouseRelease(preview, Qt.MouseButton.LeftButton, pos=end)
-            self.assertEqual((top.animation.x, top.animation.y), (1, 1))
-            self.assertEqual((window.animation_x.value(), window.animation_y.value()), (1, 1))
+            self.assertEqual((top.sprite.x, top.sprite.y), (1, 1))
+            self.assertEqual((window.sprite_x.value(), window.sprite_y.value()), (1, 1))
             self.assertFalse(project.dirty)
-            self.assertEqual(len(window._animation_undo), 0)
-            # Even a fully transparent top animation owns its entire canvas bounds.
+            self.assertEqual(len(window._sprite_undo), 0)
+            # Even a fully transparent top sprite owns its entire canvas bounds.
             QTest.mouseClick(preview, Qt.MouseButton.LeftButton, pos=start)
             self.assertEqual(project.active_visual_track_id, top.id)
-            self.assertEqual(len(window._animation_undo), 0)
+            self.assertEqual(len(window._sprite_undo), 0)
             outside = QPoint(round(rect.x() + 4.5 * scale), round(rect.y() + 2.5 * scale))
             QTest.mouseClick(preview, Qt.MouseButton.LeftButton, pos=outside)
             self.assertEqual(project.active_visual_track_id, bottom.id)
-            top.animation.active_frame.drawing.set_pixel(1, 1, (0, 0, 255, 255))
+            top.sprite.active_costume.drawing.set_pixel(1, 1, (0, 0, 255, 255))
             top.enabled = False
             QTest.mouseClick(preview, Qt.MouseButton.LeftButton, pos=start)
             self.assertEqual(project.active_visual_track_id, bottom.id)
@@ -311,18 +321,18 @@ class AnimationUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
-    def test_animation_geometry_controls_edit_selected_row_with_undo_redo(self):
+    def test_sprite_geometry_controls_edit_selected_row_with_undo_redo(self):
         project = Project.create(width=4, height=3, initially_saved=True)
         original = project.active_track
-        animation = ProjectAnimation(new_id(), "Small", 2, 2, x=1, y=-1)
-        animation.active_frame.drawing.set_pixel(1, 1, (7, 8, 9, 10))
-        animation.add_frame(duplicate=True)
-        project.add_visual_track(AnimationTrack(new_id(), "Small", animation))
+        sprite = Sprite(new_id(), "Small", 2, 2, x=1, y=-1)
+        sprite.active_costume.drawing.set_pixel(1, 1, (7, 8, 9, 10))
+        sprite.add_costume(duplicate=True)
+        project.add_visual_track(SpriteTrack(new_id(), "Small", sprite))
         project.mark_saved()
         window = self.window_for(project)
         try:
             self.assertEqual(window.dimensions.text(), "Canvas 2 x 2")
-            self.assertEqual([c.value() for c in (window.animation_x, window.animation_y)], [1, -1])
+            self.assertEqual([c.value() for c in (window.sprite_x, window.sprite_y)], [1, -1])
 
             def resize(dialog):
                 self.assertEqual((dialog.width_input.value(), dialog.height_input.value()), (2, 2))
@@ -332,37 +342,37 @@ class AnimationUiTests(unittest.TestCase):
 
             with patch.object(CanvasResizeDialog, "exec", resize):
                 window.canvas_resize_button.click()
-            window.animation_x.setValue(-5)
-            window.animation_y.setValue(6)
-            self.assertEqual(len(window._animation_undo), 3)
+            window.sprite_x.setValue(-5)
+            window.sprite_y.setValue(6)
+            self.assertEqual(len(window._sprite_undo), 3)
             self.assertTrue(project.dirty)
             self.assertEqual((project.width, project.height), (4, 3))
-            self.assertEqual((original.animation.width, original.animation.height), (4, 3))
-            self.assertEqual((animation.width, animation.height, animation.x, animation.y), (3, 1, -5, 6))
+            self.assertEqual((original.sprite.width, original.sprite.height), (4, 3))
+            self.assertEqual((sprite.width, sprite.height, sprite.x, sprite.y), (3, 1, -5, 6))
             self.assertEqual(window.dimensions.text(), "Canvas 3 x 1")
             for _ in range(3):
                 window.undo()
-            restored = project.active_track.animation
+            restored = project.active_track.sprite
             self.assertEqual((restored.width, restored.height, restored.x, restored.y), (2, 2, 1, -1))
-            self.assertTrue(all(f.drawing.pixel(1, 1) == (7, 8, 9, 10) for f in restored.frames))
+            self.assertTrue(all(f.drawing.pixel(1, 1) == (7, 8, 9, 10) for f in restored.costumes))
             self.assertFalse(project.dirty)
             for _ in range(3):
                 window.redo()
             self.assertEqual(window.dimensions.text(), "Canvas 3 x 1")
-            self.assertEqual([c.value() for c in (window.animation_x, window.animation_y)], [-5, 6])
-            history = len(window._animation_undo)
-            window._select_frame(original.id, original.animation.active_frame_id, 0)
+            self.assertEqual([c.value() for c in (window.sprite_x, window.sprite_y)], [-5, 6])
+            history = len(window._sprite_undo)
+            window._select_costume(original.id, original.sprite.active_costume_id, 0)
             self.assertEqual(window.dimensions.text(), "Canvas 4 x 3")
-            self.assertEqual((window.animation_x.value(), window.animation_y.value()), (0, 0))
-            self.assertEqual(len(window._animation_undo), history)
+            self.assertEqual((window.sprite_x.value(), window.sprite_y.value()), (0, 0))
+            self.assertEqual(len(window._sprite_undo), history)
         finally:
             self.close_window(window)
 
-    def test_offstage_animation_remains_editable_in_local_coordinates(self):
+    def test_offstage_sprite_remains_editable_in_local_coordinates(self):
         project = Project.create(width=8, height=8)
-        animation = project.active_track.animation
-        animation.resize_canvas(2, 3)
-        animation.set_position(-20, 30)
+        sprite = project.active_track.sprite
+        sprite.resize_canvas(2, 3)
+        sprite.set_position(-20, 30)
         window = self.window_for(project)
         try:
             window.show()
@@ -385,27 +395,27 @@ class AnimationUiTests(unittest.TestCase):
     def test_mixed_size_png_import_targets_row_and_failed_resize_keeps_geometry(self):
         project = Project.create(width=5, height=4)
         original = project.active_track
-        animation = ProjectAnimation(new_id(), "Small", 2, 1)
-        small = AnimationTrack(new_id(), "Small", animation)
+        sprite = Sprite(new_id(), "Small", 2, 1)
+        small = SpriteTrack(new_id(), "Small", sprite)
         project.add_visual_track(small, select=False)
         window = self.window_for(project)
         try:
             with tempfile.TemporaryDirectory() as folder:
                 path = Path(folder) / "small.png"
                 Image.new("RGBA", (3, 1), (1, 2, 3, 0)).save(path)
-                # 80 bytes in the original row plus two 8-byte small frames.
+                # 80 bytes in the original row plus two 8-byte small costumes.
                 with patch("fivegraft.timeline_ui.MAX_PROJECT_RGBA_BYTES", 96), patch(
                         "fivegraft.timeline_ui.QFileDialog.getOpenFileNames", return_value=([str(path)], "")):
-                    window.import_png_frames(track_id=small.id)
+                    window.import_png_costumes(track_id=small.id)
                 self.assertEqual(project.active_visual_track_id, original.id)
-                self.assertEqual((animation.frames[-1].drawing.width, animation.frames[-1].drawing.height), (2, 1))
-                self.assertEqual(bytes(animation.frames[-1].drawing.pixels), bytes((1, 2, 3, 0)) * 2)
+                self.assertEqual((sprite.costumes[-1].drawing.width, sprite.costumes[-1].drawing.height), (2, 1))
+                self.assertEqual(bytes(sprite.costumes[-1].drawing.pixels), bytes((1, 2, 3, 0)) * 2)
                 with patch("fivegraft.timeline_ui.MAX_PROJECT_RGBA_BYTES", 96), patch.object(QMessageBox, "information") as warning:
-                    window.add_frame(track_id=small.id)
+                    window.add_costume(track_id=small.id)
                     warning.assert_called_once()
-                self.assertEqual(animation.frame_count, 2)
-            window._select_frame(small.id, animation.active_frame_id, 0)
-            history = len(window._animation_undo)
+                self.assertEqual(sprite.costume_count, 2)
+            window._select_costume(small.id, sprite.active_costume_id, 0)
+            history = len(window._sprite_undo)
             def resize(dialog):
                 dialog.width_input.setValue(3)
                 return QDialog.DialogCode.Accepted
@@ -415,20 +425,20 @@ class AnimationUiTests(unittest.TestCase):
                 window.canvas_resize_button.click()
                 warning.assert_called_once()
             self.assertEqual(window.dimensions.text(), "Canvas 2 x 1")
-            self.assertEqual(len(window._animation_undo), history)
+            self.assertEqual(len(window._sprite_undo), history)
         finally:
             self.close_window(window)
 
     def test_new_rows_use_default_sprite_size_and_mp4_import_keeps_source_size(self):
         project = Project.create(width=2, height=2)
-        project.active_track.animation.resize_canvas(1, 1)
-        project.active_track.animation.set_position(3, 4)
+        project.active_track.sprite.resize_canvas(1, 1)
+        project.active_track.sprite.set_position(3, 4)
         window = self.window_for(project)
         try:
-            window.add_animation_track()
-            animation = project.active_track.animation
-            self.assertEqual((animation.width, animation.height, animation.x, animation.y), (256, 256, 0, 0))
-            imported = ProjectAnimation(new_id(), "Video", 4, 6)
+            window.add_sprite_track()
+            sprite = project.active_track.sprite
+            self.assertEqual((sprite.width, sprite.height, sprite.x, sprite.y), (256, 256, 0, 0))
+            imported = Sprite(new_id(), "Video", 4, 6)
             with patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName", return_value=("video.mp4", "")), patch(
                     "fivegraft.timeline_ui.probe_mp4", return_value={"fps": 12, "duration": 1}), patch(
                     "fivegraft.timeline_ui.QInputDialog.getInt", return_value=(12, True)), patch(
@@ -441,44 +451,44 @@ class AnimationUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
-    def test_new_project_has_one_canvas_and_selectable_timeline_frame(self):
+    def test_new_project_has_one_canvas_and_selectable_timeline_costume(self):
         project = Project.create(width=3, height=2, initially_saved=True)
         window = self.window_for(project)
         try:
             self.assertFalse(hasattr(window, "workspace_tabs"))
             self.assertFalse(hasattr(window, "image_list"))
-            self.assertFalse(hasattr(window, "animation_list"))
-            self.assertEqual(len(project.active_track.animation.frames), 1)
-            self.assertIs(window.document, project.active_track.animation.active_frame.drawing)
+            self.assertFalse(hasattr(window, "sprite_list"))
+            self.assertEqual(len(project.active_track.sprite.costumes), 1)
+            self.assertIs(window.document, project.active_track.sprite.active_costume.drawing)
             self.assertEqual(window.dimensions.text(), "Canvas 3 x 2")
-            window.add_frame()
-            self.assertEqual(len(project.active_track.animation.frames), 2)
-            window._select_frame(project.active_track.id, project.active_track.animation.frames[0].id, 0)
-            self.assertIs(window.document, project.active_track.animation.frames[0].drawing)
+            window.add_costume()
+            self.assertEqual(len(project.active_track.sprite.costumes), 2)
+            window._select_costume(project.active_track.id, project.active_track.sprite.costumes[0].id, 0)
+            self.assertIs(window.document, project.active_track.sprite.costumes[0].drawing)
         finally:
             self.close_window(window)
 
-    def test_frame_edits_and_alignment_are_undoable_without_affecting_other_frames(self):
+    def test_costume_edits_and_alignment_are_undoable_without_affecting_other_costumes(self):
         project = Project.create(width=3, height=3, initially_saved=True)
-        animation = project.active_track.animation
-        animation.active_frame.drawing.set_pixel(0, 0, (255, 0, 0, 255))
-        selected = animation.add_frame()
+        sprite = project.active_track.sprite
+        sprite.active_costume.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+        selected = sprite.add_costume()
         selected.drawing.set_pixel(0, 0, (0, 0, 255, 128))
         window = self.window_for(project)
         try:
             window.image_alignment_buttons[("bottom", "right")].click()
             self.assertEqual(selected.drawing.pixel(2, 2), (0, 0, 255, 128))
-            self.assertEqual(animation.frames[0].drawing.pixel(0, 0), (255, 0, 0, 255))
+            self.assertEqual(sprite.costumes[0].drawing.pixel(0, 0), (255, 0, 0, 255))
             window.undo()
-            self.assertEqual(project.active_track.animation.active_frame.drawing.pixel(0, 0),
+            self.assertEqual(project.active_track.sprite.active_costume.drawing.pixel(0, 0),
                              (0, 0, 255, 128))
             window.redo()
-            self.assertEqual(project.active_track.animation.active_frame.drawing.pixel(2, 2),
+            self.assertEqual(project.active_track.sprite.active_costume.drawing.pixel(2, 2),
                              (0, 0, 255, 128))
         finally:
             self.close_window(window)
 
-    def test_png_import_creates_independent_frames_and_png_export_uses_active_frame(self):
+    def test_png_import_creates_independent_costumes_and_png_export_uses_active_costume(self):
         project = Project.create(width=2, height=2, initially_saved=True)
         project.resize_stage(4, 4)
         window = self.window_for(project)
@@ -489,14 +499,14 @@ class AnimationUiTests(unittest.TestCase):
                 Image.new("RGBA", (2, 2), (5, 6, 7, 8)).save(b)
                 with patch("fivegraft.main_window.QFileDialog.getOpenFileNames",
                            return_value=([str(b), str(a)], "")):
-                    window.import_png_frames()
-                self.assertEqual(project.active_track.animation.frame_count, 3)
-                self.assertEqual(project.active_track.animation.frames[1].drawing.pixel(0, 0), (1, 2, 3, 4))
-                self.assertEqual(project.active_track.animation.frames[2].drawing.pixel(0, 0), (5, 6, 7, 8))
+                    window.import_png_costumes()
+                self.assertEqual(project.active_track.sprite.costume_count, 3)
+                self.assertEqual(project.active_track.sprite.costumes[1].drawing.pixel(0, 0), (1, 2, 3, 4))
+                self.assertEqual(project.active_track.sprite.costumes[2].drawing.pixel(0, 0), (5, 6, 7, 8))
                 output = Path(folder) / "out.png"
                 with patch("fivegraft.main_window.QFileDialog.getSaveFileName",
                            return_value=(str(output), "")):
-                    window.export_frame_png()
+                    window.export_costume_png()
                 with Image.open(output) as image:
                     self.assertEqual(image.size, (2, 2))
                     self.assertEqual(image.convert("RGBA").getpixel((0, 0)), (5, 6, 7, 8))
@@ -504,29 +514,32 @@ class AnimationUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
-    def test_onion_skins_use_neighboring_frames_and_do_not_change_pixels(self):
+    def test_onion_skins_use_neighboring_costumes_and_do_not_change_pixels(self):
         project = Project.create(width=2, height=2, initially_saved=True)
-        animation = project.active_track.animation
-        animation.active_frame.drawing.set_pixel(0, 0, (1, 2, 3, 4))
-        animation.add_frame()
+        sprite = project.active_track.sprite
+        sprite.active_costume.drawing.set_pixel(0, 0, (1, 2, 3, 4))
+        sprite.add_costume()
         window = self.window_for(project)
         try:
-            before = bytes(animation.frames[0].drawing.pixels)
+            before = bytes(sprite.costumes[0].drawing.pixels)
             window.onion_enabled.setChecked(True)
-            self.assertEqual(window.canvas.onion_documents, [animation.frames[0].drawing])
-            window._select_frame(project.active_track.id, animation.frames[0].id, 0)
+            self.assertEqual(window.canvas.onion_documents, [sprite.costumes[0].drawing])
+            window._select_costume(project.active_track.id, sprite.costumes[0].id, 0)
             self.assertEqual(window.canvas.onion_documents, [])
-            self.assertEqual(window.canvas.onion_documents_front, [animation.frames[1].drawing])
-            self.assertEqual(bytes(animation.frames[0].drawing.pixels), before)
+            self.assertEqual(window.canvas.onion_documents_front, [sprite.costumes[1].drawing])
+            self.assertEqual(bytes(sprite.costumes[0].drawing.pixels), before)
         finally:
             self.close_window(window)
 
-    def test_stage_crop_uses_bounds_across_all_frames_and_undo_restores(self):
+    def test_stage_crop_uses_bounds_across_all_costumes_and_undo_restores(self):
         project = Project.create(width=5, height=4, initially_saved=True)
-        animation = project.active_track.animation
-        animation.frames[0].drawing.set_pixel(1, 1, (1, 2, 3, 4))
-        second = animation.add_frame()
+        sprite = project.active_track.sprite
+        sprite.costumes[0].drawing.set_pixel(1, 1, (1, 2, 3, 4))
+        second = sprite.add_costume()
         second.drawing.set_pixel(3, 2, (5, 6, 7, 8))
+        for row in project.visual_tracks:
+            script_costumes(row.sprite)
+        project.mark_saved()
         window = self.window_for(project)
         try:
             def accept_crop(dialog):
@@ -534,14 +547,14 @@ class AnimationUiTests(unittest.TestCase):
                 self.assertEqual((dialog.width_input.value(), dialog.height_input.value()), (3, 2))
                 return QDialog.DialogCode.Accepted
             with patch.object(CanvasResizeDialog, "exec", accept_crop):
-                window.resize_animation_stage()
+                window.resize_sprite_stage()
             self.assertEqual((project.width, project.height), (3, 2))
-            self.assertEqual((animation.width, animation.height, animation.x, animation.y), (5, 4, -1, -1))
-            self.assertEqual(animation.frames[0].drawing.pixel(1, 1), (1, 2, 3, 4))
-            self.assertEqual(animation.frames[1].drawing.pixel(3, 2), (5, 6, 7, 8))
+            self.assertEqual((sprite.width, sprite.height, sprite.x, sprite.y), (5, 4, -1, -1))
+            self.assertEqual(sprite.costumes[0].drawing.pixel(1, 1), (1, 2, 3, 4))
+            self.assertEqual(sprite.costumes[1].drawing.pixel(3, 2), (5, 6, 7, 8))
             self.assertEqual(project.composite(0).pixel(0, 0), (1, 2, 3, 4))
             window.undo()
-            self.assertEqual((project.active_track.animation.width, project.active_track.animation.height), (5, 4))
+            self.assertEqual((project.active_track.sprite.width, project.active_track.sprite.height), (5, 4))
             with tempfile.TemporaryDirectory() as folder:
                 path = Path(folder) / "cropped.5graft"
                 save_project(path, project)
@@ -549,52 +562,52 @@ class AnimationUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
-    def test_import_appends_animation_and_can_be_undone(self):
+    def test_import_appends_sprite_and_can_be_undone(self):
         project = Project.create(width=2, height=2, initially_saved=True)
-        original = project.active_track.animation
-        imported = ProjectAnimation(new_id(), "Imported", 3, 3)
-        imported.active_frame.drawing.set_pixel(0, 0, (9, 8, 7, 6))
-        imported.active_frame.drawing.set_pixel(2, 2, (1, 2, 3, 0))
+        original = project.active_track.sprite
+        imported = Sprite(new_id(), "Imported", 3, 3)
+        imported.active_costume.drawing.set_pixel(0, 0, (9, 8, 7, 6))
+        imported.active_costume.drawing.set_pixel(2, 2, (1, 2, 3, 0))
         imported.set_position(-50, 70)
         window = self.window_for(project)
         try:
             window._append_import(imported, "Imported")
-            self.assertIs(project.active_track.animation, imported)
+            self.assertIs(project.active_track.sprite, imported)
             self.assertEqual(len(project.visual_tracks), 2)
-            self.assertIs(project.visual_tracks[0].animation, original)
+            self.assertIs(project.visual_tracks[0].sprite, original)
             self.assertEqual(window.document.pixel(0, 0), (9, 8, 7, 6))
             self.assertEqual((imported.width, imported.height, imported.x, imported.y), (3, 3, 0, 0))
             self.assertEqual((window.document.width, window.document.height), (3, 3))
             self.assertEqual(window.document.pixel(2, 2), (1, 2, 3, 0))
             window.undo()
             self.assertEqual(len(project.visual_tracks), 1)
-            self.assertEqual((project.active_track.animation.width, project.active_track.animation.height), (2, 2))
+            self.assertEqual((project.active_track.sprite.width, project.active_track.sprite.height), (2, 2))
         finally:
             self.close_window(window)
 
-    def test_failed_import_leaves_the_current_frame_editable(self):
+    def test_failed_import_leaves_the_current_costume_editable(self):
         project = Project.create(width=2, height=2)
         window = self.window_for(project)
         try:
-            imported = ProjectAnimation(new_id(), "Too large", 3, 3)
+            imported = Sprite(new_id(), "Too large", 3, 3)
             with patch("fivegraft.project.MAX_PROJECT_RGBA_BYTES", 16):
                 with self.assertRaises(ValueError):
                     window._append_import(imported, "Too large")
             self.assertEqual(len(project.visual_tracks), 1)
             self.assertIs(window.document, project.active_document)
             self.assertIs(window.canvas.document, project.active_document)
-            self.assertEqual(len(window._animation_undo), 0)
+            self.assertEqual(len(window._sprite_undo), 0)
         finally:
             self.close_window(window)
 
-    def test_canvas_resize_preview_updates_without_mutating_frames(self):
+    def test_canvas_resize_preview_updates_without_mutating_costumes(self):
         project = Project.create(width=2, height=2, initially_saved=True)
-        animation = project.active_track.animation
-        animation.active_frame.drawing.set_pixel(1, 1, (255, 0, 0, 255))
-        animation.add_frame(duplicate=True)
+        sprite = project.active_track.sprite
+        sprite.active_costume.drawing.set_pixel(1, 1, (255, 0, 0, 255))
+        sprite.add_costume(duplicate=True)
         project.mark_saved()
         window = self.window_for(project)
-        original = [bytes(frame.drawing.pixels) for frame in animation.frames]
+        original = [bytes(costume.drawing.pixels) for costume in sprite.costumes]
         try:
             def cancel_after_preview(dialog):
                 def colors():
@@ -611,23 +624,26 @@ class AnimationUiTests(unittest.TestCase):
                 self.assertEqual(dialog.preview_label.pixmap().toImage().pixelColor(200, 40).name(), "#d0d0d0")
                 dialog.height_input.setValue(1)
                 self.assertNotIn((255, 0, 0, 255), colors())
-                self.assertEqual((animation.width, animation.height), (2, 2))
-                self.assertEqual([bytes(frame.drawing.pixels) for frame in animation.frames], original)
+                self.assertEqual((sprite.width, sprite.height), (2, 2))
+                self.assertEqual([bytes(costume.drawing.pixels) for costume in sprite.costumes], original)
                 return QDialog.DialogCode.Rejected
 
             with patch.object(CanvasResizeDialog, "exec", cancel_after_preview):
-                window.resize_animation_canvas()
+                window.resize_sprite_canvas()
             self.assertFalse(project.dirty)
-            self.assertEqual(len(window._animation_undo), 0)
-            self.assertEqual((animation.width, animation.height), (2, 2))
+            self.assertEqual(len(window._sprite_undo), 0)
+            self.assertEqual((sprite.width, sprite.height), (2, 2))
         finally:
             self.close_window(window)
 
     def test_stage_growth_preview_reveals_offstage_pixels_without_mutating_project(self):
         project = Project.create(width=2, height=2)
-        animation = project.active_track.animation
-        animation.set_position(2, 0)
-        animation.active_frame.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+        sprite = project.active_track.sprite
+        sprite.set_position(2, 0)
+        sprite.active_costume.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+        for row in project.visual_tracks:
+            script_costumes(row.sprite)
+        project.mark_saved()
         window = self.window_for(project)
         try:
             def cancel_after_preview(dialog):
@@ -638,9 +654,9 @@ class AnimationUiTests(unittest.TestCase):
                 self.assertEqual((project.width, project.height), (2, 2))
                 return QDialog.DialogCode.Rejected
             with patch.object(CanvasResizeDialog, "exec", cancel_after_preview):
-                window.resize_animation_stage()
-            self.assertEqual((animation.x, animation.y), (2, 0))
-            self.assertEqual(len(window._animation_undo), 0)
+                window.resize_sprite_stage()
+            self.assertEqual((sprite.x, sprite.y), (2, 0))
+            self.assertEqual(len(window._sprite_undo), 0)
         finally:
             self.close_window(window)
 

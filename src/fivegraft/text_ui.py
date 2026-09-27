@@ -98,7 +98,7 @@ class TextDialog(QDialog):
             try:
                 block = render_text(self.text_input.toPlainText(), self.size_input.value(), color)
                 if block.width > width or block.height > height:
-                    raise ValueError("Text does not fit this animation. Reduce its size or use shorter lines.")
+                    raise ValueError("Text does not fit this sprite. Reduce its size or use shorter lines.")
                 self.block = block
                 image = QImage(block.pixels, block.width, block.height, block.width * 4,
                                QImage.Format.Format_RGBA8888).copy()

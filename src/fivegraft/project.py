@@ -7,10 +7,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from PIL import Image
 
-from .animation import AudioClip, Frame, ID_PATTERN, ProjectAnimation, new_id
+from .animation import AudioClip, Costume, ID_PATTERN, Sprite, new_id
 from .model import DEFAULT_SIZE, DEFAULT_STAGE_SIZE, PixelDocument
-from .code import (CLOCK_FPS, MAX_START_TICK, MAX_PROJECT_CODE_BYTES,
-                   evaluate_position, clamp_translation, translate_path)
+from .code import (TICKS_PER_SECOND, MAX_START_TICK, MAX_PROJECT_CODE_BYTES,
+                   evaluate_sprite, sprite_evaluator, clamp_translation, translate_path)
 
 MAX_NAME_LENGTH = 255
 MAX_VISUAL_TRACKS = 64
@@ -35,46 +35,44 @@ def _track_common(track: object, kind: str) -> None:
     track.name = _name(track.name, kind)
     if type(track.enabled) is not bool:
         raise ValueError(f"{kind} enabled must be boolean")
-    if type(track.start_tick) is not int or not 0 <= track.start_tick <= MAX_START_TICK:
-        raise ValueError(f"{kind} start tick is outside the project clock limit")
-
-
-def frame_start_tick(index: int, fps: int) -> int:
-    return index * CLOCK_FPS // fps
-
-
-def frame_at_tick(tick: int, fps: int) -> int:
-    return tick * fps // CLOCK_FPS
-
-
-def animation_duration_ticks(animation: ProjectAnimation) -> int:
-    return (animation.duration_frames * CLOCK_FPS + animation.fps - 1) // animation.fps
 
 
 @dataclass
-class AnimationTrack:
+class SpriteTrack:
     id: str
     name: str
-    animation: ProjectAnimation
+    sprite: Sprite
     enabled: bool = True
-    start_tick: int = 0
 
     def __post_init__(self) -> None:
-        _track_common(self, "Visual track")
-        if not isinstance(self.animation, ProjectAnimation):
-            raise ValueError("Visual track needs an animation")
-        self.animation.validate()
+        _track_common(self, "Sprite track")
+        if not isinstance(self.sprite, Sprite):
+            raise ValueError("Visual track needs an sprite")
+        self.sprite.validate()
 
     @property
     def duration_ticks(self) -> int:
-        return animation_duration_ticks(self.animation)
+        return self.sprite.program.schedule().end_tick
 
-    def frame_at_tick(self, tick: int):
-        local = tick - self.start_tick
-        if local < 0 or local >= self.duration_ticks:
+    def costume_at_tick(self, tick: int):
+        state = evaluate_sprite(self.sprite, tick)
+        if not state.visible or state.costume_id is None:
             return None
-        index = frame_at_tick(local, self.animation.fps)
-        return self.animation.frame_at_interval(index)
+        return self.sprite.costumes[self.sprite.costume_index(state.costume_id)]
+
+    def spans(self, duration: int):
+        """Merge adjacent equal costume/visibility states without expanding ticks."""
+        boundaries = sorted({0, duration, *(t for t in self.sprite.program.event_ticks() if t < duration)})
+        spans = []
+        evaluate = sprite_evaluator(self.sprite)
+        for start, end in zip(boundaries, boundaries[1:]):
+            state = evaluate(start)
+            key = (state.costume_id, state.visible)
+            if spans and spans[-1][2:] == key:
+                spans[-1] = (spans[-1][0], end, *key)
+            else:
+                spans.append((start, end, *key))
+        return spans
 
 
 @dataclass
@@ -87,18 +85,20 @@ class AudioTrack:
 
     def __post_init__(self) -> None:
         _track_common(self, "Audio track")
+        if type(self.start_tick) is not int or not 0 <= self.start_tick <= MAX_START_TICK:
+            raise ValueError("Audio start tick is outside the project clock limit")
         if not isinstance(self.clip, AudioClip):
             raise ValueError("Audio track needs a clip")
         self.clip.__post_init__()
 
     @property
     def duration_ticks(self) -> int:
-        return (max(0, self.clip.duration_ms - self.clip.trim_ms) * CLOCK_FPS + 999) // 1000
+        return (max(0, self.clip.duration_ms - self.clip.trim_ms) * TICKS_PER_SECOND + 999) // 1000
 
 
 class Project:
     def __init__(self, name: str, width: int, height: int,
-                 visual_tracks: list[AnimationTrack], audio_tracks: list[AudioTrack] | None = None,
+                 visual_tracks: list[SpriteTrack], audio_tracks: list[AudioTrack] | None = None,
                  active_visual_track_id: str | None = None, playhead_tick: int = 0,
                  created_at: str | None = None, modified_at: str | None = None,
                  *, initially_saved: bool = False, timeline_order: list[str] | None = None):
@@ -121,28 +121,29 @@ class Project:
     @classmethod
     def create(cls, name: str = "Untitled", width: int | None = None,
                height: int | None = None, *, initially_saved: bool = False,
-               animation_width: int | None = None, animation_height: int | None = None) -> "Project":
-        # Explicit dimensions size both stage and animation unless overridden.
-        animation_width = (DEFAULT_SIZE if width is None else width) if animation_width is None else animation_width
-        animation_height = (DEFAULT_SIZE if height is None else height) if animation_height is None else animation_height
+               sprite_width: int | None = None, sprite_height: int | None = None) -> "Project":
+        # Explicit dimensions size both stage and sprite unless overridden.
+        sprite_width = (DEFAULT_SIZE if width is None else width) if sprite_width is None else sprite_width
+        sprite_height = (DEFAULT_SIZE if height is None else height) if sprite_height is None else sprite_height
         width = DEFAULT_STAGE_SIZE if width is None else width
         height = DEFAULT_STAGE_SIZE if height is None else height
-        animation = ProjectAnimation(new_id(), name, animation_width, animation_height)
-        return cls(name, width, height, [AnimationTrack(new_id(), name, animation)],
+        sprite = Sprite(new_id(), name, sprite_width, sprite_height)
+        return cls(name, width, height, [SpriteTrack(new_id(), name, sprite)],
                    initially_saved=initially_saved)
 
     @property
-    def active_track(self) -> AnimationTrack:
+    def active_track(self) -> SpriteTrack:
         return next(track for track in self.visual_tracks if track.id == self.active_visual_track_id)
 
     @property
     def active_document(self) -> PixelDocument:
-        return self.active_track.animation.active_frame.drawing
+        return self.active_track.sprite.active_costume.drawing
 
     @property
     def duration_ticks(self) -> int:
-        return max((track.start_tick + track.duration_ticks for track in
-                    [*self.visual_tracks, *self.audio_tracks]), default=0)
+        return max(1, *(track.duration_ticks for track in self.visual_tracks),
+                   *(track.start_tick + track.duration_ticks for track in self.audio_tracks
+                     if track.duration_ticks > 0))
 
     def validate(self) -> None:
         _name(self.name, "Project")
@@ -158,10 +159,10 @@ class Project:
         rgba_bytes = audio_bytes = 0
         for track in self.visual_tracks:
             track.__post_init__()
-            rgba_bytes += track.animation.frame_count * track.animation.width * track.animation.height * 4
-            ids.extend([track.id, track.animation.id, *(frame.id for frame in track.animation.frames)])
-            ids.extend(track.animation.program.ids())
-        if sum(t.animation.program.byte_size() for t in self.visual_tracks) > MAX_PROJECT_CODE_BYTES:
+            rgba_bytes += track.sprite.costume_count * track.sprite.width * track.sprite.height * 4
+            ids.extend([track.id, track.sprite.id, *(costume.id for costume in track.sprite.costumes)])
+            ids.extend(track.sprite.program.ids())
+        if sum(t.sprite.program.byte_size() for t in self.visual_tracks) > MAX_PROJECT_CODE_BYTES:
             raise ValueError("Project code exceeds the manifest code limit")
         for track in self.audio_tracks:
             track.__post_init__()
@@ -180,7 +181,7 @@ class Project:
                 or [tid for tid in self.timeline_order if tid in audio_ids] != audio_ids):
             raise ValueError("Timeline order differs from track order")
         if rgba_bytes > MAX_PROJECT_RGBA_BYTES:
-            raise ValueError("Project RGBA frames exceed 512 MiB")
+            raise ValueError("Project RGBA costumes exceed 512 MiB")
         if audio_bytes > MAX_PROJECT_AUDIO_BYTES:
             raise ValueError("Project embedded audio exceeds 64 MiB")
         if self.active_visual_track_id not in {track.id for track in self.visual_tracks}:
@@ -188,7 +189,7 @@ class Project:
         if type(self.playhead_tick) is not int or not 0 <= self.playhead_tick <= self.duration_ticks:
             raise ValueError("Playhead tick is invalid")
 
-    def add_visual_track(self, track: AnimationTrack, *, select: bool = True) -> None:
+    def add_visual_track(self, track: SpriteTrack, *, select: bool = True) -> None:
         if len(self.visual_tracks) >= MAX_VISUAL_TRACKS:
             raise ValueError("Project exceeds the 64 visual track limit")
         track.__post_init__()
@@ -205,14 +206,14 @@ class Project:
             self.active_visual_track_id = previous
             raise
 
-    def duplicate_animation(self, track_id: str) -> AnimationTrack:
+    def duplicate_sprite(self, track_id: str) -> SpriteTrack:
         """Select an independent copy directly above its source in the timeline."""
         source = self.visual_tracks[self._visual_index(track_id)]
-        animation = source.animation
+        sprite = source.sprite
         if len(self.visual_tracks) >= MAX_VISUAL_TRACKS:
             raise ValueError("Project exceeds the 64 visual track limit")
-        if self.rgba_bytes + animation.frame_count * animation.width * animation.height * 4 > MAX_PROJECT_RGBA_BYTES:
-            raise ValueError("Duplicated animation would exceed the project 512 MiB RGBA limit")
+        if self.rgba_bytes + sprite.costume_count * sprite.width * sprite.height * 4 > MAX_PROJECT_RGBA_BYTES:
+            raise ValueError("Duplicated sprite would exceed the project 512 MiB RGBA limit")
         names = {track.name for track in self.visual_tracks}
         number = 1
         while True:
@@ -221,14 +222,14 @@ class Project:
             if name not in names:
                 break
             number += 1
-        frames = [Frame(new_id(), PixelDocument(animation.width, animation.height, bytes(frame.drawing.pixels)),
-                        frame.duration_frames) for frame in animation.frames]
-        selected = animation.frame_index(animation.active_frame_id)
-        duplicate = ProjectAnimation(new_id(), name, animation.width, animation.height,
-                                     fps=animation.fps, loop=animation.loop, frames=frames,
-                                     active_frame_id=frames[selected].id, x=animation.x, y=animation.y,
-                                     program=animation.program.duplicate())
-        track = AnimationTrack(new_id(), name, duplicate, enabled=source.enabled, start_tick=source.start_tick)
+        costumes = [Costume(new_id(), PixelDocument(sprite.width, sprite.height, bytes(costume.drawing.pixels)),
+                        costume.name) for costume in sprite.costumes]
+        costume_mapping = {original.id: copied.id for original, copied in zip(sprite.costumes, costumes)}
+        selected = sprite.costume_index(sprite.active_costume_id)
+        duplicate = Sprite(new_id(), name, sprite.width, sprite.height,
+                           costumes=costumes, active_costume_id=costumes[selected].id,
+                           x=sprite.x, y=sprite.y, program=sprite.program.duplicate(costume_mapping))
+        track = SpriteTrack(new_id(), name, duplicate, enabled=source.enabled)
         destination = self.timeline_order.index(source.id)
         self.add_visual_track(track)
         self.move_track(track.id, destination)
@@ -259,7 +260,7 @@ class Project:
                 return index
         raise ValueError("Audio track is missing")
 
-    def remove_visual_track(self, track_id: str) -> AnimationTrack:
+    def remove_visual_track(self, track_id: str) -> SpriteTrack:
         if len(self.visual_tracks) == 1:
             raise ValueError("The final visual track cannot be removed")
         index = self._visual_index(track_id)
@@ -306,14 +307,14 @@ class Project:
         self.audio_tracks.sort(key=lambda track: positions[track.id])
         return True
 
-    def select_visual_track(self, track_id: str, frame_id: str | None = None) -> None:
+    def select_visual_track(self, track_id: str, costume_id: str | None = None) -> None:
         track = self.visual_tracks[self._visual_index(track_id)]
-        if frame_id is not None:
-            track.animation.frame_index(frame_id)
-            track.animation.active_frame_id = frame_id
+        if costume_id is not None:
+            track.sprite.costume_index(costume_id)
+            track.sprite.active_costume_id = costume_id
         self.active_visual_track_id = track_id
 
-    def track(self, track_id: str) -> AnimationTrack | AudioTrack:
+    def track(self, track_id: str) -> SpriteTrack | AudioTrack:
         for track in [*self.visual_tracks, *self.audio_tracks]:
             if track.id == track_id:
                 return track
@@ -328,19 +329,24 @@ class Project:
         name = _name(name, "Track")
         track = self.track(track_id)
         track.name = name
-        if isinstance(track, AnimationTrack):
-            track.animation.name = name
+        if isinstance(track, SpriteTrack):
+            track.sprite.name = name
 
     def set_start_tick(self, track_id: str, tick: int) -> None:
         if type(tick) is not int or not 0 <= tick <= MAX_START_TICK:
             raise ValueError("Track start tick is outside the project clock limit")
-        self.track(track_id).start_tick = tick
+        track = self.track(track_id)
+        if not isinstance(track, AudioTrack):
+            raise ValueError("Sprite timing is controlled by code")
+        track.start_tick = tick
+        self.playhead_tick = min(self.playhead_tick, self.duration_ticks)
 
     def set_audio_trim(self, track_id: str, trim_ms: int) -> None:
         track = self.audio_tracks[self._audio_index(track_id)]
         if type(trim_ms) is not int or not 0 <= trim_ms <= 86_400_000:
             raise ValueError("Audio trim is outside the 24 hour limit")
         track.clip.trim_ms = trim_ms
+        self.playhead_tick = min(self.playhead_tick, self.duration_ticks)
 
     def set_audio_volume(self, track_id: str, volume: int) -> None:
         track = self.audio_tracks[self._audio_index(track_id)]
@@ -349,7 +355,7 @@ class Project:
         track.clip.volume = volume
 
     def resize_stage(self, width: int, height: int) -> bool:
-        """Change the output stage without modifying animations or their placement."""
+        """Change the output stage without modifying sprites or their placement."""
         PixelDocument._validate_size(width, height)
         if (width, height) == (self.width, self.height):
             return False
@@ -358,16 +364,16 @@ class Project:
 
     @property
     def rgba_bytes(self) -> int:
-        return sum(t.animation.frame_count * t.animation.width * t.animation.height * 4
+        return sum(t.sprite.costume_count * t.sprite.width * t.sprite.height * 4
                    for t in self.visual_tracks)
 
-    def resize_animation(self, track_id: str, width: int, height: int) -> bool:
+    def resize_sprite(self, track_id: str, width: int, height: int) -> bool:
         PixelDocument._validate_size(width, height)
-        animation = self.visual_tracks[self._visual_index(track_id)].animation
-        total = self.rgba_bytes + animation.frame_count * (width * height - animation.width * animation.height) * 4
+        sprite = self.visual_tracks[self._visual_index(track_id)].sprite
+        total = self.rgba_bytes + sprite.costume_count * (width * height - sprite.width * sprite.height) * 4
         if total > MAX_PROJECT_RGBA_BYTES:
-            raise ValueError("Resized project RGBA frames exceed 512 MiB")
-        return animation.resize_canvas(width, height)
+            raise ValueError("Resized project RGBA costumes exceed 512 MiB")
+        return sprite.resize_canvas(width, height)
 
     def visible_bounds(self) -> tuple[int, int, int, int] | None:
         """Union of visible pixels at costume/motion boundaries, inclusive."""
@@ -375,18 +381,21 @@ class Project:
         for track in self.visual_tracks:
             if not track.enabled:
                 continue
-            animation = track.animation
+            sprite = track.sprite
+            evaluate = sprite_evaluator(sprite)
+            costumes = {c.id: c for c in sprite.costumes}
             for tick in self.track_visual_boundaries(track):
-                frame = track.frame_at_tick(tick)
-                if frame is None:
+                state = evaluate(tick)
+                if not state.visible or state.costume_id is None:
                     continue
-                x, y = evaluate_position(animation, tick)
+                costume = costumes[state.costume_id]
+                x, y = state.x, state.y
                 left, top = max(0, x), max(0, y)
-                right = min(self.width, x + animation.width)
-                bottom = min(self.height, y + animation.height)
+                right = min(self.width, x + sprite.width)
+                bottom = min(self.height, y + sprite.height)
                 if left >= right or top >= bottom:
                     continue
-                image = Image.frombytes("RGBA", (animation.width, animation.height), bytes(frame.drawing.pixels))
+                image = Image.frombytes("RGBA", (sprite.width, sprite.height), bytes(costume.drawing.pixels))
                 alpha = image.getchannel("A").crop((left - x, top - y, right - x, bottom - y))
                 bound = alpha.getbbox()
                 if bound is not None:
@@ -398,15 +407,8 @@ class Project:
                 max(b[2] for b in bounds), max(b[3] for b in bounds))
 
     @staticmethod
-    def track_visual_boundaries(track: AnimationTrack) -> set[int]:
-        boundaries = {track.start_tick}
-        interval = 0
-        for frame in track.animation.frames:
-            interval += frame.duration_frames
-            boundaries.add(track.start_tick + (interval * CLOCK_FPS + track.animation.fps - 1)
-                           // track.animation.fps)
-        boundaries.update(track.animation.program.event_ticks())
-        return boundaries
+    def track_visual_boundaries(track: SpriteTrack) -> set[int]:
+        return {0, *track.sprite.program.event_ticks()}
 
     def visual_boundaries(self) -> list[int]:
         boundaries = {0, self.duration_ticks}
@@ -423,43 +425,54 @@ class Project:
         if (left, top, width, height) == (0, 0, self.width, self.height):
             return False
         for track in self.visual_tracks:
-            animation = track.animation
-            if clamp_translation(animation, -left, -top) != (-left, -top):
+            sprite = track.sprite
+            if clamp_translation(sprite, -left, -top) != (-left, -top):
                 raise ValueError("Cropped motion path exceeds the coordinate limit")
         for track in self.visual_tracks:
-            animation = track.animation
-            translate_path(animation, -left, -top)
+            sprite = track.sprite
+            translate_path(sprite, -left, -top)
         self.width, self.height = width, height
         return True
 
-    def composite(self, tick: int, *, position_overrides=None) -> PixelDocument:
+    def render_ticks(self, ticks):
+        """Stream a fixed code schedule without retaining one image per tick."""
+        evaluators = {t.id: sprite_evaluator(t.sprite) for t in self.visual_tracks if t.enabled}
+        costumes = {t.id: {c.id: c for c in t.sprite.costumes} for t in self.visual_tracks if t.enabled}
+        for tick in ticks:
+            yield self.composite(tick, _evaluators=evaluators, _costumes=costumes)
+
+    def composite(self, tick: int, *, position_overrides=None, _evaluators=None, _costumes=None) -> PixelDocument:
         if type(tick) is not int or tick < 0:
             raise ValueError("Composite tick must be nonnegative")
         output = Image.new("RGBA", (self.width, self.height))
         for track in self.visual_tracks:
-            frame = track.frame_at_tick(tick) if track.enabled else None
-            if frame is None:
+            if not track.enabled:
                 continue
-            animation = track.animation
+            sprite = track.sprite
+            state = _evaluators[track.id](tick) if _evaluators is not None else evaluate_sprite(sprite, tick)
+            if not state.visible or state.costume_id is None:
+                continue
+            costume = (_costumes[track.id][state.costume_id] if _costumes is not None else
+                       sprite.costumes[sprite.costume_index(state.costume_id)])
             x, y = ((position_overrides or {}).get(track.id)
-                    or evaluate_position(animation, tick))
+                    or (state.x, state.y))
             left, top = max(0, x), max(0, y)
-            right = min(self.width, x + animation.width)
-            bottom = min(self.height, y + animation.height)
+            right = min(self.width, x + sprite.width)
+            bottom = min(self.height, y + sprite.height)
             if left >= right or top >= bottom:
                 continue
-            source = Image.frombytes("RGBA", (animation.width, animation.height), bytes(frame.drawing.pixels))
+            source = Image.frombytes("RGBA", (sprite.width, sprite.height), bytes(costume.drawing.pixels))
             source = source.crop((left - x, top - y, right - x, bottom - y))
             output.alpha_composite(source, (left, top))
         return PixelDocument(self.width, self.height, output.tobytes())
 
     def _content(self):
         return (self.name, self.width, self.height,
-                tuple((t.id, t.name, t.enabled, t.start_tick,
-                       t.animation.id, t.animation.fps, t.animation.loop,
-                       t.animation.width, t.animation.height, t.animation.x, t.animation.y,
-                       t.animation.program.content(),
-                       tuple((f.id, f.duration_frames, bytes(f.drawing.pixels)) for f in t.animation.frames))
+                tuple((t.id, t.name, t.enabled,
+                       t.sprite.id,
+                       t.sprite.width, t.sprite.height, t.sprite.x, t.sprite.y,
+                       t.sprite.program.content(),
+                       tuple((f.id, f.name, bytes(f.drawing.pixels)) for f in t.sprite.costumes))
                       for t in self.visual_tracks),
                 tuple((t.id, t.name, t.enabled, t.start_tick, t.clip.id,
                        t.clip.media_type, t.clip.data, t.clip.duration_ms,
@@ -472,8 +485,8 @@ class Project:
 
     def mark_saved(self) -> None:
         for track in self.visual_tracks:
-            for frame in track.animation.frames:
-                frame.drawing.mark_saved()
+            for costume in track.sprite.costumes:
+                costume.drawing.mark_saved()
         self._saved_content = self._content()
 
     def snapshot(self):
