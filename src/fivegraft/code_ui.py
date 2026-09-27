@@ -6,7 +6,7 @@ from copy import deepcopy
 import math
 
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QDrag, QIcon, QPixmap, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QDrag, QFontMetricsF, QIcon, QPixmap, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget,
     QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QListWidget, QMenu,
@@ -21,8 +21,8 @@ from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeComma
 MIME_BLOCK = "application/x-fivegraft-block"
 BLOCK_HEIGHT = 44
 HAT_HEIGHT = 60
-BLOCK_WIDTH = 260
-HAT_WIDTH = 370
+BLOCK_PADDING = 10
+CONTENT_GAP = 8
 LABELS = {"set_x": "set x to", "set_y": "set y to",
           "change_x": "change x by", "change_y": "change y by",
           "event": "when timeline tick", "wait": "wait",
@@ -34,6 +34,17 @@ TICK_HELP = ("Absolute, zero-based timeline tick: 120 ticks per second. "
 
 def category(kind):
     return "Events" if kind in ("event", "wait") else "Motion" if kind in MOTION_KINDS else "Looks"
+
+
+def text_width(text, font):
+    metrics = QFontMetricsF(font)
+    return math.ceil(max(max(metrics.horizontalAdvance(line), metrics.boundingRect(line).width())
+                         for line in text.split("\n")))
+
+
+def block_width(content_width, hat=False):
+    # Leave room for the connector (ending at x=50) or the hat arch (x=78).
+    return max(88 if hat else 60, content_width + 2 * BLOCK_PADDING)
 
 
 class CostumeInput(QComboBox):
@@ -145,9 +156,8 @@ class BlockItem(QGraphicsPathItem):
         self.editor, self.stack_id, self.block_id = editor, stack.id, block.id
         self.kind, self.index = kind, index
         self.hat = kind == "event"
-        self.width = HAT_WIDTH if self.hat or kind == "switch_costume" else BLOCK_WIDTH
         self.height = HAT_HEIGHT if self.hat else BLOCK_HEIGHT
-        super().__init__(block_path(self.width, self.hat))
+        super().__init__()
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.setToolTip(tooltip(kind))
@@ -156,11 +166,22 @@ class BlockItem(QGraphicsPathItem):
             self.input = CostumeInput(editor, block.id, block.costume_id)
         elif kind not in ("hide", "show"):
             self.input = OperandInput(editor, block.id, kind, block.tick if self.hat else operand(block))
+        text_y = 21 if self.hat else 7
+        self.label_rect = QRectF(BLOCK_PADDING, text_y, text_width(LABELS[kind], QApplication.font()), 29)
+        right = self.label_rect.right()
         if self.input is not None:
             proxy = QGraphicsProxyWidget(self)
             proxy.setWidget(self.input)
-            proxy.setPos(161 if self.hat or kind == "switch_costume" else 60 if kind == "wait" else 129,
-                         24 if self.hat else 10)
+            proxy.setPos(right + CONTENT_GAP, 24 if self.hat else 10)
+            right = proxy.pos().x() + proxy.size().width()
+        self.suffix = "occurs" if self.hat else "ticks" if kind == "wait" else ""
+        self.suffix_rect = QRectF()
+        if self.suffix:
+            self.suffix_rect = QRectF(right + CONTENT_GAP, text_y,
+                                      text_width(self.suffix, QApplication.font()), 29)
+            right = self.suffix_rect.right()
+        self.width = block_width(right - BLOCK_PADDING, self.hat)
+        self.setPath(block_path(self.width, self.hat))
         self.refresh_pen()
 
     def refresh_pen(self):
@@ -177,12 +198,9 @@ class BlockItem(QGraphicsPathItem):
         painter.drawPath(self.path())
         painter.setFont(QApplication.font())
         painter.setPen(QColor("#FFFFFF"))
-        painter.drawText(QRectF(10, 21 if self.hat else 7, 150 if self.hat or self.kind == "switch_costume" else 119, 29),
-                         Qt.AlignmentFlag.AlignVCenter, LABELS[self.kind])
-        if self.hat:
-            painter.drawText(QRectF(281, 21, 80, 29), Qt.AlignmentFlag.AlignVCenter, "occurs")
-        elif self.kind == "wait":
-            painter.drawText(QRectF(180, 7, 70, 29), Qt.AlignmentFlag.AlignVCenter, "ticks")
+        painter.drawText(self.label_rect, Qt.AlignmentFlag.AlignVCenter, LABELS[self.kind])
+        if self.suffix:
+            painter.drawText(self.suffix_rect, Qt.AlignmentFlag.AlignVCenter, self.suffix)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -217,7 +235,16 @@ class PaletteBlock(QWidget):
     def __init__(self, editor, kind):
         super().__init__()
         self.editor, self.kind, self.press = editor, kind, None
-        self.setFixedSize(220, 70 if kind == "event" else 56)
+        if kind == "event":
+            self.label = "when timeline tick [0]\noccurs"
+        else:
+            default = ("costume" if kind == "switch_costume" else 30 if kind == "wait"
+                       else 10 if kind.startswith("change") else 0)
+            self.label = LABELS[kind] if kind in ("hide", "show") else f"{LABELS[kind]} [{default}]"
+            if kind == "wait":
+                self.label += " ticks"
+        self.block_width = block_width(text_width(self.label, self.font()), kind == "event")
+        self.setFixedSize(self.block_width + 6, 70 if kind == "event" else 56)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAccessibleName(LABELS[kind] + " palette block")
         self.setToolTip(tooltip(kind) + " Drag into the workspace, or press Enter to add.")
@@ -230,18 +257,11 @@ class PaletteBlock(QWidget):
         color = COLORS[category(self.kind)]
         painter.setPen(QPen(self.palette().text().color() if self.hasFocus() else color.darker(140), 2))
         painter.setBrush(color)
-        painter.drawPath(block_path(210, self.kind == "event"))
+        painter.drawPath(block_path(self.block_width, self.kind == "event"))
         painter.setPen(QColor("white"))
-        if self.kind == "event":
-            painter.drawText(QRectF(10, 20, 195, 36), Qt.AlignmentFlag.AlignVCenter,
-                             "when timeline tick [0]\noccurs")
-        else:
-            default = ("costume" if self.kind == "switch_costume" else 30 if self.kind == "wait"
-                       else 10 if self.kind.startswith("change") else 0)
-            label = LABELS[self.kind] if self.kind in ("hide", "show") else f"{LABELS[self.kind]} [{default}]"
-            if self.kind == "wait":
-                label += " ticks"
-            painter.drawText(QRectF(10, 8, 195, 30), Qt.AlignmentFlag.AlignVCenter, label)
+        painter.drawText(QRectF(BLOCK_PADDING, 20 if self.kind == "event" else 8,
+                               self.block_width - 2 * BLOCK_PADDING, 36 if self.kind == "event" else 30),
+                         Qt.AlignmentFlag.AlignVCenter, self.label)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -558,9 +578,11 @@ class CodeEditor(QWidget):
         self.hide_insertion()
         target = self.snap_target(point, hat, excluded)
         if target:
+            stack = next(s for s in self.program.stacks if s.id == target[0])
+            previous = stack.event if target[1] == 0 else stack.commands[target[1] - 1]
             path = QPainterPath()
             path.moveTo(0, 0)
-            path.lineTo(BLOCK_WIDTH, 0)
+            path.lineTo(self.items[previous.id].width, 0)
             self.insertion = self.view.scene().addPath(path, QPen(self.palette().text().color(), 5))
             self.insertion.setPos(target[2])
             self.insertion.setZValue(1000)
