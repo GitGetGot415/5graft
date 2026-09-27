@@ -1,11 +1,29 @@
 """Dropdown buttons whose labels retain the interface font on native styles."""
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QPushButton, QStyle, QStyleOptionButton, QStylePainter
+from PySide6.QtGui import QIcon, QPalette
+from PySide6.QtWidgets import QApplication, QPushButton, QStyle, QStyleOptionButton, QStylePainter
 
 
 class MenuButton(QPushButton):
+    def setMenu(self, menu):
+        super().setMenu(menu)
+        self._style_menu()
+        menu.aboutToShow.connect(self._style_menu)
+
+    def _style_menu(self):
+        palette = QApplication.palette()
+        # These text menus do not need the native style's wide icon gutter.
+        # Resolve theme colors on opening to avoid stale stylesheet palettes.
+        self.menu().setStyleSheet(
+            f"QMenu {{ background: {palette.base().color().name()}; "
+            f"color: {palette.text().color().name()}; "
+            f"border: 1px solid {palette.mid().color().name()}; }}"
+            "QMenu::item { padding: 4px 8px; background: transparent; }"
+            f"QMenu::item:selected {{ background: {palette.highlight().color().name()}; "
+            f"color: {palette.highlightedText().color().name()}; }}"
+            f"QMenu::item:disabled {{ color: {palette.color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text).name()}; }}")
+
     def paintEvent(self, event):
         if self.menu() is None:
             super().paintEvent(event)
