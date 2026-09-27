@@ -50,7 +50,7 @@ class MultitrackUiTests(unittest.TestCase):
             splitter = window.stage_editor_splitter
             self.assertEqual(splitter.count(), 2)
             self.assertEqual([splitter.widget(i) for i in range(2)],
-                             [window.stage_panel, window.editor_panel])
+                             [window.stage_panel, window.editor_tabs])
             self.assertIs(window.frame_browser_panel.parentWidget(), window.editor_panel)
             self.assertIs(window.controls_tray.parentWidget(), window.editor_panel)
             self.assertIs(window.canvas_panel.parentWidget(), window.editor_panel)

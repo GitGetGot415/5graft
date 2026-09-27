@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QMainWindow,
     QMessageBox, QPushButton, QDoubleSpinBox, QSpinBox, QToolButton, QVBoxLayout, QWidget,
     QInputDialog, QSlider, QStyleFactory,
-    QMenu, QScrollArea, QSplitter,
+    QMenu, QScrollArea, QSplitter, QTabWidget,
     QProgressDialog, QColorDialog, QSizePolicy,
 )
 
@@ -788,7 +788,42 @@ class _BaseMainWindow(QMainWindow):
         editor_layout.addWidget(self.frame_browser_panel)
         editor_layout.addWidget(self.controls_tray)
         editor_layout.addWidget(self.canvas_panel, 1)
-        self.stage_editor_splitter.addWidget(self.editor_panel)
+        self.editor_tabs = QTabWidget()
+        self.editor_tabs.setObjectName("editorTabs")
+        self.editor_tabs.setAccessibleName("Editor mode")
+        self.editor_tabs.tabBar().setAccessibleName("Code and Costumes")
+        self.code_panel = QWidget()
+        self.code_panel.setAccessibleName("Code editor (blank)")
+        self.editor_tabs.addTab(self.code_panel, "Code")
+        self.editor_tabs.addTab(self.editor_panel, "Costumes")
+        self.editor_tabs.setCurrentWidget(self.editor_panel)
+        self.editor_tabs.setStyleSheet("""
+            QTabWidget#editorTabs::pane {
+                border: 1px solid palette(mid);
+                background: palette(window);
+                top: -1px;
+            }
+            QTabWidget#editorTabs > QTabBar::tab {
+                background: palette(button);
+                color: palette(button-text);
+                border: 1px solid palette(mid);
+                border-top-left-radius: 10px;
+                border-top-right-radius: 10px;
+                padding: 9px 24px;
+                margin-top: 4px;
+            }
+            QTabWidget#editorTabs > QTabBar::tab:selected {
+                background: palette(window);
+                color: palette(highlight);
+                border-bottom-color: palette(window);
+                margin-top: 0;
+                padding-top: 13px;
+            }
+            QTabWidget#editorTabs > QTabBar::tab:focus {
+                border-top-color: palette(highlight);
+            }
+        """)
+        self.stage_editor_splitter.addWidget(self.editor_tabs)
         self.stage_editor_splitter.setStretchFactor(0, 1)
         self.stage_editor_splitter.setStretchFactor(1, 1)
         self.stage_editor_splitter.setSizes([380, 840])

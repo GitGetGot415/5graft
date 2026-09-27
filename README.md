@@ -22,6 +22,8 @@ The workspace runs left to right: **Stage** and a combined canvas editor. The ed
 
 The image-editing canvas and Stage each have independent zoom controls in their bottom-right corner. Use the mouse wheel or minus/plus buttons to zoom, middle-drag or Space-drag to pan, and **Fit** to recenter and show the whole image or stage. Stage navigation stays in place during playback and does not change animation coordinates; left-drag on artwork still moves animations.
 
+The **Code** and **Costumes** tabs sit above the combined frame previews, tool tray, and canvas. **Costumes** is selected by default and shows the pixel editor. **Code** shows a blank page reserved for a future code editor; switching back restores the existing editor. The stage and timeline stay visible in either mode.
+
 Undo and redo preserve the current zoom and pan in both views, including when restoring canvas or stage dimensions.
 
 Undo and Redo share a slim, joined control in the top bar, with a separate clickable half for each action.
