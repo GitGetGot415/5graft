@@ -16,7 +16,7 @@ class SettingsTests(unittest.TestCase):
                                    rotation_snap_enabled=False, rotation_snap_range=10.5,
                                    project_folder=str(Path(folder)), onion_enabled=False,
                                    recent_colors=["#ABCDEF80"])
-            settings.block_colors.update(Motion="#123456", Looks="#654321", Control="#ABCDEF", Operators="#FEDCBA")
+            settings.block_colors.update(Boolean="#123456", Animation="#654321", Control="#ABCDEF", Operators="#FEDCBA")
             save_settings(settings, path)
             loaded = load_settings(path)
             self.assertEqual(loaded.appearance, "Dark")
@@ -52,12 +52,12 @@ class SettingsTests(unittest.TestCase):
             self.assertIsNone(AppSettings.from_json({"version": 1, "code_background_dark": value}).code_background_dark)
 
     def test_block_color_defaults_and_validation(self):
-        defaults = {"Motion": "#4C69D1", "Looks": "#9956CA", "Sound": "#CF63CF", "Control": "#AE7026", "Operators": "#397D44"}
+        defaults = {"Animation": "#9956CA", "Sound": "#CF63CF", "Control": "#AE7026", "Boolean": "#4C69D1", "Operators": "#397D44"}
         self.assertEqual(AppSettings().block_colors, defaults)
         loaded = AppSettings.from_json({"version": 1, "block_colors": {
-            "Motion": "#aabbcc", "Looks": "#12345678", "Control": None, "Unknown": "#123456"}})
-        self.assertEqual(loaded.block_colors, defaults | {"Motion": "#AABBCC"})
-        loaded.block_colors["Looks"] = "#FFFFFF"
+            "Boolean": "#aabbcc", "Animation": "#12345678", "Control": None, "Unknown": "#123456"}})
+        self.assertEqual(loaded.block_colors, defaults | {"Boolean": "#AABBCC"})
+        loaded.block_colors["Animation"] = "#FFFFFF"
         self.assertEqual(AppSettings().block_colors, defaults)
 
     def test_secondary_color_defaults_for_existing_settings_and_rejects_invalid_values(self):

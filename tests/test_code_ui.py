@@ -15,7 +15,7 @@ from fivegraft.animation import AudioClip, new_id
 from fivegraft.app import apply_app_font
 from fivegraft.code import CostumeCommand, WaitCommand, evaluate_position, MAX_POSITION, make_block
 from fivegraft.block_registry import BLOCKS, PALETTE_KINDS
-from fivegraft.code_ui import BLOCK_HEIGHT, HAT_HEIGHT, MIME_BLOCK, ReferenceInput, category_color, category, input_palette
+from fivegraft.code_ui import BLOCK_HEIGHT, HAT_HEIGHT, MIME_BLOCK, MathInput, category_color, category, input_palette
 from fivegraft.main_window import MainWindow
 from fivegraft.project_io import load_project, save_project
 from fivegraft.settings import AppSettings
@@ -52,10 +52,12 @@ def reset(window):
 def test_math_dropdown_shows_long_operations(window):
     assert "round" not in PALETTE_KINDS
     node = make_block("math")
-    control = ReferenceInput(window.code_panel, node, BLOCKS["math"].inputs[0], "abs")
+    control = MathInput(window.code_panel, node)
     control.fit_width()
     assert {control.itemText(index) for index in range(control.count())} >= {
-        "round", "round up", "round down", "ceiling"}
+        "mod", "random", "ceiling"}
+    assert not {"round", "round up", "round down"} & {
+        control.itemText(index) for index in range(control.count())}
     assert control.width() > control.fontMetrics().horizontalAdvance("ceiling") + 18
 
 
@@ -471,7 +473,7 @@ def test_drag_back_to_palette_deletes_dragged_group_and_undo_restores(window, ki
     QTest.keyClick(editor.view, Qt.Key.Key_Escape)
     QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=drop)
     assert editor.program.content() == before
-    assert editor.palette_title.text() == "Motion"
+    assert editor.palette_title.text() == "Animation"
     assert not editor.drag_overlay.isVisible()
     drag_to_palette()
     dragged_ids = tuple(editor.drag["positions"])
@@ -488,7 +490,7 @@ def test_drag_back_to_palette_deletes_dragged_group_and_undo_restores(window, ki
         assert editor.program.stacks == []
         assert editor.program.execution_order == []
     assert len(window._sprite_undo) == history + 1
-    assert editor.palette_title.text() == "Motion"
+    assert editor.palette_title.text() == "Animation"
     assert not editor.drag_overlay.isVisible()
     after = editor.program.content()
     window.undo()

@@ -33,22 +33,20 @@ def define(kind, category, label, inputs=(), bodies=(), result=None, help=""):
 N = Input
 for kind, label in (("set_x", "set x to"), ("set_y", "set y to"),
                     ("change_x", "change x by"), ("change_y", "change y by")):
-    define(kind, "Motion", label, [N("value", default=10 if kind.startswith("change") else 0)])
-define("go_to", "Motion", "position", [N("mode", "coordinate_mode", "set"), N("x"), N("y")],
+    define(kind, "Animation", label, [N("value", default=10 if kind.startswith("change") else 0)])
+define("go_to", "Animation", "position", [N("mode", "coordinate_mode", "set"), N("x"), N("y")],
        help="Set X/Y to absolute coordinates or change X/Y by signed amounts. "
             "Both inputs are evaluated before either coordinate changes.")
-define("glide", "Motion", "glide", [N("x"), N("y"), N("ticks", default=120),
+define("glide", "Animation", "glide", [N("x"), N("y"), N("ticks", default=120),
        N("curve", "glide_curve", "linear", optional=True), N("easing", "glide_easing", "in out", optional=True)],
        help="Glide to X/Y over ticks using a curve and easing direction. Back and elastic can overshoot. "
             "Later coordinate writes cancel that axis. The stack resumes at completion.")
 for axis in ("x", "y"):
-    define(axis + "_position", "Motion", axis + " position", result="number")
-define("switch_costume", "Looks", "switch costume to", [N("costume_id", "costume", "")])
+    define(axis + "_position", "Operators", axis + " position", result="number")
+define("switch_costume", "Animation", "switch costume to", [N("costume_id", "costume", "")])
 for kind in ("show", "hide"):
-    define(kind, "Looks", kind)
-define("costume_name", "Looks", "costume name", result="text")
-for axis in ("width", "height"):
-    define("stage_" + axis, "Looks", "stage " + axis, result="number")
+    define(kind, "Animation", kind)
+define("costume_name", "Operators", "costume name", result="text")
 define("start_sound", "Sound", "start sound", [N("sound_id", "sound", "")])
 define("play_sound_until_done", "Sound", "play sound until done", [N("sound_id", "sound", "")])
 define("stop_sounds", "Sound", "stop this sprite's sounds")
@@ -66,15 +64,17 @@ for kind, label in (("add", "+"), ("subtract", "-"), ("multiply", "*"),
                     ("divide", "/"), ("mod", "mod"), ("random", "pick random")):
     define(kind, "Operators", label, [N("a"), N("b", default=1)], result="number")
 for kind, label in (("less", "<"), ("equals", "="), ("greater", ">")):
-    define(kind, "Operators", label, [N("a", "value", 0), N("b", "value", 0)], result="boolean")
+    define(kind, "Boolean", label, [N("a", "value", 0), N("b", "value", 0)], result="boolean")
 for kind in ("and", "or"):
-    define(kind, "Operators", kind, [N("a", "boolean", False), N("b", "boolean", False)], result="boolean")
-define("not", "Operators", "not", [N("value", "boolean", False)], result="boolean")
-MATH_FUNCTIONS = ("abs", "round", "round up", "round down", "floor", "ceiling", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log", "exp", "10^")
+    define(kind, "Boolean", kind, [N("a", "boolean", False), N("b", "boolean", False)], result="boolean")
+define("not", "Boolean", "not", [N("value", "boolean", False)], result="boolean")
+MATH_FUNCTIONS = ("abs", "floor", "ceiling", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log", "exp", "10^")
+MATH_KINDS = ("math", "mod", "random")
+MATH_CHOICES = (*MATH_FUNCTIONS, "mod", "random")
 INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide_easing": EASING_DIRECTIONS,
                  "coordinate_mode": ("set", "change")}
 define("math", "Operators", "math", [N("function", "function", "abs"), N("value")], result="number")
-CATEGORIES = ("Motion", "Looks", "Sound", "Control", "Operators")
+CATEGORIES = ("Animation", "Sound", "Control", "Boolean", "Operators")
 REPORTERS = tuple(k for k, d in BLOCKS.items() if d.result)
 STATEMENTS = tuple(k for k, d in BLOCKS.items() if not d.result and k != "event")
 
@@ -86,12 +86,14 @@ OPERATOR_CHOICES = {kind: kinds for _, kinds in OPERATOR_FAMILIES for kind in ki
 OPERATOR_LABELS = {kind: label for label, kinds in OPERATOR_FAMILIES for kind in kinds}
 CONDITIONALS = ("if", "if_else")
 PALETTE_KINDS = tuple(k for k in BLOCKS if k not in (
-                      "if_else", "set_x", "set_y", "change_x", "change_y",
+                      "if_else", "set_x", "set_y", "change_x", "change_y", "mod", "random",
                       "repeat_until", "forever", "wait_until") and
                       (k not in OPERATOR_CHOICES or k == OPERATOR_CHOICES[k][0]))
 
 
 def palette_label(kind):
+    if kind in MATH_KINDS:
+        return "math"
     if kind in OPERATOR_CHOICES:
         return OPERATOR_LABELS[kind] + " (" + " ".join(BLOCKS[k].label for k in OPERATOR_CHOICES[kind]) + ")"
     return BLOCKS[kind].label

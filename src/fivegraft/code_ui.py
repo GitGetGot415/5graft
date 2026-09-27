@@ -21,7 +21,8 @@ from .canvas import image_for
 from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand, VisibilityCommand,
                    operand, COMMAND_KINDS, MOTION_KINDS, MAX_POSITION,
                    MIN_POSITION, MAX_PROJECT_TICK, MAX_WORKSPACE_COORDINATE, new_id, Block, COSTUME_CHOICES)
-from .block_registry import BLOCKS, REPORTERS, CATEGORIES, OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label
+from .block_registry import (BLOCKS, REPORTERS, CATEGORIES, OPERATOR_CHOICES, OPERATOR_LABELS,
+                             PALETTE_KINDS, palette_label, MATH_CHOICES)
 
 MIME_BLOCK = "application/x-fivegraft-block"
 BLOCK_HEIGHT = 26
@@ -286,6 +287,33 @@ class ReferenceInput(CostumeInput):
         if value != self.saved_value:
             self.saved_value = value
             self.editor.edit_input(self.block_id, self.input_name, value)
+
+
+class MathInput(CostumeInput):
+    """Choose unary or binary math operations in one reporter."""
+
+    def __init__(self, editor, node):
+        QComboBox.__init__(self)
+        self.editor, self.block_id = editor, node.id
+        self.saved_value = node.inputs["function"] if node.kind == "math" else node.kind
+        self.block_category = category(node.kind)
+        self.input_name = "function"
+        self.setFixedHeight(INPUT_HEIGHT)
+        self.setAccessibleName("Math operation")
+        for function in MATH_CHOICES:
+            self.addItem(function, function)
+        self.setValue(self.saved_value)
+        self.activated.connect(self.commit)
+        self._popup_z = self._popup = None
+        self._pressed = False
+        apply_input_palette(self)
+        self.fit_width()
+
+    def commit(self, _index):
+        function = self.currentData()
+        if function != self.saved_value:
+            self.saved_value = function
+            self.editor.edit_math(self.block_id, function)
 
 
 class OperatorInput(CostumeInput):
@@ -862,7 +890,7 @@ class _CodeEditorBase(QWidget):
         palette = QWidget()
         palette_layout = QVBoxLayout(palette)
         palette_layout.setContentsMargins(4, 4, 4, 4)
-        self.palette_title = QLabel("Motion")
+        self.palette_title = QLabel(CATEGORIES[0])
         palette_layout.addWidget(self.palette_title)
         self.palette_blocks = {kind: PaletteBlock(self, kind) for kind in PALETTE_KINDS}
         for block in self.palette_blocks.values():

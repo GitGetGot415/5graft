@@ -48,7 +48,7 @@ def test_nested_bodies_reporter_drops_replacement_and_atomic_undo(window):
     expr = node_inputs(locate_node(e.program, motion.id)[3])["value"]
     assert expr.inputs["a"].kind == "x_position"
     before = e.program.content()
-    e.create_block("stage_width", socket_point(e, motion.id, "value"))
+    e.create_block("y_position", socket_point(e, motion.id, "value"))
     flush()
     assert any(s.event is None and s.commands[0].id == expr.id for s in e.program.stacks)
     window.undo()
@@ -360,10 +360,10 @@ def test_every_palette_block_is_accessible_and_creates_valid_code(window):
         assert e.palette_blocks[kind].accessibleName()
         window.project.validate()
     assert set(PALETTE_KINDS) == set(e.palette_blocks)
-    assert {"add", "less", "and", "go_to"} <= set(e.palette_blocks)
+    assert {"add", "less", "and", "go_to", "math"} <= set(e.palette_blocks)
     assert not {"subtract", "multiply", "divide", "equals", "greater", "or",
                 "set_x", "set_y", "change_x", "change_y",
-                "repeat_until", "forever", "wait_until"} & set(e.palette_blocks)
+                "repeat_until", "forever", "wait_until", "mod", "random"} & set(e.palette_blocks)
     assert "if" in e.palette_blocks and "if_else" not in e.palette_blocks
 
 
@@ -373,12 +373,14 @@ def test_simplified_categories_and_control_timeline_hat(window):
     reset(window)
     e = window.code_panel
     assert [e.categories.item(i).text() for i in range(e.categories.count())] == [
-        "Motion", "Looks", "Sound", "Control", "Operators"]
-    assert set(window.settings.block_colors) == {"Motion", "Looks", "Sound", "Control", "Operators"}
+        "Animation", "Sound", "Control", "Boolean", "Operators"]
+    assert set(window.settings.block_colors) == {"Animation", "Sound", "Control", "Boolean", "Operators"}
+    assert all(definition.category == ("Boolean" if definition.result == "boolean" else "Operators")
+               for definition in BLOCKS.values() if definition.result)
     assert not {"variable", "list_add", "broadcast", "broadcast_wait", "receive"} & set(e.palette_blocks)
     assert not any("Variables" in button.text() for button in e.findChildren(QPushButton))
     assert not hasattr(e, "inspector")
-    e.categories.setCurrentRow(3)
+    e.categories.setCurrentRow(2)
     assert not e.palette_blocks["event"].isHidden()
     assert category("event") == "Control"
     e.create_block("event", QPointF(40, 40))
@@ -386,6 +388,57 @@ def test_simplified_categories_and_control_timeline_hat(window):
     hat = e.items[e.program.stacks[0].event.id]
     assert hat.brush().color().name().upper() == window.settings.block_colors["Control"]
     assert not e.grab().isNull()
+
+
+@pytest.mark.parametrize("binary", ["mod", "random"])
+def test_math_switches_input_count_preserves_reporters_and_undo(window, tmp_path, binary):
+    from fivegraft.code_ui import MathInput
+    from fivegraft.project_io import load_project, save_project
+    reset(window)
+    e = window.code_panel
+    e.create_block("math", QPointF(80, 80))
+    flush()
+    node_id = e.program.stacks[0].commands[0].id
+    first = make_block("add", a=2, b=3)
+    e.edit_input(node_id, "value", first)
+    flush()
+
+    def choose(function):
+        control = e.items[node_id].header.findChild(MathInput)
+        index = control.findData(function)
+        control.setCurrentIndex(index)
+        control.activated.emit(index)
+        flush()
+
+    history = len(window._sprite_undo)
+    choose(binary)
+    node = locate_node(e.program, node_id)[3]
+    assert node.kind == binary and node.inputs["a"].id == first.id and node.inputs["b"] == 1
+    assert [spec.name for owner, spec, _ in e.sockets if owner == node_id] == ["a", "b"]
+    assert len(window._sprite_undo) == history + 1
+    second = make_block("multiply", a=4, b=5)
+    e.edit_input(node_id, "b", second)
+    flush()
+    choose("random" if binary == "mod" else "mod")
+    node = locate_node(e.program, node_id)[3]
+    assert node.inputs["b"].id == second.id
+    before = e.program.content()
+    choose("ceiling")
+    node = locate_node(e.program, node_id)[3]
+    assert node.kind == "math" and node.inputs["function"] == "ceiling"
+    assert node.inputs["value"].id == first.id and "b" not in node.inputs
+    assert [spec.name for owner, spec, _ in e.sockets if owner == node_id] == ["value"]
+    assert any(stack.event is None and stack.commands[0].id == second.id for stack in e.program.stacks)
+    after = e.program.content()
+    window.undo()
+    flush()
+    assert e.program.content() == before
+    window.redo()
+    flush()
+    assert e.program.content() == after
+    path = tmp_path / "math.5graft"
+    save_project(path, window.project)
+    assert load_project(path).active_track.sprite.program.content() == after
 
 
 def test_custom_block_colors_refresh_palette_workspace_and_nested_reporters(window):
@@ -401,21 +454,22 @@ def test_custom_block_colors_refresh_palette_workspace_and_nested_reporters(wind
     items = dict(e.items)
     window.project.mark_saved()
     for colors in (
-        {"Motion": "#123456", "Looks": "#654321", "Sound": "#CF63CF", "Control": "#789ABC", "Operators": "#AB3456"},
-        {"Motion": "#CC4455", "Looks": "#55CC66", "Sound": "#D65CD6", "Control": "#6655CC", "Operators": "#889922"},
+        {"Animation": "#654321", "Sound": "#CF63CF", "Control": "#789ABC", "Boolean": "#123456", "Operators": "#AB3456"},
+        {"Animation": "#55CC66", "Sound": "#D65CD6", "Control": "#6655CC", "Boolean": "#CC4455", "Operators": "#889922"},
     ):
         window.settings.block_colors = colors
         window.settings.accent = "#FFFFFF"
         window.settings.secondary = "#000000"
         window._apply_appearance()
         flush()
-        for index, (category_name, kind) in enumerate(zip(colors, ("go_to", "switch_costume", "start_sound", "repeat", "add"))):
+        for index, (category_name, kind) in enumerate(zip(colors, ("go_to", "start_sound", "repeat", "and", "add"))):
             expected = QColor(colors[category_name])
             assert e.categories.item(index).foreground().color() == expected
             block = e.palette_blocks[kind]
-            assert block.grab().toImage().pixelColor(8, 10) == expected
+            point = QPoint(12, 16) if category_name == "Boolean" else QPoint(8, 10)
+            assert block.grab().toImage().pixelColor(point) == expected
         e.view.viewport().grab()
-        assert e.items[motion.id].brush().color() == QColor(colors["Motion"])
+        assert e.items[motion.id].brush().color() == QColor(colors["Animation"])
         row = e.items[motion.id].header.findChild(InputRow)
         assert row.grab().toImage().pixelColor(3, row.height() // 2) == QColor(colors["Operators"])
         assert e.items == items
@@ -647,7 +701,8 @@ def test_go_to_mode_input_order_undo_and_save(window, tmp_path):
 
 
 @pytest.mark.parametrize("kind, choice", [("go_to", "change"), ("glide", "sine"),
-                                         ("math", "floor"), ("and", "or")])
+                                         ("math", "floor"), ("math", "mod"),
+                                         ("math", "random"), ("and", "or")])
 @pytest.mark.parametrize("zoom", [.25, 1, 2])
 def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom):
     from fivegraft.code import Program, CodeStack, new_id
@@ -703,7 +758,7 @@ def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom)
             QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=e.view.mapFromScene(scene_point))
             flush()
             saved = locate_node(e.program, selector_node.id)[3]
-            assert (saved.kind if kind == "and" else saved.inputs["mode" if kind == "go_to" else
+            assert (saved.kind if kind == "and" or choice in ("mod", "random") else saved.inputs["mode" if kind == "go_to" else
                     "curve" if kind == "glide" else "function"]) == choice
             assert e.drag is None
             assert len(window._sprite_undo) == history + 1

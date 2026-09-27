@@ -84,7 +84,6 @@ class ProjectEvaluator:
     """
 
     def __init__(self, project, *, reference=False):
-        self.width, self.height = project.width, project.height
         self.progress = getattr(project, "evaluation_progress", None)
         self.end, self.seed = project.duration_ticks, project.random_seed
         self.order = list(project.execution_order)
@@ -122,7 +121,7 @@ class ProjectEvaluator:
     @classmethod
     def for_sprite(cls, sprite, duration=MAX_PROJECT_TICK):
         from types import SimpleNamespace
-        return cls(SimpleNamespace(width=sprite.width, height=sprite.height, duration_ticks=duration,
+        return cls(SimpleNamespace(duration_ticks=duration,
                                    random_seed=0, execution_order=[sprite.id],
                                    visual_tracks=[SimpleNamespace(sprite=sprite)]))
 
@@ -154,8 +153,6 @@ class ProjectEvaluator:
             result = getattr(state, kind[0])
         elif kind == "costume_name":
             result = self.costumes[task.sprite].get(state.costume_id, "")
-        elif kind in ("stage_width", "stage_height"):
-            result = getattr(self, kind[6:])
         elif kind in ("less", "equals", "greater"):
             a, b = comparable(read("a"), read("b"))
             result = a < b if kind == "less" else a > b if kind == "greater" else a == b
@@ -166,8 +163,7 @@ class ProjectEvaluator:
             result = not boolean(read("value"))
         elif kind == "math":
             n, function = num("value"), args["function"]
-            funcs = {"abs": abs, "round": rounded, "round up": math.ceil, "round down": math.floor,
-                     "floor": math.floor, "ceiling": math.ceil, "sqrt": math.sqrt,
+            funcs = {"abs": abs, "floor": math.floor, "ceiling": math.ceil, "sqrt": math.sqrt,
                      "sin": lambda n: math.sin(math.radians(n)), "cos": lambda n: math.cos(math.radians(n)),
                      "tan": lambda n: math.tan(math.radians(n)),
                      "asin": lambda n: math.degrees(math.asin(n)), "acos": lambda n: math.degrees(math.acos(n)),

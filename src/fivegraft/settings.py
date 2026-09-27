@@ -21,8 +21,8 @@ RECENT_COLOR_LIMIT = 8
 DEFAULT_ROTATION_SNAP_RANGE = 3.0
 MAX_ROTATION_SNAP_RANGE = 22.5
 DEFAULT_BLOCK_COLORS = {
-    "Motion": "#4C69D1", "Looks": "#9956CA", "Sound": "#CF63CF",
-    "Control": "#AE7026", "Operators": "#397D44",
+    "Animation": "#9956CA", "Sound": "#CF63CF", "Control": "#AE7026",
+    "Boolean": "#4C69D1", "Operators": "#397D44",
 }
 DEFAULT_SECTION_EXPANDED = {
     "image_align": False,

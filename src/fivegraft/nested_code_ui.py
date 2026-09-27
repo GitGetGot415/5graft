@@ -11,7 +11,8 @@ from PySide6.QtWidgets import (QApplication,
     QMenu, QPushButton, QWidget)
 
 from .block_registry import (BLOCKS, REPORTERS, accepts, INPUT_CHOICES,
-                             OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label, CONDITIONALS)
+                             OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label, CONDITIONALS,
+                             MATH_KINDS, MATH_CHOICES)
 from .code import (Block, CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand,
     VisibilityCommand, MOTION_KINDS, new_id, make_block, node_inputs, set_input, walk_nodes, operand,
     locate_node, validate_socket, block_input_specs, block_body_names,
@@ -104,10 +105,12 @@ class BlockLabel(QLabel):
 
 class ReporterLabel(BlockLabel):
     def __init__(self, editor, node):
-        super().__init__(OPERATOR_LABELS.get(node.kind, BLOCKS[node.kind].label))
+        super().__init__("math" if node.kind in MATH_KINDS else
+                         OPERATOR_LABELS.get(node.kind, BLOCKS[node.kind].label))
         self.editor, self.node = editor, node
         self.setCursor(Qt.CursorShape.OpenHandCursor)
-        self.setAccessibleName(BLOCKS[node.kind].label + " reporter; drag to detach")
+        self.setAccessibleName(("math" if node.kind in MATH_KINDS else BLOCKS[node.kind].label) +
+                               " reporter; drag to detach")
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -170,7 +173,8 @@ class InputRow(QWidget):
         definition = BLOCKS[node.kind]
         self.definition, self.reporter = definition, reporter
         self.paint_background = paint_background
-        self.setAccessibleName(definition.label + (" reporter" if reporter else " block inputs"))
+        self.setAccessibleName(("math" if node.kind in MATH_KINDS else definition.label) +
+                               (" reporter" if reporter else " block inputs"))
         from .code_ui import block_font
         self.setFont(block_font())
         self.setStyleSheet("InputRow { background: transparent; border: none; } QLabel { color: white; background: transparent; }")
@@ -181,12 +185,18 @@ class InputRow(QWidget):
         if label_text is not None:
             label.setText(label_text)
         row.addWidget(label)
+        if node.kind in MATH_KINDS:
+            from .code_ui import MathInput
+            row.addWidget(MathInput(editor, node))
         specs = definition.inputs if specs is None else specs
         for spec in specs:
+            if node.kind == "math" and spec.name == "function":
+                continue
             if node.kind in OPERATOR_CHOICES and spec.name == "b":
                 from .code_ui import OperatorInput
                 row.addWidget(OperatorInput(editor, node))
-            elif len(specs) > 1 and node.kind not in OPERATOR_CHOICES and spec.name != "mode":
+            elif (len(specs) > 1 and node.kind not in OPERATOR_CHOICES and
+                  node.kind not in MATH_KINDS and spec.name != "mode"):
                 row.addWidget(QLabel("type" if spec.name == "curve" else spec.name.replace("_id", "")))
             v = node.inputs.get(spec.name, spec.default)
             if isinstance(v, Block):
@@ -650,6 +660,23 @@ class NestedEditorMixin:
         if found is None or kind not in OPERATOR_CHOICES.get(found[3].kind, ()):
             return
         found[3].kind = kind
+        self.commit(program)
+
+    def edit_math(self, node_id, function):
+        program = deepcopy(self.program)
+        found = locate_node(program, node_id)
+        if found is None or found[3].kind not in MATH_KINDS or function not in MATH_CHOICES:
+            return
+        node = found[3]
+        first = node.inputs["value" if node.kind == "math" else "a"]
+        if function in ("mod", "random"):
+            second = node.inputs.get("b", 1)
+            node.kind, node.inputs = function, {"a": first, "b": second}
+        else:
+            second = node.inputs.get("b")
+            if isinstance(second, Block):
+                self.detached(program, second, QPointF(40, 60 + len(program.stacks) * 45))
+            node.kind, node.inputs = "math", {"function": function, "value": first}
         self.commit(program)
 
     def edit_input(self, node_id, name, v):

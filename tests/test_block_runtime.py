@@ -291,12 +291,11 @@ def test_random_replay_roundtrip_and_duplicate(tmp_path):
 
 @pytest.mark.parametrize("expr, expected", [
     (b("mod", a=-7, b=3), 2), (b("mod", a=7, b=-3), -2),
-    (b("math", function="round", value=-2.5), -3),
-    (b("math", function="round up", value=-2.5), -2),
-    (b("math", function="round down", value=-2.5), -3),
+    (b("math", function="ceiling", value=-2.5), -2),
+    (b("math", function="floor", value=-2.5), -3),
     (b("math", function="sqrt", value=9), 3),
     (b("math", function="sin", value=90), 1), (b("math", function="log", value=100), 2),
-    (b("divide", a="6", b=2), 3), (b("stage_width"), 32),
+    (b("divide", a="6", b=2), 3),
 ])
 def test_reporter_values(expr, expected):
     p, s = setup()
@@ -379,7 +378,8 @@ def test_recursive_validation_and_costume_references():
 
 
 @pytest.mark.parametrize("kind", ["variable", "set_variable", "change_variable", "list_add",
-                                  "list_length", "broadcast", "broadcast_wait", "receive"])
+                                  "list_length", "broadcast", "broadcast_wait", "receive",
+                                  "stage_width", "stage_height"])
 def test_removed_block_kinds_are_rejected(kind):
     p, s = setup()
     assert kind not in BLOCKS

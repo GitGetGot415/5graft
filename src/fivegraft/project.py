@@ -471,8 +471,6 @@ class Project:
         """Trim stage borders, translating rows without cropping their pixels."""
         for track in self.visual_tracks:
             clamp_translation(track.sprite, 0, 0)
-            if any(n.kind in ("stage_width", "stage_height") for n in track.sprite.program.nodes()):
-                raise ValueError("Crop is unavailable while code reads stage dimensions. Edit those inputs first.")
         left, top, right, bottom = self.visible_bounds() or (0, 0, 0, 0)
         width, height = right - left + 1, bottom - top + 1
         if (left, top, width, height) == (0, 0, self.width, self.height):

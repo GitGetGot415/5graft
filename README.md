@@ -28,7 +28,7 @@ In VS Code, select **Run 5graft from source** and press **F5** after setup. This
 
 1. Create or open a project in the local project browser.
 2. Select a sprite beneath the Stage, then draw or import PNGs in **Costumes**. Use **Add row** for more sprites or MP4 imports; add audio in the sprite's **Sounds** tab and trigger it with **Sound** blocks.
-3. In **Code > Control**, add **when timeline tick [0] occurs** and attach **switch costume to [costume]** to make the sprite appear. Use Motion, Looks, Sound, Control, and Operators blocks to animate sprites.
+3. In **Code > Control**, add **when timeline tick [0] occurs** and attach **switch costume to [costume]** to make the sprite appear. Use Animation, Sound, Control, Boolean, and Operators blocks to animate sprites.
 4. Preview with **Play/Pause** or scrub the ruler. Drag the timeline's **End** bar to set playback and export length; new projects start at five seconds.
 5. Save the project, export a costume as PNG from its context menu, or use **Export** for a selected sprite or the entire timeline as MP4.
 
