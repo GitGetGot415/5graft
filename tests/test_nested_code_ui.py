@@ -153,10 +153,18 @@ def test_operator_mouse_drop_preserves_grab_offset(window, zoom, nested):
                         Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
     QApplication.sendEvent(viewport, event)
     expected = QPointF(*e.workspace_position(e.drag["position"]))
+    if nested:
+        assert label.parentWidget().graphicsEffect().opacity() == 0
+        assert e.items[owner.id].opacity() == 1
+    else:
+        assert e.items[node.id].opacity() == 0
+    assert e.drag["preview"].opacity() == 1
+    assert not viewport.grab().isNull()
     assert e.program.content() == before
     QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=end)
     flush()
     assert e.items[node.id].pos() == expected
+    assert e.items[node.id].opacity() == 1
     assert len(window._sprite_undo) == history + 1
     if nested:
         assert node_inputs(locate_node(e.program, owner.id)[3])["value"] == 0
@@ -167,6 +175,35 @@ def test_operator_mouse_drop_preserves_grab_offset(window, zoom, nested):
     window.redo()
     flush()
     assert e.program.content() == after
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_operator_cancel_restores_hidden_original_without_relayout(window, nested):
+    from fivegraft.nested_code_ui import InputRow
+    reset(window)
+    e = window.code_panel
+    e.create_block("set_x" if nested else "add", QPointF(300, 300))
+    flush()
+    owner = e.program.stacks[0].commands[0]
+    if nested:
+        e.insert_reporter(owner.id, "value", "add")
+        flush()
+        node = node_inputs(locate_node(e.program, owner.id)[3])["value"]
+        widget = e.items[owner.id].header.findChild(InputRow)
+    else:
+        node = owner
+        widget = e.items[owner.id].header
+    before = e.program.content()
+    geometry = widget.geometry()
+    e.begin_reporter_move(node.id, QPointF(320, 315), widget)
+    e.preview_move(QPointF(500, 500))
+    assert widget.geometry() == geometry
+    e.cancel_move()
+    assert e.drag is None
+    assert widget.graphicsEffect() is None
+    assert e.items[owner.id].opacity() == 1
+    assert e.program.content() == before
+    assert widget.geometry() == geometry
 
 
 def test_operator_drop_targets_pointer_socket_independently_of_free_position(window):

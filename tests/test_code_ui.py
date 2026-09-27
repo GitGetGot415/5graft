@@ -7,7 +7,7 @@ from dataclasses import asdict
 
 import pytest
 from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, QPointF, Qt
-from PySide6.QtGui import QContextMenuEvent, QDragEnterEvent, QDropEvent, QMouseEvent, QWheelEvent
+from PySide6.QtGui import QContextMenuEvent, QDragEnterEvent, QDragLeaveEvent, QDragMoveEvent, QDropEvent, QMouseEvent, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMenu
 
@@ -182,6 +182,55 @@ def test_rebuild_preserves_camera_in_zoom_created_navigation_space(window):
     window.code_panel.rebuild()
     flush()
     assert view.mapToScene(view.viewport().rect().center()) == before
+
+
+@pytest.mark.parametrize("kind", ["event", "set_x", "repeat", "if", "add"])
+@pytest.mark.parametrize("zoom", [.5, 4])
+def test_palette_drag_previews_workspace_geometry_and_cleans_up(window, kind, zoom):
+    reset(window)
+    editor = window.code_panel
+    view = editor.view
+    view.set_zoom(zoom)
+    viewport = view.viewport()
+    mime = QMimeData()
+    mime.setData(MIME_BLOCK, kind.encode())
+    start = QPoint(60, 50)
+    end = QPoint(100, 80)
+    before = editor.program.content()
+    sockets, targets = editor.sockets, editor.targets
+    history = len(window._sprite_undo)
+    def enter():
+        event = QDragEnterEvent(start, Qt.DropAction.CopyAction, mime,
+                                Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        QApplication.sendEvent(viewport, event)
+        assert event.isAccepted()
+    enter()
+    preview = editor.palette_preview[1]
+    assert not preview.pixmap().isNull()
+    assert preview.pos() == view.mapToScene(start)
+    assert preview.pixmap().devicePixelRatioF() == zoom * editor.devicePixelRatioF()
+    assert editor.sockets is sockets and editor.targets is targets
+    assert editor.program.content() == before and len(window._sprite_undo) == history
+    move = QDragMoveEvent(end, Qt.DropAction.CopyAction, mime,
+                          Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(viewport, move)
+    assert editor.palette_preview[1] is preview
+    assert preview.pos() == view.mapToScene(end)
+    assert not viewport.grab().isNull()
+    QApplication.sendEvent(viewport, QDragLeaveEvent())
+    assert editor.palette_preview is None
+    assert editor.program.content() == before
+    enter()
+    preview_size = editor.palette_preview[1].boundingRect().size()
+    drop = QDropEvent(QPointF(end), Qt.DropAction.CopyAction, mime,
+                      Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(viewport, drop)
+    assert editor.palette_preview is None
+    flush()
+    assert len(window._sprite_undo) == history + 1
+    item = next(iter(editor.items.values()))
+    assert abs(item.boundingRect().width() - preview_size.width()) <= 2 / zoom
+    assert abs(item.boundingRect().height() - preview_size.height()) <= 2 / zoom
 
 
 def test_palette_drop_snap_and_undo(window):

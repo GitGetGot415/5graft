@@ -563,9 +563,17 @@ class PaletteBlock(QWidget):
             mime.setData(MIME_BLOCK, self.kind.encode())
             drag = QDrag(self)
             drag.setMimeData(mime)
-            drag.setPixmap(self.grab())
+            # The scene draws the full block at workspace scale. A native
+            # palette screenshot would show a second, differently sized copy.
+            transparent = QPixmap(1, 1)
+            transparent.fill(Qt.GlobalColor.transparent)
+            drag.setPixmap(transparent)
             drag.setHotSpot(QPoint(0, 0))
-            drag.exec(Qt.DropAction.CopyAction)
+            try:
+                drag.exec(Qt.DropAction.CopyAction)
+            finally:
+                self.editor.clear_palette_preview()
+                self.editor.hide_insertion()
 
     def mouseReleaseEvent(self, event):
         self.press = None
@@ -672,20 +680,25 @@ class WorkspaceView(QGraphicsView):
 
     def dragEnterEvent(self, event):
         if event.mimeData().hasFormat(MIME_BLOCK):
+            kind = bytes(event.mimeData().data(MIME_BLOCK)).decode()
+            self.editor.show_palette_preview(kind, self.mapToScene(event.position().toPoint()))
             event.acceptProposedAction()
 
     def dragMoveEvent(self, event):
         if event.mimeData().hasFormat(MIME_BLOCK):
             kind = bytes(event.mimeData().data(MIME_BLOCK)).decode()
+            self.editor.show_palette_preview(kind, self.mapToScene(event.position().toPoint()))
             self.editor.palette_insertion(self.mapToScene(event.position().toPoint()), kind)
             event.acceptProposedAction()
 
     def dragLeaveEvent(self, event):
+        self.editor.clear_palette_preview()
         self.editor.hide_insertion()
         event.accept()
 
     def dropEvent(self, event):
         if event.mimeData().hasFormat(MIME_BLOCK):
+            self.editor.clear_palette_preview()
             kind = bytes(event.mimeData().data(MIME_BLOCK)).decode()
             node_id = bytes(event.mimeData().data("application/x-fivegraft-node")).decode()
             if node_id:
@@ -795,6 +808,7 @@ class _CodeEditorBase(QWidget):
         self._block_clipboard = None
         self.items = {}
         self.drag = None
+        self.palette_preview = None
         self.insertion = None
         layout = QVBoxLayout(self)
         self.name_label = QLabel()
@@ -832,6 +846,26 @@ class _CodeEditorBase(QWidget):
         self.drag_overlay = BlockDragOverlay(self)
         self.build_execution_controls(layout)
         self.sync()
+
+    def show_palette_preview(self, kind, point):
+        if self.palette_preview is None or self.palette_preview[0] != kind:
+            self.clear_palette_preview()
+            try:
+                pixmap, offset = self.palette_drag_pixmap(kind)
+            except ValueError as error:
+                self.diagnostic.setText(str(error))
+                return
+            item = self.view.scene().addPixmap(pixmap)
+            item.setOffset(offset)
+            item.setZValue(1000)
+            item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+            self.palette_preview = kind, item
+        self.palette_preview[1].setPos(point)
+
+    def clear_palette_preview(self):
+        if self.palette_preview is not None:
+            self.view.scene().removeItem(self.palette_preview[1])
+            self.palette_preview = None
 
     def _build_view_controls(self):
         self.zoom_controls = QWidget()
@@ -980,6 +1014,7 @@ class _CodeEditorBase(QWidget):
             self.selected_id = state[0]
         self._rebuilding = True
         try:
+            self.clear_palette_preview()
             self.view.scene().clear()
             self.items.clear()
             self.insertion = None
@@ -1133,6 +1168,7 @@ class _CodeEditorBase(QWidget):
         self.show_insertion(origin, self.drag["index"] == -1, self.drag["positions"])
 
     def cancel_move(self):
+        self.clear_palette_preview()
         if self.drag is not None:
             drag, self.drag = self.drag, None
             for value, position in drag["positions"].items():

@@ -2,11 +2,12 @@
 
 from copy import deepcopy
 import json
+import math
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QApplication,
-    QGraphicsPathItem, QGraphicsProxyWidget, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+    QGraphicsOpacityEffect, QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsScene, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
     QMenu, QPushButton, QWidget)
 
 from .block_registry import (BLOCKS, REPORTERS, accepts, INPUT_CHOICES,
@@ -354,16 +355,18 @@ class NestedEditorMixin:
         self.sync()
         return True
 
-    def build_stacks(self):
+    def build_stacks(self, *, stacks=None, scene=None, items=None):
         from .code_ui import BlockItem
+        scene = self.view.scene() if scene is None else scene
+        items = self.items if items is None else items
         self.sockets, self.targets = [], []
         def build(stack, nodes, owner, x, y):
             for index, node in enumerate(nodes):
                 rich = isinstance(node, Block) or any(isinstance(v, Block) for v in node_inputs(node).values())
                 item = (RichBlockItem if rich else BlockItem)(self, stack, node, node.kind, index)
-                self.view.scene().addItem(item)
+                scene.addItem(item)
                 item.setPos(x, y)
-                self.items[node.id] = item
+                items[node.id] = item
                 item.owner = owner
                 item.setSelected(node.id == self.selected_id)
                 if not rich and item.input is not None and node.kind in (*MOTION_KINDS, "wait"):
@@ -386,7 +389,7 @@ class NestedEditorMixin:
                     body_owner = (node.id, body_name)
                     self.targets.append((body_owner, 0, QPointF(x + BODY_INSET, top), item.width, node.id))
                     bottom = build(stack, body, body_owner, x + BODY_INSET, top)
-                    item.width = max(item.width, *(self.items[n.id].width + BODY_INSET for n in body), 120)
+                    item.width = max(item.width, *(items[n.id].width + BODY_INSET for n in body), 120)
                     bottom = max(bottom, top + 32)
                     openings.append((top - y, bottom - y))
                     item.height = bottom - y + 24
@@ -417,18 +420,43 @@ class NestedEditorMixin:
                 if node.kind not in REPORTERS:
                     self.targets.append((owner, index + 1, QPointF(x, y), item.width, node.id))
             return y
-        for stack in self.program.stacks:
+        for stack in self.program.stacks if stacks is None else stacks:
             y = stack.y
             if stack.event:
                 item = BlockItem(self, stack, stack.event, "event", -1)
-                self.view.scene().addItem(item)
+                scene.addItem(item)
                 item.setPos(stack.x, y)
                 item.owner = stack.id
                 item.setSelected(stack.event.id == self.selected_id)
-                self.items[stack.event.id] = item
+                items[stack.event.id] = item
                 y += item.height
                 self.targets.append((stack.id, 0, QPointF(stack.x, y), item.width, stack.event.id))
             build(stack, stack.commands, stack.id, stack.x, y)
+
+    def palette_drag_pixmap(self, kind):
+        """Render the same geometry and inputs as a newly placed block."""
+        node = self.default_block(kind)
+        stack = CodeStack(new_id(), 0, 0, node if isinstance(node, EventHat) else None,
+                          [] if isinstance(node, EventHat) else [node])
+        scene = QGraphicsScene()
+        sockets, targets = self.sockets, self.targets
+        try:
+            self.build_stacks(stacks=[stack], scene=scene, items={})
+            bounds = scene.itemsBoundingRect()
+            # Render at the current display scale to avoid a blurry preview
+            # when zoomed in. The pixmap's logical size stays in scene units.
+            scale = self.view.zoom * self.devicePixelRatioF()
+            pixmap = QPixmap(max(1, math.ceil(bounds.width() * scale)),
+                             max(1, math.ceil(bounds.height() * scale)))
+            pixmap.fill(Qt.GlobalColor.transparent)
+            painter = QPainter(pixmap)
+            scene.render(painter, QRectF(0, 0, pixmap.width(), pixmap.height()), bounds)
+            painter.end()
+            pixmap.setDevicePixelRatio(scale)
+            return pixmap, bounds.topLeft()
+        finally:
+            scene.clear()
+            self.sockets, self.targets = sockets, targets
 
     @staticmethod
     def body_container(program, owner):
@@ -748,7 +776,8 @@ class NestedEditorMixin:
         self.view.setFocus()
         origin = widget_scene_point(widget, QPointF())
         self.drag = {"reporter": node_id, "press": point, "origin": origin, "position": origin,
-                     "pixmap": widget.drag_pixmap(), "preview": None, "positions": {}, "moved": False}
+                     "pixmap": widget.drag_pixmap(), "preview": None, "positions": {}, "moved": False,
+                     "source_widget": widget, "source_item": self.items.get(node_id)}
 
     def preview_move(self, point, screen_position=None):
         if self.drag is None or "reporter" not in self.drag:
@@ -760,6 +789,15 @@ class NestedEditorMixin:
         drag["moved"] = True
         drag["position"] = drag["origin"] + delta
         if drag["preview"] is None:
+            if drag["source_item"] is not None:
+                drag["source_opacity"] = drag["source_item"].opacity()
+                drag["source_item"].setOpacity(0)
+            else:
+                # Opacity keeps the embedded label's mouse grab and layout
+                # alive while hiding the original reporter and its children.
+                effect = QGraphicsOpacityEffect(drag["source_widget"])
+                effect.setOpacity(0)
+                drag["source_widget"].setGraphicsEffect(effect)
             drag["preview"] = self.view.scene().addPixmap(drag["pixmap"])
             drag["preview"].setZValue(1000)
             drag["preview"].setAcceptedMouseButtons(Qt.MouseButton.NoButton)
@@ -777,6 +815,10 @@ class NestedEditorMixin:
         if self.drag is not None and "reporter" in self.drag:
             if self.drag["preview"] is not None:
                 self.view.scene().removeItem(self.drag["preview"])
+                if self.drag["source_item"] is not None:
+                    self.drag["source_item"].setOpacity(self.drag["source_opacity"])
+                else:
+                    self.drag["source_widget"].setGraphicsEffect(None)
             self.drag = None
         super().cancel_move()
 
