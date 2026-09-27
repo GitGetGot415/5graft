@@ -56,7 +56,7 @@ class SpriteBrowser(QListWidget):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollMode(self.ScrollMode.ScrollPerPixel)
         self.setMinimumWidth(130)
-        self.setFixedHeight(self.gridSize().height() + 2 * self.frameWidth())
+        self.setFixedHeight(128)
         self._query = ""
         self._thumbnails = {}
         self.currentItemChanged.connect(self._select_item)
