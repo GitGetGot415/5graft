@@ -15,7 +15,7 @@ from PIL import Image, UnidentifiedImageError
 from .animation import MAX_COSTUMES, Sprite, Costume, new_id
 from .model import MAX_SIZE, PixelDocument
 from .code import (CodeStack, CostumeCommand, EventHat, Program, WaitCommand, VisibilityCommand,
-                   TICKS_PER_SECOND, MAX_PROJECT_TICK, integer)
+                   TICKS_PER_SECOND, MAX_PROJECT_TICK, NEXT_COSTUME, integer, make_block)
 
 
 class SpriteIoError(ValueError):
@@ -23,21 +23,39 @@ class SpriteIoError(ValueError):
 
 
 def import_timing(sprite, boundaries, *, start_tick=0):
-    """Quantize cumulative source seconds; the final image at a shared tick wins."""
+    """Quantize source boundaries and loop consecutive equal-duration costumes."""
     integer(start_tick, "Insertion tick", 0, MAX_PROJECT_TICK - 1)
     ticks = [round(Fraction(t) * TICKS_PER_SECOND) for t in boundaries]
+    integer(start_tick + ticks[-1], "Final hide tick", start_tick, MAX_PROJECT_TICK - 1)
     commands = []
     scheduled = 0
-    for index, (start, end) in enumerate(zip(ticks, ticks[1:])):
+    current = None
+    index = 0
+    while index < len(ticks) - 1:
+        start, end = ticks[index:index + 2]
         if start == end:
+            index += 1
             continue
         if start > scheduled:
             commands.append(WaitCommand(new_id(), start - scheduled))
-        commands.append(CostumeCommand(new_id(), sprite.costumes[index].id))
-        scheduled = start
-    final = ticks[-1]
-    if final > scheduled:
-        commands.append(WaitCommand(new_id(), final - scheduled))
+        duration = end - start
+        stop = index + 1
+        while stop < len(ticks) - 1 and ticks[stop + 1] - ticks[stop] == duration:
+            stop += 1
+        if stop - index > 1:
+            previous = (index - 1) % sprite.costume_count
+            if current != previous:
+                # Seed wraparound, or jump past zero-duration source frames.
+                commands.append(CostumeCommand(new_id(), sprite.costumes[previous].id))
+            loop = make_block("repeat", count=stop - index)
+            # Repeat adds one tick after every iteration, including the last.
+            loop.bodies["body"] = [CostumeCommand(new_id(), NEXT_COSTUME),
+                                   WaitCommand(new_id(), duration - 1)]
+            commands.append(loop)
+        else:
+            target = NEXT_COSTUME if current == index - 1 else sprite.costumes[index].id
+            commands.extend([CostumeCommand(new_id(), target), WaitCommand(new_id(), duration)])
+        current, scheduled, index = stop - 1, ticks[stop], stop
     commands.append(VisibilityCommand(new_id(), "hide"))
     stack = CodeStack(new_id(), event=EventHat(new_id(), start_tick), commands=commands)
     sprite.program = Program([stack], [stack.id])

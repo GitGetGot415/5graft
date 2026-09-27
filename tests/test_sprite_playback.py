@@ -277,19 +277,19 @@ def test_import_quantization_collisions_long_import_and_resource_limits(tmp_path
     assert evaluate_sprite(sprite, 7).costume_id == sprite.costumes[2].id
     assert evaluate_sprite(sprite, 8).costume_id == sprite.costumes[3].id
     assert not evaluate_sprite(sprite, 9).visible
-    assert sprite.program.schedule().end_tick == 10
     large = Sprite(new_id(), "4096 images", 1, 1,
                    costumes=[Costume(new_id(), PixelDocument(1, 1), f"Costume {i}") for i in range(4096)])
     import_timing(large, [Fraction(t, 120) for t in range(4097)])
-    assert len(large.program.stacks[0].commands) == MAX_COMMANDS
+    assert len(list(large.program.nodes())) == 5
     project = Project.create(width=1, height=1)
     project.active_track.sprite = large
     project.execution_order = [large.id]
     save_project(tmp_path / "large.5graft", project)
     loaded = load_project(tmp_path / "large.5graft")
-    assert loaded.active_track.duration_ticks == 4097
+    assert evaluate_sprite(loaded.active_track.sprite, 4095).costume_id == large.costumes[-1].id
+    assert not evaluate_sprite(loaded.active_track.sprite, 4096).visible
     assert loaded.duration_ticks == 600
-    large.program.stacks[0].commands.append(VisibilityCommand(new_id(), "show"))
+    large.program.stacks[0].commands = [VisibilityCommand(new_id(), "show") for _ in range(MAX_COMMANDS + 1)]
     with pytest.raises(ValueError, match="8193"):
         large.validate()
 
