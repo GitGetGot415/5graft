@@ -87,8 +87,10 @@ def test_sound_dropdown_rename_refresh_timeline_locality_and_referenced_delete(w
     assert len(window._timeline_lanes) == 2
     cells[0].click()
     assert window.editor_tabs.currentWidget() is panel
+    point = panel.browser.visualItemRect(panel.browser.currentItem()).center()
     with patch("fivegraft.sound_ui.QMessageBox.warning") as warning:
-        panel.delete_button.click()
+        panel._show_sound_menu(point)
+        panel._sound_menu.actions()[1].trigger()
     assert warning.called
     assert len(sprite.sounds) == 1
     panel.volume.setValue(55)
@@ -96,6 +98,35 @@ def test_sound_dropdown_rename_refresh_timeline_locality_and_referenced_delete(w
     window.undo()
     flush()
     assert window.project.active_track.sprite.sounds[0].volume == 100
+
+
+def test_sound_context_menu_duplicates_and_waveform_seeks(window, tmp_path):
+    reset(window)
+    sprite = window.project.active_track.sprite
+    clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250, trim_ms=25,
+                     volume=75, name="Chime")
+    window.project.add_sound(sprite, clip)
+    window._sprite_edited()
+    flush()
+    panel = window.sounds_panel
+    window.editor_tabs.setCurrentWidget(panel)
+    point = panel.browser.visualItemRect(panel.browser.currentItem()).center()
+    panel._show_sound_menu(point)
+    panel._sound_menu.actions()[0].trigger()
+    assert len(sprite.sounds) == 2
+    copy = sprite.sounds[1]
+    assert copy.id != clip.id
+    assert (copy.data, copy.trim_ms, copy.volume, copy.name) == (clip.data, 25, 75, "Chime copy")
+    assert panel.browser.currentItem().data(Qt.ItemDataRole.UserRole) == copy.id
+    with patch.object(panel, "_seek") as seek:
+        panel.waveform.resize(200, 160)
+        QTest.mouseClick(panel.waveform, Qt.MouseButton.LeftButton,
+                         pos=panel.waveform.rect().center())
+        seek.assert_called_once()
+        assert abs(seek.call_args.args[0] - 112) <= 2
+    window.undo()
+    flush()
+    assert len(window.project.active_track.sprite.sounds) == 1
 
 
 def test_sound_players_seek_overlap_stop_at_end_and_cleanup(window, tmp_path):

@@ -79,8 +79,7 @@ def test_go_to_change_interrupts_glide_at_current_position():
 
 
 def test_go_to_modes_export_matches_preview(monkeypatch, tmp_path):
-    from PIL import Image
-    from fivegraft.timeline_export import save_timeline_apng, save_timeline_mp4
+    from fivegraft.timeline_export import save_timeline_mp4
 
     p, s = setup()
     p.set_duration_ticks(6)
@@ -89,14 +88,6 @@ def test_go_to_modes_export_matches_preview(monkeypatch, tmp_path):
                       b("go_to", mode="change", x=-2, y=3)))
     expected = [bytes(p.composite(t).pixels) for t in range(6)]
     assert p.composite(2).pixel(2, 8) == (1, 2, 3, 255)
-    path = tmp_path / "motion.png"
-    save_timeline_apng(path, p)
-    decoded = []
-    with Image.open(path) as image:
-        for i in range(image.n_frames):
-            image.seek(i)
-            decoded.extend([image.convert("RGBA").tobytes()] * round(image.info["duration"] * 120 / 1000))
-    assert decoded == expected
     frames = []
     monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames",
                         lambda path, w, h, fps, count, drawings, *args, **kwargs:
@@ -300,7 +291,10 @@ def test_random_replay_roundtrip_and_duplicate(tmp_path):
 
 @pytest.mark.parametrize("expr, expected", [
     (b("mod", a=-7, b=3), 2), (b("mod", a=7, b=-3), -2),
-    (b("round", value=-2.5), -3), (b("math", function="sqrt", value=9), 3),
+    (b("math", function="round", value=-2.5), -3),
+    (b("math", function="round up", value=-2.5), -2),
+    (b("math", function="round down", value=-2.5), -3),
+    (b("math", function="sqrt", value=9), 3),
     (b("math", function="sin", value=90), 1), (b("math", function="log", value=100), 2),
     (b("divide", a="6", b=2), 3), (b("stage_width"), 32),
 ])
@@ -397,40 +391,37 @@ def test_removed_block_kinds_are_rejected(kind):
 
 
 @pytest.mark.parametrize("curve, direction", [("linear", "in"), ("sine", "in out"), ("bounce", "out")])
-def test_glide_apng_matches_preview_and_preserves_destination_on_failure(tmp_path, curve, direction):
-    from PIL import Image
-    from fivegraft.timeline_export import save_timeline_apng
+def test_glide_mp4_matches_preview_and_preserves_destination_on_failure(tmp_path, monkeypatch, curve, direction):
+    from fivegraft.timeline_export import save_timeline_mp4
     p, s = setup()
     p.set_duration_ticks(6)
     install(s, script(b("switch_costume", costume_id=s.active_costume_id),
                       b("glide", ticks=4, x=4, y=0, curve=curve, easing=direction)))
-    path = tmp_path / "output.png"
-    save_timeline_apng(path, p)
-    decoded = []
-    with Image.open(path) as image:
-        for i in range(image.n_frames):
-            image.seek(i)
-            decoded.extend([image.convert("RGBA").tobytes()] * round(image.info["duration"] * 120 / 1000))
-    assert decoded == [bytes(p.composite(t).pixels) for t in range(6)]
+    path = tmp_path / "output.mp4"
+    frames = []
+    def capture(_path, _width, _height, _fps, _count, drawings, *_args, **_kwargs):
+        frames.extend(bytes(d.pixels) for d in drawings)
+    monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames", capture)
+    save_timeline_mp4(path, p)
+    assert frames == [bytes(p.composite(t).pixels) for t in range(6)]
+    path.write_bytes(b"original")
     before = path.read_bytes()
     s.program.stacks[0].commands.append(b("set_x", value=b("divide", a=1, b=0)))
     with pytest.raises(RuntimeDiagnostic):
-        save_timeline_apng(path, p)
+        save_timeline_mp4(path, p)
     assert path.read_bytes() == before
 
 
 def test_selected_row_export_uses_timeline_tick(tmp_path):
-    from PIL import Image
-    from fivegraft.animation_io import save_apng
+    from fivegraft.media_io import save_mp4
     p, s = setup()
     install(s, script(b("switch_costume", costume_id=s.active_costume_id), tick=3))
-    path = tmp_path / "row.png"
-    save_apng(path, s, project=p, duration_ticks=20)
-    with Image.open(path) as image:
-        assert image.n_frames == 2
-        assert round(image.info["duration"] * 120 / 1000) == 3
-        image.seek(1)
-        assert image.convert("RGBA").getpixel((0, 0)) == (1, 2, 3, 255)
+    path = tmp_path / "row.mp4"
+    save_mp4(path, s, project=p, duration_ticks=20)
+    from fivegraft.media_io import load_mp4
+    decoded, _ = load_mp4(path, sample_ticks=1)
+    assert all(channel > 230 for channel in decoded.costumes[0].drawing.pixel(0, 0)[:3])
+    assert all(abs(a - b) < 20 for a, b in zip(decoded.costumes[3].drawing.pixel(0, 0)[:3], (1, 2, 3)))
 
 
 def test_zero_repeat_zero_glide_zero_wait_and_costume_name():

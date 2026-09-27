@@ -10,7 +10,7 @@ from fivegraft.code import (CodeStack, EventHat, MotionCommand, CostumeCommand, 
                             MAX_PROJECT_TICK, MAX_COMMANDS, MAX_STACKS)
 from fivegraft.project import SpriteTrack, Project
 from fivegraft.project_io import load_project, save_project, ProjectFormatError
-from fivegraft.timeline_export import _visual_spans, save_timeline_mp4, save_timeline_apng
+from fivegraft.timeline_export import save_timeline_mp4
 
 
 def stack(tick, *commands, x=30, y=30):
@@ -136,19 +136,11 @@ def test_crop_coordinate_failure_is_atomic():
     assert project._content() == before
 
 
-def test_apng_boundaries_and_mp4_skipped_events(monkeypatch, tmp_path):
+def test_mp4_skipped_events(monkeypatch, tmp_path):
     project = moving_project()
     project.set_duration_ticks(121)
     project.active_track.sprite.program.stacks.append(stack(120, ("set_x", 80)))
     project.active_track.sprite.program.execution_order.append(project.active_track.sprite.program.stacks[-1].id)
-    assert _visual_spans(project) == [(0, 13), (13, 4), (17, 103), (120, 1)]
-    apng = {}
-    def capture_apng(path, width, height, count, costumes, **kwargs):
-        apng["costumes"] = list(costumes)
-    monkeypatch.setattr("fivegraft.timeline_export._save_apng_frames", capture_apng)
-    save_timeline_apng(tmp_path / "out.png", project)
-    assert [(delay, rate) for _, delay, rate in apng["costumes"]] == [(13, 120), (4, 120), (103, 120), (1, 120)]
-    assert [d.visible_bounds() for d, _, _ in apng["costumes"]] == [(15, 20, 15, 20), (40, 20, 40, 20), (37, 15, 37, 15), (80, 15, 80, 15)]
     mp4 = {}
     def capture_mp4(path, width, height, fps, count, costumes, *args, **kwargs):
         mp4["costumes"] = list(costumes)
@@ -168,7 +160,7 @@ def test_delayed_costume_and_end_events():
     a.program.stacks[-1].commands.append(VisibilityCommand(new_id(), "hide"))
     assert track.duration_ticks == 46
     project.set_duration_ticks(46)
-    assert _visual_spans(project) == [(0, 3), (3, 7), (10, 17), (27, 1), (28, 17), (45, 1)]
+    assert project.visual_boundaries() == [0, 3, 10, 27, 28, 45, 46]
     assert project.composite(10).pixel(25, 20)[3] == 255
     assert project.composite(27).pixel(29, 20)[3] == 255
     assert project.composite(28).pixel(35, 20)[3] == 255
@@ -182,17 +174,14 @@ def test_delayed_costume_and_end_events():
 
 def test_local_exports_do_not_include_stage_motion(tmp_path):
     from PIL import Image
-    from fivegraft.animation_io import save_apng
     from fivegraft.png_io import save_png
     project = moving_project()
     a = project.active_track.sprite
-    for name, write in (("costume.png", lambda p: save_png(p, a.active_costume.drawing)),
-                        ("row.png", lambda p: save_apng(p, a))):
-        path = tmp_path / name
-        write(path)
-        with Image.open(path) as image:
-            assert image.size == (2, 2)
-            assert image.convert("RGBA").tobytes() == bytes(a.active_costume.drawing.pixels)
+    path = tmp_path / "costume.png"
+    save_png(path, a.active_costume.drawing)
+    with Image.open(path) as image:
+        assert image.size == (2, 2)
+        assert image.convert("RGBA").tobytes() == bytes(a.active_costume.drawing.pixels)
 
 
 def test_roundtrip_dirty_and_saved_start(tmp_path):

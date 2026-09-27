@@ -13,8 +13,9 @@ from PySide6.QtWidgets import QApplication, QMenu
 
 from fivegraft.animation import AudioClip, new_id
 from fivegraft.app import apply_app_font
-from fivegraft.code import CostumeCommand, WaitCommand, evaluate_position, MAX_POSITION
-from fivegraft.code_ui import BLOCK_HEIGHT, HAT_HEIGHT, MIME_BLOCK, category_color, category, input_palette
+from fivegraft.code import CostumeCommand, WaitCommand, evaluate_position, MAX_POSITION, make_block
+from fivegraft.block_registry import BLOCKS, PALETTE_KINDS
+from fivegraft.code_ui import BLOCK_HEIGHT, HAT_HEIGHT, MIME_BLOCK, ReferenceInput, category_color, category, input_palette
 from fivegraft.main_window import MainWindow
 from fivegraft.project_io import load_project, save_project
 from fivegraft.settings import AppSettings
@@ -46,6 +47,16 @@ def reset(window):
     window._sprite_undo.clear()
     window.project.mark_saved()
     window.code_panel.rebuild()
+
+
+def test_math_dropdown_shows_long_operations(window):
+    assert "round" not in PALETTE_KINDS
+    node = make_block("math")
+    control = ReferenceInput(window.code_panel, node, BLOCKS["math"].inputs[0], "abs")
+    control.fit_width()
+    assert {control.itemText(index) for index in range(control.count())} >= {
+        "round", "round up", "round down", "ceiling"}
+    assert control.width() > control.fontMetrics().horizontalAdvance("ceiling") + 18
 
 
 def test_code_zoom_controls_wheel_fit_and_shortcuts_leave_code_unchanged(window):

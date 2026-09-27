@@ -70,8 +70,7 @@ for kind, label in (("less", "<"), ("equals", "="), ("greater", ">")):
 for kind in ("and", "or"):
     define(kind, "Operators", kind, [N("a", "boolean", False), N("b", "boolean", False)], result="boolean")
 define("not", "Operators", "not", [N("value", "boolean", False)], result="boolean")
-define("round", "Operators", "round", [N("value")], result="number")
-MATH_FUNCTIONS = ("abs", "floor", "ceiling", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log", "exp", "10^")
+MATH_FUNCTIONS = ("abs", "round", "round up", "round down", "floor", "ceiling", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log", "exp", "10^")
 INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide_easing": EASING_DIRECTIONS,
                  "coordinate_mode": ("set", "change")}
 define("math", "Operators", "math", [N("function", "function", "abs"), N("value")], result="number")

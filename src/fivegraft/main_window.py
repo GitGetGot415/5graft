@@ -28,7 +28,6 @@ from .png_io import PngError, load_png, save_png
 from .project import Project
 from .timeline_ui import TimelineMixin
 from .project_io import ProjectError, load_project, save_project
-from .animation_io import SpriteIoError, save_apng
 from .resources import asset_path, recolor_accent_pixels
 from .settings import (ACTION_LABELS, DEFAULT_TOOL_SHORTCUTS, MAX_ROTATION_SNAP_RANGE, RECENT_COLOR_LIMIT,
                        AppSettings, default_shortcuts, load_settings, save_settings, shortcut_conflict)
@@ -528,9 +527,7 @@ class _BaseMainWindow(QMainWindow):
         self.export_button = MenuButton("Export")
         self.export_button.setAccessibleName("Export menu")
         export_menu = QMenu(self.export_button)
-        for label, callback in (("Selected row APNG", self.export_apng),
-                                ("Selected row MP4", self.export_mp4),
-                                ("Entire timeline APNG", self.export_timeline_apng),
+        for label, callback in (("Selected row MP4", self.export_mp4),
                                 ("Entire timeline MP4", self.export_timeline_mp4)):
             export_menu.addAction(label).triggered.connect(callback)
         self.export_button.setMenu(export_menu)
@@ -661,7 +658,6 @@ class _BaseMainWindow(QMainWindow):
         self.add_row_button.setFixedWidth(100)
         add_menu = QMenu(self.add_row_button)
         for label, callback in (("Sprite", self.add_sprite_track),
-                                ("APNG", self.import_apng),
                                 ("MP4", self.import_mp4)):
             add_menu.addAction(label).triggered.connect(callback)
         self.add_row_button.setMenu(add_menu)
@@ -1085,19 +1081,6 @@ class _BaseMainWindow(QMainWindow):
             return False
         self.last_folder = str(destination.parent)
         return True
-
-    def export_apng(self) -> None:
-        sprite = self.project.active_track.sprite
-        destination = self._choose_sprite_export("Export selected row APNG", ".png")
-        if destination is None:
-            return
-        self.canvas.commit_floating()
-        try:
-            save_apng(destination, sprite, project=self.project, duration_ticks=self.project.duration_ticks)
-        except ValueError as error:
-            QMessageBox.warning(self, "APNG could not be exported", str(error))
-            return
-        self.last_folder = str(destination.parent)
 
     def _update_onion_documents(self) -> None:
         sprite = self.project.active_track.sprite

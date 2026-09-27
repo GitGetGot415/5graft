@@ -1,14 +1,13 @@
 import json
 import zipfile
 
-from PIL import Image
 import pytest
 
-from fivegraft.animation_io import save_apng
 from fivegraft.code import CodeStack, EventHat, Program, SpriteState, evaluate_sprite, make_block, new_id
 from fivegraft.project import Project
 from fivegraft.project_io import ProjectFormatError, load_project, save_project
-from fivegraft.timeline_export import save_timeline_apng
+from fivegraft.media_io import save_mp4
+from fivegraft.timeline_export import save_timeline_mp4
 
 
 @pytest.mark.parametrize("dynamic", [False, True])
@@ -56,19 +55,23 @@ def test_initialization_invalidates_caches_and_survives_save_and_duplication(tmp
     assert not loaded.dirty
 
 
-def test_initial_costume_drives_exports_independently_of_editor_selection(tmp_path):
+def test_initial_costume_drives_exports_independently_of_editor_selection(tmp_path, monkeypatch):
     project = Project.create(width=1, height=1)
     project.set_duration_ticks(12)
     sprite = project.active_track.sprite
     sprite.active_costume.drawing.set_pixel(0, 0, (10, 20, 30, 255))
     sprite.initial_costume_id = sprite.active_costume_id
     sprite.add_costume()
-    for name, export in (("sprite", lambda p: save_apng(p, sprite, duration_ticks=12)),
-                         ("project", lambda p: save_timeline_apng(p, project))):
-        path = tmp_path / f"{name}.png"
-        export(path)
-        with Image.open(path) as image:
-            assert image.convert("RGBA").getpixel((0, 0)) == (10, 20, 30, 255)
+    frames = []
+    monkeypatch.setattr("fivegraft.media_io._save_mp4_frames",
+                        lambda path, width, height, fps, count, drawings, *args, **kwargs:
+                        frames.extend(bytes(d.pixels) for d in drawings))
+    monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames",
+                        lambda path, width, height, fps, count, drawings, *args, **kwargs:
+                        frames.extend(bytes(d.pixels) for d in drawings))
+    save_mp4(tmp_path / "sprite.mp4", sprite, duration_ticks=12)
+    save_timeline_mp4(tmp_path / "project.mp4", project)
+    assert frames == [bytes((10, 20, 30, 255))] * 24
     with pytest.raises(ValueError, match="initialization"):
         sprite.delete_costume(sprite.initial_costume_id)
     sprite.initial_costume_id = None

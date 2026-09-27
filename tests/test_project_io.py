@@ -68,11 +68,11 @@ class ProjectIoTests(unittest.TestCase):
             path = Path(folder) / "roundtrip.5graft"
             project = Project.create("Exact pixels", 2, 2)
             project.active_document.set_pixel(0, 0, (0, 1, 254, 255))
-            for kind in ("apng", "mp4"):
+            for kind in ("first", "second"):
                 sprite = Sprite(new_id(), kind, 3, 4, x=-1, y=3)
                 sprite.active_costume.drawing.set_pixel(1, 1, (255, 0, 127, 3))
                 project.add_visual_track(SpriteTrack(new_id(), kind, sprite,
-                                                        enabled=kind == "apng"))
+                                                        enabled=kind == "first"))
             for index in range(2):
                 clip = AudioClip(new_id(), "audio/wav", b"RIFFdata" + bytes([index]), 1000, 30, 80)
                 script_sound(project, clip, start=8)
@@ -90,7 +90,7 @@ class ProjectIoTests(unittest.TestCase):
                 self.assertEqual(len(saved["visual_tracks"][2]["sounds"]), 2)
             loaded = load_project(path)
             self.assertEqual(loaded.timeline_order, project.timeline_order)
-            self.assertEqual([t.name for t in loaded.visual_tracks], ["Exact pixels", "apng", "mp4"])
+            self.assertEqual([t.name for t in loaded.visual_tracks], ["Exact pixels", "first", "second"])
             self.assertEqual([t.enabled for t in loaded.visual_tracks], [True, True, False])
             self.assertEqual(loaded.visual_tracks[1].sprite.active_costume.drawing.pixel(1, 1),
                              (255, 0, 127, 3))

@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
 
 from .animation import (AudioClip, MAX_SPRITE_RGBA_BYTES, MAX_COSTUMES,
                         MIN_POSITION, MAX_POSITION, Sprite, new_id)
-from .animation_io import SpriteIoError, load_apng
 from .canvas import image_for
 from .code import MAX_PROJECT_TICK, clamp_translation, translate_path
 from .runtime import pixel_position, RuntimeDiagnostic, EvaluationCancelled
@@ -1314,20 +1313,6 @@ class TimelineMixin:
         self.canvas.set_document(self.document)
         self._sprite_edited()
 
-    def import_apng(self):
-        self.stop_playback()
-        path, _ = QFileDialog.getOpenFileName(self, "Import APNG", self.last_folder, "Animated PNG (*.png)")
-        if not path:
-            return
-        try:
-            sprite, error_ms = load_apng(path, start_tick=self._play_tick)
-            self._append_import(sprite, Path(path).stem or "Imported APNG")
-        except (SpriteIoError, ValueError) as error:
-            QMessageBox.warning(self, "APNG could not be imported", str(error))
-            return
-        self.last_folder = str(Path(path).parent)
-        self.statusBar().showMessage(f"APNG imported at 120 ticks/second; boundary approximation {error_ms:.2f} ms; final hide adds one blank tick", 6000)
-
     def import_mp4(self):
         self.stop_playback()
         path, _ = QFileDialog.getOpenFileName(self, "Import MP4", self.last_folder, "MP4 video (*.mp4)")
@@ -1403,23 +1388,6 @@ class TimelineMixin:
                      enlarge=enlarge, progress=update)
         except (MediaError, RuntimeDiagnostic, EvaluationCancelled) as error:
             QMessageBox.warning(self, "MP4 could not be exported", str(error))
-        finally:
-            progress.close()
-
-    def export_timeline_apng(self):
-        from .timeline_export import save_timeline_apng
-        destination = self._choose_sprite_export("Export entire timeline APNG", ".png",
-                                                     name=self.project.name)
-        if destination is None:
-            return
-        self.stop_playback()
-        self.canvas.commit_floating()
-        progress, update = self._progress_callback("Encoding entire timeline APNG", 0)
-        try:
-            save_timeline_apng(destination, self.project, progress=update)
-            self.last_folder = str(destination.parent)
-        except (SpriteIoError, RuntimeDiagnostic, EvaluationCancelled) as error:
-            QMessageBox.warning(self, "APNG could not be exported", str(error))
         finally:
             progress.close()
 

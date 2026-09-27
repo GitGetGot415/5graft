@@ -428,7 +428,7 @@ class MultitrackUiTests(unittest.TestCase):
             buttons = window.timeline_panel.findChildren(QPushButton)
             add_row = window.add_row_button
             self.assertEqual([action.text() for action in add_row.menu().actions()],
-                             ["Sprite", "APNG", "MP4"])
+                             ["Sprite", "MP4"])
             self.assertIs(add_row.parentWidget(), window.sprites_panel)
             self.assertTrue(add_row.isVisible())
             self.assertFalse(any(button.text() == "Add row" for button in buttons))
@@ -453,7 +453,7 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertEqual(controls.parentWidget().width(), 120)
             self.assertLess(add_row.width(), controls.parentWidget().width())
             self.assertFalse({label.text() for label in window.track_scroll.findChildren(QLabel)}
-                             & {"SPRITE", "AUDIO", "MP4", "APNG"})
+                             & {"SPRITE", "AUDIO", "MP4"})
 
             window.add_preview_costume_button.click()
             self.assertEqual(len(window.project.active_track.sprite.costumes), 2)
@@ -925,31 +925,20 @@ class MultitrackUiTests(unittest.TestCase):
         try:
             actions = window.export_button.menu().actions()
             self.assertEqual([action.text() for action in actions], [
-                "Selected row APNG", "Selected row MP4",
-                "Entire timeline APNG", "Entire timeline MP4"])
+                "Selected row MP4", "Entire timeline MP4"])
             top = window.centralWidget().layout().itemAt(0).layout()
             self.assertLess(top.indexOf(window.projects_button), top.indexOf(window.export_button))
             self.assertLess(top.indexOf(window.export_button), top.indexOf(window.history_controls))
             self.assertNotIn("sprite_exchange", window.sections)
             progress = Mock()
             update = lambda current, total: True
-            destination = Path("timeline.png")
-            with (patch.object(window, "_choose_sprite_export", return_value=destination) as choose,
-                  patch.object(window, "_progress_callback", return_value=(progress, update)),
-                  patch("fivegraft.timeline_export.save_timeline_apng") as export):
-                actions[2].trigger()
-                export.assert_called_once_with(destination, project, progress=update)
-                self.assertEqual(choose.call_args.kwargs["name"], project.name)
-                progress.close.assert_called_once()
-
-            progress.reset_mock()
             destination = Path("timeline.mp4")
             with (patch.object(window, "_choose_sprite_export", return_value=destination),
                   patch.object(window, "_progress_callback", return_value=(progress, update)),
                   patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(2, True)),
                   patch("fivegraft.main_window.QColorDialog.getColor", return_value=QColor("#123456")),
                   patch("fivegraft.timeline_export.save_timeline_mp4") as export):
-                actions[3].trigger()
+                actions[1].trigger()
                 export.assert_called_once_with(destination, project,
                                                background=(18, 52, 86), enlarge=2, progress=update)
                 progress.close.assert_called_once()
@@ -962,15 +951,8 @@ class MultitrackUiTests(unittest.TestCase):
         try:
             labels = [button.text() for button in window.findChildren(QPushButton)]
             self.assertIn("Export", labels)
-            for label in ("+ Sprite", "+ Audio", "+ APNG", "+ MP4"):
+            for label in ("+ Sprite", "+ Audio", "+ MP4"):
                 self.assertNotIn(label, labels)
-            sprite = Sprite(new_id(), "APNG", 2, 2)
-            with (patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName",
-                        return_value=("sample.png", "")),
-                  patch("fivegraft.timeline_ui.load_apng", return_value=(sprite, 0.0))):
-                window.import_apng()
-            self.assertEqual(len(window.project.visual_tracks), 2)
-            self.assertIs(window.project.active_track.sprite, sprite)
             clip = AudioClip(new_id(), "audio/wav", b"RIFFdata", 1000)
             movie = Sprite(new_id(), "Video", 2, 2)
             movie.add_costume()
@@ -986,7 +968,7 @@ class MultitrackUiTests(unittest.TestCase):
                                              lambda current, total: True)),
                   patch("fivegraft.timeline_ui.load_mp4", return_value=(movie, clip))):
                 window.import_mp4()
-            self.assertEqual(len(window.project.visual_tracks), 3)
+            self.assertEqual(len(window.project.visual_tracks), 2)
             self.assertIs(window.project.active_track.sprite, movie)
             self.assertEqual(sum(len(t.sprite.sounds) for t in window.project.visual_tracks), 1)
             self.assertEqual(len(movie.program.stacks), 1)
@@ -1015,7 +997,7 @@ class MultitrackUiTests(unittest.TestCase):
                                              lambda current, total: True)),
                   patch("fivegraft.timeline_ui.load_mp4", return_value=(second_movie, second_clip))):
                 window.import_mp4()
-            self.assertEqual(len(window.project.visual_tracks), 4)
+            self.assertEqual(len(window.project.visual_tracks), 3)
             self.assertIs(window.project.active_track.sprite, second_movie)
             self.assertEqual(sum(len(t.sprite.sounds) for t in window.project.visual_tracks), 2)
             self.assertEqual(len(window._audio_players), 2)

@@ -176,7 +176,9 @@ class CostumeInput(QComboBox):
     def fit_width(self):
         option = QStyleOptionComboBox()
         self.initStyleOption(option)
-        width = text_width(self.currentText(), self.font())
+        labels = ([self.itemText(index) for index in range(self.count())]
+                  if getattr(self, "input_name", None) == "function" else [self.currentText()])
+        width = max(text_width(label, self.font()) for label in labels) + (8 if len(labels) > 1 else 0)
         if not self.itemIcon(self.currentIndex()).isNull():
             width += self.iconSize().width() + 4
         size = self.style().sizeFromContents(QStyle.ContentsType.CT_ComboBox, option,

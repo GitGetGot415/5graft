@@ -1,6 +1,7 @@
 """Sprite-owned sound browser, asynchronous waveform, and local preview."""
 
 from array import array
+from dataclasses import replace
 from pathlib import Path
 import sys
 import tempfile
@@ -9,8 +10,9 @@ from PySide6.QtCore import QProcess, QRectF, Qt, QUrl
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-                               QMessageBox, QPushButton, QSlider, QSpinBox, QStyle, QVBoxLayout, QWidget)
+                               QMenu, QMessageBox, QPushButton, QSpinBox, QStyle, QVBoxLayout, QWidget)
 
+from .animation import new_id
 from .media_io import ffmpeg_executable
 
 
@@ -22,7 +24,30 @@ class SoundWaveform(QWidget):
         self.message = "Add a sound to this sprite"
         self.position = 0.0
         self.setMinimumSize(180, 160)
-        self.setAccessibleName("Selected sound waveform")
+        self.setAccessibleName("Selected sound waveform; click or drag to seek")
+        self.setToolTip("Click or drag to choose the preview position")
+
+    def _seek_at(self, x):
+        clip = self.panel._clip
+        if clip is None:
+            return
+        width = max(1, self.width() - 16)
+        fraction = max(0.0, min(1.0, (x - 8) / width))
+        self.panel._seek(round((clip.duration_ms - clip.trim_ms) * fraction))
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.panel._clip is not None:
+            self._seek_at(event.position().x())
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if event.buttons() & Qt.MouseButton.LeftButton and self.panel._clip is not None:
+            self._seek_at(event.position().x())
+            event.accept()
+        else:
+            super().mouseMoveEvent(event)
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -65,6 +90,7 @@ class SoundsPanel(QWidget):
         self._clip = None
         self._pending = b""
         self._sample_index = 0
+        self._sound_menu = None
         self.setAccessibleName("Sprite sounds editor")
         outer = QHBoxLayout(self)
         sidebar = QVBoxLayout()
@@ -76,10 +102,9 @@ class SoundsPanel(QWidget):
         self.browser.setFixedWidth(140)
         self.browser.setAccessibleName("Sounds in selected sprite")
         self.browser.currentItemChanged.connect(self._selection_changed)
+        self.browser.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.browser.customContextMenuRequested.connect(self._show_sound_menu)
         sidebar.addWidget(self.browser, 1)
-        self.delete_button = QPushButton("Delete sound")
-        self.delete_button.clicked.connect(self._delete_sound)
-        sidebar.addWidget(self.delete_button)
         outer.addLayout(sidebar)
         main = QVBoxLayout()
         self.name = QLineEdit()
@@ -91,45 +116,34 @@ class SoundsPanel(QWidget):
         main.addWidget(self.waveform, 1)
         playback = QHBoxLayout()
         self.play_button = QPushButton("Play")
-        self.play_button.setAccessibleName("Preview selected sound")
-        self.play_button.clicked.connect(self._play)
-        self.stop_button = QPushButton("Stop")
-        self.stop_button.clicked.connect(self.stop_preview)
+        self.play_button.setAccessibleName("Play or pause selected sound")
+        self.play_button.clicked.connect(self._toggle_play)
         playback.addWidget(self.play_button)
-        playback.addWidget(self.stop_button)
-        self.seek = QSlider(Qt.Orientation.Horizontal)
-        self.seek.setAccessibleName("Sound preview position")
-        self.seek.sliderMoved.connect(self._seek)
-        playback.addWidget(self.seek, 1)
-        self.time = QLabel("0.00 / 0.00 s")
-        playback.addWidget(self.time)
-        main.addLayout(playback)
-        properties = QHBoxLayout()
-        properties.addWidget(QLabel("Trim start"))
+        playback.addWidget(QLabel("Trim start"))
         self.trim = QSpinBox()
         self.trim.setSuffix(" ms")
         self.trim.setAccessibleName("Sound trim from source start in milliseconds")
         self.trim.setKeyboardTracking(False)
         self.trim.valueChanged.connect(lambda value: self._property("trim_ms", value))
-        properties.addWidget(self.trim)
-        properties.addWidget(QLabel("Volume"))
+        playback.addWidget(self.trim)
+        playback.addWidget(QLabel("Volume"))
         self.volume = QSpinBox()
         self.volume.setRange(0, 200)
         self.volume.setSuffix("%")
         self.volume.setAccessibleName("Sound volume")
         self.volume.setKeyboardTracking(False)
         self.volume.valueChanged.connect(lambda value: self._property("volume", value))
-        properties.addWidget(self.volume)
-        properties.addStretch()
-        main.addLayout(properties)
-        self.help = QLabel("Add sounds here, then use Sound blocks in Code to play them.")
-        self.help.setWordWrap(True)
-        main.addWidget(self.help)
+        playback.addWidget(self.volume)
+        playback.addStretch()
+        self.time = QLabel("0.00 / 0.00 s")
+        playback.addWidget(self.time)
+        main.addLayout(playback)
         outer.addLayout(main, 1)
         self.player = QMediaPlayer(self)
         self.output = QAudioOutput(self)
         self.player.setAudioOutput(self.output)
         self.player.positionChanged.connect(self._position_changed)
+        self.player.playbackStateChanged.connect(self._playback_state_changed)
         self.player.errorOccurred.connect(lambda error, message: self.editor.statusBar().showMessage(
             f"Sound preview: {message}", 8000))
 
@@ -179,7 +193,7 @@ class SoundsPanel(QWidget):
             self._load_source()
         else:
             self._clip = clip
-        for widget in (self.name, self.play_button, self.stop_button, self.seek, self.trim, self.volume, self.delete_button):
+        for widget in (self.name, self.play_button, self.trim, self.volume):
             widget.setEnabled(clip is not None)
         self.name.setText(clip.name if clip else "")
         for widget, value in ((self.trim, clip.trim_ms if clip else 0), (self.volume, clip.volume if clip else 100)):
@@ -189,7 +203,6 @@ class SoundsPanel(QWidget):
             widget.setValue(value)
             widget.blockSignals(False)
         self.output.setVolume(clip.volume / 100 if clip else 1)
-        self.seek.setRange(0, max(0, clip.duration_ms - clip.trim_ms) if clip else 0)
         self._position_changed(self.player.position())
 
     def _load_source(self):
@@ -243,12 +256,18 @@ class SoundsPanel(QWidget):
         self.waveform.message = "Waveform could not be decoded"
         self.waveform.update()
 
-    def _play(self):
+    def _toggle_play(self):
         if self._clip:
+            if self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+                self.player.pause()
+                return
             self.editor.stop_playback()
             if self.player.position() < self._clip.trim_ms or self.player.position() >= self._clip.duration_ms:
                 self.player.setPosition(self._clip.trim_ms)
             self.player.play()
+
+    def _playback_state_changed(self, state):
+        self.play_button.setText("Pause" if state == QMediaPlayer.PlaybackState.PlayingState else "Play")
 
     def _seek(self, value):
         if self._clip:
@@ -257,8 +276,6 @@ class SoundsPanel(QWidget):
     def _position_changed(self, position):
         length = max(0, self._clip.duration_ms - self._clip.trim_ms) if self._clip else 0
         local = max(0, min(length, position - self._clip.trim_ms)) if self._clip else 0
-        if not self.seek.isSliderDown():
-            self.seek.setValue(local)
         self.time.setText(f"{local / 1000:.2f} / {length / 1000:.2f} s")
         self.waveform.position = local / length if length else 0
         self.waveform.update()
@@ -290,6 +307,35 @@ class SoundsPanel(QWidget):
                 return
             self.editor.stop_playback()
             self.editor._sprite_edited()
+
+    def _duplicate_sound(self):
+        if self._clip is None:
+            return
+        source = self._clip
+        name = (source.name[:250] + " copy") if len(source.name) > 250 else source.name + " copy"
+        duplicate = replace(source, id=new_id(), name=name)
+        try:
+            self.editor.project.add_sound(self.sprite, duplicate)
+        except ValueError as error:
+            QMessageBox.warning(self, "Cannot duplicate sound", str(error))
+            return
+        self.sprite.sounds.insert(self.sprite.sounds.index(source) + 1, self.sprite.sounds.pop())
+        self._selected[self.sprite.id] = duplicate.id
+        self.editor._sprite_edited()
+
+    def _show_sound_menu(self, point):
+        item = self.browser.itemAt(point)
+        if item is None:
+            return
+        self.browser.setCurrentItem(item)
+        menu = QMenu(self)
+        duplicate = menu.addAction("Duplicate sound")
+        delete = menu.addAction("Delete sound")
+        duplicate.triggered.connect(self._duplicate_sound)
+        delete.triggered.connect(self._delete_sound)
+        menu.aboutToHide.connect(menu.deleteLater)
+        self._sound_menu = menu
+        menu.popup(self.browser.viewport().mapToGlobal(point))
 
     def dispose(self):
         self.stop_preview()

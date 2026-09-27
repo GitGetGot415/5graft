@@ -1,10 +1,8 @@
-from copy import deepcopy
 from fractions import Fraction
 
 import pytest
 from PySide6.QtCore import QPointF
 
-from fivegraft.animation_io import import_timing, save_apng
 from fivegraft.code import (CodeStack, CostumeCommand, EventHat, Program, WaitCommand,
                             NEXT_COSTUME, PREVIOUS_COSTUME, MAX_PROJECT_TICK, make_block, new_id)
 from fivegraft.code_ui import CostumeInput
@@ -118,10 +116,7 @@ def test_relative_dropdown_choices_and_undo(window, rich):
 @pytest.mark.parametrize("frames,tail", [(1, 0), (4, 0), (3, 1)])
 def test_compact_mp4_code_matches_original_timing(sample_ticks, frames, tail):
     project, sprite = project_with_costumes(frames + bool(tail))
-    reference = deepcopy(sprite)
     end = Fraction(frames * sample_ticks + tail, 120)
-    boundaries = [min(Fraction(i * sample_ticks, 120), end) for i in range(sprite.costume_count)] + [end]
-    import_timing(reference, boundaries, start_tick=7)
     import_mp4_timing(sprite, sample_ticks, end, start_tick=7)
     final = round(end * 120) + 7
     project.set_duration_ticks(final + 2)
@@ -130,7 +125,9 @@ def test_compact_mp4_code_matches_original_timing(sample_ticks, frames, tail):
     assert commands[1].bodies["body"][0].costume_id == NEXT_COSTUME
     assert commands[1].bodies["body"][1].ticks == sample_ticks - 1
     assert len(list(sprite.program.nodes())) <= 7
-    expected = [reference.render_local(t).pixel(0, 0) for t in range(final + 2)]
+    expected = [(0, 0, 0, 0) if tick < 7 or tick >= final else
+                sprite.costumes[min((tick - 7) // sample_ticks, sprite.costume_count - 1)].drawing.pixel(0, 0)
+                for tick in range(final + 2)]
     for tick in (*range(final + 2), final - 1, 7, 0, final):
         assert project.composite(tick).pixel(0, 0) == expected[tick]
 
@@ -151,12 +148,3 @@ def test_compact_mp4_limits_and_export_round_trip(tmp_path):
     save_project(path, project)
     loaded = load_project(path)
     assert [loaded.composite(t).pixels for t in range(13)] == [project.composite(t).pixels for t in range(13)]
-    path = tmp_path / "movie.png"
-    save_apng(path, sprite, duration_ticks=13)
-    from PIL import Image
-    with Image.open(path) as image:
-        pixels = []
-        for i in range(image.n_frames):
-            image.seek(i)
-            pixels.extend([image.convert("RGBA").getpixel((0, 0))] * round(image.info["duration"] * 120 / 1000))
-    assert pixels == [project.composite(t).pixel(0, 0) for t in range(13)]

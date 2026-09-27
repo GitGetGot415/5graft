@@ -164,11 +164,10 @@ class ProjectEvaluator:
             result = (a and boolean(read("b"))) if kind == "and" else (a or boolean(read("b")))
         elif kind == "not":
             result = not boolean(read("value"))
-        elif kind == "round":
-            result = rounded(read("value"))
         elif kind == "math":
             n, function = num("value"), args["function"]
-            funcs = {"abs": abs, "floor": math.floor, "ceiling": math.ceil, "sqrt": math.sqrt,
+            funcs = {"abs": abs, "round": rounded, "round up": math.ceil, "round down": math.floor,
+                     "floor": math.floor, "ceiling": math.ceil, "sqrt": math.sqrt,
                      "sin": lambda n: math.sin(math.radians(n)), "cos": lambda n: math.cos(math.radians(n)),
                      "tan": lambda n: math.tan(math.radians(n)),
                      "asin": lambda n: math.degrees(math.asin(n)), "acos": lambda n: math.degrees(math.acos(n)),

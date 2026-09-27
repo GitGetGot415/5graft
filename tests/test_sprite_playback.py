@@ -8,15 +8,15 @@ from PIL import Image
 import pytest
 
 from fivegraft.animation import AudioClip, Costume, Sprite
-from fivegraft.animation_io import import_timing, save_apng
 from fivegraft.code import (CodeStack, CostumeCommand, EventHat, MotionCommand, Program,
                             SpriteState, VisibilityCommand, WaitCommand, evaluate_sprite,
                             MAX_COMMANDS, MAX_PROJECT_TICK, TICKS_PER_SECOND, new_id)
 from fivegraft.model import PixelDocument
+from fivegraft.media_io import import_mp4_timing, save_mp4
 from fivegraft.png_io import PngError, load_png
 from fivegraft.project import Project
 from fivegraft.project_io import ProjectFormatError, load_project, save_project
-from fivegraft.timeline_export import save_timeline_apng
+from fivegraft.timeline_export import save_timeline_mp4
 
 
 def attach(sprite, commands, tick=0):
@@ -90,7 +90,7 @@ def test_execution_cache_tracks_nested_inputs_and_bodies():
     assert project.state_at(sprite, 1).y == 9
 
 
-def test_example_forward_reverse_direct_seek_spans_and_exports(tmp_path):
+def test_example_forward_reverse_direct_seek_spans_and_exports(tmp_path, monkeypatch):
     project = example()
     sprite = project.active_track.sprite
     assert TICKS_PER_SECOND == 120 and project.duration_ticks == 120
@@ -101,16 +101,14 @@ def test_example_forward_reverse_direct_seek_spans_and_exports(tmp_path):
     assert project.active_track.spans(120) == [
         (0, 30, sprite.costumes[0].id, True), (30, 40, sprite.costumes[1].id, True),
         (40, 60, sprite.costumes[1].id, False), (60, 120, sprite.costumes[1].id, True)]
-    for name, export in (("project", lambda p: save_timeline_apng(p, project)),
-                         ("sprite", lambda p: save_apng(p, sprite, duration_ticks=120))):
-        path = tmp_path / f"{name}.png"
-        export(path)
-        decoded = []
-        with Image.open(path) as image:
-            for index in range(image.n_frames):
-                image.seek(index)
-                decoded.extend([image.convert("RGBA").getpixel((0, 0))] * round(image.info["duration"] * 120 / 1000))
-        assert decoded == expected
+    frames = []
+    def capture(path, width, height, fps, count, drawings, *args, **kwargs):
+        frames.extend(d.pixel(0, 0) for d in drawings)
+    monkeypatch.setattr("fivegraft.media_io._save_mp4_frames", capture)
+    monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames", capture)
+    save_timeline_mp4(tmp_path / "project.mp4", project)
+    save_mp4(tmp_path / "sprite.mp4", sprite, duration_ticks=120)
+    assert frames == expected * 2
     before = [evaluate_sprite(sprite, t) for t in range(120)]
     sprite.move_costume(sprite.costumes[1].id, -1)
     sprite.rename_costume(sprite.costumes[0].id, "Renamed")
@@ -266,20 +264,10 @@ def test_schema_roundtrip_keeps_every_identity_selection_and_derived_state(tmp_p
     assert all(set(c) == {"id", "name", "path"} for row in data["visual_tracks"] for c in row["costumes"])
 
 
-def test_import_quantization_collisions_long_import_and_resource_limits(tmp_path):
-    sprite = Sprite(new_id(), "Import", 1, 1)
-    for _ in range(3):
-        sprite.add_costume()
-    boundaries = [Fraction(t, 1200) for t in (0, 2, 3, 10, 20)]
-    error = import_timing(sprite, boundaries, start_tick=7)
-    assert error <= Fraction(1000, 240)
-    assert evaluate_sprite(sprite, 6).costume_id is None
-    assert evaluate_sprite(sprite, 7).costume_id == sprite.costumes[2].id
-    assert evaluate_sprite(sprite, 8).costume_id == sprite.costumes[3].id
-    assert not evaluate_sprite(sprite, 9).visible
+def test_long_import_and_resource_limits(tmp_path):
     large = Sprite(new_id(), "4096 images", 1, 1,
                    costumes=[Costume(new_id(), PixelDocument(1, 1), f"Costume {i}") for i in range(4096)])
-    import_timing(large, [Fraction(t, 120) for t in range(4097)])
+    import_mp4_timing(large, 1, Fraction(4096, 120))
     assert len(list(large.program.nodes())) == 5
     project = Project.create(width=1, height=1)
     project.active_track.sprite = large

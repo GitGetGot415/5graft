@@ -3,7 +3,6 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PIL import Image
 from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
@@ -15,7 +14,7 @@ from fivegraft.main_window import MainWindow
 from fivegraft.project import Project
 from fivegraft.project_io import load_project, save_project
 from fivegraft.settings import AppSettings
-from fivegraft.timeline_export import save_timeline_apng, save_timeline_mp4
+from fivegraft.timeline_export import save_timeline_mp4
 from script_helpers import script_costumes
 
 
@@ -155,15 +154,6 @@ def test_exports_trim_or_hold_to_endpoint(tmp_path, monkeypatch, end):
     script_costumes(sprite, [10, 10])
     project.set_duration_ticks(end)
     expected = [bytes(project.composite(t).pixels) for t in range(end)]
-    path = tmp_path / "out.png"
-    save_timeline_apng(path, project)
-    decoded = []
-    with Image.open(path) as image:
-        for i in range(image.n_frames):
-            image.seek(i)
-            decoded.extend([image.convert("RGBA").tobytes()] * round(image.info["duration"] * 120 / 1000))
-    assert decoded == expected
-
     def capture(path, width, height, fps, count, frames, duration, **kwargs):
         assert count == end
         assert duration == end / 120
