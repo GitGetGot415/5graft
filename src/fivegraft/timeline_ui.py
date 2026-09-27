@@ -306,9 +306,12 @@ class TimelineMixin:
         self._build_onion_section(root)
 
     def _build_stage_timeline(self, outer):
-        section = self._add_section(outer, "stage_timeline", "Timeline")
-        section.setAccessibleName("Stage timeline controls")
-        commands = QHBoxLayout()
+        self.stage_timeline_panel = QWidget()
+        self.stage_timeline_panel.setAccessibleName("Stage timeline controls")
+        self.stage_timeline_panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+        outer.addWidget(self.stage_timeline_panel)
+        commands = QHBoxLayout(self.stage_timeline_panel)
+        commands.setContentsMargins(0, 0, 0, 0)
         commands.setSpacing(4)
         self.stage_play_button = QPushButton("Play")
         self.stage_play_button.setFixedSize(44, 29)
@@ -326,7 +329,6 @@ class TimelineMixin:
         self.stage_timeline_zoom.setValue(4)
         self.stage_timeline_zoom.valueChanged.connect(self._timeline_zoom_changed)
         commands.addWidget(self.stage_timeline_zoom, 0, Qt.AlignmentFlag.AlignTop)
-        section.content_layout.addLayout(commands)
         self.stage_timeline_ruler = TimeLane(self, 600, True)
         self.stage_timeline_ruler.setAccessibleName("Stage timeline ruler; click or drag to seek")
         self.stage_timeline_scroll = QScrollArea()

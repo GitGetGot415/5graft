@@ -198,22 +198,18 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
-    def test_sprites_panel_is_beneath_stage_and_collapse_releases_space(self):
+    def test_sprites_panel_is_always_visible_beneath_stage(self):
         window = self.make_window()
         try:
             window.show()
             self.app.processEvents()
-            section = window.sections["sprites"]
-            self.assertIs(section.parentWidget(), window.stage_panel)
-            self.assertGreater(section.y(), window.preview.y())
-            self.assertTrue(section.is_expanded())
-            previous_height = window.preview.height()
-            with patch("fivegraft.main_window.save_settings") as save:
-                section.header.click()
-                self.app.processEvents()
-                self.assertGreater(window.preview.height(), previous_height)
-                self.assertFalse(window.settings.section_expanded["sprites"])
-                save.assert_called_once()
+            panel = window.sprites_panel
+            self.assertIs(panel.parentWidget(), window.stage_panel)
+            self.assertGreater(panel.y(), window.preview.geometry().bottom())
+            self.assertNotIn("sprites", window.sections)
+            self.assertNotIn("sprites", window.settings.section_expanded)
+            self.assertTrue(window.sprite_search.isVisible())
+            self.assertTrue(window.sprite_browser.isVisible())
             self.assertFalse(window.project.dirty)
         finally:
             self.close_window(window)
@@ -223,9 +219,9 @@ class MultitrackUiTests(unittest.TestCase):
         try:
             window.show()
             self.app.processEvents()
-            section = window.sections["stage_timeline"]
-            self.assertIs(section.parentWidget(), window.stage_panel)
-            self.assertLess(section.geometry().bottom(), window.preview.y())
+            panel = window.stage_timeline_panel
+            self.assertIs(panel.parentWidget(), window.stage_panel)
+            self.assertLess(panel.geometry().bottom(), window.preview.y())
             with patch("fivegraft.main_window.save_settings"):
                 window.sections["timeline"].set_expanded(False)
             window.stage_timeline_zoom.setValue(8)
@@ -263,7 +259,7 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
-    def test_stage_timeline_survives_refresh_and_remembers_collapse(self):
+    def test_stage_timeline_stays_visible_after_refresh(self):
         window = self.make_window()
         try:
             ruler = window.stage_timeline_ruler
@@ -272,13 +268,11 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertIs(window.stage_timeline_ruler, ruler)
             window.show()
             self.app.processEvents()
-            height = window.preview.height()
-            with patch("fivegraft.main_window.save_settings") as save:
-                window.sections["stage_timeline"].header.click()
-                self.app.processEvents()
-                save.assert_called_once()
-            self.assertFalse(window.settings.section_expanded["stage_timeline"])
-            self.assertGreater(window.preview.height(), height)
+            self.assertNotIn("stage_timeline", window.sections)
+            self.assertNotIn("stage_timeline", window.settings.section_expanded)
+            self.assertTrue(window.stage_play_button.isVisible())
+            self.assertTrue(window.stage_timeline_zoom.isVisible())
+            self.assertTrue(ruler.isVisible())
         finally:
             self.close_window(window)
 
