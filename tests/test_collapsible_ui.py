@@ -52,7 +52,7 @@ class CollapsibleUiTests(unittest.TestCase):
                            return_value=AppSettings(appearance=appearance)):
                     window = MainWindow(Project.create(initially_saved=True))
                 try:
-                    for key in ("sprite_stage", "onion_skins", "timeline"):
+                    for key in ("initialization", "onion_skins", "timeline"):
                         self.assertTrue(window.sections[key].header.isEnabled())
                     self.assertNotIn("audio", window.sections)
                     self.assertTrue(window.export_button.isEnabled())
@@ -60,13 +60,13 @@ class CollapsibleUiTests(unittest.TestCase):
                 finally:
                     window.close()
 
-    def test_stage_section_stays_open_when_costumes_change(self):
+    def test_initialization_section_stays_open_when_costumes_change(self):
         project = Project.create(initially_saved=True)
         with (patch("fivegraft.main_window.load_settings", return_value=AppSettings()),
               patch("fivegraft.main_window.save_settings")):
             window = MainWindow(project)
             try:
-                stage = window.sections["sprite_stage"]
+                stage = window.sections["initialization"]
                 self.assertNotIn("sprites", window.sections)
                 stage.set_expanded(True)
                 window.add_costume()

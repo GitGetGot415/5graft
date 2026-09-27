@@ -46,7 +46,7 @@ class SpriteTests(unittest.TestCase):
         self.assertEqual([(item.drawing.width, item.drawing.height) for item in sprite.costumes],
                          [(2, 2), (2, 2)])
 
-    def test_schema_fifteen_round_trip_stores_one_png_per_costume(self):
+    def test_schema_sixteen_round_trip_stores_one_png_per_costume(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "sprite.5graft"
             project = Project.create(width=2, height=2)
@@ -59,7 +59,7 @@ class SpriteTests(unittest.TestCase):
             with zipfile.ZipFile(path) as archive:
                 manifest = json.loads(archive.read("manifest.json"))
                 members = {name: archive.read(name) for name in archive.namelist()}
-                self.assertEqual(manifest["schema_version"], 15)
+                self.assertEqual(manifest["schema_version"], 16)
             self.assertEqual(len(manifest["visual_tracks"][0]["costumes"]), 2)
             self.assertEqual(len([name for name in members if name.startswith("tracks/")]), 2)
             loaded = load_project(path)

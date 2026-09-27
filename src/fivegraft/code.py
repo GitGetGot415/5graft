@@ -448,9 +448,8 @@ class SpriteState:
 
 
 @lru_cache(maxsize=128)
-def _states(x, y, schedule):
-    ticks, states = [-1], [SpriteState(x, y)]
-    costume_id, visible = None, True
+def _states(x, y, costume_id, visible, schedule):
+    ticks, states = [-1], [SpriteState(x, y, costume_id, visible)]
     for tick, _priority, _index, kind, value in schedule.actions:
         if kind == "set_x":
             x = value
@@ -486,7 +485,8 @@ def sprite_evaluator(sprite_or_track):
         from .runtime import ProjectEvaluator
         evaluator = ProjectEvaluator.for_sprite(sprite)
         return lambda tick: evaluator.evaluate(tick).sprites[sprite.id]
-    ticks, states = _states(sprite.x, sprite.y, sprite.program.schedule())
+    ticks, states = _states(sprite.x, sprite.y, sprite.initial_costume_id,
+                           sprite.initial_visible, sprite.program.schedule())
 
     def evaluate(tick):
         integer(tick, "Evaluation tick", 0, MAX_PROJECT_TICK)

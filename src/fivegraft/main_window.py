@@ -835,7 +835,7 @@ class _BaseMainWindow(QMainWindow):
         self.canvas_resize_button = self._add_resize_header(
             canvas_layout, self.dimensions, "Resize selected sprite canvas", self.resize_sprite_canvas)
         canvas_layout.addWidget(self.canvas, 1)
-        self._build_sprite_sections(rail)
+        self._build_onion_section(rail)
         rail.addStretch()
         self.costume_browser = CostumeBrowser()
         self.costume_browser.costume_selected.connect(self._select_costume)
@@ -872,6 +872,7 @@ class _BaseMainWindow(QMainWindow):
         self.editor_tabs.tabBar().setAccessibleName("Code, Costumes, and Sounds")
         from .code_ui import CodeEditor
         self.code_panel = CodeEditor(self)
+        self._build_initialization(self.code_panel.layout())
         self.editor_tabs.addTab(self.code_panel, "Code")
         self.editor_tabs.addTab(self.editor_panel, "Costumes")
         from .sound_ui import SoundsPanel

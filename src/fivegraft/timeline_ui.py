@@ -10,7 +10,7 @@ import tempfile
 from PySide6.QtCore import Qt, QEvent, QTimer, QUrl
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
-from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
                                QLabel, QMenu, QMessageBox, QPushButton, QScrollArea,
                                QSlider, QSpinBox, QSizePolicy, QVBoxLayout, QWidget)
 
@@ -211,8 +211,11 @@ class TimeLane(QWidget):
 class TimelineMixin:
     """Shared timeline and sprite editor controls."""
 
-    def _build_sprite_sections(self, root):
-        layout = self._add_section(root, "sprite_stage", "Selected row and stage").content_layout
+    def _build_initialization(self, root):
+        section = self._add_section(root, "initialization", "Initializaion")
+        root.removeWidget(section)
+        root.insertWidget(1, section)
+        layout = section.content_layout
         geometry_controls = QWidget()
         geometry_controls.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         form = QFormLayout(geometry_controls)
@@ -232,8 +235,19 @@ class TimelineMixin:
             control.valueChanged.connect(lambda value, field=field: self._sprite_geometry_changed(field, value))
             setattr(self, f"sprite_{field}", control)
             form.addRow(label, control)
+        self.sprite_initial_visible = QCheckBox("Visible")
+        self.sprite_initial_visible.setAccessibleName("Initial sprite visibility")
+        self.sprite_initial_visible.setToolTip("Sprite visibility before its code runs.")
+        self.sprite_initial_visible.toggled.connect(self._sprite_initialization_changed)
+        form.addRow("Start visibility", self.sprite_initial_visible)
+        self.sprite_initial_costume = QComboBox()
+        self.sprite_initial_costume.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.sprite_initial_costume.setMinimumContentsLength(12)
+        self.sprite_initial_costume.setAccessibleName("Initial sprite costume")
+        self.sprite_initial_costume.setToolTip("Costume before code runs. None leaves the sprite blank until code chooses a costume.")
+        self.sprite_initial_costume.currentIndexChanged.connect(self._sprite_initialization_changed)
+        form.addRow("Start costume", self.sprite_initial_costume)
         layout.addWidget(geometry_controls)
-        self._build_onion_section(root)
 
     def _build_stage_timeline(self, outer):
         self.stage_timeline_panel = QWidget()
@@ -454,6 +468,17 @@ class TimelineMixin:
                 control.blockSignals(True)
                 control.setValue(getattr(sprite, field))
                 control.blockSignals(False)
+            self.sprite_initial_visible.blockSignals(True)
+            self.sprite_initial_visible.setChecked(sprite.initial_visible)
+            self.sprite_initial_visible.blockSignals(False)
+            self.sprite_initial_costume.blockSignals(True)
+            self.sprite_initial_costume.clear()
+            self.sprite_initial_costume.addItem("None", None)
+            for costume in sprite.costumes:
+                self.sprite_initial_costume.addItem(costume.name, costume.id)
+            self.sprite_initial_costume.setCurrentIndex(
+                self.sprite_initial_costume.findData(sprite.initial_costume_id))
+            self.sprite_initial_costume.blockSignals(False)
             old = self.track_scroll.takeWidget()
             if old is not None:
                 old.deleteLater()
@@ -948,6 +973,17 @@ class TimelineMixin:
             QMessageBox.information(self, "Cannot duplicate costume", str(error))
             return
         self._costume_list_changed()
+
+    def _sprite_initialization_changed(self, _value):
+        sprite = self.project.active_track.sprite
+        costume_id = self.sprite_initial_costume.currentData()
+        visible = self.sprite_initial_visible.isChecked()
+        if (sprite.initial_costume_id, sprite.initial_visible) == (costume_id, visible):
+            return
+        self.stop_playback()
+        self.canvas.commit_floating()
+        sprite.initial_costume_id, sprite.initial_visible = costume_id, visible
+        self._sprite_edited()
 
     def _sprite_geometry_changed(self, field, value):
         sprite = self.project.active_track.sprite

@@ -250,7 +250,9 @@ class Project:
         selected = sprite.costume_index(sprite.active_costume_id)
         duplicate = Sprite(new_id(), name, sprite.width, sprite.height,
                            costumes=costumes, active_costume_id=costumes[selected].id,
-                           x=sprite.x, y=sprite.y, program=sprite.program.duplicate(costume_mapping, sound_mapping), sounds=sounds)
+                           x=sprite.x, y=sprite.y, program=sprite.program.duplicate(costume_mapping, sound_mapping), sounds=sounds,
+                           initial_costume_id=costume_mapping.get(sprite.initial_costume_id),
+                           initial_visible=sprite.initial_visible)
         track = SpriteTrack(new_id(), name, duplicate, enabled=source.enabled)
         destination = self.timeline_order.index(source.id)
         self.add_visual_track(track)
@@ -385,7 +387,8 @@ class Project:
 
     def evaluation_key(self):
         return (self.width, self.height, self.duration_ticks, self.random_seed, tuple(self.execution_order),
-                tuple((t.sprite.id, t.sprite.x, t.sprite.y, t.sprite.program.content(),
+                tuple((t.sprite.id, t.sprite.x, t.sprite.y, t.sprite.initial_costume_id,
+                       t.sprite.initial_visible, t.sprite.program.content(),
                        tuple((c.id, c.name) for c in t.sprite.costumes),
                        tuple((s.id, s.name, s.duration_ms, s.trim_ms, s.volume, id(s.data))
                              for s in t.sprite.sounds)) for t in self.visual_tracks))
@@ -522,6 +525,7 @@ class Project:
                 tuple((t.id, t.name, t.enabled,
                        t.sprite.id,
                        t.sprite.width, t.sprite.height, t.sprite.x, t.sprite.y,
+                       t.sprite.initial_costume_id, t.sprite.initial_visible,
                        t.sprite.program.content(),
                        tuple((f.id, f.name, bytes(f.drawing.pixels)) for f in t.sprite.costumes),
                        tuple((s.id, s.name, s.media_type, s.data, s.duration_ms, s.trim_ms, s.volume)

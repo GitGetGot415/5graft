@@ -15,7 +15,7 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 - `src/fivegraft/tools.py`: ordered tool IDs, labels, icons, and fallbacks.
 - `src/fivegraft/animation.py`: independent RGBA costumes, costume browser order, sprites, and sprite-owned sound assets. Each visual timeline row owns one editable sprite.
 - `src/fivegraft/animation_io.py` and `src/fivegraft/media_io.py`: APNG and MP4 exchange.
-- `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: multitrack project state, compositing, and the schema 15 PNG/audio archive.
+- `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: multitrack project state, compositing, and the schema 16 PNG/audio archive.
 - `src/fivegraft/code.py`, `src/fivegraft/block_registry.py`, and `src/fivegraft/values.py`: nested program nodes, block definitions, and finite values.
 - `src/fivegraft/runtime.py`: shared deterministic project evaluation, glides, timeline scheduling, and bounded checkpoints.
 - `src/fivegraft/easing.py`: Qt-free glide curves shared by preview and export through the evaluator.

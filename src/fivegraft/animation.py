@@ -71,6 +71,8 @@ class Sprite:
     y: int = 0
     program: Program = field(default_factory=Program)
     sounds: list[AudioClip] = field(default_factory=list)
+    initial_costume_id: str | None = None
+    initial_visible: bool = True
 
     def __post_init__(self) -> None:
         _id(self.id, "Sprite")
@@ -109,6 +111,10 @@ class Sprite:
             raise ValueError("Duplicate costume IDs")
         if self.active_costume_id not in ids:
             raise ValueError("Active costume is missing")
+        if self.initial_costume_id is not None and self.initial_costume_id not in ids:
+            raise ValueError("Initial costume is missing")
+        if type(self.initial_visible) is not bool:
+            raise ValueError("Initial visibility must be a boolean")
         for costume in self.costumes:
             costume.__post_init__()
             if not isinstance(costume.drawing, PixelDocument):
@@ -196,6 +202,8 @@ class Sprite:
     def delete_costume(self, costume_id: str) -> Costume:
         if self.costume_count == 1:
             raise ValueError("The final costume cannot be deleted")
+        if self.initial_costume_id == costume_id:
+            raise ValueError("Costume is used for initialization. Choose another initial costume in Code first.")
         references = self.program.costume_references(costume_id)
         if references:
             raise ValueError("Costume is referenced by switch blocks: " + ", ".join(references) + ". Retarget or remove these blocks first.")

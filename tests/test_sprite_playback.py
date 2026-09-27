@@ -207,7 +207,7 @@ def test_schema_roundtrip_keeps_every_identity_selection_and_derived_state(tmp_p
     assert loaded.duration_ticks == 120 and not loaded.dirty
     with zipfile.ZipFile(path) as archive:
         data = json.loads(archive.read("manifest.json"))
-    assert data["schema_version"] == 15
+    assert data["schema_version"] == 16
     assert "definitions" not in data
     for track in data["visual_tracks"]:
         assert "definitions" not in track["program"]

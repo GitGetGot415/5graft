@@ -27,7 +27,7 @@ DEFAULT_BLOCK_COLORS = {
 DEFAULT_SECTION_EXPANDED = {
     "image_align": False,
     "onion_skins": False,
-    "sprite_stage": False,
+    "initialization": True,
     "timeline": True,
 }
 DEFAULT_TOOL_SHORTCUTS = {tool: info.symbol for tool, info in TOOL_INFO.items() if info.shortcut}
