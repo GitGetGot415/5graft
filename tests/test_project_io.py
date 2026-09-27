@@ -28,11 +28,11 @@ def manifest(**updates):
         "created_at": "2026-01-01T00:00:00Z", "modified_at": "2026-01-01T00:00:00Z",
         "stage": {"width": 2, "height": 2}, "active_visual_track_id": "track_one",
         "timeline_order": ["track_one"], "playhead_tick": 0, "duration_ticks": 600,
-        "execution_order": ["sprite_one"], "definitions": [], "random_seed": 0,
+        "execution_order": ["sprite_one"], "random_seed": 0,
         "visual_tracks": [{"id": "track_one", "name": "One",
                            "enabled": True, "sprite_id": "sprite_one", "active_costume_id": "costume_one",
                            "width": 2, "height": 2, "x": 0, "y": 0,
-                           "program": {"stacks": [], "execution_order": [], "definitions": []},
+                           "program": {"stacks": [], "execution_order": []},
                            "costumes": [{"id": "costume_one", "path": "tracks/track_one/costumes/costume_one.png",
                                        "name": "Costume 1"}]}],
         "audio_tracks": [],
@@ -62,7 +62,7 @@ class ProjectIoTests(unittest.TestCase):
             for name, payload in members.items():
                 archive.writestr(name, payload)
 
-    def test_schema_thirteen_round_trip_multiple_rows_and_audio(self):
+    def test_schema_fourteen_round_trip_multiple_rows_and_audio(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "roundtrip.5graft"
             project = Project.create("Exact pixels", 2, 2)
@@ -82,7 +82,7 @@ class ProjectIoTests(unittest.TestCase):
             self.assertFalse(project.dirty)
             with zipfile.ZipFile(path) as archive:
                 saved = json.loads(archive.read("manifest.json"))
-                self.assertEqual(saved["schema_version"], 13)
+                self.assertEqual(saved["schema_version"], 14)
                 self.assertEqual(len(saved["visual_tracks"]), 3)
                 for row in saved["visual_tracks"]:
                     self.assertNotIn("source_kind", row)
@@ -119,7 +119,7 @@ class ProjectIoTests(unittest.TestCase):
             self.assertFalse(loaded.dirty)
 
             costume_path = "tracks/track_one/costumes/costume_one.png"
-            for version in range(1, 12):
+            for version in range(1, SCHEMA_VERSION):
                 self._write_archive(path, manifest(schema_version=version), {costume_path: png_bytes()})
                 with self.assertRaisesRegex(ProjectFormatError, "unsupported schema"):
                     load_project(path)

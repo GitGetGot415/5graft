@@ -42,10 +42,7 @@ for kind in ("show", "hide"):
 define("costume_name", "Looks", "costume name", result="text")
 for axis in ("width", "height"):
     define("stage_" + axis, "Looks", "stage " + axis, result="number")
-define("event", "Events", "when timeline tick", [N("tick")])
-define("receive", "Events", "when I receive", [N("message_id", "message", "")])
-for kind, label in (("broadcast", "broadcast"), ("broadcast_wait", "broadcast and wait")):
-    define(kind, "Events", label, [N("message_id", "message", "")])
+define("event", "Control", "when timeline tick", [N("tick")])
 define("wait", "Control", "wait", [N("ticks", default=30)],
        help="Wait in ticks (120 per second). Zero continues immediately. The End bar sets project length.")
 define("repeat", "Control", "repeat", [N("count", default=10)], ["body"])
@@ -65,25 +62,9 @@ define("not", "Operators", "not", [N("value", "boolean", False)], result="boolea
 define("round", "Operators", "round", [N("value")], result="number")
 MATH_FUNCTIONS = ("abs", "floor", "ceiling", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log", "exp", "10^")
 define("math", "Operators", "math", [N("function", "function", "abs"), N("value")], result="number")
-define("variable", "Variables", "variable", [N("variable_id", "variable", "")], result="value")
-define("set_variable", "Variables", "set variable", [N("variable_id", "variable", ""), N("value", "value", 0)])
-define("change_variable", "Variables", "change variable", [N("variable_id", "variable", ""), N("value", default=1)])
-L = N("list_id", "list", "")
-V = N("value", "value", "")
-I = N("index", default=1)
-define("list_add", "Lists", "add to list", [L, V])
-define("list_delete", "Lists", "delete item", [L, I])
-define("list_clear", "Lists", "delete all items", [L])
-define("list_insert", "Lists", "insert item", [L, I, V])
-define("list_replace", "Lists", "replace item", [L, I, V])
-define("list_item", "Lists", "item of list", [L, I], result="value")
-define("list_index", "Lists", "item number", [L, V], result="number")
-define("list_length", "Lists", "length of list", [L], result="number")
-define("list_contains", "Lists", "list contains", [L, V], result="boolean")
-
-CATEGORIES = ("Motion", "Events", "Looks", "Control", "Operators", "Variables", "Lists")
+CATEGORIES = ("Motion", "Looks", "Control", "Operators")
 REPORTERS = tuple(k for k, d in BLOCKS.items() if d.result)
-STATEMENTS = tuple(k for k, d in BLOCKS.items() if not d.result and k not in ("event", "receive"))
+STATEMENTS = tuple(k for k, d in BLOCKS.items() if not d.result and k != "event")
 
 # Shared UI families; the chosen operation remains the node's executable kind.
 OPERATOR_FAMILIES = (("calculate", ("add", "subtract", "multiply", "divide")),

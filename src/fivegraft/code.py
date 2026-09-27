@@ -10,7 +10,7 @@ import json
 import re
 from uuid import uuid4
 from .block_registry import BLOCKS, REPORTERS, STATEMENTS, accepts, MATH_FUNCTIONS, CONDITIONALS, Input
-from .values import value, number, boolean, whole, validate_definitions, definitions_from_payload
+from .values import value, number, boolean, whole
 
 ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
 MIN_POSITION = -(2 ** 31)
@@ -223,7 +223,6 @@ def command_payload(command):
 class EventHat:
     id: str
     tick: int = 0
-    message_id: str | None = None
 
 
 @dataclass
@@ -239,7 +238,6 @@ class CodeStack:
 class Program:
     stacks: list[CodeStack] = field(default_factory=list)
     execution_order: list[str] = field(default_factory=list)
-    definitions: list = field(default_factory=list)
 
     def nodes(self):
         for stack in self.stacks:
@@ -247,8 +245,7 @@ class Program:
 
     @property
     def is_static(self):
-        return all(not s.event or s.event.message_id is None for s in self.stacks) and all(
-            not isinstance(n, Block) for n in self.nodes())
+        return all(not isinstance(n, Block) for n in self.nodes())
 
     def ids(self):
         for stack in self.stacks:
@@ -256,10 +253,8 @@ class Program:
             if stack.event is not None:
                 yield stack.event.id
             yield from (command.id for command in walk_nodes(stack.commands))
-        yield from (d.id for d in self.definitions)
 
     def validate(self, costume_ids=None):
-        validate_definitions(self.definitions)
         if type(self.stacks) is not list or len(self.stacks) > MAX_STACKS:
             raise ValueError(f"Code exceeds {MAX_STACKS} stacks")
         count = 0
@@ -273,9 +268,6 @@ class Program:
                 if not isinstance(stack.event, EventHat):
                     raise ValueError("Invalid timeline event")
                 integer(stack.event.tick, "Timeline tick", 0, MAX_PROJECT_TICK - 1)
-                if stack.event.message_id is not None and (not isinstance(stack.event.message_id, str)
-                        or not ID_PATTERN.fullmatch(stack.event.message_id)):
-                    raise ValueError("Invalid message reference")
             elif not stack.commands:
                 raise ValueError("A disconnected stack needs a block")
             scheduled_tick = stack.event.tick if stack.event else 0
@@ -325,9 +317,9 @@ class Program:
             raise ValueError("Sprite code exceeds the manifest code limit")
 
     def payload(self):
-        return {"definitions": [d.payload() for d in self.definitions], "execution_order": list(self.execution_order), "stacks": [
+        return {"execution_order": list(self.execution_order), "stacks": [
             {"id": stack.id, "x": stack.x, "y": stack.y,
-             "event": None if stack.event is None else {"id": stack.event.id, "tick": stack.event.tick, "message_id": stack.event.message_id},
+             "event": None if stack.event is None else {"id": stack.event.id, "tick": stack.event.tick},
              "commands": [command_payload(c) for c in stack.commands]}
             for stack in self.stacks]}
 
@@ -348,7 +340,7 @@ class Program:
         def fields(value, expected):
             if type(value) is not dict or set(value) != set(expected):
                 raise ValueError("Invalid saved code fields")
-        fields(data, ("stacks", "execution_order", "definitions"))
+        fields(data, ("stacks", "execution_order"))
         if type(data["stacks"]) is not list or len(data["stacks"]) > MAX_STACKS:
             raise ValueError("Invalid saved code stacks")
         stacks = []
@@ -357,7 +349,7 @@ class Program:
             fields(value, ("id", "x", "y", "event", "commands"))
             event = value["event"]
             if event is not None:
-                fields(event, ("id", "tick", "message_id"))
+                fields(event, ("id", "tick"))
                 event = EventHat(**event)
             if type(value["commands"]) is not list:
                 raise ValueError("Invalid saved code blocks")
@@ -385,7 +377,7 @@ class Program:
                 else:
                     raise ValueError("Unknown saved code block")
             stacks.append(CodeStack(value["id"], value["x"], value["y"], event, commands))
-        result = cls(stacks, data["execution_order"], definitions_from_payload(data["definitions"]))
+        result = cls(stacks, data["execution_order"])
         result.validate()
         return result
 
@@ -393,8 +385,6 @@ class Program:
         result = deepcopy(self)
         mapping = {value: new_id() for value in self.ids()}
         result.execution_order = [mapping[value] for value in result.execution_order]
-        for definition in result.definitions:
-            definition.id = mapping[definition.id]
         for stack in result.stacks:
             stack.id = mapping[stack.id]
             if stack.event:
@@ -404,9 +394,7 @@ class Program:
                 if isinstance(command, CostumeCommand):
                     command.costume_id = (costume_mapping or {}).get(command.costume_id, command.costume_id)
                 for name, v in node_inputs(command).items():
-                    if name in ("variable_id", "list_id"):
-                        set_input(command, name, mapping.get(v, v))
-                    elif name == "costume_id":
+                    if name == "costume_id":
                         set_input(command, name, (costume_mapping or {}).get(v, v))
         return result
 
@@ -417,7 +405,7 @@ class Program:
 
     def event_ticks(self):
         return ({action[0] for action in self.schedule().actions} if self.is_static else
-                {s.event.tick for s in self.stacks if s.event and not s.event.message_id})
+                {s.event.tick for s in self.stacks if s.event})
 
     def costume_references(self, costume_id):
         return [c.id for c in self.nodes() if node_inputs(c).get("costume_id") == costume_id]
@@ -547,7 +535,7 @@ def validate_socket(v, socket):
         boolean(v)
     elif socket == "number":
         number(v)
-    elif socket in ("variable", "list", "message", "costume"):
+    elif socket == "costume":
         if not isinstance(v, str) or not ID_PATTERN.fullmatch(v):
             raise ValueError(f"Missing {socket} reference")
     elif socket == "function":
@@ -559,7 +547,7 @@ def validate_socket(v, socket):
 
 def validate_block(node, costume_ids=None):
     definition = BLOCKS.get(node.kind)
-    if definition is None or node.kind in ("event", "receive"):
+    if definition is None or node.kind == "event":
         raise ValueError("Unknown code block")
     if type(node.inputs) is not dict or set(node.inputs) != {i.name for i in block_input_specs(node)}:
         raise ValueError("Invalid block inputs")

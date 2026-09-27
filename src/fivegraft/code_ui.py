@@ -32,9 +32,8 @@ LABELS = {"set_x": "set x to", "set_y": "set y to",
           "event": "when timeline tick", "wait": "wait",
           "switch_costume": "switch costume to", "hide": "hide", "show": "show"}
 LABELS.update({k: d.label for k, d in BLOCKS.items()})
-COLORS = {"Motion": QColor("#4C69D1"), "Events": QColor("#BA781C"), "Looks": QColor("#9956CA")}
-COLORS.update({"Control": QColor("#AE7026"), "Operators": QColor("#397D44"),
-               "Variables": QColor("#B25B26"), "Lists": QColor("#A34233")})
+COLORS = {"Motion": QColor("#4C69D1"), "Looks": QColor("#9956CA"),
+          "Control": QColor("#AE7026"), "Operators": QColor("#397D44")}
 TICK_HELP = ("Absolute, zero-based timeline tick: 120 ticks per second. "
              "The End bar sets project length. Waits delay only their own stack.")
 
@@ -213,7 +212,7 @@ class ReferenceInput(CostumeInput):
         self.setFixedHeight(INPUT_HEIGHT)
         self.setAccessibleName(BLOCKS[node.kind].label + ": " + spec.type)
         from .block_registry import MATH_FUNCTIONS
-        options = [(f, f) for f in MATH_FUNCTIONS] if spec.type == "function" else editor.reference_options(spec.type)
+        options = [(f, f) for f in MATH_FUNCTIONS] if spec.type == "function" else [(c.name, c.id) for c in editor.window.project.active_track.sprite.costumes]
         for label, ref in options:
             self.addItem(label, ref)
         self.setValue(value)
@@ -446,7 +445,7 @@ class PaletteBlock(QWidget):
         super().__init__()
         self.editor, self.kind, self.press = editor, kind, None
         definition = BLOCKS[kind]
-        self.hat = kind in ("event", "receive")
+        self.hat = kind == "event"
         self.label_padding = 18 if definition.result else BLOCK_PADDING
         if kind == "event":
             self.label = "when timeline tick [0] occurs"
@@ -733,7 +732,7 @@ class _CodeEditorBase(QWidget):
         self.categories.currentRowChanged.connect(self.set_category)
         self.categories.setCurrentRow(0)
         self.drag_overlay = BlockDragOverlay(self)
-        self.build_data_controls(layout)
+        self.build_execution_controls(layout)
         self.sync()
 
     def refresh_appearance(self):
@@ -765,12 +764,12 @@ class _CodeEditorBase(QWidget):
             block.setVisible(category(kind) == self.palette_title.text())
 
     def sync(self):
-        self.refresh_inspector()
+        self.refresh_diagnostic()
         track = self.window.project.active_track
         self.name_label.setText(f"Code: {track.name}")
         signature = (id(self.window.project), track.id, self.program.content(), self.window.project.duration_ticks,
                      tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes),
-                     self.definition_signature())
+                     self.window.project.random_seed)
         if signature == self._signature:
             return
         if not self._pending:
@@ -782,13 +781,13 @@ class _CodeEditorBase(QWidget):
         track = self.window.project.active_track
         signature = (id(self.window.project), track.id, self.program.content(), self.window.project.duration_ticks,
                      tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes),
-                     self.definition_signature())
+                     self.window.project.random_seed)
         layout_signature = (id(self.window.project), track.id, tuple(
             (s.id, s.x, s.y, s.event.id if s.event else None, tuple((c.id, c.kind) for c in s.commands))
             for s in self.program.stacks),
             tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes))
-        if not self.program.is_static or self.program.definitions or self.window.project.definitions:
-            layout_signature += (self.program.content(), self.definition_signature())
+        if not self.program.is_static:
+            layout_signature += (self.program.content(), self.window.project.random_seed)
         if self._layout_signature == layout_signature:
             # Operand edits, undo, timing changes, and stage dragging keep the
             # same controls alive so keyboard focus and selection survive.

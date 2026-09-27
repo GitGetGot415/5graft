@@ -1,6 +1,6 @@
 """Deterministic, Qt-free project interpreter with bounded execution checkpoints."""
 
-from collections import deque, OrderedDict
+from collections import OrderedDict
 from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
@@ -8,10 +8,9 @@ import hashlib
 import math
 import pickle
 
-from .code import (Block, Program, SpriteState, MAX_PROJECT_TICK, integer, node_inputs,
+from .code import (Block, SpriteState, MAX_PROJECT_TICK, integer, node_inputs,
                    sprite_evaluator, conditional_branches)
-from .values import (number, boolean, whole, rounded, comparable, equal, value,
-                     validate_storage)
+from .values import number, boolean, whole, rounded, comparable, value
 
 MAX_INSTRUCTIONS = 100_000
 MAX_INVOCATIONS = 2048
@@ -45,8 +44,6 @@ class Invocation:
     stack: str
     frames: list
     due: int
-    parent: int | None = None
-    children: set = field(default_factory=set)
     condition: str | None = None
     draws: dict = field(default_factory=dict)
 
@@ -55,7 +52,6 @@ class Invocation:
 class Execution:
     tick: int
     sprites: dict
-    data: dict
     tasks: dict = field(default_factory=dict)
     starts: int = 0
     serial: int = 0
@@ -65,14 +61,12 @@ class Execution:
 @dataclass(frozen=True)
 class Evaluation:
     sprites: dict
-    data: dict
 
 
 class ProjectEvaluator:
-    """Capture saved code/data, never raster pixels. Queries return independent values.
+    """Capture saved code, never raster pixels. Queries return independent values.
 
     Ready invocations sort by saved sprite/stack priority then invocation serial.
-    Broadcast receivers and released senders join the current queue at its tail.
     Checkpoints hold only interpreter state and are bounded in both count and bytes.
     """
 
@@ -89,21 +83,14 @@ class ProjectEvaluator:
         self.priority = {(sid, st): (i, j) for i, sid in enumerate(self.order)
                          for j, st in enumerate(self.programs[sid].execution_order)}
         self.hats = []
-        self.receivers = {}
         for sid in self.order:
             for st in self.programs[sid].execution_order:
                 stack = self.stacks[st]
                 if stack.event is None:
                     continue
-                if stack.event.message_id:
-                    self.receivers.setdefault(stack.event.message_id, []).append((sid, st))
-                else:
-                    self.hats.append((stack.event.tick, self.priority[sid, st], sid, st))
+                self.hats.append((stack.event.tick, self.priority[sid, st], sid, st))
         self.hats.sort()
-        data = {d.id: deepcopy(d.initial) for d in project.definitions if d.kind != "message"}
-        data.update({d.id: deepcopy(d.initial) for p in self.programs.values() for d in p.definitions})
-        validate_storage(data)
-        self.initial = Execution(-1, {sid: SpriteState(sprites[sid].x, sprites[sid].y) for sid in self.order}, data)
+        self.initial = Execution(-1, {sid: SpriteState(sprites[sid].x, sprites[sid].y) for sid in self.order})
         self.state = deepcopy(self.initial)
         self.checkpoints = OrderedDict()
         self.checkpoint_bytes = 0
@@ -117,15 +104,15 @@ class ProjectEvaluator:
     def for_sprite(cls, sprite, duration=MAX_PROJECT_TICK):
         from types import SimpleNamespace
         return cls(SimpleNamespace(width=sprite.width, height=sprite.height, duration_ticks=duration,
-                                   random_seed=0, execution_order=[sprite.id], definitions=[],
+                                   random_seed=0, execution_order=[sprite.id],
                                    visual_tracks=[SimpleNamespace(sprite=sprite)]))
 
-    def _spawn(self, sid, stack_id, tick, parent=None):
+    def _spawn(self, sid, stack_id, tick):
         if len(self.state.tasks) >= MAX_INVOCATIONS:
             raise ValueError("Concurrent invocation limit (2048) exceeded")
         self.state.serial += 1
         task = Invocation(self.state.serial, sid, stack_id,
-                          [Frame(tuple(n.id for n in self.stacks[stack_id].commands))], tick, parent)
+                          [Frame(tuple(n.id for n in self.stacks[stack_id].commands))], tick)
         self.state.tasks[task.id] = task
         return task
 
@@ -150,19 +137,6 @@ class ProjectEvaluator:
             result = self.costumes[task.sprite].get(state.costume_id, "")
         elif kind in ("stage_width", "stage_height"):
             result = getattr(self, kind[6:])
-        elif kind == "variable":
-            result = self.state.data[args["variable_id"]]
-        elif kind.startswith("list_"):
-            items = self.state.data[args["list_id"]]
-            if kind == "list_length":
-                result = len(items)
-            elif kind == "list_item":
-                index = whole(read("index"), "List index")
-                result = items[index - 1] if 1 <= index <= len(items) else ""
-            else:
-                sought = read("value")
-                index = next((i + 1 for i, v in enumerate(items) if equal(v, sought)), 0)
-                result = index > 0 if kind == "list_contains" else index
         elif kind in ("less", "equals", "greater"):
             a, b = comparable(read("a"), read("b"))
             result = a < b if kind == "less" else a > b if kind == "greater" else a == b
@@ -217,7 +191,7 @@ class ProjectEvaluator:
             self.state.glides.pop((sid, axis), None)
         self.state.sprites[sid] = replace(self.state.sprites[sid], **axes)
 
-    def _run(self, task, queue):
+    def _run(self, task):
         tick = self.state.tick
         if task.condition:
             node = self.nodes[task.condition]
@@ -291,48 +265,12 @@ class ProjectEvaluator:
                 if not boolean(read("condition")):
                     task.condition, task.due = node.id, tick + 1
                     return
-            elif kind in ("broadcast", "broadcast_wait"):
-                for sid, stack in self.receivers.get(args["message_id"], []):
-                    child = self._spawn(sid, stack, tick, task.id if kind == "broadcast_wait" else None)
-                    queue.append(child)
-                    if kind == "broadcast_wait":
-                        task.children.add(child.id)
-                if task.children:
-                    return
-            elif kind in ("set_variable", "change_variable"):
-                key = args["variable_id"]
-                v = read("value")
-                if kind == "change_variable":
-                    v = number(self.state.data[key]) + number(v)
-                self.state.data[key] = value(v)
-                validate_storage(self.state.data)
-            elif kind.startswith("list_"):
-                items = self.state.data[args["list_id"]]
-                index = whole(read("index"), "List index") if "index" in args else None
-                v = read("value") if "value" in args else None
-                if kind == "list_add":
-                    items.append(v)
-                elif kind == "list_clear":
-                    items.clear()
-                elif kind == "list_insert" and 1 <= index <= len(items) + 1:
-                    items.insert(index - 1, v)
-                elif kind == "list_delete" and 1 <= index <= len(items):
-                    del items[index - 1]
-                elif kind == "list_replace" and 1 <= index <= len(items):
-                    items[index - 1] = v
-                validate_storage(self.state.data)
             else:
                 raise ValueError("Reporter cannot execute as a statement")
         del self.state.tasks[task.id]
-        if task.parent in self.state.tasks:
-            parent = self.state.tasks[task.parent]
-            parent.children.discard(task.id)
-            if not parent.children:
-                parent.due = tick
-                queue.append(parent)
 
     def _next_tick(self):
-        due = [t.due for t in self.state.tasks.values() if not t.children]
+        due = [t.due for t in self.state.tasks.values()]
         if self.state.starts < len(self.hats):
             due.append(self.hats[self.state.starts][0])
         return min(due, default=None)
@@ -365,7 +303,7 @@ class ProjectEvaluator:
         integer(tick, "Evaluation tick", 0, MAX_PROJECT_TICK)
         tick = min(tick, self.end - 1)
         if self.static is not None:
-            return Evaluation({sid: evaluate(tick) for sid, evaluate in self.static.items()}, deepcopy(self.initial.data))
+            return Evaluation({sid: evaluate(tick) for sid, evaluate in self.static.items()})
         if tick < self.state.tick:
             prior = max((t for t in self.checkpoints if t <= tick), default=None)
             self.state = pickle.loads(self.checkpoints[prior]) if prior is not None else deepcopy(self.initial)
@@ -382,10 +320,10 @@ class ProjectEvaluator:
                     self.context = sid, self.stacks[stack].event.id
                     self._spawn(sid, stack, due)
                     self.state.starts += 1
-                queue = deque(sorted((t for t in self.state.tasks.values() if not t.children and t.due <= due),
-                                     key=lambda t: (*self.priority[t.sprite, t.stack], t.id)))
-                while queue:
-                    self._run(queue.popleft(), queue)
+                ready = sorted((t for t in self.state.tasks.values() if t.due <= due),
+                               key=lambda t: (*self.priority[t.sprite, t.stack], t.id))
+                for task in ready:
+                    self._run(task)
                 self.steps += 1
                 if self.steps % 128 == 0:
                     self._checkpoint()
@@ -398,7 +336,7 @@ class ProjectEvaluator:
             diagnostic = RuntimeDiagnostic(*self.context, self.state.tick, str(error))
             self.state = deepcopy(self.initial)
             raise diagnostic from error
-        return Evaluation(dict(self.state.sprites), deepcopy(self.state.data))
+        return Evaluation(dict(self.state.sprites))
 
     def change_ticks(self, *, cancel=None):
         with self.progress() if self.progress and cancel is None else nullcontext(cancel) as cancel:

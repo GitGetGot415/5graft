@@ -119,39 +119,9 @@ def test_literal_keyboard_commit_cancel_and_boolean_socket_types(window):
     assert e.socket_target(point, "boolean") is not None
 
 
-def test_definitions_inspector_reference_deletion_and_undo(window):
-    reset(window)
-    e = window.code_panel
-    shared = e.add_definition("speed", initial=2)
-    local = e.add_definition("offset", initial=5, local=True)
-    flush()
-    assert shared and local
-    e.create_block("event", QPointF(40, 40))
-    flush()
-    e.create_block("set_variable", QPointF(40, 88))
-    flush()
-    node = e.program.stacks[0].commands[0]
-    e.edit_input(node.id, "value", 9)
-    flush()
-    assert "speed: 9" in e.inspector.text() and "offset: 5" in e.inspector.text()
-    assert shared.initial == 2
-    before = window.project._content()
-    assert not e.delete_definition(shared.id)
-    assert window.project._content() == before
-    assert "referenced" in e.diagnostic.text()
-    assert e.delete_definition(local.id)
-    flush()
-    window.undo()
-    flush()
-    assert any(d.id == local.id for d in e.program.definitions)
-
-
 def test_every_palette_block_is_accessible_and_creates_valid_code(window):
     reset(window)
     e = window.code_panel
-    e.add_definition("v", initial=0)
-    e.add_definition("items", "list", [])
-    e.add_definition("go", "message", "")
     flush()
     for i, kind in enumerate(PALETTE_KINDS):
         e.create_block(kind, QPointF(600 + i * 1000, 500))
@@ -162,6 +132,27 @@ def test_every_palette_block_is_accessible_and_creates_valid_code(window):
     assert {"add", "less"} <= set(e.palette_blocks)
     assert not {"subtract", "multiply", "divide", "equals", "greater"} & set(e.palette_blocks)
     assert "if" in e.palette_blocks and "if_else" not in e.palette_blocks
+
+
+def test_simplified_categories_and_control_timeline_hat(window):
+    from PySide6.QtWidgets import QPushButton
+    from fivegraft.code_ui import COLORS, category
+    reset(window)
+    e = window.code_panel
+    assert [e.categories.item(i).text() for i in range(e.categories.count())] == [
+        "Motion", "Looks", "Control", "Operators"]
+    assert set(COLORS) == {"Motion", "Looks", "Control", "Operators"}
+    assert not {"variable", "list_add", "broadcast", "broadcast_wait", "receive"} & set(e.palette_blocks)
+    assert not any("Variables" in button.text() for button in e.findChildren(QPushButton))
+    assert not hasattr(e, "inspector")
+    e.categories.setCurrentRow(2)
+    assert not e.palette_blocks["event"].isHidden()
+    assert category("event") == "Control"
+    e.create_block("event", QPointF(40, 40))
+    flush()
+    hat = e.items[e.program.stacks[0].event.id]
+    assert hat.brush().color() == COLORS["Control"]
+    assert not e.grab().isNull()
 
 
 def test_if_plus_adds_ordered_branches_and_preserves_code_undo_save(window, tmp_path):
@@ -295,9 +286,13 @@ def test_operator_selector_preserves_nested_inputs_undo_and_save(window, tmp_pat
 
     reset(window)
     e = window.code_panel
-    variable = e.add_definition("result", initial=0)
     expression = make_block(initial, a=make_block("add", a=8, b=4), b=3)
-    command = make_block("set_variable", variable_id=variable.id, value=expression)
+    if initial == "less":
+        command = make_block("if_else", condition=expression)
+        command.bodies["body"] = [make_block("set_x", value=1)]
+        command.bodies["else"] = [make_block("set_x", value=0)]
+    else:
+        command = make_block("set_x", value=expression)
     stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[command])
     e.commit(Program([stack], [stack.id]))
     flush()
@@ -315,7 +310,7 @@ def test_operator_selector_preserves_nested_inputs_undo_and_save(window, tmp_pat
         flush()
         node = locate_node(e.program, expression.id)[3]
         assert node.kind == kind and node.inputs == original_inputs
-        assert window.project.evaluator(fresh=True).evaluate(0).data[variable.id] == expected
+        assert window.project.evaluator(fresh=True).evaluate(0).sprites[window.project.active_track.sprite.id].x == expected
         assert len(window._sprite_undo) == history + (kind != previous)
         if kind != previous:
             after = e.program.content()
@@ -330,31 +325,23 @@ def test_operator_selector_preserves_nested_inputs_undo_and_save(window, tmp_pat
     save_project(path, window.project)
     restored = load_project(path)
     assert restored.active_track.sprite.program.content() == e.program.content()
-    assert restored.evaluator().evaluate(0).data[variable.id] == results[-1]
+    assert restored.evaluator().evaluate(0).sprites[window.project.active_track.sprite.id].x == results[-1]
 
 
-def test_shared_rename_and_seed_undo_refresh_selectors(window):
+def test_seed_dialog_undo_redo(window):
+    from unittest.mock import patch
     reset(window)
     e = window.code_panel
-    definition = e.add_definition("before", initial=1)
+    with patch("fivegraft.nested_code_ui.QInputDialog.getText", return_value=("1234", True)):
+        e.edit_seed()
     flush()
-    e.create_block("variable", QPointF(40, 40))
-    flush()
-    e.commit_data(lambda: setattr(definition, "name", "after"))
-    flush()
-    from PySide6.QtWidgets import QComboBox
-    def labels():
-        return [c.currentText() for item in e.items.values() if hasattr(item, "header")
-                for c in item.header.findChildren(QComboBox)]
-    assert "after (project)" in labels()
-    window.undo()
-    flush()
-    assert "before (project)" in labels()
-    e.commit_data(lambda: setattr(window.project, "random_seed", 1234))
-    flush()
+    assert window.project.random_seed == 1234
     window.undo()
     flush()
     assert window.project.random_seed == 0
+    window.redo()
+    flush()
+    assert window.project.random_seed == 1234
 
 
 def test_reporter_self_drop_and_wrong_type_leave_code_unchanged(window):

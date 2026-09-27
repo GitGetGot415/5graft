@@ -10,15 +10,15 @@ from fivegraft.code import (Block, CodeStack, EventHat, Program, make_block as b
 from fivegraft.project import Project, SpriteTrack
 from fivegraft.project_io import save_project, load_project
 from fivegraft.runtime import ProjectEvaluator, RuntimeDiagnostic, EvaluationCancelled, pixel_position
-from fivegraft.values import DataDefinition, rounded, equal
+from fivegraft.values import rounded, equal
 
 
-def script(*nodes, tick=0, message=None):
-    return CodeStack(new_id(), event=EventHat(new_id(), tick, message), commands=list(nodes))
+def script(*nodes, tick=0):
+    return CodeStack(new_id(), event=EventHat(new_id(), tick), commands=list(nodes))
 
 
 def install(sprite, *stacks):
-    sprite.program = Program(list(stacks), [s.id for s in stacks], sprite.program.definitions)
+    sprite.program = Program(list(stacks), [s.id for s in stacks])
 
 
 def setup():
@@ -136,80 +136,36 @@ def test_expression_paths_and_crop_are_rejected_atomically():
     assert p._content() == before
 
 
-def test_messages_shared_data_disabled_rows_and_execution_order():
-    p, s = setup()
-    other = Sprite(new_id(), "Other", 1, 1)
-    t = SpriteTrack(new_id(), "Other", other, enabled=False)
-    p.add_visual_track(t)
-    shared = DataDefinition(new_id(), "shared", initial=0)
-    message = DataDefinition(new_id(), "go", "message", "")
-    p.definitions = [shared, message]
-    install(s, script(b("broadcast_wait", message_id=message.id),
-                      b("set_x", value=b("variable", variable_id=shared.id))))
-    install(other, script(b("wait", ticks=2), b("set_variable", variable_id=shared.id, value=8), message=message.id))
-    assert p.state_at(s, 1).x == 0
-    assert p.state_at(s, 2).x == 8
-    p.move_visual_track(t.id, 0)
-    assert p.state_at(s, 2).x == 8
-    assert shared.initial == 0
-    assert p.evaluator().evaluate(3).data[shared.id] == 8
-
-
-def test_broadcast_fifo_no_listeners_nested_and_forever_receiver():
-    p, s = setup()
-    outer = DataDefinition(new_id(), "outer", "message", "")
-    inner = DataDefinition(new_id(), "inner", "message", "")
-    p.definitions = [outer, inner]
-    install(s, script(b("broadcast", message_id=outer.id), b("set_x", value=1)),
-            script(b("broadcast_wait", message_id=inner.id), b("change_x", value=10), message=outer.id),
-            script(b("wait", ticks=2), b("change_x", value=2), message=inner.id))
-    assert p.state_at(s, 0).x == 1
-    assert p.state_at(s, 2).x == 13
-    s.program.stacks[0].commands[0].kind = "broadcast_wait"
-    s.program.stacks[2].commands = [b("forever")]
-    assert p.state_at(s, 19).x == 0
-    s.program.stacks = s.program.stacks[:1]
-    s.program.execution_order = [s.program.stacks[0].id]
-    assert p.state_at(s, 0).x == 1
-
-
 def test_wait_until_observes_later_write_next_tick():
     p, s = setup()
-    d = DataDefinition(new_id(), "ready", initial=False)
-    p.definitions = [d]
-    install(s, script(b("wait_until", condition=b("variable", variable_id=d.id)), b("set_x", value=4)),
-            script(b("set_variable", variable_id=d.id, value=True)))
-    assert p.state_at(s, 0).x == 0
+    install(s, script(b("wait_until", condition=b("equals", a=b("x_position"), b=1)), b("set_x", value=4)),
+            script(b("set_x", value=1)))
+    assert p.state_at(s, 0).x == 1
     assert p.state_at(s, 1).x == 4
 
 
-def test_lists_random_and_saved_initial_values_roundtrip_duplicate(tmp_path):
+def test_random_replay_roundtrip_and_duplicate(tmp_path):
     p, s = setup()
-    data = DataDefinition(new_id(), "samples", "list", [9])
-    local = DataDefinition(new_id(), "local", initial=0)
-    s.program.definitions = [local, data]
+    p.random_seed = 1234
     loop = b("repeat", count=10)
-    loop.bodies["body"] = [b("list_add", list_id=data.id, value=b("random", a=8, b=1)),
-                           b("set_variable", variable_id=local.id, value=b("list_length", list_id=data.id))]
-    install(s, script(loop, b("list_insert", list_id=data.id, index=1, value="first"),
-                      b("list_replace", list_id=data.id, index=2, value="9"),
-                      b("list_delete", list_id=data.id, index=99),
-                      b("set_x", value=b("list_index", list_id=data.id, value=9)),
-                      b("set_y", value=b("list_item", list_id=data.id, index=3))))
+    loop.bodies["body"] = [b("set_x", value=b("random", a=8, b=1)), b("change_y", value=1)]
+    install(s, script(loop))
     p.validate()
-    expected = p.evaluator().evaluate(19)
-    assert expected.sprites[s.id].x == 2
-    assert all(1 <= v <= 8 for v in expected.data[data.id][2:])
-    assert p.evaluator().evaluate(4).data[local.id] == 6
-    assert p.evaluator().evaluate(19) == expected
+    evaluator = p.evaluator()
+    expected = [evaluator.evaluate(t) for t in range(20)]
+    assert all(1 <= state.sprites[s.id].x <= 8 for state in expected)
+    assert expected[4].sprites[s.id].y == 5
+    for tick in (19, 0, 7, 2, 19):
+        assert evaluator.evaluate(tick) == expected[tick]
     path = tmp_path / "nested.5graft"
     save_project(path, p)
     loaded = load_project(path)
-    assert loaded.evaluator().evaluate(19) == expected
+    assert loaded.random_seed == 1234
+    assert loaded.evaluator().evaluate(19) == expected[19]
     assert not loaded.dirty
     copy = loaded.duplicate_sprite(loaded.active_track.id).sprite
-    assert {d.id for d in copy.program.definitions}.isdisjoint({local.id, data.id})
-    assert copy.program.definitions[1].initial == [9]
+    assert set(copy.program.ids()).isdisjoint(s.program.ids())
+    assert copy.program.stacks[0].commands[0].bodies["body"][0].inputs["value"].kind == "random"
     loaded.validate()
 
 
@@ -269,12 +225,11 @@ def test_empty_forever_cancellation_long_wait_and_checkpoint_bounds():
     assert len(ev.checkpoints) <= 16 and ev.checkpoint_bytes <= 8 * 1024 * 1024
 
 
-def test_message_storm_limit_is_deterministic():
+def test_concurrent_timeline_stack_limit_is_deterministic(monkeypatch):
+    import fivegraft.runtime as runtime
     p, s = setup()
-    d = DataDefinition(new_id(), "again", "message", "")
-    p.definitions = [d]
-    install(s, script(b("broadcast_wait", message_id=d.id)),
-            script(b("broadcast_wait", message_id=d.id), message=d.id))
+    monkeypatch.setattr(runtime, "MAX_INVOCATIONS", 1)
+    install(s, script(b("forever")), script(b("forever")))
     for _ in range(2):
         with pytest.raises(RuntimeDiagnostic, match="invocation limit"):
             p.state_at(s, 0)
@@ -300,6 +255,18 @@ def test_recursive_validation_and_costume_references():
         Program.from_payload(s.program.payload())
 
 
+@pytest.mark.parametrize("kind", ["variable", "set_variable", "change_variable", "list_add",
+                                  "list_length", "broadcast", "broadcast_wait", "receive"])
+def test_removed_block_kinds_are_rejected(kind):
+    p, s = setup()
+    assert kind not in BLOCKS
+    install(s, script(Block(new_id(), kind)))
+    with pytest.raises(ValueError, match="Unknown code block"):
+        p.validate()
+    with pytest.raises(ValueError, match="Unknown code block"):
+        Program.from_payload(s.program.payload())
+
+
 def test_glide_apng_matches_preview_and_preserves_destination_on_failure(tmp_path):
     from PIL import Image
     from fivegraft.timeline_export import save_timeline_apng
@@ -321,16 +288,11 @@ def test_glide_apng_matches_preview_and_preserves_destination_on_failure(tmp_pat
     assert path.read_bytes() == before
 
 
-def test_selected_row_exports_evaluate_other_disabled_sprites(tmp_path):
+def test_selected_row_export_uses_timeline_tick(tmp_path):
     from PIL import Image
     from fivegraft.animation_io import save_apng
     p, s = setup()
-    message = DataDefinition(new_id(), "appear", "message", "")
-    p.definitions = [message]
-    other = Sprite(new_id(), "sender", 1, 1)
-    p.add_visual_track(SpriteTrack(new_id(), "sender", other, False))
-    install(other, script(b("broadcast", message_id=message.id), tick=3))
-    install(s, script(b("switch_costume", costume_id=s.active_costume_id), message=message.id))
+    install(s, script(b("switch_costume", costume_id=s.active_costume_id), tick=3))
     path = tmp_path / "row.png"
     save_apng(path, s, project=p, duration_ticks=20)
     with Image.open(path) as image:
@@ -340,56 +302,18 @@ def test_selected_row_exports_evaluate_other_disabled_sprites(tmp_path):
         assert image.convert("RGBA").getpixel((0, 0)) == (1, 2, 3, 255)
 
 
-def test_local_scope_foreign_references_and_shared_duplication():
-    p, s = setup()
-    local = DataDefinition(new_id(), "local", initial=1)
-    shared = DataDefinition(new_id(), "shared", initial=2)
-    p.definitions = [shared]
-    s.program.definitions = [local]
-    install(s, script(b("set_x", value=b("variable", variable_id=local.id)),
-                      b("set_y", value=b("variable", variable_id=shared.id))))
-    copy = p.duplicate_sprite(p.active_track.id).sprite
-    assert p.state_at(copy, 0).x == 1 and p.state_at(copy, 0).y == 2
-    p.validate()
-    copy.program.stacks[0].commands[0].inputs["value"].inputs["variable_id"] = local.id
-    with pytest.raises(ValueError, match="missing variable"):
-        p.validate()
-
-
-def test_list_index_limits_and_domain_failures():
-    p, s = setup()
-    d = DataDefinition(new_id(), "items", "list", ["a", "b"])
-    p.definitions = [d]
-    install(s, script(b("list_insert", list_id=d.id, index=3, value="c"),
-                      b("list_replace", list_id=d.id, index=0, value="no"),
-                      b("list_delete", list_id=d.id, index=-1),
-                      b("set_variable", variable_id="dummy", value=0)))
-    s.program.stacks[0].commands.pop()
-    assert p.evaluator().evaluate(0).data[d.id] == ["a", "b", "c"]
-    s.program.stacks[0].commands.append(b("list_delete", list_id=d.id, index=1.5))
-    with pytest.raises(RuntimeDiagnostic, match="List index"):
-        p.state_at(s, 0)
-    d.initial = [0] * 10000
-    install(s, script(b("list_add", list_id=d.id, value=1)))
-    with pytest.raises(RuntimeDiagnostic, match="10000"):
-        p.state_at(s, 0)
-    assert len(d.initial) == 10000
-    install(s, script(b("list_clear", list_id=d.id)))
-    assert p.evaluator().evaluate(0).data[d.id] == []
-
-
 def test_zero_repeat_zero_glide_zero_wait_and_costume_name():
     p, s = setup()
-    d = DataDefinition(new_id(), "name", initial="")
-    p.definitions = [d]
     repeat = b("repeat", count=0)
     repeat.bodies["body"] = [b("set_x", value=999)]
-    install(s, script(repeat, b("glide", ticks=0, x=3, y=4), b("wait", ticks=0),
-                      b("set_variable", variable_id=d.id, value=b("costume_name"))))
-    assert p.evaluator().evaluate(0).data[d.id] == ""
-    assert pixel_position(p.state_at(s, 0)) == (3, 4)
+    branch = b("if", condition=b("equals", a=b("costume_name"), b=""))
+    branch.bodies["body"] = [b("set_y", value=9)]
+    install(s, script(repeat, b("glide", ticks=0, x=3, y=4), b("wait", ticks=0), branch))
+    assert pixel_position(p.state_at(s, 0)) == (3, 9)
     s.program.stacks[0].commands.insert(0, b("switch_costume", costume_id=s.active_costume_id))
-    assert p.evaluator().evaluate(0).data[d.id] == s.active_costume.name
+    assert pixel_position(p.state_at(s, 0)) == (3, 4)
+    branch.inputs["condition"].inputs["b"] = s.active_costume.name
+    assert pixel_position(p.state_at(s, 0)) == (3, 9)
 
 
 def test_runtime_limits_and_invalid_dynamic_count(monkeypatch):
@@ -404,16 +328,13 @@ def test_runtime_limits_and_invalid_dynamic_count(monkeypatch):
         p.state_at(s, 0)
 
 
-def test_captured_revision_workspace_edits_and_returned_data_are_independent():
+def test_captured_revision_workspace_edits_and_returned_states_are_independent():
     p, s = setup()
-    d = DataDefinition(new_id(), "list", "list", [1])
-    p.definitions = [d]
     install(s, script(b("set_x", value=b("random", a=0, b=100))))
     evaluator = p.evaluator()
     original = evaluator.evaluate(0)
-    original.data[d.id].append(2)
-    assert evaluator.evaluate(0).data[d.id] == [1]
-    x = original.sprites[s.id].x
+    x = original.sprites.pop(s.id).x
+    assert evaluator.evaluate(0).sprites[s.id].x == x
     s.program.stacks[0].x += 200
     assert p.state_at(s, 0).x == x
     s.program.stacks[0].commands[0].inputs["value"] = 77
@@ -443,7 +364,11 @@ def test_malformed_nested_payloads_rejected_before_png_decode(tmp_path, monkeypa
         p["stacks"][0]["commands"][0]["inputs"]["value"] = b("equals", a=1, b=1)
         from fivegraft.code import command_payload
         p["stacks"][0]["commands"][0]["inputs"]["value"] = command_payload(p["stacks"][0]["commands"][0]["inputs"]["value"])
-    for mutation in (unknown, duplicate, invalid_type):
+    def removed_definitions(p):
+        p["definitions"] = []
+    def removed_message_event(p):
+        p["stacks"][0]["event"]["message_id"] = "old_message"
+    for mutation in (unknown, duplicate, invalid_type, removed_definitions, removed_message_event):
         altered = deepcopy(manifest)
         mutation(altered["visual_tracks"][0]["program"])
         with zipfile.ZipFile(path, "w") as archive:
@@ -464,38 +389,31 @@ def test_mp4_preencoding_frames_match_glide_preview(monkeypatch, tmp_path):
     assert frames == [bytes(p.composite(t).pixels) for t in range(p.duration_ticks)]
 
 
-def test_every_registry_node_roundtrips_with_shared_and_local_references(tmp_path):
+def test_every_registry_node_roundtrips(tmp_path):
     from fivegraft.block_registry import REPORTERS
     p, s = setup()
-    shared = [DataDefinition(new_id(), "v", initial=1), DataDefinition(new_id(), "list", "list", ["item"]),
-              DataDefinition(new_id(), "message", "message", "")]
-    p.definitions = shared
-    refs = {d.kind + "_id": d.id for d in shared}
-    refs["costume_id"] = s.active_costume_id
+    refs = {"costume_id": s.active_costume_id}
     statements, detached = [], []
     for kind, definition in BLOCKS.items():
-        if kind in ("event", "receive"):
+        if kind == "event":
             continue
         node = b(kind, **{i.name: refs[i.name] for i in definition.inputs if i.name in refs})
         if kind in REPORTERS:
             detached.append(CodeStack(new_id(), commands=[node]))
         else:
             statements.append(node)
-    install(s, script(*statements), script(message=refs["message_id"]), *detached)
+    install(s, script(*statements), *detached)
     path = tmp_path / "all-blocks.5graft"
     save_project(path, p)
     loaded = load_project(path)
     assert loaded.active_track.sprite.program.content() == s.program.content()
-    assert loaded.definitions == shared
 
 
 def test_empty_nested_loops_repeat_count_captured_once_and_text_equality():
     p, s = setup()
-    d = DataDefinition(new_id(), "count", initial=2)
-    p.definitions = [d]
-    loop = b("repeat", count=b("variable", variable_id=d.id))
-    loop.bodies["body"] = [b("set_variable", variable_id=d.id, value=100),
-                           b("repeat", count=2), b("change_x", value=1)]
+    s.set_position(0, 2)
+    loop = b("repeat", count=b("y_position"))
+    loop.bodies["body"] = [b("set_y", value=100), b("repeat", count=2), b("change_x", value=1)]
     install(s, script(loop, b("set_y", value=9)))
     assert p.state_at(s, 2).x == 1
     assert p.state_at(s, 5).x == 2
@@ -504,16 +422,12 @@ def test_empty_nested_loops_repeat_count_captured_once_and_text_equality():
     assert rounded(-0.5) == -1 and rounded(0.5) == 1
 
 
-def test_disabled_dependency_matches_selected_mp4_frames(monkeypatch, tmp_path):
+def test_wait_until_matches_selected_mp4_frames(monkeypatch, tmp_path):
     from fivegraft.media_io import save_mp4
     p, s = setup()
-    ready = DataDefinition(new_id(), "ready", initial=False)
-    p.definitions = [ready]
-    sender = Sprite(new_id(), "sender", 1, 1)
-    p.add_visual_track(SpriteTrack(new_id(), "sender", sender, False))
-    install(sender, script(b("set_variable", variable_id=ready.id, value=True), tick=5))
-    install(s, script(b("wait_until", condition=b("variable", variable_id=ready.id)),
-                      b("switch_costume", costume_id=s.active_costume_id)))
+    install(s, script(b("wait_until", condition=b("equals", a=b("x_position"), b=1)),
+                      b("switch_costume", costume_id=s.active_costume_id)),
+            script(b("set_x", value=1), tick=5))
     frames = []
     monkeypatch.setattr("fivegraft.media_io._save_mp4_frames", lambda path, w, h, fps, count, drawings, *args, **kwargs:
                         frames.extend(bytes(d.pixels) for d in drawings))

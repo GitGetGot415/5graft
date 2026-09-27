@@ -8,7 +8,7 @@ import sys
 import pytest
 
 
-@pytest.mark.parametrize("kind", ["if", "if_else", "repeat", "equals", "receive"])
+@pytest.mark.parametrize("kind", ["if", "if_else", "repeat", "equals"])
 def test_rich_block_palette_overlay_paints_and_deletes_safely(kind):
     source = r'''
 import faulthandler
@@ -33,8 +33,6 @@ editor = window.code_panel
 window.editor_tabs.setCurrentWidget(editor)
 app.processEvents()
 kind = sys.argv[1]
-if kind == 'receive':
-    editor.add_definition('message', 'message', '')
 editor.create_block(kind, QPointF(40, 40))
 app.processEvents()
 stack = editor.program.stacks[0]

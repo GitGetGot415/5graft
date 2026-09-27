@@ -5,18 +5,17 @@ import json
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
+from PySide6.QtWidgets import (QApplication,
     QGraphicsPathItem, QGraphicsProxyWidget, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-    QListWidget, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
+    QMenu, QPushButton, QWidget)
 
-from .block_registry import (BLOCKS, REPORTERS, MATH_FUNCTIONS, accepts,
+from .block_registry import (BLOCKS, REPORTERS, accepts,
                              OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label, CONDITIONALS)
 from .code import (Block, CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand,
     VisibilityCommand, MOTION_KINDS, new_id, make_block, node_inputs, set_input, walk_nodes,
-    locate_node, validate_socket, command_payload, block_input_specs, block_body_names,
+    locate_node, validate_socket, block_input_specs, block_body_names,
     add_conditional_branch, remove_conditional_branch)
-from .values import DataDefinition, value, text
-from .runtime import RuntimeDiagnostic
+from .values import value, text
 
 
 def parse_literal(source):
@@ -138,8 +137,7 @@ class StatementLabel(QLabel):
         menu.addAction("Duplicate", self.editor.duplicate_selected)
         menu.addAction("Copy", self.editor.copy_selected)
         menu.addAction("Delete", self.editor.delete_selected)
-        if self.node.kind != "receive":
-            self.editor.add_input_menu(menu, self.node.id)
+        self.editor.add_input_menu(menu, self.node.id)
         menu.exec(event.globalPos())
 
 
@@ -171,7 +169,7 @@ class InputRow(QWidget):
             v = node.inputs[spec.name]
             if isinstance(v, Block):
                 widget = InputRow(editor, v, reporter=True)
-            elif spec.type in ("variable", "list", "message", "costume", "function"):
+            elif spec.type in ("costume", "function"):
                 from .code_ui import ReferenceInput
                 widget = ReferenceInput(editor, node, spec, v)
             else:
@@ -215,38 +213,28 @@ class InputRow(QWidget):
 
 class RichBlockItem(QGraphicsPathItem):
     def __init__(self, editor, stack, block, kind, index):
-        from .code_ui import BlockItem, COLORS, HAT_HEIGHT
         super().__init__()
         self.editor, self.stack_id, self.block_id = editor, stack.id, block.id
         self.kind, self.index = kind, index
-        self.hat = kind == "receive"
         self.input = None
         self.setFlag(self.GraphicsItemFlag.ItemIsSelectable)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
-        display = make_block("receive", message_id=block.message_id) if self.hat else block
-        if self.hat:
-            display.id = block.id
-        elif not isinstance(block, Block):
-            display = Block(block.id, block.kind, node_inputs(block))
+        display = block if isinstance(block, Block) else Block(block.id, block.kind, node_inputs(block))
         self.header = InputRow(editor, display, reporter=kind in REPORTERS, paint_background=False,
                                label_text="if" if kind in CONDITIONALS else None)
         self.headers = [self.header]
         proxy = QGraphicsProxyWidget(self)
         proxy.setWidget(self.header)
-        proxy.setPos(0, 16 if self.hat else 0)
         self.width = self.header.sizeHint().width()
-        self.header_height = max(HAT_HEIGHT if self.hat else 32, self.header.sizeHint().height() + (16 if self.hat else 0))
-        self.header.resize(self.width, self.header_height - (16 if self.hat else 0))
+        self.header_height = max(32, self.header.sizeHint().height())
+        self.header.resize(self.width, self.header_height)
         self.height = self.header_height
         self.setToolTip(BLOCKS[kind].help or BLOCKS[kind].label)
         self.layout_shape([])
 
     def layout_shape(self, openings):
-        from .code_ui import block_path
         path = QPainterPath()
-        if self.hat:
-            path = block_path(self.width, True)
-        elif self.kind in REPORTERS:
+        if self.kind in REPORTERS:
             if BLOCKS[self.kind].result == "boolean":
                 path.moveTo(12, 0)
                 for x, y in ((self.width - 12, 0), (self.width, self.height / 2), (self.width - 12, self.height),
@@ -287,53 +275,30 @@ class RichBlockItem(QGraphicsPathItem):
         menu.addAction("Copy", self.editor.copy_selected)
         self.editor.add_paste_action(menu, event.scenePos())
         menu.addAction("Delete", self.editor.delete_selected)
-        if self.kind not in ("receive",):
-            self.editor.add_input_menu(menu, self.block_id)
+        self.editor.add_input_menu(menu, self.block_id)
         menu.exec(event.screenPos())
 
 
 class NestedEditorMixin:
-    def build_data_controls(self, layout):
+    def build_execution_controls(self, layout):
         row = QHBoxLayout()
-        manage = QPushButton("Variables, lists and messages...")
-        manage.clicked.connect(self.manage_definitions)
-        row.addWidget(manage)
         seed = QPushButton("Random seed...")
         seed.clicked.connect(self.edit_seed)
         row.addWidget(seed)
         row.addStretch()
         layout.addLayout(row)
-        self.inspector = QLabel()
-        self.inspector.setWordWrap(True)
-        self.inspector.setAccessibleName("Values at playhead")
-        layout.addWidget(self.inspector)
         self.diagnostic = QLabel()
         self.diagnostic.setWordWrap(True)
         self.diagnostic.setAccessibleName("Code diagnostic")
         self.diagnostic.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.diagnostic)
 
-    def definition_signature(self):
-        return json.dumps([d.payload() for d in [*self.window.project.definitions, *self.program.definitions]], sort_keys=True)
-
-    def reference_options(self, kind):
-        if kind == "costume":
-            return [(c.name, c.id) for c in self.window.project.active_track.sprite.costumes]
-        return [(f"{d.name} ({scope})", d.id) for scope, defs in (("project", self.window.project.definitions), ("this sprite", self.program.definitions))
-                for d in defs if d.kind == kind]
-
-    def refresh_inspector(self):
-        if not hasattr(self, "inspector"):
-            return
+    def refresh_diagnostic(self):
         project = self.window.project
-        definitions = [*project.definitions, *self.program.definitions]
         try:
-            state = project.evaluator().evaluate(project.playhead_tick)
-            entries = [f"{d.name}: {str(state.data[d.id])[:160]}" for d in definitions if d.kind != "message"]
-            self.inspector.setText("At playhead: " + " · ".join(entries) if entries else "")
+            project.evaluator().evaluate(project.playhead_tick)
             self.diagnostic.setText("")
         except ValueError as error:
-            self.inspector.setText("")
             self.diagnostic.setText(str(error))
 
     def edit_seed(self):
@@ -344,11 +309,11 @@ class NestedEditorMixin:
                 seed = int(source)
                 if not 0 <= seed <= 2 ** 63 - 1:
                     raise ValueError("Seed is outside its range")
-                self.commit_data(lambda: setattr(project, "random_seed", seed))
+                self.commit_seed_change(lambda: setattr(project, "random_seed", seed))
             except ValueError as error:
                 self.diagnostic.setText(str(error))
 
-    def commit_data(self, edit):
+    def commit_seed_change(self, edit):
         self.window.stop_playback()
         self.window.canvas.commit_floating()
         snapshot = self.window._sprite_state()
@@ -365,87 +330,6 @@ class NestedEditorMixin:
         self._signature = None
         self.sync()
         return True
-
-    def add_definition(self, name, kind="variable", initial=0, local=False):
-        definition = DataDefinition(new_id(), name, kind, initial)
-        destination = self.program.definitions if local else self.window.project.definitions
-        return definition if self.commit_data(lambda: destination.append(definition)) else None
-
-    def delete_definition(self, definition_id):
-        project = self.window.project
-        for track in project.visual_tracks:
-            program = track.sprite.program
-            if any(s.event and s.event.message_id == definition_id for s in program.stacks) or any(
-                    v == definition_id for n in program.nodes() for name, v in node_inputs(n).items()
-                    if name in ("variable_id", "list_id", "message_id")):
-                self.diagnostic.setText("This definition is referenced. Retarget or remove its blocks before deleting it.")
-                return False
-        return self.commit_data(lambda: [defs.remove(d) for defs in [project.definitions, self.program.definitions]
-                                        for d in list(defs) if d.id == definition_id])
-
-    def manage_definitions(self):
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Variables, lists and messages")
-        layout = QVBoxLayout(dialog)
-        entries = QListWidget()
-        layout.addWidget(entries)
-        form = QFormLayout()
-        name, kind, scope = QLineEdit(), QComboBox(), QComboBox()
-        kind.addItems(["variable", "list", "message"])
-        scope.addItems(["Project", "This sprite"])
-        initial = QPlainTextEdit()
-        initial.setPlaceholderText('Initial value; one item per line for lists. Numbers and true/false are typed values. Use quotes for numeric text.')
-        for label, widget in (("Name", name), ("Kind", kind), ("Scope", scope), ("Initial value / items", initial)):
-            widget.setAccessibleName(label)
-            form.addRow(label, widget)
-        layout.addLayout(form)
-        ids = []
-        def refresh():
-            entries.clear()
-            ids.clear()
-            for local, defs in ((False, self.window.project.definitions), (True, self.program.definitions)):
-                for d in defs:
-                    entries.addItem(f"{d.name} · {d.kind} · {'this sprite' if local else 'project'}")
-                    ids.append((d, local))
-        def selected(row):
-            if not 0 <= row < len(ids):
-                return
-            d, local = ids[row]
-            name.setText(d.name)
-            kind.setCurrentText(d.kind)
-            scope.setCurrentIndex(int(local))
-            initial.setPlainText("\n".join(literal_text(v) for v in d.initial) if d.kind == "list" else literal_text(d.initial))
-        entries.currentRowChanged.connect(selected)
-        buttons = QHBoxLayout()
-        def save(create):
-            try:
-                k = kind.currentText()
-                v = ([parse_literal(s) for s in initial.toPlainText().splitlines()] if k == "list" else
-                     "" if k == "message" else parse_literal(initial.toPlainText()))
-                if create:
-                    self.add_definition(name.text(), k, v, local=bool(scope.currentIndex()) and k != "message")
-                elif 0 <= entries.currentRow() < len(ids):
-                    d, local = ids[entries.currentRow()]
-                    if d.kind != k or local != bool(scope.currentIndex()):
-                        raise ValueError("Kind and scope are fixed. Create a new definition and retarget its blocks.")
-                    def change():
-                        d.name, d.initial = name.text(), v
-                    self.commit_data(change)
-                refresh()
-            except ValueError as error:
-                QMessageBox.warning(dialog, "Invalid initial value", str(error))
-        for label, handler in (("Create", lambda: save(True)), ("Rename / set initial", lambda: save(False)),
-                               ("Delete", lambda: (self.delete_definition(ids[entries.currentRow()][0].id), refresh()) if entries.currentRow() >= 0 else None)):
-            button = QPushButton(label)
-            button.clicked.connect(handler)
-            buttons.addWidget(button)
-        layout.addLayout(buttons)
-        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        close.rejected.connect(dialog.reject)
-        layout.addWidget(close)
-        refresh()
-        dialog.resize(570, 460)
-        dialog.exec()
 
     def build_stacks(self):
         from .code_ui import BlockItem
@@ -513,8 +397,7 @@ class NestedEditorMixin:
         for stack in self.program.stacks:
             y = stack.y
             if stack.event:
-                kind = "receive" if stack.event.message_id else "event"
-                item = (RichBlockItem if kind == "receive" else BlockItem)(self, stack, stack.event, kind, -1)
+                item = BlockItem(self, stack, stack.event, "event", -1)
                 self.view.scene().addItem(item)
                 item.setPos(stack.x, y)
                 item.owner = stack.id
@@ -586,18 +469,11 @@ class NestedEditorMixin:
                 self.show_socket_insertion(target)
                 self.insertion.setZValue(1000)
         else:
-            self.show_insertion(point, kind in ("event", "receive"))
+            self.show_insertion(point, kind == "event")
 
     def default_block(self, kind):
-        inputs = {}
-        for spec in BLOCKS[kind].inputs:
-            if spec.type in ("variable", "list", "message", "costume"):
-                options = self.reference_options(spec.type)
-                if not options:
-                    raise ValueError(f"Create a {spec.type} using Variables, lists and messages first.")
-                inputs[spec.name] = options[0][1]
-        if kind in ("event", "receive"):
-            return EventHat(new_id(), message_id=inputs.get("message_id"))
+        if kind == "event":
+            return EventHat(new_id())
         if kind in MOTION_KINDS:
             return MotionCommand(new_id(), kind, 10 if kind.startswith("change") else 0)
         if kind == "wait":
@@ -606,7 +482,7 @@ class NestedEditorMixin:
             return CostumeCommand(new_id(), self.window.project.active_track.sprite.active_costume_id)
         if kind in ("show", "hide"):
             return VisibilityCommand(new_id(), kind)
-        return make_block(kind, **inputs)
+        return make_block(kind)
 
     def detached(self, program, node, point):
         x, y = self.workspace_position(point)
@@ -689,10 +565,7 @@ class NestedEditorMixin:
         if found is None:
             return
         node = found[3]
-        if isinstance(node, EventHat):
-            node.message_id = v
-        else:
-            set_input(node, name, v)
+        set_input(node, name, v)
         self.commit(program)
 
     def edit_value(self, block_id, v):

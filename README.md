@@ -28,7 +28,7 @@ In VS Code, select **Run 5graft from source** and press **F5** after setup. This
 
 1. Create or open a project in the local project browser.
 2. Select a sprite beneath the Stage, then draw or import PNGs in **Costumes**. Use **Add row** for more sprites, audio, or APNG/MP4 imports.
-3. In **Code**, add **when timeline tick [0] occurs** and attach **switch costume to [costume]** to make the sprite appear. Use motion, control, operator, variable, list, and message blocks to animate and coordinate sprites.
+3. In **Code > Control**, add **when timeline tick [0] occurs** and attach **switch costume to [costume]** to make the sprite appear. Use Motion, Looks, Control, and Operators blocks to animate sprites.
 4. Preview with **Play/Pause** or scrub the ruler. Drag the timeline's **End** bar to set playback and export length; new projects start at five seconds.
 5. Save the project, export a costume as PNG from its context menu, or use **Export** for a selected sprite or the entire timeline as APNG/MP4.
 
@@ -62,6 +62,6 @@ Or run `sh scripts/build_macos.sh`. Launch `dist/5graft.app`. Build separately o
 
 ## Files and license
 
-`.5graft` files are self-contained ZIP archives of a JSON manifest, lossless costume PNGs, and embedded audio. The current format is schema 13; older schemas, including schema 12, are not supported. Preferences and the remembered project folder are stored locally.
+`.5graft` files are self-contained ZIP archives of a JSON manifest, lossless costume PNGs, and embedded audio. The current format is schema 14; older schemas, including schema 13, are not supported. Preferences and the remembered project folder are stored locally.
 
 5graft has no project license yet; all rights reserved. Packaged MP4 support includes a separately licensed FFmpeg binary. See [third-party notices](docs/THIRD_PARTY_NOTICES.md).

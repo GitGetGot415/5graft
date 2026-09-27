@@ -10,10 +10,8 @@ from PIL import Image
 from .animation import AudioClip, Costume, ID_PATTERN, Sprite, new_id
 from .model import DEFAULT_SIZE, DEFAULT_STAGE_SIZE, PixelDocument
 from .code import (TICKS_PER_SECOND, MAX_START_TICK, MAX_PROJECT_TICK, MAX_PROJECT_CODE_BYTES,
-                   evaluate_sprite, sprite_evaluator, clamp_translation, translate_path, node_inputs)
-from .values import validate_definitions, validate_storage
+                   evaluate_sprite, clamp_translation, translate_path)
 from .runtime import ProjectEvaluator, pixel_position
-import json
 
 MAX_NAME_LENGTH = 255
 MAX_VISUAL_TRACKS = 64
@@ -111,14 +109,13 @@ class Project:
                  active_visual_track_id: str | None = None, playhead_tick: int = 0,
                  created_at: str | None = None, modified_at: str | None = None,
                  *, initially_saved: bool = False, timeline_order: list[str] | None = None,
-                 duration_ticks: int = 5 * TICKS_PER_SECOND, definitions=None,
+                 duration_ticks: int = 5 * TICKS_PER_SECOND,
                  execution_order=None, random_seed: int = 0):
         self.name = _name(name, "Project")
         PixelDocument._validate_size(width, height)
         self.width, self.height = width, height
         self.visual_tracks = list(visual_tracks)
         self.audio_tracks = list(audio_tracks or [])
-        self.definitions = list(definitions or [])
         self.execution_order = ([t.sprite.id for t in self.visual_tracks] if execution_order is None else list(execution_order))
         self.random_seed = random_seed
         self._evaluation_cache = None
@@ -170,7 +167,6 @@ class Project:
         return True
 
     def validate(self) -> None:
-        validate_definitions(self.definitions, messages=True)
         if type(self.random_seed) is not int or not 0 <= self.random_seed <= 2 ** 63 - 1:
             raise ValueError("Random seed must be an integer from 0 to 2^63−1")
         sprite_ids = {t.sprite.id for t in self.visual_tracks}
@@ -188,24 +184,13 @@ class Project:
             raise ValueError("Project needs 1–64 visual tracks")
         if len(self.audio_tracks) > MAX_AUDIO_TRACKS:
             raise ValueError("Project exceeds the 64 audio track limit")
-        ids = [d.id for d in self.definitions]
+        ids = []
         rgba_bytes = audio_bytes = 0
         for track in self.visual_tracks:
             track.__post_init__()
             rgba_bytes += track.sprite.costume_count * track.sprite.width * track.sprite.height * 4
             ids.extend([track.id, track.sprite.id, *(costume.id for costume in track.sprite.costumes)])
             ids.extend(track.sprite.program.ids())
-            definitions = {d.id: d.kind for d in [*self.definitions, *track.sprite.program.definitions]}
-            for stack in track.sprite.program.stacks:
-                if stack.event and stack.event.message_id is not None and definitions.get(stack.event.message_id) != "message":
-                    raise ValueError("Receiver references a missing message")
-            for node in track.sprite.program.nodes():
-                for name, v in node_inputs(node).items():
-                    expected = {"variable_id": "variable", "list_id": "list", "message_id": "message"}.get(name)
-                    if expected and (not isinstance(v, str) or definitions.get(v) != expected):
-                        raise ValueError(f"Block {node.id} references a missing {expected} in this scope")
-        validate_storage({d.id: d.initial for d in [*self.definitions,
-                         *(d for t in self.visual_tracks for d in t.sprite.program.definitions)] if d.kind != "message"})
         if sum(t.sprite.program.byte_size() for t in self.visual_tracks) > MAX_PROJECT_CODE_BYTES:
             raise ValueError("Project code exceeds the manifest code limit")
         for track in self.audio_tracks:
@@ -466,7 +451,6 @@ class Project:
 
     def evaluation_key(self):
         return (self.width, self.height, self.duration_ticks, self.random_seed, tuple(self.execution_order),
-                json.dumps([d.payload() for d in self.definitions], sort_keys=True),
                 tuple((t.sprite.id, t.sprite.x, t.sprite.y, t.sprite.program.content(),
                        tuple((c.id, c.name) for c in t.sprite.costumes)) for t in self.visual_tracks))
 
@@ -579,8 +563,7 @@ class Project:
                 tuple((t.id, t.name, t.enabled, t.start_tick, t.clip.id,
                        t.clip.media_type, t.clip.data, t.clip.duration_ms,
                        t.clip.trim_ms, t.clip.volume) for t in self.audio_tracks),
-                tuple(self.timeline_order), tuple(self.execution_order), self.random_seed,
-                json.dumps([d.payload() for d in self.definitions], sort_keys=True))
+                tuple(self.timeline_order), tuple(self.execution_order), self.random_seed)
 
     @property
     def dirty(self) -> bool:
@@ -595,11 +578,11 @@ class Project:
     def snapshot(self):
         return deepcopy((self.width, self.height, self.visual_tracks, self.audio_tracks,
                          self.active_visual_track_id, self.playhead_tick, self.timeline_order,
-                         self._duration_ticks, self.execution_order, self.random_seed, self.definitions))
+                         self._duration_ticks, self.execution_order, self.random_seed))
 
     def restore(self, snapshot) -> None:
         (self.width, self.height, self.visual_tracks, self.audio_tracks,
          self.active_visual_track_id, self.playhead_tick, self.timeline_order,
-         self._duration_ticks, self.execution_order, self.random_seed, self.definitions) = deepcopy(snapshot)
+         self._duration_ticks, self.execution_order, self.random_seed) = deepcopy(snapshot)
         self._evaluation_cache = None
         self.validate()
