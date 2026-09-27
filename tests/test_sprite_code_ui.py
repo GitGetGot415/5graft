@@ -156,7 +156,8 @@ def test_costume_popup_is_painted_when_style_adds_a_shadow(editor_window):
 
 @pytest.mark.parametrize("edge", ["bottom", "right"])
 @pytest.mark.parametrize("many_costumes", [False, True])
-def test_costume_popup_stays_reachable_at_workspace_edges(editor_window, edge, many_costumes):
+@pytest.mark.parametrize("zoom", [.25, 1])
+def test_costume_popup_stays_reachable_at_workspace_edges(editor_window, edge, many_costumes, zoom):
     window = editor_window
     editor = window.code_panel
     if many_costumes:
@@ -165,6 +166,7 @@ def test_costume_popup_stays_reachable_at_workspace_edges(editor_window, edge, m
         window._sprite_edited()
     window.editor_tabs.setCurrentWidget(editor)
     flush()
+    editor.view.set_zoom(zoom)
     block = editor.items[editor.program.stacks[0].commands[0].id]
     selector = block.input
     viewport = editor.view.viewport()

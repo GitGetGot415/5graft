@@ -195,12 +195,24 @@ class CostumeInput(QComboBox):
             # the workspace clips them to its viewport. Keep every menu row
             # reachable even when the field is next to a workspace edge.
             view = self.editor.view
-            bounds = view.mapToScene(view.viewport().rect()).boundingRect().adjusted(1, 1, -1, -1)
-            rect = popup_proxy.sceneBoundingRect()
-            popup_proxy.resize(min(rect.width(), bounds.width()), min(rect.height(), bounds.height()))
+            bounds = view.mapToScene(view.viewport().rect().adjusted(1, 1, -1, -1)).boundingRect()
+            popup_proxy.resize(min(popup_proxy.size().width(), bounds.width()),
+                               min(popup_proxy.size().height(), bounds.height()))
             rect = popup_proxy.sceneBoundingRect()
             position = QPointF(max(bounds.left(), min(rect.left(), bounds.right() - rect.width())),
                                max(bounds.top(), min(rect.top(), bounds.bottom() - rect.height())))
+            controls = self.editor.zoom_controls
+            if controls.isVisible():
+                reserved = view.mapToScene(controls.rect().translated(
+                    view.viewport().mapFromGlobal(controls.mapToGlobal(QPoint(0, 0))))).boundingRect()
+                if QRectF(position, rect.size()).intersects(reserved):
+                    # These fixed QWidget controls sit above the entire scene;
+                    # raising the menu's graphics item cannot protect its clicks.
+                    margin = 1 / view.zoom
+                    bounds.setBottom(max(bounds.top() + margin, reserved.top() - margin))
+                    popup_proxy.resize(popup_proxy.size().width(), min(
+                        popup_proxy.size().height(), bounds.height()))
+                    position.setY(max(bounds.top(), bounds.bottom() - popup_proxy.sceneBoundingRect().height()))
             popup_proxy.setPos(popup_proxy.parentItem().mapFromScene(position))
             self.view().scrollTo(self.view().currentIndex())
 

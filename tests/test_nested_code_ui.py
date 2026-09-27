@@ -648,7 +648,7 @@ def test_go_to_mode_input_order_undo_and_save(window, tmp_path):
 
 @pytest.mark.parametrize("kind, choice", [("go_to", "change"), ("glide", "sine"),
                                          ("math", "floor"), ("and", "or")])
-@pytest.mark.parametrize("zoom", [1, 2])
+@pytest.mark.parametrize("zoom", [.25, 1, 2])
 def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom):
     from fivegraft.code import Program, CodeStack, new_id
     from fivegraft.code_ui import CostumeInput
@@ -713,12 +713,18 @@ def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom)
 @pytest.mark.parametrize("edge", [False, True])
 @pytest.mark.parametrize("corner", ["left", "right"])
 def test_position_dropdown_repeated_native_option_clicks(window, zoom, edge, corner):
+    from fivegraft.code import Program, CodeStack, EventHat, new_id
     from fivegraft.code_ui import ReferenceInput
     from fivegraft.nested_code_ui import widget_scene_point
 
     reset(window)
     e = window.code_panel
-    e.create_block("go_to", QPointF(120, 120))
+    sprite = window.project.active_track.sprite
+    sprite.initial_costume_id = sprite.active_costume_id
+    sprite.set_position(10, 20)
+    node = make_block("go_to", x=40, y=10)
+    stack = CodeStack(new_id(), 120, 120, EventHat(new_id()), [node])
+    e.commit(Program([stack], [stack.id]))
     flush()
     node_id = e.program.stacks[0].commands[0].id
     e.view.set_zoom(zoom)
@@ -735,6 +741,7 @@ def test_position_dropdown_repeated_native_option_clicks(window, zoom, edge, cor
         flush()
 
     for iteration, mode in enumerate(("change", "set", "change"), 1):
+        stage_before = window.preview.grab().toImage()
         block = e.items[node_id]
         e.view.ensureVisible(block)
         flush()
@@ -750,11 +757,26 @@ def test_position_dropdown_repeated_native_option_clicks(window, zoom, edge, cor
         index = selector.model().index(selector.findData(mode), 0)
         row = selector.view().visualRect(index).intersected(selector.view().viewport().rect())
         assert not row.isEmpty()
+        # Dropdowns retain the same zoom as their owning blocks.
+        row_top = widget_scene_point(selector.view().viewport(), QPointF(row.x(), row.y()))
+        row_bottom = widget_scene_point(selector.view().viewport(), QPointF(row.x(), row.y() + row.height()))
+        screen_height = e.view.mapFromScene(row_bottom).y() - e.view.mapFromScene(row_top).y()
+        assert abs(screen_height - row.height() * zoom) <= 1
         local = QPointF(row.left() + 3 if corner == "left" else row.right() - 3, row.center().y())
         scene_point = widget_scene_point(selector.view().viewport(), local)
-        print("OPTION TARGET", window.childAt(viewport.mapTo(window, e.view.mapFromScene(scene_point))))
+        assert window.childAt(viewport.mapTo(window, e.view.mapFromScene(scene_point))) is viewport
         click(scene_point)
         assert locate_node(e.program, node_id)[3].inputs["mode"] == mode
+        displayed_selector = e.items[node_id].header.findChild(ReferenceInput)
+        assert displayed_selector.currentText() == mode
+        assert not displayed_selector.view().isVisible()
+        # Check the image held by the visible Stage widget and its actual paint,
+        # not just the saved program or a separately computed evaluator result.
+        x, y = (50, 30) if mode == "change" else (40, 10)
+        old_x, old_y = (40, 10) if mode == "change" else (50, 30)
+        assert window.preview.image.pixelColor(x, y).getRgb() == (255, 0, 0, 255)
+        assert window.preview.image.pixelColor(old_x, old_y).alpha() == 0
+        assert window.preview.grab().toImage() != stage_before
         assert e.drag is None
         assert len(window._sprite_undo) == history + iteration
 
