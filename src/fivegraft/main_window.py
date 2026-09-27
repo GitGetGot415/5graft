@@ -616,7 +616,20 @@ class _BaseMainWindow(QMainWindow):
         self.sprite_search.setPlaceholderText("Search sprites...")
         self.sprite_search.setAccessibleName("Search sprites")
         self.sprite_search.setClearButtonEnabled(True)
-        sprites_layout.addWidget(self.sprite_search)
+        sprite_commands = QHBoxLayout()
+        sprite_commands.addWidget(self.sprite_search, 1)
+        self.add_row_button = MenuButton("Add row")
+        self.add_row_button.setAccessibleName("Add row")
+        self.add_row_button.setFixedWidth(100)
+        add_menu = QMenu(self.add_row_button)
+        for label, callback in (("Sprite", self.add_sprite_track),
+                                ("Audio", self.import_audio),
+                                ("APNG", self.import_apng),
+                                ("MP4", self.import_mp4)):
+            add_menu.addAction(label).triggered.connect(callback)
+        self.add_row_button.setMenu(add_menu)
+        sprite_commands.addWidget(self.add_row_button)
+        sprites_layout.addLayout(sprite_commands)
         self.sprite_browser = SpriteBrowser()
         self.sprite_search.textChanged.connect(self.sprite_browser.set_search)
         self.sprite_browser.sprite_selected.connect(self._select_sprite)

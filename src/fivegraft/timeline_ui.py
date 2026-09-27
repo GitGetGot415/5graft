@@ -21,7 +21,6 @@ from .canvas import image_for
 from .code import MAX_PROJECT_TICK, clamp_translation, evaluate_position, translate_path
 from .media_io import MediaError, load_mp4, probe_mp4, verify_audio
 from .model import DEFAULT_SIZE, PixelDocument
-from .menu_button import MenuButton
 from .png_io import PngError, load_png
 from .project import (SpriteTrack, AudioTrack, TICKS_PER_SECOND, MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_RGBA_BYTES,
                       MAX_START_TICK)
@@ -681,17 +680,6 @@ class TimelineMixin:
                     row.setStyleSheet(f"QWidget#timelineTrackRow {{ border-bottom: 1px solid {divider}; }}")
                     row.layout().setContentsMargins(0, 0, 0, 3)
                 rows.addWidget(row)
-            add_row = MenuButton("Add row")
-            add_row.setAccessibleName("Add row")
-            add_row.setFixedWidth(140)
-            add_menu = QMenu(add_row)
-            for label, callback in (("Sprite", self.add_sprite_track),
-                                    ("Audio", self.import_audio),
-                                    ("APNG", self.import_apng),
-                                    ("MP4", self.import_mp4)):
-                add_menu.addAction(label).triggered.connect(callback)
-            add_row.setMenu(add_menu)
-            rows.addWidget(add_row)
             rows.addStretch()
             self.track_scroll.setWidget(content)
             self._position_end_markers()

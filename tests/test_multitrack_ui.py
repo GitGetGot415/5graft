@@ -349,16 +349,18 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
-    def test_timeline_add_buttons_and_row_header_layout(self):
+    def test_sprite_browser_add_menu_and_timeline_row_header_layout(self):
         window = self.make_window()
         try:
             window.show()
             self.app.processEvents()
             buttons = window.timeline_panel.findChildren(QPushButton)
-            add_row = next(button for button in buttons if button.text() == "Add row")
+            add_row = window.add_row_button
             self.assertEqual([action.text() for action in add_row.menu().actions()],
                              ["Sprite", "Audio", "APNG", "MP4"])
-            self.assertIs(add_row.parentWidget(), window.track_scroll.widget())
+            self.assertIs(add_row.parentWidget(), window.sprites_panel)
+            self.assertTrue(add_row.isVisible())
+            self.assertFalse(any(button.text() == "Add row" for button in buttons))
             self.assertFalse(any(button.text() in ("+", "Add PNG") for button in buttons))
             self.assertFalse(any(button.accessibleName().startswith("Move costume ") for button in buttons))
             toolbar_labels = [button.text() for button in buttons
@@ -384,6 +386,9 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertEqual(len(window.project.active_track.sprite.costumes), 2)
             add_row.menu().actions()[0].trigger()
             self.assertEqual(len(window.project.visual_tracks), 2)
+            self.assertEqual(window.sprite_browser.count(), 2)
+            self.assertEqual(window.sprite_browser.currentItem().data(Qt.ItemDataRole.UserRole),
+                             window.project.active_visual_track_id)
         finally:
             self.close_window(window)
 

@@ -31,7 +31,7 @@ The common clock is fixed at **120 ticks per second**, with zero-based integer t
 
 A new sprite renders nothing until code selects a costume. Rows composite bottom to top; the frontmost is listed first. Row enable/disable is separate from scripted hide/show: a disabled sprite cannot be made visible by code. Row headers have enable, name, duration, and up/remove/down controls. Select a sprite by clicking a span in its timeline row, including Hidden or No costume selected spans. Arrows reorder layers, and Shift-click moves to the top or bottom. Audio can cross sprite rows without changing sprites' relative layer order. The final sprite row cannot be removed.
 
-**Add row** offers Sprite, Audio, APNG, and MP4. Audio clips retain horizontal dragging, snapped to integer ticks with a minimum of zero. Preview changes only geometry; release commits once, and Escape cancels. Right-click a clip for trim in milliseconds and volume from 0 to 200 percent. Audio plays at normal speed with the shared clock.
+**Add row**, beside the sprite browser's search field beneath the Stage, offers Sprite, Audio, APNG, and MP4. Choose Sprite to create and select a new sprite. Audio clips retain horizontal dragging, snapped to integer ticks with a minimum of zero. Preview changes only geometry; release commits once, and Escape cancels. Right-click a clip for trim in milliseconds and volume from 0 to 200 percent. Audio plays at normal speed with the shared clock.
 
 ## Code and automatic project length
 
