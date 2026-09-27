@@ -1,0 +1,365 @@
+import os
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from unittest.mock import patch
+
+import pytest
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt
+from PySide6.QtGui import QDragEnterEvent, QDropEvent, QMouseEvent
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from fivegraft.animation import AudioClip, new_id
+from fivegraft.app import apply_app_font
+from fivegraft.code import evaluate_position, MAX_POSITION
+from fivegraft.code_ui import BLOCK_HEIGHT, HAT_HEIGHT, MIME_BLOCK
+from fivegraft.main_window import MainWindow
+from fivegraft.project import AudioTrack
+from fivegraft.project_io import load_project, save_project
+from fivegraft.settings import AppSettings
+from test_code import moving_project, program, stack
+
+
+@pytest.fixture
+def window():
+    app = QApplication.instance() or QApplication([])
+    apply_app_font(app)
+    with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
+        window = MainWindow(moving_project())
+    window.show()
+    window.editor_tabs.setCurrentWidget(window.code_panel)
+    app.processEvents()
+    yield window
+    with patch.object(window, "_confirm_unsaved", return_value=True):
+        window.close()
+    app.processEvents()
+
+
+def flush():
+    QApplication.processEvents()
+
+
+def reset(window):
+    window.project.active_track.animation.program = program()
+    window._animation_checkpoint = window.project.snapshot()
+    window._animation_undo.clear()
+    window.project.mark_saved()
+    window.code_panel.rebuild()
+
+
+def test_palette_drop_snap_and_undo(window):
+    reset(window)
+    editor = window.code_panel
+    mime = QMimeData()
+    mime.setData(MIME_BLOCK, b"event")
+    view = editor.view
+    position = view.mapFromScene(QPointF(40, 40))
+    enter = QDragEnterEvent(position, Qt.DropAction.CopyAction, mime,
+                           Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(view.viewport(), enter)
+    drop = QDropEvent(QPointF(position), Qt.DropAction.CopyAction, mime,
+                     Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(view.viewport(), drop)
+    flush()
+    assert drop.isAccepted()
+    assert len(editor.program.stacks) == 1
+    hat = editor.program.stacks[0]
+    target = QPointF(hat.x, hat.y + HAT_HEIGHT)
+    assert editor.show_insertion(target) is not None
+    assert editor.insertion is not None
+    editor.create_block("change_x", target)
+    flush()
+    assert len(editor.program.stacks) == 1
+    assert [c.kind for c in editor.program.stacks[0].commands] == ["change_x"]
+    assert len(window._animation_undo) == 2
+    window.undo()
+    flush()
+    assert not editor.program.stacks[0].commands
+    window.redo()
+    flush()
+    assert editor.program.stacks[0].commands[0].value == 10
+
+
+def test_suffix_detach_attach_stack_move_and_cancel(window):
+    reset(window)
+    editor = window.code_panel
+    editor.create_block("event", QPointF(40, 40))
+    flush()
+    for index, kind in enumerate(("set_x", "change_x", "set_y")):
+        editor.create_block(kind, QPointF(40, 40 + HAT_HEIGHT + BLOCK_HEIGHT * index))
+        flush()
+    original_stack = editor.program.stacks[0]
+    ids = [c.id for c in original_stack.commands]
+    origin = editor.items[ids[1]].pos()
+    before = editor.program.content()
+    history = len(window._animation_undo)
+    editor.begin_move(ids[1], origin)
+    editor.preview_move(origin + QPointF(100, 200))
+    assert editor.program.content() == before
+    assert len(window._animation_undo) == history
+    QTest.keyClick(editor.view, Qt.Key.Key_Escape)
+    assert editor.items[ids[1]].pos() == origin
+    assert editor.program.content() == before
+    editor.begin_move(ids[1], origin)
+    editor.finish_move(origin + QPointF(100, 200))
+    flush()
+    assert len(editor.program.stacks) == 2
+    assert [c.id for c in editor.program.stacks[0].commands] == ids[:1]
+    assert [c.id for c in editor.program.stacks[1].commands] == ids[1:]
+    assert len(window._animation_undo) == history + 1
+    origin = editor.items[ids[1]].pos()
+    target = editor.items[ids[0]].pos() + QPointF(0, BLOCK_HEIGHT)
+    editor.begin_move(ids[1], origin)
+    editor.finish_move(target)
+    flush()
+    assert len(editor.program.stacks) == 1
+    assert [c.id for c in editor.program.stacks[0].commands] == ids
+    order = list(editor.program.execution_order)
+    hat_id = editor.program.stacks[0].event.id
+    origin = editor.items[hat_id].pos()
+    editor.begin_move(hat_id, origin)
+    editor.finish_move(origin + QPointF(30, 20))
+    flush()
+    assert editor.program.execution_order == order
+    assert (editor.program.stacks[0].x, editor.program.stacks[0].y) == (70, 60)
+    assert editor.snap_target(target, hat=True) is None
+
+
+def test_real_workspace_pointer_drag_commits_once(window):
+    editor = window.code_panel
+    hat = editor.program.stacks[0].event.id
+    # The sample stacks overlap; move the first stack into an unoccupied area.
+    editor.program.stacks[0].x, editor.program.stacks[0].y = 10, 180
+    editor.rebuild()
+    origin = editor.items[hat].pos() + QPointF(12, 30)
+    viewport = editor.view.viewport()
+    start = editor.view.mapFromScene(origin)
+    end = start + QPoint(45, 30)
+    history = len(window._animation_undo)
+    QTest.mousePress(viewport, Qt.MouseButton.LeftButton, pos=start)
+    event = QMouseEvent(QEvent.Type.MouseMove, QPointF(end), QPointF(viewport.mapToGlobal(end)),
+                        Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(viewport, event)
+    assert len(window._animation_undo) == history
+    QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=end)
+    flush()
+    assert len(window._animation_undo) == history + 1
+    assert (editor.program.stacks[0].x, editor.program.stacks[0].y) == (55, 210)
+
+
+def test_numeric_edit_enter_escape_delete_and_single_history(window):
+    editor = window.code_panel
+    command_id = editor.program.stacks[0].commands[0].id
+    control = editor.items[command_id].input
+    history = len(window._animation_undo)
+    control.setFocus()
+    control.selectAll()
+    QTest.keyClicks(control, "123")
+    assert editor.program.stacks[0].commands[0].value == 5
+    assert len(window._animation_undo) == history
+    QTest.keyClick(control, Qt.Key.Key_Escape)
+    flush()
+    assert editor.program.stacks[0].commands[0].value == 5
+    control.setFocus()
+    control.selectAll()
+    QTest.keyClicks(control, "-32")
+    QTest.keyClick(control, Qt.Key.Key_Return)
+    flush()
+    assert editor.program.stacks[0].commands[0].value == -32
+    assert len(window._animation_undo) == history + 1
+    assert editor.items[command_id].input is control
+    assert control.hasFocus()
+    control = editor.items[command_id].input
+    control.setFocus()
+    control.selectAll()
+    QTest.keyClick(control, Qt.Key.Key_Delete)
+    assert len(editor.program.stacks) == 3
+    QTest.keyClick(control, Qt.Key.Key_Escape)
+    flush()
+    assert editor.program.stacks[0].commands[0].value == -32
+
+
+def test_delete_reconnects_neighbors_hat_and_detached_stack(window):
+    editor = window.code_panel
+    last = editor.program.stacks[-1]
+    first_id, second_id = [c.id for c in last.commands]
+    editor.select(first_id)
+    editor.view.setFocus()
+    QTest.keyClick(editor.view, Qt.Key.Key_Delete)
+    flush()
+    assert [c.id for c in editor.program.stacks[-1].commands] == [second_id]
+    editor.select(editor.program.stacks[-1].event.id)
+    editor.delete_selected()
+    flush()
+    assert len(editor.program.stacks) == 2
+    editor.create_block("set_x", QPointF(400, 300))
+    flush()
+    assert len(editor.program.stacks) == 3
+    editor.delete_selected(whole_stack=True)
+    flush()
+    assert len(editor.program.stacks) == 2
+
+
+def test_row_switch_audio_selection_playback_refresh_and_saved_layout(window, tmp_path):
+    editor = window.code_panel
+    source_id = window.project.active_visual_track_id
+    block_id = editor.program.stacks[0].event.id
+    editor.select(block_id)
+    editor.view.horizontalScrollBar().setValue(100)
+    editor.categories.setCurrentRow(1)
+    original = editor.items[block_id]
+    window.seek(17)
+    window._refresh()
+    flush()
+    assert editor.items[block_id] is original
+    assert editor.view.horizontalScrollBar().value() == 100
+    window.duplicate_animation()
+    flush()
+    assert block_id not in editor.items
+    source = window.project.track(source_id)
+    window._select_frame(source_id, source.animation.active_frame_id, 17)
+    flush()
+    assert editor.selected_id == block_id
+    assert editor.view.horizontalScrollBar().value() == 100
+    audio = AudioTrack(new_id(), "Audio", AudioClip(new_id(), "audio/wav", b"RIFF", 1000))
+    window.project.add_audio_track(audio)
+    window._select_audio(audio.id)
+    flush()
+    assert window.project.active_visual_track_id == source_id
+    assert source.name in editor.name_label.text()
+    assert editor.categories.currentRow() == 1
+    path = tmp_path / "layout.5graft"
+    save_project(path, window.project)
+    payload = editor.program.content()
+    with patch.object(window, "_sync_audio"), patch.object(window, "_save_settings_quietly"):
+        window._replace_project(load_project(path), path)
+        flush()
+    assert editor.program.content() == payload
+    assert not window.project.dirty
+
+
+@pytest.mark.parametrize("absolute", [False, True])
+def test_stage_drag_translates_path_preview_cancel_and_history(window, absolute, tmp_path):
+    animation = window.project.active_track.animation
+    animation.program = program(stack(5, ("set_x", 40) if absolute else ("change_x", 30), ("change_y", -5)))
+    window._animation_checkpoint = window.project.snapshot()
+    window.project.mark_saved()
+    window.seek(10)
+    assert window.preview.selection_bounds[:2] == (40, 15)
+    assert window._pick_stage_animation(41, 16)
+    before = window.project._content()
+    history = len(window._animation_undo)
+    window._preview_stage_move(15, 10)
+    assert window.project._content() == before
+    assert (window.animation_x.value(), window.animation_y.value()) == (25, 30)
+    assert window._stage_display().pixel(55, 25)[3] == 255
+    assert len(window._animation_undo) == history
+    window._finish_stage_move(False)
+    assert window.project._content() == before
+    assert window.preview.selection_bounds[:2] == (40, 15)
+    assert window._pick_stage_animation(40, 15)
+    window._preview_stage_move(15, 10)
+    window._finish_stage_move(True)
+    assert (animation.x, animation.y) == (25, 30)
+    assert evaluate_position(animation, 10) == (55, 25)
+    assert animation.program.stacks[0].commands[0].value == (55 if absolute else 30)
+    assert len(window._animation_undo) == history + 1
+    window.undo()
+    assert window.project._content() == before
+    assert not window.project.dirty
+    window.redo()
+    assert evaluate_position(window.project.active_track, 10) == (55, 25)
+    path = tmp_path / "drag.5graft"
+    save_project(path, window.project)
+    assert evaluate_position(load_project(path).active_track, 10) == (55, 25)
+
+
+def test_playback_skips_events_end_preview_replay_and_workspace_stable(window):
+    editor = window.code_panel
+    before = window.project._content()
+    window.project.mark_saved()
+    first = editor.items[editor.program.stacks[0].event.id]
+    with patch.object(window, "_play_clock") as clock:
+        clock.elapsed.return_value = 200  # Tick 24 skips both 13 and 17.
+        window.toggle_play()
+        window._play_step()
+        assert window.preview.selection_bounds[:2] == (37, 15)
+        window.stop_playback()
+        window.seek(0)
+        assert window.preview.selection_bounds[:2] == (15, 20)
+        window.seek(window.project.duration_ticks)
+        assert window.preview.selection_bounds[:2] == (37, 15)
+        window.toggle_play()
+        assert window._play_tick == 0
+        window.stop_playback()
+    flush()
+    assert editor.items[first.block_id] is first
+    assert window.project._content() == before
+    assert not window.project.dirty
+
+
+def test_outside_range_tick_label_and_start_only_numeric_edit(window):
+    editor = window.code_panel
+    event_id = editor.program.stacks[0].event.id
+    editor.edit_value(event_id, window.project.duration_ticks)
+    flush()
+    assert editor.items[event_id].outside
+    assert "Outside" in editor.items[event_id].toolTip()
+    assert editor.items[event_id].input.accessibleName() == "Timeline tick"
+    before = editor.program.content()
+    window._animation_geometry_changed("x", 100)
+    assert editor.program.content() == before
+    window.seek(17)
+    assert window.preview.selection_bounds[0] == 37
+
+
+def test_code_follows_both_themes_without_dirtying_or_rebuilding(window):
+    editor = window.code_panel
+    window.project.mark_saved()
+    items = dict(editor.items)
+    for appearance, dark in (("Dark", True), ("Light", False)):
+        window.settings.appearance = appearance
+        window._apply_appearance()
+        flush()
+        assert (editor.view.palette().base().color().lightness() < 128) == dark
+        assert editor.items == items
+        assert not window.project.dirty
+
+
+def test_noop_snap_restores_preview_geometry_and_blank_click_clears_selection(window):
+    editor = window.code_panel
+    editor.program.stacks[-1].y = 180
+    editor.rebuild()
+    block_id = editor.program.stacks[-1].commands[-1].id
+    point = editor.items[block_id].pos()
+    before = editor.program.content()
+    count = len(window._animation_undo)
+    editor.begin_move(block_id, point)
+    editor.finish_move(point + QPointF(15, 0))
+    flush()
+    assert editor.program.content() == before
+    assert editor.items[block_id].pos() == point
+    assert len(window._animation_undo) == count
+    editor.select(block_id)
+    blank = QPoint(4, 4)
+    QTest.mouseClick(editor.view.viewport(), Qt.MouseButton.LeftButton, pos=blank)
+    QTest.keyClick(editor.view, Qt.Key.Key_Delete)
+    assert editor.program.content() == before
+
+
+def test_hover_previous_resize_preview_and_drag_resolve_to_playhead(window):
+    window.seek(17)
+    window._hover_tick = 13
+    assert window._stage_display().pixel(40, 20)[3] == 255
+    assert window._stage_display(80, 40).pixel(40, 20)[3] == 255
+    window._showing_previous_frame = True
+    assert window._stage_display().pixel(15, 20)[3] == 255
+    assert window._pick_stage_animation(37, 15)
+    assert window._stage_drag['tick'] == 17
+    window._hover_tick = 0
+    assert window._stage_preview_tick() == 17
+    window._preview_stage_move(-40, -20)
+    assert window.preview.selection_bounds[:2] == (-3, -5)
+    window._finish_stage_move(True)
+    assert window.project.active_track.animation.x == -30
+    assert evaluate_position(window.project.active_track, 17) == (-3, -5)

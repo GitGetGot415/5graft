@@ -7,12 +7,12 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from PIL import Image
 
-from .animation import AudioClip, Frame, ID_PATTERN, MIN_POSITION, MAX_POSITION, ProjectAnimation, new_id
+from .animation import AudioClip, Frame, ID_PATTERN, ProjectAnimation, new_id
 from .model import DEFAULT_SIZE, DEFAULT_STAGE_SIZE, PixelDocument
+from .code import (CLOCK_FPS, MAX_START_TICK, MAX_PROJECT_CODE_BYTES,
+                   evaluate_position, clamp_translation, translate_path)
 
-CLOCK_FPS = 120
 MAX_NAME_LENGTH = 255
-MAX_START_TICK = CLOCK_FPS * 24 * 60 * 60
 MAX_VISUAL_TRACKS = 64
 MAX_AUDIO_TRACKS = 64
 MAX_PROJECT_RGBA_BYTES = 512 * 1024 * 1024
@@ -160,6 +160,9 @@ class Project:
             track.__post_init__()
             rgba_bytes += track.animation.frame_count * track.animation.width * track.animation.height * 4
             ids.extend([track.id, track.animation.id, *(frame.id for frame in track.animation.frames)])
+            ids.extend(track.animation.program.ids())
+        if sum(t.animation.program.byte_size() for t in self.visual_tracks) > MAX_PROJECT_CODE_BYTES:
+            raise ValueError("Project code exceeds the manifest code limit")
         for track in self.audio_tracks:
             track.__post_init__()
             audio_bytes += len(track.clip.data)
@@ -223,7 +226,8 @@ class Project:
         selected = animation.frame_index(animation.active_frame_id)
         duplicate = ProjectAnimation(new_id(), name, animation.width, animation.height,
                                      fps=animation.fps, loop=animation.loop, frames=frames,
-                                     active_frame_id=frames[selected].id, x=animation.x, y=animation.y)
+                                     active_frame_id=frames[selected].id, x=animation.x, y=animation.y,
+                                     program=animation.program.duplicate())
         track = AnimationTrack(new_id(), name, duplicate, enabled=source.enabled, start_tick=source.start_tick)
         destination = self.timeline_order.index(source.id)
         self.add_visual_track(track)
@@ -366,19 +370,24 @@ class Project:
         return animation.resize_canvas(width, height)
 
     def visible_bounds(self) -> tuple[int, int, int, int] | None:
-        """Visible bounds within the stage across every row and frame, inclusive."""
+        """Union of visible pixels at costume/motion boundaries, inclusive."""
         bounds = []
         for track in self.visual_tracks:
-            animation = track.animation
-            left, top = max(0, animation.x), max(0, animation.y)
-            right = min(self.width, animation.x + animation.width)
-            bottom = min(self.height, animation.y + animation.height)
-            if left >= right or top >= bottom:
+            if not track.enabled:
                 continue
-            for frame in animation.frames:
+            animation = track.animation
+            for tick in self.track_visual_boundaries(track):
+                frame = track.frame_at_tick(tick)
+                if frame is None:
+                    continue
+                x, y = evaluate_position(animation, tick)
+                left, top = max(0, x), max(0, y)
+                right = min(self.width, x + animation.width)
+                bottom = min(self.height, y + animation.height)
+                if left >= right or top >= bottom:
+                    continue
                 image = Image.frombytes("RGBA", (animation.width, animation.height), bytes(frame.drawing.pixels))
-                alpha = image.getchannel("A").crop((left - animation.x, top - animation.y,
-                                                   right - animation.x, bottom - animation.y))
+                alpha = image.getchannel("A").crop((left - x, top - y, right - x, bottom - y))
                 bound = alpha.getbbox()
                 if bound is not None:
                     bounds.append((left + bound[0], top + bound[1],
@@ -388,6 +397,25 @@ class Project:
         return (min(b[0] for b in bounds), min(b[1] for b in bounds),
                 max(b[2] for b in bounds), max(b[3] for b in bounds))
 
+    @staticmethod
+    def track_visual_boundaries(track: AnimationTrack) -> set[int]:
+        boundaries = {track.start_tick}
+        interval = 0
+        for frame in track.animation.frames:
+            interval += frame.duration_frames
+            boundaries.add(track.start_tick + (interval * CLOCK_FPS + track.animation.fps - 1)
+                           // track.animation.fps)
+        boundaries.update(track.animation.program.event_ticks())
+        return boundaries
+
+    def visual_boundaries(self) -> list[int]:
+        boundaries = {0, self.duration_ticks}
+        for track in self.visual_tracks:
+            if track.enabled:
+                boundaries.update(t for t in self.track_visual_boundaries(track)
+                                  if 0 <= t < self.duration_ticks)
+        return sorted(boundaries)
+
     def crop_to_content(self) -> bool:
         """Trim stage borders, translating rows without cropping their pixels."""
         left, top, right, bottom = self.visible_bounds() or (0, 0, 0, 0)
@@ -396,16 +424,15 @@ class Project:
             return False
         for track in self.visual_tracks:
             animation = track.animation
-            if not (MIN_POSITION <= animation.x - left <= MAX_POSITION
-                    and MIN_POSITION <= animation.y - top <= MAX_POSITION):
-                raise ValueError("Cropped animation position exceeds the coordinate limit")
+            if clamp_translation(animation, -left, -top) != (-left, -top):
+                raise ValueError("Cropped motion path exceeds the coordinate limit")
         for track in self.visual_tracks:
             animation = track.animation
-            animation.set_position(animation.x - left, animation.y - top)
+            translate_path(animation, -left, -top)
         self.width, self.height = width, height
         return True
 
-    def composite(self, tick: int) -> PixelDocument:
+    def composite(self, tick: int, *, position_overrides=None) -> PixelDocument:
         if type(tick) is not int or tick < 0:
             raise ValueError("Composite tick must be nonnegative")
         output = Image.new("RGBA", (self.width, self.height))
@@ -414,14 +441,15 @@ class Project:
             if frame is None:
                 continue
             animation = track.animation
-            left, top = max(0, animation.x), max(0, animation.y)
-            right = min(self.width, animation.x + animation.width)
-            bottom = min(self.height, animation.y + animation.height)
+            x, y = ((position_overrides or {}).get(track.id)
+                    or evaluate_position(animation, tick))
+            left, top = max(0, x), max(0, y)
+            right = min(self.width, x + animation.width)
+            bottom = min(self.height, y + animation.height)
             if left >= right or top >= bottom:
                 continue
             source = Image.frombytes("RGBA", (animation.width, animation.height), bytes(frame.drawing.pixels))
-            source = source.crop((left - animation.x, top - animation.y,
-                                  right - animation.x, bottom - animation.y))
+            source = source.crop((left - x, top - y, right - x, bottom - y))
             output.alpha_composite(source, (left, top))
         return PixelDocument(self.width, self.height, output.tobytes())
 
@@ -430,6 +458,7 @@ class Project:
                 tuple((t.id, t.name, t.enabled, t.start_tick,
                        t.animation.id, t.animation.fps, t.animation.loop,
                        t.animation.width, t.animation.height, t.animation.x, t.animation.y,
+                       t.animation.program.content(),
                        tuple((f.id, f.duration_frames, bytes(f.drawing.pixels)) for f in t.animation.frames))
                       for t in self.visual_tracks),
                 tuple((t.id, t.name, t.enabled, t.start_tick, t.clip.id,

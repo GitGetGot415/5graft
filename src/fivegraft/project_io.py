@@ -1,4 +1,4 @@
-"""Validated, atomic schema 9 persistence for portable .5graft projects."""
+"""Validated, atomic schema 10 persistence for portable .5graft projects."""
 
 from __future__ import annotations
 
@@ -15,12 +15,13 @@ from PIL import Image, UnidentifiedImageError
 from .animation import (AudioClip, Frame, ID_PATTERN, MAX_ANIMATION_RGBA_BYTES, MAX_AUDIO_BYTES, MAX_FRAMES,
                         MAX_FRAME_DURATION, MIN_POSITION, MAX_POSITION, ProjectAnimation, new_id)
 from .model import MAX_SIZE, PixelDocument
-from .project import (AnimationTrack, AudioTrack, CLOCK_FPS, MAX_AUDIO_TRACKS, MAX_PROJECT_AUDIO_BYTES,
+from .code import Program, MAX_PROJECT_TICK
+from .project import (AnimationTrack, AudioTrack, MAX_AUDIO_TRACKS, MAX_PROJECT_AUDIO_BYTES,
                       MAX_PROJECT_RGBA_BYTES, MAX_START_TICK, MAX_VISUAL_TRACKS, Project,
                       utc_timestamp)
 
 FORMAT_ID = "5graft-project"
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 MANIFEST_NAME = "manifest.json"
 MAX_MANIFEST_BYTES = 1_000_000
 MAX_PNG_BYTES = 128 * 1024 * 1024
@@ -197,6 +198,9 @@ def load_project(path: str | Path) -> Project:
                 row_height = _required_int(row, "height", 1, MAX_SIZE)
                 _required_int(row, "x", MIN_POSITION, MAX_POSITION)
                 _required_int(row, "y", MIN_POSITION, MAX_POSITION)
+                program = Program.from_payload(row.get("program"))
+                for code_id in program.ids():
+                    claim_id(code_id)
                 frames = row.get("frames")
                 if not isinstance(frames, list) or not 1 <= len(frames) <= MAX_FRAMES:
                     raise ProjectFormatError("Visual track needs 1–4096 frames.")
@@ -242,7 +246,8 @@ def load_project(path: str | Path) -> Project:
                                                                f"Frame {frame['id']}"), frame["duration_frames"])
                           for frame in row["frames"]]
                 animation = ProjectAnimation(new_id(), row["name"], row["width"], row["height"], row["fps"],
-                                             row["loop"], frames, frames[0].id, x=row["x"], y=row["y"])
+                                             row["loop"], frames, frames[0].id, x=row["x"], y=row["y"],
+                                             program=Program.from_payload(row["program"]))
                 visual_tracks.append(AnimationTrack(row["id"], row["name"], animation,
                                                     enabled=row["enabled"], start_tick=row["start_tick"]))
             audio_tracks = []
@@ -265,7 +270,7 @@ def load_project(path: str | Path) -> Project:
                 raise ProjectFormatError("Timeline order must be a list.")
             project = Project(project_name, width, height, visual_tracks, audio_tracks, active_id,
                               _required_int(manifest, "playhead_tick", 0,
-                                            MAX_START_TICK + MAX_FRAMES * MAX_FRAME_DURATION * CLOCK_FPS),
+                                            MAX_PROJECT_TICK),
                               manifest.get("created_at"), manifest.get("modified_at"),
                               initially_saved=True, timeline_order=timeline_order)
             return project
@@ -297,6 +302,7 @@ def _manifest(project: Project, modified_at: str, project_name: str) -> dict:
              "fps": track.animation.fps, "loop": track.animation.loop,
              "width": track.animation.width, "height": track.animation.height,
              "x": track.animation.x, "y": track.animation.y,
+             "program": track.animation.program.payload(),
              "frames": [{"id": frame.id, "path": f"tracks/{track.id}/frames/{frame.id}.png",
                          "duration_frames": frame.duration_frames}
                         for frame in track.animation.frames]}

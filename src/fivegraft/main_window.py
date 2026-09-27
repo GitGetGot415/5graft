@@ -799,8 +799,8 @@ class _BaseMainWindow(QMainWindow):
         self.editor_tabs.setObjectName("editorTabs")
         self.editor_tabs.setAccessibleName("Editor mode")
         self.editor_tabs.tabBar().setAccessibleName("Code and Costumes")
-        self.code_panel = QWidget()
-        self.code_panel.setAccessibleName("Code editor (blank)")
+        from .code_ui import CodeEditor
+        self.code_panel = CodeEditor(self)
         self.editor_tabs.addTab(self.code_panel, "Code")
         self.editor_tabs.addTab(self.editor_panel, "Costumes")
         self.editor_tabs.setCurrentWidget(self.editor_panel)
@@ -1166,6 +1166,10 @@ class _BaseMainWindow(QMainWindow):
 
     def _apply_appearance(self) -> None:
         dark = apply_palette(self.settings)
+        # Resolve palette() entries again when the theme changes; Qt otherwise
+        # retains the tab stylesheet's previous palette in its child widgets.
+        self.editor_tabs.setPalette(QApplication.palette())
+        self.editor_tabs.setStyleSheet(self.editor_tabs.styleSheet())
         for target, view, button in (("canvas", self.canvas, self.canvas_checker_button),
                                      ("stage", self.preview, self.stage_checker_button)):
             checker_dark = getattr(self.settings, f"{target}_checker_dark")

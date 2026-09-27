@@ -1,0 +1,645 @@
+"""Native, painted block workspace for per-animation timeline motion."""
+
+from __future__ import annotations
+
+from copy import deepcopy
+import math
+
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QDrag, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import (
+    QApplication, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget,
+    QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QListWidget, QMenu,
+    QMessageBox, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
+)
+
+from .code import (CodeStack, EventHat, MotionCommand, MOTION_KINDS, MAX_POSITION,
+                   MIN_POSITION, MAX_PROJECT_TICK, MAX_WORKSPACE_COORDINATE, new_id)
+
+MIME_BLOCK = "application/x-fivegraft-block"
+BLOCK_HEIGHT = 44
+HAT_HEIGHT = 60
+BLOCK_WIDTH = 260
+HAT_WIDTH = 370
+LABELS = {"set_x": "set x to", "set_y": "set y to",
+          "change_x": "change x by", "change_y": "change y by",
+          "event": "when timeline tick"}
+COLORS = {"Motion": QColor("#4C69D1"), "Events": QColor("#BA781C")}
+TICK_HELP = ("Absolute, zero-based timeline tick: 120 ticks per second. "
+             "Tick 120 is one second from project start, independent of row start, FPS, or holds.")
+
+
+def block_path(width, hat=False):
+    height = HAT_HEIGHT if hat else BLOCK_HEIGHT
+    path = QPainterPath()
+    path.moveTo(0, 16 if hat else 0)
+    if hat:
+        path.cubicTo(12, -3, 62, -3, 78, 16)
+        path.lineTo(width, 16)
+    else:
+        path.lineTo(20, 0)
+        path.lineTo(26, 6)
+        path.lineTo(44, 6)
+        path.lineTo(50, 0)
+        path.lineTo(width, 0)
+    path.lineTo(width, height)
+    path.lineTo(50, height)
+    path.lineTo(44, height + 6)
+    path.lineTo(26, height + 6)
+    path.lineTo(20, height)
+    path.lineTo(0, height)
+    path.closeSubpath()
+    return path
+
+
+def tooltip(kind):
+    if kind == "event":
+        return TICK_HELP
+    direction = "rightward" if kind.endswith("x") else "downward"
+    action = ("Assign an absolute stage coordinate." if kind.startswith("set") else
+              "Add this signed amount to the currently evaluated coordinate.")
+    return f"{action} Coordinates use the animation's top-left corner and increase {direction}."
+
+
+class OperandInput(QSpinBox):
+    def __init__(self, editor, block_id, kind, value):
+        super().__init__()
+        self.editor, self.block_id, self.kind = editor, block_id, kind
+        self.saved_value = value
+        self.setRange(0 if kind == "event" else MIN_POSITION,
+                      MAX_PROJECT_TICK if kind == "event" else MAX_POSITION)
+        self.setValue(value)
+        self.setKeyboardTracking(False)
+        self.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+        self.setFixedSize(112, 26)
+        self.setAccessibleName("Timeline tick" if kind == "event" else LABELS[kind] + " operand")
+        self.setToolTip(tooltip(kind) + " Enter or leave the field to commit; Escape cancels.")
+        self.setStyleSheet("QSpinBox { background: #FFFFFF; color: #202030; border: 1px solid #CCCCDD; border-radius: 10px; padding: 2px 5px; }")
+        self.editingFinished.connect(self.commit)
+
+    def commit(self):
+        if self.editor._rebuilding:
+            return
+        if self.value() != self.saved_value:
+            value = self.value()
+            self.saved_value = value
+            self.editor.edit_value(self.block_id, value)
+
+    def focusInEvent(self, event):
+        self.editor.select(self.block_id)
+        super().focusInEvent(event)
+
+    def event(self, event):
+        if event.type() == QEvent.Type.ShortcutOverride and not event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            event.accept()
+            return True
+        return super().event(event)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape:
+            self.setValue(self.saved_value)
+            self.editor.view.setFocus()
+            event.accept()
+        else:
+            super().keyPressEvent(event)
+
+
+class BlockItem(QGraphicsPathItem):
+    def __init__(self, editor, stack, block, kind, index):
+        self.editor, self.stack_id, self.block_id = editor, stack.id, block.id
+        self.kind, self.index = kind, index
+        self.hat = kind == "event"
+        self.width = HAT_WIDTH if self.hat else BLOCK_WIDTH
+        self.height = HAT_HEIGHT if self.hat else BLOCK_HEIGHT
+        super().__init__(block_path(self.width, self.hat))
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.setToolTip(tooltip(kind))
+        self.input = OperandInput(editor, block.id, kind, block.tick if self.hat else block.value)
+        proxy = QGraphicsProxyWidget(self)
+        proxy.setWidget(self.input)
+        proxy.setPos(161 if self.hat else 129, 24 if self.hat else 10)
+        self.outside = self.hat and block.tick >= editor.window.project.duration_ticks
+        if self.outside:
+            self.setToolTip(TICK_HELP + " Outside the current playback range; does not extend it.")
+        self.refresh_pen()
+
+    def refresh_pen(self):
+        color = COLORS["Events" if self.hat else "Motion"]
+        self.setBrush(color)
+        self.setPen(QPen(QColor("#FFFFFF") if self.isSelected() else color.darker(140),
+                         3 if self.isSelected() else 1))
+
+    def paint(self, painter, option, widget=None):
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        self.refresh_pen()
+        painter.setPen(self.pen())
+        painter.setBrush(self.brush())
+        painter.drawPath(self.path())
+        painter.setFont(QApplication.font())
+        painter.setPen(QColor("#FFFFFF"))
+        painter.drawText(QRectF(10, 21 if self.hat else 7, 150 if self.hat else 119, 29),
+                         Qt.AlignmentFlag.AlignVCenter, LABELS[self.kind])
+        if self.hat:
+            painter.drawText(QRectF(281, 21, 80, 29), Qt.AlignmentFlag.AlignVCenter, "occurs")
+            if self.outside:
+                painter.drawText(QRectF(87, 0, 275, 16), "Outside playback range")
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.editor.select(self.block_id)
+            self.editor.view.setFocus()
+            self.editor.begin_move(self.block_id, event.scenePos())
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        self.editor.preview_move(event.scenePos())
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.editor.finish_move(event.scenePos())
+            event.accept()
+
+    def contextMenuEvent(self, event):
+        self.editor.select(self.block_id)
+        menu = QMenu()
+        menu.addAction("Delete stack" if self.hat else "Delete block (reconnect neighbors)",
+                       lambda: self.editor.delete_selected())
+        if not self.hat:
+            menu.addAction("Delete entire stack", lambda: self.editor.delete_selected(whole_stack=True))
+        menu.exec(event.screenPos())
+        event.accept()
+
+
+class PaletteBlock(QWidget):
+    def __init__(self, editor, kind):
+        super().__init__()
+        self.editor, self.kind, self.press = editor, kind, None
+        self.setFixedSize(220, 70 if kind == "event" else 56)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName(LABELS[kind] + " palette block")
+        self.setToolTip(tooltip(kind) + " Drag into the workspace, or press Enter to add.")
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.translate(3, 3)
+        color = COLORS["Events" if self.kind == "event" else "Motion"]
+        painter.setPen(QPen(self.palette().text().color() if self.hasFocus() else color.darker(140), 2))
+        painter.setBrush(color)
+        painter.drawPath(block_path(210, self.kind == "event"))
+        painter.setPen(QColor("white"))
+        if self.kind == "event":
+            painter.drawText(QRectF(10, 20, 195, 36), Qt.AlignmentFlag.AlignVCenter,
+                             "when timeline tick [0]\noccurs")
+        else:
+            default = 10 if self.kind.startswith("change") else 0
+            painter.drawText(QRectF(10, 8, 195, 30), Qt.AlignmentFlag.AlignVCenter,
+                             f"{LABELS[self.kind]} [{default}]")
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.press = event.position().toPoint()
+            self.setFocus()
+
+    def mouseMoveEvent(self, event):
+        if (self.press is not None and event.buttons() & Qt.MouseButton.LeftButton
+                and (event.position().toPoint() - self.press).manhattanLength() >= QApplication.startDragDistance()):
+            self.press = None
+            mime = QMimeData()
+            mime.setData(MIME_BLOCK, self.kind.encode())
+            drag = QDrag(self)
+            drag.setMimeData(mime)
+            drag.setPixmap(self.grab())
+            drag.setHotSpot(QPoint(0, 0))
+            drag.exec(Qt.DropAction.CopyAction)
+
+    def mouseReleaseEvent(self, event):
+        self.press = None
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.editor.create_block(self.kind, self.editor.view.mapToScene(30, 30))
+            event.accept()
+        else:
+            super().keyPressEvent(event)
+
+
+class WorkspaceView(QGraphicsView):
+    def __init__(self, editor):
+        super().__init__(editor)
+        self.setScene(QGraphicsScene(self))
+        self.editor = editor
+        self.setAcceptDrops(True)
+        self.setAccessibleName("Motion scripting workspace")
+        self.setToolTip("Drag blocks to connect them. Drag a motion block to move its suffix. Middle-drag to pan. Delete removes the selected block; Escape cancels a drag.")
+        self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self.setRenderHint(QPainter.RenderHint.Antialiasing)
+        self.setMinimumWidth(180)
+        self.pan = None
+
+    def drawBackground(self, painter, rect):
+        painter.fillRect(rect, self.palette().base())
+        color = self.palette().text().color()
+        color.setAlpha(35)
+        painter.setPen(QPen(color, 1.5))
+        for x in range(math.floor(rect.left() / 24) * 24, math.ceil(rect.right()), 24):
+            for y in range(math.floor(rect.top() / 24) * 24, math.ceil(rect.bottom()), 24):
+                painter.drawPoint(QPointF(x, y))
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasFormat(MIME_BLOCK):
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event):
+        if event.mimeData().hasFormat(MIME_BLOCK):
+            kind = bytes(event.mimeData().data(MIME_BLOCK)).decode()
+            self.editor.show_insertion(self.mapToScene(event.position().toPoint()), kind == "event")
+            event.acceptProposedAction()
+
+    def dragLeaveEvent(self, event):
+        self.editor.hide_insertion()
+        event.accept()
+
+    def dropEvent(self, event):
+        if event.mimeData().hasFormat(MIME_BLOCK):
+            kind = bytes(event.mimeData().data(MIME_BLOCK)).decode()
+            self.editor.create_block(kind, self.mapToScene(event.position().toPoint()))
+            self.editor.hide_insertion()
+            event.acceptProposedAction()
+
+    def event(self, event):
+        if event.type() == QEvent.Type.ShortcutOverride and event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Escape):
+            event.accept()
+            return True
+        return super().event(event)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape:
+            self.editor.cancel_move()
+            event.accept()
+        elif event.key() == Qt.Key.Key_Delete:
+            self.editor.delete_selected()
+            event.accept()
+        else:
+            super().keyPressEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.MiddleButton:
+            self.pan = event.position()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+        else:
+            if event.button() == Qt.MouseButton.LeftButton and self.itemAt(event.position().toPoint()) is None:
+                self.editor.select(None)
+            super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self.pan is not None:
+            delta = event.position() - self.pan
+            self.pan = event.position()
+            for scroll, amount in ((self.horizontalScrollBar(), delta.x()), (self.verticalScrollBar(), delta.y())):
+                scroll.setValue(scroll.value() - round(amount))
+            event.accept()
+        else:
+            super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.MiddleButton:
+            self.pan = None
+            self.unsetCursor()
+            event.accept()
+        else:
+            super().mouseReleaseEvent(event)
+
+
+class CodeEditor(QWidget):
+    def __init__(self, window):
+        super().__init__()
+        self.window = window
+        self.setAccessibleName("Animation code editor")
+        self._track_id = None
+        self._project = None
+        self._signature = None
+        self._layout_signature = None
+        self._rebuilding = False
+        self._pending = False
+        self._states = {}
+        self.selected_id = None
+        self.items = {}
+        self.drag = None
+        self.insertion = None
+        layout = QVBoxLayout(self)
+        self.name_label = QLabel()
+        self.name_label.setAccessibleName("Animation owning this code")
+        layout.addWidget(self.name_label)
+        columns = QHBoxLayout()
+        self.categories = QListWidget()
+        self.categories.addItems(["Motion", "Events"])
+        self.categories.setFixedWidth(88)
+        self.categories.setAccessibleName("Block categories")
+        for index, name in enumerate(("Motion", "Events")):
+            self.categories.item(index).setForeground(COLORS[name])
+        columns.addWidget(self.categories)
+        palette_scroll = QScrollArea()
+        palette_scroll.setWidgetResizable(True)
+        palette_scroll.setFixedWidth(242)
+        palette = QWidget()
+        palette_layout = QVBoxLayout(palette)
+        palette_layout.setContentsMargins(4, 4, 4, 4)
+        self.palette_title = QLabel("Motion")
+        palette_layout.addWidget(self.palette_title)
+        self.palette_blocks = {kind: PaletteBlock(self, kind) for kind in (*MOTION_KINDS, "event")}
+        for block in self.palette_blocks.values():
+            palette_layout.addWidget(block)
+        palette_layout.addStretch()
+        palette_scroll.setWidget(palette)
+        columns.addWidget(palette_scroll)
+        self.view = WorkspaceView(self)
+        columns.addWidget(self.view, 1)
+        layout.addLayout(columns, 1)
+        help_label = QLabel("120 ticks = 1 second. Same-tick events run in stack creation order.\n"
+                            "Drag to connect; disconnected motion blocks do not run. Delete removes one motion block or a hat's entire stack.")
+        help_label.setWordWrap(True)
+        layout.addWidget(help_label)
+        self.categories.currentRowChanged.connect(self.set_category)
+        self.categories.setCurrentRow(0)
+        self.sync()
+
+    @property
+    def program(self):
+        return self.window.project.active_track.animation.program
+
+    def set_category(self, index):
+        self.palette_title.setText("Events" if index == 1 else "Motion")
+        for kind, block in self.palette_blocks.items():
+            block.setVisible((kind == "event") == (index == 1))
+
+    def sync(self):
+        track = self.window.project.active_track
+        self.name_label.setText(f"Code: {track.name}")
+        signature = (id(self.window.project), track.id, self.program.content(), self.window.project.duration_ticks)
+        if signature == self._signature:
+            return
+        if not self._pending:
+            self._pending = True
+            QTimer.singleShot(0, self.rebuild)
+
+    def rebuild(self):
+        self._pending = False
+        track = self.window.project.active_track
+        signature = (id(self.window.project), track.id, self.program.content(), self.window.project.duration_ticks)
+        layout_signature = (id(self.window.project), track.id, tuple(
+            (s.id, s.x, s.y, s.event.id if s.event else None, tuple((c.id, c.kind) for c in s.commands))
+            for s in self.program.stacks))
+        if self._layout_signature == layout_signature:
+            # Operand edits, undo, timing changes, and stage dragging keep the
+            # same controls alive so keyboard focus and selection survive.
+            for stack in self.program.stacks:
+                blocks = ([(stack.event, stack.event.tick)] if stack.event else []) + [
+                    (c, c.value) for c in stack.commands]
+                for block, value in blocks:
+                    item = self.items[block.id]
+                    if item.input.saved_value != value:
+                        item.input.saved_value = value
+                        item.input.setValue(value)
+                    if item.hat:
+                        item.outside = value >= self.window.project.duration_ticks
+                        item.setToolTip(TICK_HELP + (" Outside the current playback range; does not extend it." if item.outside else ""))
+                    item.update()
+            self._signature = signature
+            return
+        if self.drag is not None:
+            self.cancel_move()
+        switching = self._track_id != track.id or self._project is not self.window.project
+        if self._track_id is not None:
+            self._states[self._track_id] = (self.selected_id, self.view.horizontalScrollBar().value(),
+                                           self.view.verticalScrollBar().value())
+        if self._project is not self.window.project:
+            self._states.clear()
+        state = self._states.get(track.id, (None, 0, 0))
+        self._track_id, self._project = track.id, self.window.project
+        if switching:
+            self.selected_id = state[0]
+        self._rebuilding = True
+        try:
+            self.view.scene().clear()
+            self.items.clear()
+            self.insertion = None
+            for stack in self.program.stacks:
+                y = stack.y
+                blocks = ([(stack.event, "event", -1)] if stack.event else []) + [
+                    (c, c.kind, index) for index, c in enumerate(stack.commands)]
+                for block, kind, index in blocks:
+                    item = BlockItem(self, stack, block, kind, index)
+                    self.view.scene().addItem(item)
+                    item.setPos(stack.x, y)
+                    item.setSelected(block.id == self.selected_id)
+                    self.items[block.id] = item
+                    y += item.height
+            bounds = self.view.scene().itemsBoundingRect().adjusted(-100, -100, 500, 500)
+            self.view.setSceneRect(bounds.united(QRectF(0, 0, 1000, 800)))
+            self.view.horizontalScrollBar().setValue(state[1])
+            self.view.verticalScrollBar().setValue(state[2])
+            self._signature = signature
+            self._layout_signature = layout_signature
+        finally:
+            self._rebuilding = False
+
+    def select(self, block_id):
+        self.selected_id = block_id
+        for value, item in self.items.items():
+            item.setSelected(value == block_id)
+
+    @staticmethod
+    def locate(program, block_id):
+        for stack in program.stacks:
+            if stack.event and stack.event.id == block_id:
+                return stack, -1
+            for index, command in enumerate(stack.commands):
+                if command.id == block_id:
+                    return stack, index
+        return None, None
+
+    def commit(self, program):
+        if program.content() == self.program.content():
+            self.sync()
+            return
+        self.window.stop_playback()
+        self.window.canvas.commit_floating()
+        animation = self.window.project.active_track.animation
+        old = animation.program
+        checkpoint = self.window._animation_state()
+        try:
+            animation.program = program
+            self.window.project.validate()
+        except ValueError as error:
+            animation.program = old
+            QMessageBox.warning(self, "Code could not be changed", str(error))
+            self.rebuild()
+            return
+        self.window._animation_checkpoint = checkpoint
+        self.window._animation_edited()
+        self.sync()
+
+    @staticmethod
+    def workspace_position(point):
+        return tuple(max(-MAX_WORKSPACE_COORDINATE, min(MAX_WORKSPACE_COORDINATE, round(v)))
+                     for v in (point.x(), point.y()))
+
+    def snap_target(self, point, hat=False, excluded=()):
+        if hat:
+            return None
+        candidates = []
+        for block_id, item in self.items.items():
+            if block_id in excluded:
+                continue
+            target = item.pos() + QPointF(0, item.height)
+            dx, dy = abs(point.x() - target.x()), abs(point.y() - target.y())
+            if dx <= 85 and dy <= 24:
+                candidates.append((dx + dy * 2, item.stack_id, item.index + 1, target))
+        return min(candidates, key=lambda c: c[0])[1:] if candidates else None
+
+    def hide_insertion(self):
+        if self.insertion is not None:
+            self.view.scene().removeItem(self.insertion)
+            self.insertion = None
+
+    def show_insertion(self, point, hat=False, excluded=()):
+        self.hide_insertion()
+        target = self.snap_target(point, hat, excluded)
+        if target:
+            path = QPainterPath()
+            path.moveTo(0, 0)
+            path.lineTo(BLOCK_WIDTH, 0)
+            self.insertion = self.view.scene().addPath(path, QPen(self.palette().text().color(), 5))
+            self.insertion.setPos(target[2])
+            self.insertion.setZValue(1000)
+        return target
+
+    def create_block(self, kind, point):
+        if kind not in (*MOTION_KINDS, "event"):
+            return
+        program = deepcopy(self.program)
+        x, y = self.workspace_position(point)
+        block = EventHat(new_id()) if kind == "event" else MotionCommand(new_id(), kind, 10 if kind.startswith("change") else 0)
+        target = self.snap_target(point, kind == "event")
+        if target:
+            stack = next(s for s in program.stacks if s.id == target[0])
+            stack.commands.insert(target[1], block)
+        else:
+            stack = CodeStack(new_id(), x, y, block if kind == "event" else None,
+                              [] if kind == "event" else [block])
+            program.stacks.append(stack)
+            program.execution_order.append(stack.id)
+        self.selected_id = block.id
+        self.commit(program)
+
+    def edit_value(self, block_id, value):
+        if self._track_id != self.window.project.active_visual_track_id:
+            return
+        program = deepcopy(self.program)
+        stack, index = self.locate(program, block_id)
+        if stack is None:
+            return
+        if index == -1:
+            stack.event.tick = value
+        else:
+            stack.commands[index].value = value
+        self.commit(program)
+
+    @staticmethod
+    def remove_stack(program, stack):
+        program.stacks.remove(stack)
+        program.execution_order.remove(stack.id)
+
+    def delete_selected(self, *, whole_stack=False):
+        if self.drag:
+            self.cancel_move()
+            return
+        program = deepcopy(self.program)
+        stack, index = self.locate(program, self.selected_id)
+        if stack is None:
+            return
+        if whole_stack or index == -1:
+            self.remove_stack(program, stack)
+        else:
+            del stack.commands[index]
+            if not stack.commands and stack.event is None:
+                self.remove_stack(program, stack)
+        self.selected_id = None
+        self.commit(program)
+
+    def begin_move(self, block_id, point):
+        self.window.stop_playback()
+        stack, index = self.locate(self.program, block_id)
+        ids = ([stack.event.id] if index == -1 else []) + [c.id for c in stack.commands[max(0, index):]]
+        self.drag = {"block_id": block_id, "press": point, "index": index,
+                     "positions": {value: self.items[value].pos() for value in ids}, "moved": False}
+
+    def preview_move(self, point):
+        if self.drag is None:
+            return
+        delta = point - self.drag["press"]
+        if not self.drag["moved"] and delta.manhattanLength() < QApplication.startDragDistance():
+            return
+        self.drag["moved"] = True
+        for block_id, position in self.drag["positions"].items():
+            self.items[block_id].setPos(position + delta)
+            self.items[block_id].setZValue(10)
+        origin = self.items[self.drag["block_id"]].pos()
+        self.show_insertion(origin, self.drag["index"] == -1, self.drag["positions"])
+        self.view.ensureVisible(QRectF(point.x() - 20, point.y() - 20, 40, 40), 20, 20)
+
+    def finish_move(self, point):
+        if self.drag is None:
+            return
+        self.preview_move(point)
+        drag, self.drag = self.drag, None
+        self.hide_insertion()
+        if not drag["moved"]:
+            return
+        program = deepcopy(self.program)
+        source, index = self.locate(program, drag["block_id"])
+        position = self.items[drag["block_id"]].pos()
+        target = self.snap_target(position, index == -1, drag["positions"])
+        x, y = self.workspace_position(position)
+        # Remove the transient geometry even if snapping/clamping makes the
+        # drop a no-op, or validation rejects it. A successful commit will
+        # render the new layout on the next event-loop turn.
+        for block_id, original in drag["positions"].items():
+            self.items[block_id].setPos(original)
+            self.items[block_id].setZValue(0)
+        if index == -1:
+            source.x, source.y = x, y
+        elif target and target[:2] == (source.id, index):
+            self.rebuild()
+            return
+        else:
+            commands = source.commands[index:]
+            source.commands = source.commands[:index]
+            if target:
+                destination = next(s for s in program.stacks if s.id == target[0])
+                destination.commands[target[1]:target[1]] = commands
+                if not source.commands and source.event is None:
+                    self.remove_stack(program, source)
+            elif index == 0 and source.event is None:
+                source.commands = commands
+                source.x, source.y = x, y
+            else:
+                detached = CodeStack(new_id(), x, y, commands=commands)
+                program.stacks.append(detached)
+                program.execution_order.append(detached.id)
+        self.commit(program)
+
+    def cancel_move(self):
+        if self.drag is not None:
+            drag, self.drag = self.drag, None
+            for value, position in drag["positions"].items():
+                self.items[value].setPos(position)
+                self.items[value].setZValue(0)
+        self.hide_insertion()

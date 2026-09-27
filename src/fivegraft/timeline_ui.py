@@ -18,6 +18,7 @@ from .animation import (AudioClip, MAX_ANIMATION_RGBA_BYTES, MAX_FRAMES, MAX_FRA
                         MIN_POSITION, MAX_POSITION, ProjectAnimation, new_id)
 from .animation_io import AnimationIoError, load_apng
 from .canvas import image_for
+from .code import clamp_translation, evaluate_position, translate_path
 from .media_io import MediaError, load_mp4, probe_mp4, verify_audio
 from .model import DEFAULT_SIZE, PixelDocument
 from .menu_button import MenuButton
@@ -273,8 +274,8 @@ class TimelineMixin:
             lambda value: self._set_track_fps(self.project.active_visual_track_id, value))
         form.addRow("FPS", self.animation_fps)
         for field, label, low, high, tooltip in (
-                ("x", "X", MIN_POSITION, MAX_POSITION, "Top-left X on the stage; negative and offstage positions are allowed"),
-                ("y", "Y", MIN_POSITION, MAX_POSITION, "Top-left Y on the stage; negative and offstage positions are allowed")):
+                ("x", "Start X", MIN_POSITION, MAX_POSITION, "Starting top-left X, increasing rightward. Edits only the start; stage dragging translates the whole motion path."),
+                ("y", "Start Y", MIN_POSITION, MAX_POSITION, "Starting top-left Y, increasing downward. Edits only the start; stage dragging translates the whole motion path.")):
             control = QSpinBox()
             control.setRange(low, high)
             control.setKeyboardTracking(False)
@@ -462,6 +463,7 @@ class TimelineMixin:
         self._refreshing_animations = True
         try:
             animation = self.project.active_track.animation
+            self.code_panel.sync()
             self.frame_browser.refresh(self.project.active_track)
             for field in ("fps", "x", "y"):
                 control = getattr(self, f"animation_{field}")
@@ -669,6 +671,9 @@ class TimelineMixin:
         return min(tick, max(0, self.project.duration_ticks - 1))
 
     def _stage_preview_tick(self):
+        drag = getattr(self, "_stage_drag", None)
+        if drag is not None:
+            return drag["tick"]
         tick = self._hover_tick if self._hover_tick is not None else self._play_tick
         if self._showing_previous_frame:
             tick = max(0, tick - 1)
@@ -682,33 +687,27 @@ class TimelineMixin:
             project = copy(project)
             project.resize_stage(width, height)
         drag = getattr(self, "_stage_drag", None)
-        if drag is not None:
-            project = copy(project)
-            project.visual_tracks = list(project.visual_tracks)
-            for index, track in enumerate(project.visual_tracks):
-                if track.id == drag["track_id"]:
-                    track = copy(track)
-                    track.animation = copy(track.animation)
-                    track.animation.set_position(*drag["position"])
-                    project.visual_tracks[index] = track
-                    break
-        return project.composite(tick)
+        overrides = {drag["track_id"]: drag["position"]} if drag is not None else None
+        return project.composite(tick, position_overrides=overrides)
 
     def _pick_stage_animation(self, x, y):
         self.stop_playback()
         self.canvas.commit_floating()
         self._hover_tick = None
         self._showing_previous_frame = False
+        tick = self._visible_timeline_tick(self._play_tick)
         for track in reversed(self.project.visual_tracks):
-            frame = track.frame_at_tick(self._visible_timeline_tick(self._play_tick)) if track.enabled else None
+            frame = track.frame_at_tick(tick) if track.enabled else None
             if frame is None:
                 continue
             animation = track.animation
-            local_x, local_y = x - animation.x, y - animation.y
+            displayed = evaluate_position(animation, tick)
+            local_x, local_y = x - displayed[0], y - displayed[1]
             if frame.drawing.in_bounds(local_x, local_y):
                 self._select_frame(track.id, frame.id, self._play_tick)
                 self._stage_drag = {"track_id": track.id, "origin": (animation.x, animation.y),
-                                    "position": (animation.x, animation.y)}
+                                    "display_origin": displayed, "tick": tick, "delta": (0, 0),
+                                    "position": displayed}
                 return True
         self._refresh_stage_preview()
         return False
@@ -717,10 +716,13 @@ class TimelineMixin:
         drag = getattr(self, "_stage_drag", None)
         if drag is None:
             return
-        x, y = drag["origin"]
-        drag["position"] = (max(MIN_POSITION, min(MAX_POSITION, x + dx)),
-                            max(MIN_POSITION, min(MAX_POSITION, y + dy)))
-        for control, value in zip((self.animation_x, self.animation_y), drag["position"]):
+        animation = self._visual_track(drag["track_id"]).animation
+        dx, dy = clamp_translation(animation, dx, dy)
+        drag["delta"] = (dx, dy)
+        x, y = drag["display_origin"]
+        drag["position"] = (x + dx, y + dy)
+        start_x, start_y = drag["origin"]
+        for control, value in zip((self.animation_x, self.animation_y), (start_x + dx, start_y + dy)):
             control.blockSignals(True)
             control.setValue(value)
             control.blockSignals(False)
@@ -731,9 +733,9 @@ class TimelineMixin:
         self._stage_drag = None
         if drag is None:
             return
-        if commit and drag["position"] != drag["origin"]:
+        if commit and drag["delta"] != (0, 0):
             animation = self._visual_track(drag["track_id"]).animation
-            animation.set_position(*drag["position"])
+            translate_path(animation, *drag["delta"])
             self._animation_edited()
         else:
             self._refresh()
@@ -1039,7 +1041,7 @@ class TimelineMixin:
         track = self.project.active_track
         animation = track.animation
         drag = getattr(self, "_stage_drag", None)
-        position = drag["position"] if drag is not None else (animation.x, animation.y)
+        position = drag["position"] if drag is not None else evaluate_position(animation, self._stage_preview_tick())
         self.preview.selection_bounds = ((*position, animation.width, animation.height)
                                          if track.enabled and track.frame_at_tick(self._stage_preview_tick()) is not None else None)
         self.preview.setToolTip("Drag anywhere inside an animation's bounds to move it, including transparent pixels; Escape cancels. "

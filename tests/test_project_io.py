@@ -30,6 +30,7 @@ def manifest(**updates):
         "visual_tracks": [{"id": "track_one", "name": "One",
                            "enabled": True, "start_tick": 0, "fps": 12, "loop": 0,
                            "width": 2, "height": 2, "x": 0, "y": 0,
+                           "program": {"stacks": [], "execution_order": []},
                            "frames": [{"id": "frame_one", "path": "tracks/track_one/frames/frame_one.png",
                                        "duration_frames": 1}]}],
         "audio_tracks": [],
@@ -45,7 +46,7 @@ class ProjectIoTests(unittest.TestCase):
             for name, payload in members.items():
                 archive.writestr(name, payload)
 
-    def test_schema_nine_round_trip_multiple_rows_and_audio(self):
+    def test_schema_ten_round_trip_multiple_rows_and_audio(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "roundtrip.5graft"
             project = Project.create("Exact pixels", 2, 2)
@@ -65,7 +66,7 @@ class ProjectIoTests(unittest.TestCase):
             self.assertFalse(project.dirty)
             with zipfile.ZipFile(path) as archive:
                 saved = json.loads(archive.read("manifest.json"))
-                self.assertEqual(saved["schema_version"], 9)
+                self.assertEqual(saved["schema_version"], 10)
                 self.assertEqual(len(saved["visual_tracks"]), 3)
                 for row in saved["visual_tracks"]:
                     self.assertNotIn("source_kind", row)
@@ -101,7 +102,7 @@ class ProjectIoTests(unittest.TestCase):
             self.assertFalse(loaded.dirty)
 
             frame_path = "tracks/track_one/frames/frame_one.png"
-            for version in range(1, 9):
+            for version in range(1, 10):
                 self._write_archive(path, manifest(schema_version=version), {frame_path: png_bytes()})
                 with self.assertRaisesRegex(ProjectFormatError, "unsupported schema"):
                     load_project(path)

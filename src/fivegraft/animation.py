@@ -3,22 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-import re
-from uuid import uuid4
 
 from .model import PixelDocument
+from .code import ID_PATTERN, MIN_POSITION, MAX_POSITION, Program, new_id
 
-ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
 MAX_FRAMES = 4096
 MAX_FRAME_DURATION = 4096
 MAX_AUDIO_BYTES = 64 * 1024 * 1024
 MAX_ANIMATION_RGBA_BYTES = 512 * 1024 * 1024
-MIN_POSITION = -(2 ** 31)
-MAX_POSITION = 2 ** 31 - 1
-
-
-def new_id() -> str:
-    return uuid4().hex
 
 
 def _id(value: str, label: str) -> None:
@@ -75,6 +67,7 @@ class ProjectAnimation:
     active_frame_id: str | None = None
     x: int = 0
     y: int = 0
+    program: Program = field(default_factory=Program)
 
     def __post_init__(self) -> None:
         _id(self.id, "Animation")
@@ -91,6 +84,9 @@ class ProjectAnimation:
         self.validate()
 
     def validate(self) -> None:
+        if not isinstance(self.program, Program):
+            raise ValueError("Animation needs a code program")
+        self.program.validate()
         _id(self.id, "Animation")
         if not isinstance(self.name, str) or not self.name.strip() or len(self.name.strip()) > 255:
             raise ValueError("Animation name must contain 1–255 characters")

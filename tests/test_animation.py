@@ -44,7 +44,7 @@ class AnimationTests(unittest.TestCase):
         self.assertEqual([(item.drawing.width, item.drawing.height) for item in animation.frames],
                          [(2, 2), (2, 2)])
 
-    def test_schema_nine_round_trip_stores_one_png_per_frame(self):
+    def test_schema_ten_round_trip_stores_one_png_per_frame(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "animation.5graft"
             project = Project.create(width=2, height=2)
@@ -59,7 +59,7 @@ class AnimationTests(unittest.TestCase):
             with zipfile.ZipFile(path) as archive:
                 manifest = json.loads(archive.read("manifest.json"))
                 members = {name: archive.read(name) for name in archive.namelist()}
-            self.assertEqual(manifest["schema_version"], 9)
+            self.assertEqual(manifest["schema_version"], 10)
             self.assertEqual(len(manifest["visual_tracks"][0]["frames"]), 2)
             self.assertEqual(len([name for name in members if name.startswith("tracks/")]), 2)
             loaded = load_project(path)

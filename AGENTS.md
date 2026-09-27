@@ -2,7 +2,7 @@
 
 5graft means GitGetGot's Grid Grafter. This repository is a small, private PySide6 desktop pixel editor for frame animations stored in portable `.5graft` projects.
 
-If anything in this project is spelled as "5graph" instead of 5graft", that is a mispelling. Please correct it immediately.
+Use the spelling "5graft" throughout this project. Correct misspellings immediately.
 
 Check `git status` and preserve unrelated user changes. Never discard or overwrite work just to obtain a clean tree.
 
@@ -15,7 +15,8 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 - `src/fivegraft/tools.py`: ordered tool IDs, labels, icons, and fallbacks.
 - `src/fivegraft/animation.py`: independent RGBA frames, frame order, animation timing, and audio clips. Each visual timeline row owns one editable animation.
 - `src/fivegraft/animation_io.py` and `src/fivegraft/media_io.py`: APNG and MP4 exchange.
-- `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: multitrack project state, compositing, and the schema 9 PNG archive.
+- `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: multitrack project state, compositing, and the schema 10 PNG archive.
+- `src/fivegraft/code.py` and `src/fivegraft/code_ui.py`: timeline-tick motion programs, deterministic position evaluation, and the native block workspace.
 - `src/fivegraft/main_window.py` and `src/fivegraft/timeline_ui.py`: tool rail, timeline, playback, labels, tool icons, dialogs, appearance, and shortcuts.
 - `src/fivegraft/settings.py`: settings schema and shortcut names.
 - `src/fivegraft/resources.py`: development and PyInstaller resource paths. `assets/` contains app and tool icons; `W95F.otf` is at the repository root.
