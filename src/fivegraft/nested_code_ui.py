@@ -752,7 +752,7 @@ class NestedEditorMixin:
             target = self.socket_target(point, BLOCKS[node.kind].result, {n.id for n in walk_nodes([node])})
             if target:
                 self.show_socket_insertion(target)
-            self.view.ensureVisible(QRectF(point.x() - 20, point.y() - 20, 40, 40), 20, 20)
+            self._ensure_drag_visible(point)
 
     def cancel_move(self):
         if self.drag is not None and "reporter" in self.drag:

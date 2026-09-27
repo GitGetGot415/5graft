@@ -12,6 +12,7 @@ class SettingsTests(unittest.TestCase):
             path = Path(folder) / "settings.json"
             settings = AppSettings(appearance="Dark", accent="#112233", secondary="#DD8899", grid_enabled=False,
                                    canvas_checker_dark=True, stage_checker_dark=False,
+                                   code_background_dark=True,
                                    rotation_snap_enabled=False, rotation_snap_range=10.5,
                                    project_folder=str(Path(folder)), onion_enabled=False,
                                    recent_colors=["#ABCDEF80"])
@@ -25,6 +26,7 @@ class SettingsTests(unittest.TestCase):
             self.assertFalse(loaded.grid_enabled)
             self.assertTrue(loaded.canvas_checker_dark)
             self.assertFalse(loaded.stage_checker_dark)
+            self.assertTrue(loaded.code_background_dark)
             self.assertFalse(loaded.rotation_snap_enabled)
             self.assertEqual(loaded.rotation_snap_range, 10.5)
             self.assertEqual(loaded.project_folder, str(Path(folder)))
@@ -38,6 +40,16 @@ class SettingsTests(unittest.TestCase):
                                               "rotation_snap_enabled": "off"})
             self.assertTrue(settings.rotation_snap_enabled)
             self.assertEqual(settings.rotation_snap_range, DEFAULT_ROTATION_SNAP_RANGE)
+
+    def test_code_background_preserves_old_settings_and_validates_choice(self):
+        old = AppSettings.from_json({"version": 1, "appearance": "Dark", "accent": "#123456"})
+        self.assertIsNone(old.code_background_dark)
+        self.assertEqual(old.appearance, "Dark")
+        self.assertEqual(old.accent, "#123456")
+        for value in (True, False):
+            self.assertIs(AppSettings.from_json({"version": 1, "code_background_dark": value}).code_background_dark, value)
+        for value in (1, "dark", [], None):
+            self.assertIsNone(AppSettings.from_json({"version": 1, "code_background_dark": value}).code_background_dark)
 
     def test_block_color_defaults_and_validation(self):
         defaults = {"Motion": "#4C69D1", "Looks": "#9956CA", "Sound": "#CF63CF", "Control": "#AE7026", "Operators": "#397D44"}

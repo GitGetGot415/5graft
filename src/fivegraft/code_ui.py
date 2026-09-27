@@ -5,13 +5,13 @@ from __future__ import annotations
 from copy import deepcopy
 import math
 
-from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QDrag, QFont, QFontMetricsF, QIcon, QPalette, QPixmap, QPainter, QPainterPath, QPen, QRegion
 from PySide6.QtWidgets import (
     QApplication, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget,
     QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMenu,
     QMessageBox, QScrollArea, QSpinBox, QComboBox, QStyle, QStyleOptionComboBox,
-    QStyleOptionGraphicsItem, QVBoxLayout, QWidget,
+    QStyleOptionGraphicsItem, QToolButton, QVBoxLayout, QWidget,
 )
 
 from .canvas import image_for
@@ -27,6 +27,7 @@ HAT_HEIGHT = BLOCK_HEIGHT + HAT_RISE
 INPUT_HEIGHT = 24
 BLOCK_PADDING = 10
 CONTENT_GAP = 8
+CODE_ZOOM_LEVELS = (.25, .5, .75, 1, 1.25, 1.5, 2, 3, 4)
 LABELS = {"set_x": "set x to", "set_y": "set y to",
           "change_x": "change x by", "change_y": "change y by",
           "event": "when timeline tick", "wait": "wait",
@@ -578,6 +579,8 @@ class PaletteBlock(QWidget):
 
 
 class WorkspaceView(QGraphicsView):
+    zoom_changed = Signal(float)
+
     def __init__(self, editor):
         super().__init__(editor)
         self.setScene(QGraphicsScene(self))
@@ -589,6 +592,60 @@ class WorkspaceView(QGraphicsView):
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.setMinimumWidth(180)
         self.pan = None
+        self.zoom = 1.0
+
+    def set_zoom(self, zoom, anchor=None):
+        zoom = max(CODE_ZOOM_LEVELS[0], min(CODE_ZOOM_LEVELS[-1], zoom))
+        if zoom == self.zoom or self.editor.drag is not None:
+            return
+        anchor = self.viewport().rect().center() if anchor is None else anchor
+        before = self.mapToScene(anchor)
+        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.NoAnchor)
+        self.scale(zoom / self.zoom, zoom / self.zoom)
+        self.zoom = zoom
+        # Leave enough scrollable space to keep the zoom anchor stationary.
+        center = before + QPointF((self.viewport().width() / 2 - anchor.x()) / zoom,
+                                  (self.viewport().height() / 2 - anchor.y()) / zoom)
+        self._center_with_space(center)
+        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
+        self.zoom_changed.emit(zoom)
+
+    def _center_with_space(self, center):
+        width, height = self.viewport().width() / self.zoom, self.viewport().height() / self.zoom
+        area = QRectF(center.x() - width / 2, center.y() - height / 2, width, height)
+        self.setSceneRect(self.sceneRect().united(area.adjusted(-24, -24, 24, 24)))
+        self.centerOn(center)
+
+    def zoom_in(self, anchor=None):
+        self.set_zoom(next((v for v in CODE_ZOOM_LEVELS if v > self.zoom + .001), CODE_ZOOM_LEVELS[-1]), anchor)
+
+    def zoom_out(self, anchor=None):
+        self.set_zoom(next((v for v in reversed(CODE_ZOOM_LEVELS) if v < self.zoom - .001), CODE_ZOOM_LEVELS[0]), anchor)
+
+    def fit_to_window(self):
+        if self.editor.drag is not None:
+            return
+        bounds = QRectF()
+        for item in self.editor.items.values():
+            bounds = bounds.united(item.sceneBoundingRect())
+        if bounds.isEmpty():
+            self.set_zoom(1)
+            return
+        self.set_zoom(min(max(1, self.viewport().width() - 48) / bounds.width(),
+                          max(1, self.viewport().height() - 48) / bounds.height()))
+        self._center_with_space(bounds.center())
+
+    def wheelEvent(self, event):
+        delta = event.angleDelta().y() or event.pixelDelta().y()
+        if delta > 0:
+            self.zoom_in(event.position().toPoint())
+        elif delta < 0:
+            self.zoom_out(event.position().toPoint())
+        event.accept()
+
+    def background_dark(self):
+        choice = self.editor.window.settings.code_background_dark
+        return QApplication.palette().base().color().lightness() < 128 if choice is None else choice
 
     def contextMenuEvent(self, event):
         if self.itemAt(event.pos()) is not None:
@@ -603,8 +660,10 @@ class WorkspaceView(QGraphicsView):
         # The view can retain a palette inherited from the tab stylesheet.
         # Paint the workspace from the current application theme directly.
         palette = QApplication.palette()
-        painter.fillRect(rect, palette.base())
-        color = palette.text().color()
+        choice = self.editor.window.settings.code_background_dark
+        background = palette.base().color() if choice is None else QColor("#1B1B20" if choice else "#FFFFFF")
+        painter.fillRect(rect, background)
+        color = QColor("white" if self.background_dark() else "black")
         color.setAlpha(35)
         painter.setPen(QPen(color, 1.5))
         for x in range(math.floor(rect.left() / 24) * 24, math.ceil(rect.right()), 24):
@@ -765,6 +824,7 @@ class _CodeEditorBase(QWidget):
         palette_scroll.setWidget(palette)
         columns.addWidget(palette_scroll)
         self.view = WorkspaceView(self)
+        self._build_view_controls()
         columns.addWidget(self.view, 1)
         layout.addLayout(columns, 1)
         self.categories.currentRowChanged.connect(self.set_category)
@@ -772,6 +832,54 @@ class _CodeEditorBase(QWidget):
         self.drag_overlay = BlockDragOverlay(self)
         self.build_execution_controls(layout)
         self.sync()
+
+    def _build_view_controls(self):
+        self.zoom_controls = QWidget()
+        layout = QVBoxLayout(self.zoom_controls)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(0)
+        layout.addLayout(buttons)
+        self.background_button = QToolButton()
+        self.background_button.setObjectName("checkerToggle")
+        self.background_button.setText("C")
+        self.background_button.setCheckable(True)
+        self.background_button.setFixedSize(30, 30)
+        self.background_button.setAccessibleName("Dark code workspace background")
+        self.background_button.setToolTip("Toggle light/dark code background (independent of app theme)")
+        self.background_button.toggled.connect(self._set_background_dark)
+        buttons.addWidget(self.background_button)
+        buttons.addSpacing(6)
+        for attr, object_name, label, description, handler in (
+                ("zoom_out_button", "zoomOut", "-", "Zoom out code", self.view.zoom_out),
+                ("fit_button", "zoomFit", "Fit", "Fit code to window", self.view.fit_to_window),
+                ("zoom_in_button", "zoomIn", "+", "Zoom in code", self.view.zoom_in)):
+            button = QToolButton()
+            button.setObjectName(object_name)
+            button.setText(label)
+            button.setFixedSize(30, 30)
+            button.setAccessibleName(description)
+            button.setToolTip(description)
+            button.clicked.connect(lambda checked=False, callback=handler: callback())
+            buttons.addWidget(button)
+            setattr(self, attr, button)
+        self.zoom_label = QLabel("100%")
+        self.zoom_label.setAccessibleName("Current code zoom")
+        self.zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.zoom_label)
+        self.view.zoom_changed.connect(lambda zoom: self.zoom_label.setText(f"{round(zoom * 100)}%"))
+        # The frame keeps these controls fixed while QGraphicsView scrolls its
+        # viewport children along with the scene.
+        self.window._attach_zoom_controls(self.view, self.zoom_controls)
+        self.view.layout().setContentsMargins(8, 8, 24, 24)
+
+    def _set_background_dark(self, dark):
+        self.window.settings.code_background_dark = dark
+        self.view.resetCachedContent()
+        self.view.viewport().update()
+        self.window._refresh_checker_icon(self.background_button)
+        self.window._save_settings_quietly()
 
     def refresh_appearance(self):
         palette = QApplication.palette()
@@ -783,6 +891,13 @@ class _CodeEditorBase(QWidget):
         self.view.setPalette(palette)
         self.view.viewport().setPalette(palette)
         self.view.scene().setPalette(palette)
+        self.background_button.blockSignals(True)
+        self.background_button.setChecked(self.view.background_dark())
+        self.background_button.blockSignals(False)
+        self.window._refresh_checker_icon(self.background_button)
+        for asset, button in (("-.png", self.zoom_out_button), ("Fit.png", self.fit_button),
+                              ("+.png", self.zoom_in_button)):
+            self.window._set_accent_button_icon(button, asset, QColor(self.window.settings.accent), 16)
         for item in self.items.values():
             if item.input is not None:
                 apply_input_palette(item.input)
@@ -1010,7 +1125,20 @@ class _CodeEditorBase(QWidget):
             return
         origin = self.items[self.drag["block_id"]].pos()
         self.show_insertion(origin, self.drag["index"] == -1, self.drag["positions"])
-        self.view.ensureVisible(QRectF(point.x() - 20, point.y() - 20, 40, 40), 20, 20)
+        self._ensure_drag_visible(point)
+
+    def _ensure_drag_visible(self, point):
+        # Scrolling can synchronously resend the mouse move. Avoid recursive
+        # scrolling, and keep the edge margin constant at every zoom level.
+        if getattr(self, "_scrolling_drag", False):
+            return
+        self._scrolling_drag = True
+        try:
+            radius = 20 / self.view.zoom
+            self.view.ensureVisible(QRectF(point.x() - radius, point.y() - radius,
+                                          radius * 2, radius * 2), 20, 20)
+        finally:
+            self._scrolling_drag = False
 
 
     def cancel_move(self):

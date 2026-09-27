@@ -84,6 +84,7 @@ class AppSettings:
     grid_enabled: bool = True
     canvas_checker_dark: bool = False
     stage_checker_dark: bool = False
+    code_background_dark: bool | None = None
     rotation_snap_enabled: bool = True
     rotation_snap_range: float = DEFAULT_ROTATION_SNAP_RANGE
     rotation_handle_placement: str = "bottom"
@@ -117,6 +118,9 @@ class AppSettings:
         for key in ("canvas_checker_dark", "stage_checker_dark"):
             if isinstance(data.get(key), bool):
                 setattr(settings, key, data[key])
+        # Older settings follow the app theme until a workspace choice is made.
+        if isinstance(data.get("code_background_dark"), bool):
+            settings.code_background_dark = data["code_background_dark"]
         enabled = data.get("rotation_snap_enabled")
         if isinstance(enabled, bool):
             settings.rotation_snap_enabled = enabled

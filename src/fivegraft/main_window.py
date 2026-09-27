@@ -1231,6 +1231,7 @@ class _BaseMainWindow(QMainWindow):
             f"QToolButton#checkerToggle:checked {{ background: {self.settings.secondary}; color: #111111; }}"
         )
         self.stage_zoom_controls.setStyleSheet(self.zoom_controls.styleSheet())
+        self.code_panel.zoom_controls.setStyleSheet(self.zoom_controls.styleSheet())
         self.history_controls.setStyleSheet(
             f"QToolButton {{ border: 1px solid {border}; border-radius: 0; "
             f"background: {background}; color: {text}; }}"
@@ -1388,13 +1389,16 @@ class _BaseMainWindow(QMainWindow):
             self.statusBar().showMessage("Copied selection does not fit on this canvas", 3500)
 
     def _zoom_in(self) -> None:
-        self.canvas.zoom_in()
+        target = self.code_panel.view if self.editor_tabs.currentWidget() is self.code_panel else self.canvas
+        target.zoom_in()
 
     def _zoom_out(self) -> None:
-        self.canvas.zoom_out()
+        target = self.code_panel.view if self.editor_tabs.currentWidget() is self.code_panel else self.canvas
+        target.zoom_out()
 
     def _fit(self) -> None:
-        self.canvas.fit_to_window()
+        target = self.code_panel.view if self.editor_tabs.currentWidget() is self.code_panel else self.canvas
+        target.fit_to_window()
 
     def _update_zoom_label(self, zoom: float) -> None:
         self.zoom_label.setText(f"{round(zoom * 100)}%")

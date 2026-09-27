@@ -3,10 +3,11 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from unittest.mock import patch
+from dataclasses import asdict
 
 import pytest
 from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, QPointF, Qt
-from PySide6.QtGui import QContextMenuEvent, QDragEnterEvent, QDropEvent, QMouseEvent
+from PySide6.QtGui import QContextMenuEvent, QDragEnterEvent, QDropEvent, QMouseEvent, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMenu
 
@@ -45,6 +46,86 @@ def reset(window):
     window._sprite_undo.clear()
     window.project.mark_saved()
     window.code_panel.rebuild()
+
+
+def test_code_zoom_controls_wheel_fit_and_shortcuts_leave_code_unchanged(window):
+    window.project.mark_saved()
+    editor = window.code_panel
+    view = editor.view
+    before = editor.program.content()
+    canvas_zoom = window.canvas.zoom
+    history = len(window._sprite_undo)
+    QTest.mouseClick(editor.zoom_in_button, Qt.MouseButton.LeftButton)
+    assert view.zoom == 1.25
+    assert editor.zoom_label.text() == "125%"
+    window._zoom_in()
+    assert view.zoom == 1.5
+    assert window.canvas.zoom == canvas_zoom
+    anchor = QPoint(120, 110)
+    position = view.mapToScene(anchor)
+    event = QWheelEvent(QPointF(anchor), QPointF(view.viewport().mapToGlobal(anchor)),
+                        QPoint(), QPoint(0, 120), Qt.MouseButton.NoButton,
+                        Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False)
+    QApplication.sendEvent(view.viewport(), event)
+    assert view.zoom == 2
+    assert (view.mapToScene(anchor) - position).manhattanLength() < 2
+    view.set_zoom(999)
+    assert view.zoom == 4
+    view.set_zoom(.001)
+    assert view.zoom == .25
+    QTest.mouseClick(editor.fit_button, Qt.MouseButton.LeftButton)
+    visible = view.mapToScene(view.viewport().rect()).boundingRect().adjusted(-2, -2, 2, 2)
+    assert all(visible.contains(item.sceneBoundingRect()) for item in editor.items.values())
+    assert editor.program.content() == before
+    assert len(window._sprite_undo) == history
+    assert not window.project.dirty
+    window.editor_tabs.setCurrentWidget(window.editor_panel)
+    previous = view.zoom
+    window._zoom_out()
+    assert view.zoom == previous
+    assert window.canvas.zoom < canvas_zoom
+
+
+@pytest.mark.parametrize("zoom", [.5, 2])
+def test_zoomed_pointer_drag_commits_scene_coordinates(window, zoom):
+    editor = window.code_panel
+    source = editor.program.stacks[0]
+    source.x, source.y = 300, 300
+    editor.rebuild()
+    view = editor.view
+    view.set_zoom(zoom)
+    view._center_with_space(QPointF(350, 300))
+    origin = editor.items[source.event.id].pos() + QPointF(12, 30)
+    start = view.mapFromScene(origin)
+    end = start + QPoint(round(40 * zoom), round(20 * zoom))
+    viewport = view.viewport()
+    history = len(window._sprite_undo)
+    QTest.mousePress(viewport, Qt.MouseButton.LeftButton, pos=start)
+    event = QMouseEvent(QEvent.Type.MouseMove, QPointF(end), QPointF(viewport.mapToGlobal(end)),
+                        Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(viewport, event)
+    QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=end)
+    flush()
+    assert (editor.program.stacks[0].x, editor.program.stacks[0].y) == (340, 320)
+    assert len(window._sprite_undo) == history + 1
+    assert view.zoom == zoom
+
+
+def test_code_background_toggle_is_independent_and_remembered(window):
+    editor = window.code_panel
+    before = window.project._content()
+    appearance = window.settings.appearance
+    with patch("fivegraft.main_window.save_settings") as save:
+        editor.background_button.setChecked(True)
+        assert editor.view.background_dark()
+        assert window.settings.code_background_dark is True
+        save.assert_called()
+        restored = AppSettings.from_json(asdict(window.settings))
+        assert restored.code_background_dark is True
+        editor.background_button.setChecked(False)
+        assert not editor.view.background_dark()
+    assert window.settings.appearance == appearance
+    assert window.project._content() == before
 
 
 def test_palette_drop_snap_and_undo(window):
