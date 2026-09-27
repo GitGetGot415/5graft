@@ -85,7 +85,28 @@ class CostumeInput(QComboBox):
         self.activated.connect(self.commit)
         self._popup_z = None
         self._popup = None
+        self._pressed = False
         apply_input_palette(self)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._pressed = True
+            self.editor.select(self.block_id)
+            self.setFocus(Qt.FocusReason.MouseFocusReason)
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self._pressed:
+            self._pressed = False
+            # Open after the initiating release has reached the embedded
+            # control, so it cannot also select or dismiss the popup.
+            if self.rect().contains(event.position().toPoint()):
+                self.showPopup()
+            event.accept()
+        else:
+            super().mouseReleaseEvent(event)
 
     def fit_width(self):
         option = QStyleOptionComboBox()
@@ -105,7 +126,7 @@ class CostumeInput(QComboBox):
         super().showPopup()
 
     def eventFilter(self, watched, event):
-        if event.type() in (QEvent.Type.Show, QEvent.Type.Hide):
+        if watched is self._popup and event.type() in (QEvent.Type.Show, QEvent.Type.Hide):
             proxy = self.graphicsProxyWidget()
             if proxy is not None:
                 block = proxy.topLevelItem()
@@ -287,12 +308,12 @@ class BlockItem(QGraphicsPathItem):
             super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
-        self.editor.preview_move(event.scenePos())
+        self.editor.preview_move(event.scenePos(), event.screenPos())
         event.accept()
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
-            self.editor.finish_move(event.scenePos())
+            self.editor.finish_move(event.scenePos(), event.screenPos())
             event.accept()
 
     def contextMenuEvent(self, event):
@@ -486,6 +507,7 @@ class CodeEditor(QWidget):
             self.categories.item(index).setForeground(COLORS[name])
         columns.addWidget(self.categories)
         palette_scroll = QScrollArea()
+        self.palette_scroll = palette_scroll
         palette_scroll.setWidgetResizable(True)
         palette_scroll.setFixedWidth(242)
         palette = QWidget()
@@ -503,7 +525,8 @@ class CodeEditor(QWidget):
         columns.addWidget(self.view, 1)
         layout.addLayout(columns, 1)
         help_label = QLabel("120 ticks = 1 second. Same-tick events run in stack creation order.\n"
-                            "Drag to connect; disconnected blocks do not run. Delete removes one block or a hat's entire stack.")
+                            "Drag to connect; drag back to the palette to delete the dragged blocks.\n"
+                            "Disconnected blocks do not run. Delete removes one block or a hat's entire stack.")
         help_label.setWordWrap(True)
         layout.addWidget(help_label)
         self.categories.currentRowChanged.connect(self.set_category)
@@ -753,7 +776,16 @@ class CodeEditor(QWidget):
         self.drag = {"block_id": block_id, "press": point, "index": index,
                      "positions": {value: self.items[value].pos() for value in ids}, "moved": False}
 
-    def preview_move(self, point):
+    def over_palette(self, point, screen_position=None):
+        if screen_position is None:
+            screen_position = self.view.viewport().mapToGlobal(self.view.mapFromScene(point))
+        return (self.palette_scroll.isVisible()
+                and self.palette_scroll.rect().contains(self.palette_scroll.mapFromGlobal(screen_position)))
+
+    def show_palette_delete(self, deleting):
+        self.palette_title.setText("Release to delete" if deleting else self.categories.currentItem().text())
+
+    def preview_move(self, point, screen_position=None):
         if self.drag is None:
             return
         delta = point - self.drag["press"]
@@ -763,16 +795,23 @@ class CodeEditor(QWidget):
         for block_id, position in self.drag["positions"].items():
             self.items[block_id].setPos(position + delta)
             self.items[block_id].setZValue(10)
+        deleting = self.over_palette(point, screen_position)
+        self.show_palette_delete(deleting)
+        if deleting:
+            self.hide_insertion()
+            return
         origin = self.items[self.drag["block_id"]].pos()
         self.show_insertion(origin, self.drag["index"] == -1, self.drag["positions"])
         self.view.ensureVisible(QRectF(point.x() - 20, point.y() - 20, 40, 40), 20, 20)
 
-    def finish_move(self, point):
+    def finish_move(self, point, screen_position=None):
         if self.drag is None:
             return
-        self.preview_move(point)
+        deleting = self.over_palette(point, screen_position)
+        self.preview_move(point, screen_position)
         drag, self.drag = self.drag, None
         self.hide_insertion()
+        self.show_palette_delete(False)
         if not drag["moved"]:
             return
         program = deepcopy(self.program)
@@ -786,6 +825,16 @@ class CodeEditor(QWidget):
         for block_id, original in drag["positions"].items():
             self.items[block_id].setPos(original)
             self.items[block_id].setZValue(0)
+        if deleting:
+            if index == -1:
+                self.remove_stack(program, source)
+            else:
+                del source.commands[index:]
+                if not source.commands and source.event is None:
+                    self.remove_stack(program, source)
+            self.selected_id = None
+            self.commit(program)
+            return
         if index == -1:
             source.x, source.y = x, y
         elif target and target[:2] == (source.id, index):
@@ -815,3 +864,4 @@ class CodeEditor(QWidget):
                 self.items[value].setPos(position)
                 self.items[value].setZValue(0)
         self.hide_insertion()
+        self.show_palette_delete(False)

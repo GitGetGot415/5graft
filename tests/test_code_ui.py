@@ -125,6 +125,60 @@ def test_suffix_detach_attach_stack_move_and_cancel(window):
     assert editor.snap_target(target, hat=True) is None
 
 
+@pytest.mark.parametrize("kind", ["suffix", "hat", "detached"])
+def test_drag_back_to_palette_deletes_dragged_group_and_undo_restores(window, kind):
+    reset(window)
+    editor = window.code_panel
+    if kind != "detached":
+        editor.create_block("event", QPointF(40, 40))
+        flush()
+    y = 40 + (HAT_HEIGHT if kind != "detached" else 0)
+    for i, command in enumerate(("set_x", "change_y", "wait")):
+        editor.create_block(command, QPointF(40, y + i * BLOCK_HEIGHT))
+        flush()
+    stack = editor.program.stacks[0]
+    block_id = (stack.event.id if kind == "hat" else
+                stack.commands[1 if kind == "suffix" else 0].id)
+    before = editor.program.content()
+    history = len(window._sprite_undo)
+    viewport = editor.view.viewport()
+    origin = editor.view.mapFromScene(editor.items[block_id].pos() + QPointF(12, 16))
+    drop_global = editor.palette_scroll.viewport().mapToGlobal(editor.palette_scroll.viewport().rect().center())
+    drop = viewport.mapFromGlobal(drop_global)
+
+    def drag_to_palette():
+        QTest.mousePress(viewport, Qt.MouseButton.LeftButton, pos=origin)
+        event = QMouseEvent(QEvent.Type.MouseMove, QPointF(drop), QPointF(drop_global),
+                           Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        QApplication.sendEvent(viewport, event)
+
+    drag_to_palette()
+    assert editor.palette_title.text() == "Release to delete"
+    assert editor.program.content() == before
+    assert len(window._sprite_undo) == history
+    QTest.keyClick(editor.view, Qt.Key.Key_Escape)
+    QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=drop)
+    assert editor.program.content() == before
+    assert editor.palette_title.text() == "Motion"
+    drag_to_palette()
+    QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=drop)
+    flush()
+    if kind == "suffix":
+        assert [c.kind for c in editor.program.stacks[0].commands] == ["set_x"]
+    else:
+        assert editor.program.stacks == []
+        assert editor.program.execution_order == []
+    assert len(window._sprite_undo) == history + 1
+    assert editor.palette_title.text() == "Motion"
+    after = editor.program.content()
+    window.undo()
+    flush()
+    assert editor.program.content() == before
+    window.redo()
+    flush()
+    assert editor.program.content() == after
+
+
 def test_real_workspace_pointer_drag_commits_once(window):
     editor = window.code_panel
     hat = editor.program.stacks[0].event.id

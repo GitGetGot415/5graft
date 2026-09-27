@@ -37,6 +37,46 @@ def flush():
     QApplication.processEvents()
 
 
+@pytest.mark.parametrize("click_arrow", [False, True])
+def test_costume_dropdown_opens_from_workspace_click(editor_window, click_arrow):
+    window = editor_window
+    editor = window.code_panel
+    window.editor_tabs.setCurrentWidget(editor)
+    flush()
+    block = editor.items[editor.program.stacks[0].commands[0].id]
+    selector = block.input
+    proxy = selector.graphicsProxyWidget()
+    editor.view.ensureVisible(block)
+    flush()
+    local = QPointF(selector.width() - 6 if click_arrow else selector.width() / 2,
+                    selector.height() / 2)
+    point = editor.view.mapFromScene(proxy.mapToScene(local))
+    QTest.mousePress(editor.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
+    assert not selector.view().isVisible()
+    QTest.mouseRelease(editor.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
+    flush()
+    assert selector.view().isVisible()
+    assert editor.drag is None
+    assert editor.selected_id == block.block_id
+    history = len(window._sprite_undo)
+    popup = selector.view().window()
+    popup_proxy = popup.graphicsProxyWidget()
+    index = selector.model().index(1, 0)
+    row = selector.view().visualRect(index).center()
+    popup_point = selector.view().viewport().mapTo(popup, row)
+    choice = editor.view.mapFromScene(popup_proxy.mapToScene(QPointF(popup_point)))
+    QTest.mouseClick(editor.view.viewport(), Qt.MouseButton.LeftButton, pos=choice)
+    flush()
+    assert not selector.view().isVisible()
+    assert editor.program.stacks[0].commands[0].costume_id == selector.itemData(1)
+    assert len(window._sprite_undo) == history + 1
+    QTest.mouseClick(editor.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
+    flush()
+    assert selector.view().isVisible()
+    QTest.keyClick(selector.view(), Qt.Key.Key_Escape)
+    assert not selector.view().isVisible()
+
+
 @pytest.mark.parametrize("dismiss", ["escape", "select"])
 def test_costume_popup_covers_other_blocks_and_restores_layer(editor_window, dismiss):
     window = editor_window
