@@ -3,7 +3,9 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QEvent, QPointF
+from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtGui import QTransform
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QComboBox
 import pytest
 
@@ -33,6 +35,41 @@ def editor_window():
 def flush():
     QApplication.processEvents()
     QApplication.processEvents()
+
+
+@pytest.mark.parametrize("dismiss", ["escape", "select"])
+def test_costume_popup_covers_other_blocks_and_restores_layer(editor_window, dismiss):
+    window = editor_window
+    editor = window.code_panel
+    window.editor_tabs.setCurrentWidget(editor)
+    flush()
+    stack = editor.program.stacks[0]
+    block = editor.items[stack.commands[0].id]
+    other = editor.items[stack.commands[1].id]
+    selector = block.input
+    original_z = block.zValue()
+    original_costume = selector.currentData()
+    selector.showPopup()
+    flush()
+    popup = selector.view().window().graphicsProxyWidget()
+    point = popup.sceneBoundingRect().center()
+    # Place another block directly behind a menu entry to check scene hit order,
+    # independently of the platform's popup placement and row height.
+    other.setPos(point - QPointF(other.width / 2, other.height / 2))
+    assert other.contains(other.mapFromScene(point))
+    hit = editor.view.scene().itemAt(point, QTransform())
+    assert hit is popup or popup.isAncestorOf(hit)
+    if dismiss == "escape":
+        QTest.keyClick(selector.view(), Qt.Key.Key_Escape)
+    else:
+        index = selector.model().index(1, 0)
+        QTest.mouseClick(selector.view().viewport(), Qt.MouseButton.LeftButton,
+                         pos=selector.view().visualRect(index).center())
+    flush()
+    assert not selector.view().isVisible()
+    assert block.zValue() == original_z
+    expected = original_costume if dismiss == "escape" else selector.itemData(1)
+    assert editor.program.stacks[0].commands[0].costume_id == expected
 
 
 def test_looks_wait_palette_selectors_names_and_undo(editor_window):

@@ -59,6 +59,30 @@ class CostumeInput(QComboBox):
             self.addItem(QIcon(QPixmap.fromImage(thumbnail)), costume.name, costume.id)
         self.setValue(value)
         self.activated.connect(self.commit)
+        self._popup_z = None
+        self._popup = None
+
+    def showPopup(self):
+        self._popup = self.view().window()
+        self._popup.installEventFilter(self)
+        super().showPopup()
+
+    def eventFilter(self, watched, event):
+        if event.type() in (QEvent.Type.Show, QEvent.Type.Hide):
+            proxy = self.graphicsProxyWidget()
+            if proxy is not None:
+                block = proxy.topLevelItem()
+                if event.type() == QEvent.Type.Show and self._popup_z is None:
+                    # Embedded popups inherit their block's stacking order, so
+                    # raising only the popup cannot put it above other blocks.
+                    self._popup_z = block.zValue()
+                    scene = block.scene()
+                    if scene is not None:
+                        block.setZValue(max(item.zValue() for item in scene.items()) + 1)
+                elif event.type() == QEvent.Type.Hide and self._popup_z is not None:
+                    block.setZValue(self._popup_z)
+                    self._popup_z = None
+        return super().eventFilter(watched, event)
 
     def setValue(self, value):
         self.setCurrentIndex(self.findData(value))
