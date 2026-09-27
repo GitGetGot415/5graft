@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 import unittest
+import tempfile
 from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -13,6 +14,7 @@ from PySide6.QtGui import QColor, QMouseEvent, QDropEvent
 from fivegraft.animation import AudioClip, Sprite, new_id
 from fivegraft.main_window import MainWindow
 from fivegraft.model import PixelDocument
+from fivegraft.png_io import load_png
 from fivegraft.project import SpriteTrack, AudioTrack, Project
 from fivegraft.settings import AppSettings
 from script_helpers import script_costumes
@@ -588,7 +590,7 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertNotIn("Delete costume", bar_labels)
             menu = window._costume_menu(project.active_track.id, second.id, 10)
             self.assertEqual([action.text() for action in menu.actions()],
-                             ["Rename costume", "Duplicate costume", "Delete costume"])
+                             ["Rename costume", "Duplicate costume", "Delete costume", "Export PNG"])
             menu.actions()[1].trigger()
             self.assertEqual(sprite.costume_count, 3)
             self.assertEqual(sprite.active_costume.drawing.pixel(0, 0), (0, 0, 255, 255))
@@ -600,6 +602,34 @@ class MultitrackUiTests(unittest.TestCase):
             remaining = next(costume for costume in sprite.costumes if costume.id != first.id)
             window._costume_menu(project.active_track.id, remaining.id, 10).actions()[2].trigger()
             self.assertFalse(window._costume_menu(project.active_track.id, first.id, 0).actions()[2].isEnabled())
+        finally:
+            self.close_window(window)
+
+    def test_costume_context_export_targets_clicked_card_without_selection_change(self):
+        project = Project.create(width=1, height=1, initially_saved=True)
+        sprite = project.active_track.sprite
+        first = sprite.active_costume
+        second = sprite.add_costume()
+        second.drawing.set_pixel(0, 0, (12, 34, 56, 78))
+        sprite.active_costume_id = first.id
+        project.mark_saved()
+        window = self.make_window(project)
+        try:
+            menu = window._costume_menu(project.active_track.id, second.id, 0)
+            export = next(action for action in menu.actions() if action.text() == "Export PNG")
+            with tempfile.TemporaryDirectory() as folder:
+                output = Path(folder) / "costume.png"
+                with patch("fivegraft.main_window.QFileDialog.getSaveFileName",
+                           return_value=(str(output), "")) as choose:
+                    export.trigger()
+                self.assertEqual(load_png(output).pixel(0, 0), (12, 34, 56, 78))
+                self.assertEqual(Path(choose.call_args.args[2]).name, second.name + ".png")
+            self.assertEqual(sprite.active_costume_id, first.id)
+            self.assertIs(window.document, first.drawing)
+            self.assertFalse(project.dirty)
+            labels = [button.text() for button in window.findChildren(QPushButton)]
+            for label in ("Import PNGs", "Export Costume PNG", "Export selected costume PNG"):
+                self.assertNotIn(label, labels)
         finally:
             self.close_window(window)
 
@@ -731,7 +761,7 @@ class MultitrackUiTests(unittest.TestCase):
         try:
             buttons = window.sections["sprite_exchange"].findChildren(QPushButton)
             self.assertEqual([button.text() for button in buttons], [
-                "Export selected costume PNG", "Export selected row APNG", "Export selected row MP4",
+                "Export selected row APNG", "Export selected row MP4",
                 "Export entire timeline APNG", "Export entire timeline MP4"])
             progress = Mock()
             update = lambda current, total: True
@@ -739,7 +769,7 @@ class MultitrackUiTests(unittest.TestCase):
             with (patch.object(window, "_choose_sprite_export", return_value=destination) as choose,
                   patch.object(window, "_progress_callback", return_value=(progress, update)),
                   patch("fivegraft.timeline_export.save_timeline_apng") as export):
-                buttons[3].click()
+                buttons[2].click()
                 export.assert_called_once_with(destination, project, progress=update)
                 self.assertEqual(choose.call_args.kwargs["name"], project.name)
                 progress.close.assert_called_once()
@@ -751,7 +781,7 @@ class MultitrackUiTests(unittest.TestCase):
                   patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(2, True)),
                   patch("fivegraft.main_window.QColorDialog.getColor", return_value=QColor("#123456")),
                   patch("fivegraft.timeline_export.save_timeline_mp4") as export):
-                buttons[4].click()
+                buttons[3].click()
                 export.assert_called_once_with(destination, project,
                                                background=(18, 52, 86), enlarge=2, progress=update)
                 progress.close.assert_called_once()

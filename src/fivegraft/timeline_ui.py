@@ -199,8 +199,7 @@ class TimelineMixin:
         layout.addWidget(self.duplicate_sprite_button)
         self._build_onion_section(root)
         exchange = self._add_section(root, "sprite_exchange", "Export").content_layout
-        for label, callback in (("Export selected costume PNG", self.export_costume_png),
-                                ("Export selected row APNG", self.export_apng),
+        for label, callback in (("Export selected row APNG", self.export_apng),
                                 ("Export selected row MP4", self.export_mp4),
                                 ("Export entire timeline APNG", self.export_timeline_apng),
                                 ("Export entire timeline MP4", self.export_timeline_mp4)):
@@ -686,6 +685,8 @@ class TimelineMixin:
             lambda: self._apply_costume_menu_action(track_id, costume_id, tick, self.duplicate_costume))
         delete.triggered.connect(
             lambda: self._apply_costume_menu_action(track_id, costume_id, tick, self.delete_costume))
+        export = menu.addAction("Export PNG")
+        export.triggered.connect(lambda: self.export_costume_png(track_id=track_id, costume_id=costume_id))
         return menu
 
     def _rename_costume(self, track_id, costume_id):

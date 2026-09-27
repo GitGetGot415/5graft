@@ -484,17 +484,6 @@ class _BaseMainWindow(QMainWindow):
                 self.project_save_action = action
         self.projects_button.setMenu(projects_menu)
         top.addWidget(self.projects_button)
-        for label, method in (
-            ("Import PNGs", self.import_png_costumes), ("Export Costume PNG", self.export_costume_png),
-        ):
-            button = QPushButton(label)
-            button.setAccessibleName(label)
-            button.clicked.connect(method)
-            top.addWidget(button)
-            if label == "Import PNGs":
-                self.open_button = button
-            elif label == "Export Costume PNG":
-                self.save_button = button
         top.addSpacing(8)
         self.history_controls = QWidget()
         history_layout = QHBoxLayout(self.history_controls)
@@ -993,14 +982,16 @@ class _BaseMainWindow(QMainWindow):
             return None
         return destination
 
-    def export_costume_png(self) -> bool:
-        sprite = self.project.active_track.sprite
-        destination = self._choose_sprite_export("Export costume as PNG", ".png")
+    def export_costume_png(self, *, track_id=None, costume_id=None) -> bool:
+        sprite = (self._visual_track(track_id) if track_id is not None else self.project.active_track).sprite
+        costume = sprite.costumes[sprite.costume_index(costume_id)] if costume_id is not None else sprite.active_costume
+        destination = self._choose_sprite_export("Export costume as PNG", ".png", name=costume.name)
         if destination is None:
             return False
-        self.canvas.commit_floating()
+        if costume.drawing is self.document:
+            self.canvas.commit_floating()
         try:
-            save_png(destination, sprite.active_costume.drawing)
+            save_png(destination, costume.drawing)
         except (PngError, OSError) as error:
             QMessageBox.warning(self, "Costume could not be exported", str(error))
             return False
@@ -1084,8 +1075,6 @@ class _BaseMainWindow(QMainWindow):
             button.setToolTip(TOOL_INFO[tool].label + (f" ({QKeySequence(sequence).toString(QKeySequence.SequenceFormat.NativeText)})" if sequence else ""))
         self.project_open_action.setToolTip("Open Project " + self._shortcut_text("open"))
         self.project_save_action.setToolTip("Save Project " + self._shortcut_text("save"))
-        self.open_button.setToolTip("Import PNG images as sprite costumes")
-        self.save_button.setToolTip("Export the active costume as PNG")
         self.undo_button.setToolTip("Undo " + self._shortcut_text("undo"))
         self.redo_button.setToolTip("Redo " + self._shortcut_text("redo"))
         self.zoom_in_button.setToolTip("Zoom in " + self._shortcut_text("zoom_in"))
