@@ -858,11 +858,11 @@ class EditorSmokeTests(unittest.TestCase):
         self.window._refresh_sprite_ui()
         style = ArrowFontStyle(self.window)
         self.app.processEvents()
-        buttons = [self.window.projects_button]
+        buttons = [self.window.projects_button, self.window.export_button]
         buttons += [button for button in self.window.track_scroll.widget().findChildren(QPushButton)
                     if button.menu() is not None]
         self.assertEqual({button.text() for button in buttons},
-                         {"Projects", "Add row"})
+                         {"Projects", "Export", "Add row"})
         for button in buttons:
             button.setStyle(style)
             for enabled in (True, False):

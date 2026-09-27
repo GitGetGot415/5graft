@@ -60,7 +60,7 @@ class MultitrackUiTests(unittest.TestCase):
             tray = window.controls_tray.widget()
             self.assertTrue(tray.isAncestorOf(window.tool_buttons["brush"]))
             self.assertTrue(tray.isAncestorOf(window.copy_selection_button))
-            for key in ("image_align", "sprite_stage", "onion_skins", "sprite_exchange"):
+            for key in ("image_align", "sprite_stage", "onion_skins"):
                 self.assertTrue(tray.isAncestorOf(window.sections[key]))
                 window.sections[key].set_expanded(True)
             self.app.processEvents()
@@ -755,21 +755,25 @@ class MultitrackUiTests(unittest.TestCase):
             self.close_window(window)
         self.assertTrue(all(not path.exists() for path in paths))
 
-    def test_timeline_export_buttons_use_whole_project_and_close_progress(self):
+    def test_timeline_export_menu_uses_whole_project_and_closes_progress(self):
         project = Project.create(width=2, height=2, initially_saved=True)
         window = self.make_window(project)
         try:
-            buttons = window.sections["sprite_exchange"].findChildren(QPushButton)
-            self.assertEqual([button.text() for button in buttons], [
-                "Export selected row APNG", "Export selected row MP4",
-                "Export entire timeline APNG", "Export entire timeline MP4"])
+            actions = window.export_button.menu().actions()
+            self.assertEqual([action.text() for action in actions], [
+                "Selected row APNG", "Selected row MP4",
+                "Entire timeline APNG", "Entire timeline MP4"])
+            top = window.centralWidget().layout().itemAt(0).layout()
+            self.assertLess(top.indexOf(window.projects_button), top.indexOf(window.export_button))
+            self.assertLess(top.indexOf(window.export_button), top.indexOf(window.history_controls))
+            self.assertNotIn("sprite_exchange", window.sections)
             progress = Mock()
             update = lambda current, total: True
             destination = Path("timeline.png")
             with (patch.object(window, "_choose_sprite_export", return_value=destination) as choose,
                   patch.object(window, "_progress_callback", return_value=(progress, update)),
                   patch("fivegraft.timeline_export.save_timeline_apng") as export):
-                buttons[2].click()
+                actions[2].trigger()
                 export.assert_called_once_with(destination, project, progress=update)
                 self.assertEqual(choose.call_args.kwargs["name"], project.name)
                 progress.close.assert_called_once()
@@ -781,7 +785,7 @@ class MultitrackUiTests(unittest.TestCase):
                   patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(2, True)),
                   patch("fivegraft.main_window.QColorDialog.getColor", return_value=QColor("#123456")),
                   patch("fivegraft.timeline_export.save_timeline_mp4") as export):
-                buttons[3].click()
+                actions[3].trigger()
                 export.assert_called_once_with(destination, project,
                                                background=(18, 52, 86), enlarge=2, progress=update)
                 progress.close.assert_called_once()
@@ -793,9 +797,7 @@ class MultitrackUiTests(unittest.TestCase):
         window = self.make_window()
         try:
             labels = [button.text() for button in window.findChildren(QPushButton)]
-            for label in ("Export selected row APNG", "Export selected row MP4",
-                          "Export entire timeline APNG", "Export entire timeline MP4"):
-                self.assertIn(label, labels)
+            self.assertIn("Export", labels)
             for label in ("+ Sprite", "+ Audio", "+ APNG", "+ MP4"):
                 self.assertNotIn(label, labels)
             sprite = Sprite(new_id(), "APNG", 2, 2)

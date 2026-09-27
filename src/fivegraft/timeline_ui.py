@@ -198,15 +198,6 @@ class TimelineMixin:
         self.duplicate_sprite_button.clicked.connect(self.duplicate_sprite)
         layout.addWidget(self.duplicate_sprite_button)
         self._build_onion_section(root)
-        exchange = self._add_section(root, "sprite_exchange", "Export").content_layout
-        for label, callback in (("Export selected row APNG", self.export_apng),
-                                ("Export selected row MP4", self.export_mp4),
-                                ("Export entire timeline APNG", self.export_timeline_apng),
-                                ("Export entire timeline MP4", self.export_timeline_mp4)):
-            button = QPushButton(label)
-            button.setAccessibleName(label)
-            button.clicked.connect(callback)
-            exchange.addWidget(button)
 
     def _build_timeline(self, outer):
         self.timeline_section = self._add_section(outer, "timeline", "Timeline")

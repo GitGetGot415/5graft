@@ -484,6 +484,16 @@ class _BaseMainWindow(QMainWindow):
                 self.project_save_action = action
         self.projects_button.setMenu(projects_menu)
         top.addWidget(self.projects_button)
+        self.export_button = MenuButton("Export")
+        self.export_button.setAccessibleName("Export menu")
+        export_menu = QMenu(self.export_button)
+        for label, callback in (("Selected row APNG", self.export_apng),
+                                ("Selected row MP4", self.export_mp4),
+                                ("Entire timeline APNG", self.export_timeline_apng),
+                                ("Entire timeline MP4", self.export_timeline_mp4)):
+            export_menu.addAction(label).triggered.connect(callback)
+        self.export_button.setMenu(export_menu)
+        top.addWidget(self.export_button)
         top.addSpacing(8)
         self.history_controls = QWidget()
         history_layout = QHBoxLayout(self.history_controls)
