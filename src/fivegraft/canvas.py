@@ -283,6 +283,7 @@ class CanvasWidget(QWidget):
         self.onion_future_tint: QColor | None = None
         self.onion_alignment = "top left"
         self.display_provider = None
+        self._display_image_cache = None
         self.zoom = 16.0
         self.fit_mode = False
         self.pan_x = 0.0
@@ -519,8 +520,14 @@ class CanvasWidget(QWidget):
         checker_brush.setTransform(QTransform.fromScale(tile, tile))
         painter.setBrushOrigin(rect.center())
         painter.fillRect(rect, checker_brush)
-        display_image = image_for(self.display_provider()
-                                  if self.display_provider is not None else self.document)
+        document = self.display_provider() if self.display_provider is not None else self.document
+        cached = self._display_image_cache
+        key = (document.revision, document.width, document.height)
+        if cached is None or cached[0] is not document or cached[1] != key:
+            cached = self._display_image_cache = (document, key, image_for(document))
+        # Qt detaches this inexpensive image handle if a selection preview paints
+        # into it. The cached image and document pixels stay untouched.
+        display_image = QImage(cached[2])
         if self.selection and (self._floating_block or self._moving_selection or
                                self._resizing_selection or self._rotating_selection):
             left, top, right, bottom = self.selection

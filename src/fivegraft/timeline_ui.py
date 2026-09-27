@@ -479,6 +479,31 @@ class TimelineMixin:
             self.sprite_initial_costume.setCurrentIndex(
                 self.sprite_initial_costume.findData(sprite.initial_costume_id))
             self.sprite_initial_costume.blockSignals(False)
+            self._tick_scale = min(self._zoom_requested,
+                                   16_000_000 / max(1, self.project.duration_ticks + TICKS_PER_SECOND))
+            length = max(600, self.track_scroll.viewport().width() - TRACK_HEADER_WIDTH,
+                         round((self.project.duration_ticks + TICKS_PER_SECOND) * self._tick_scale),
+                         round(self.project.duration_ticks * self._tick_scale) + 180)
+            dark = QApplication.palette().window().color().lightness() < 128
+            signature = (
+                id(self.project), self.project.evaluation_key(), length, self._tick_scale,
+                tuple((t.id, t.name, t.enabled, t.sprite.width, t.sprite.height)
+                      for t in self.project.visual_tracks),
+                dark, self.settings.accent, self.settings.secondary,
+                tuple(self.settings.block_colors.items()),
+            )
+            if signature == getattr(self, "_timeline_signature", None):
+                # Selection, painting, and seeking do not change the row layout.
+                # Also reset widths after a cancelled End bar drag.
+                for lane in self._timeline_lanes:
+                    lane.setMinimumWidth(length)
+                    lane.update()
+                self._refresh_timeline_appearance()
+                self._position_playhead()
+                self._position_end_markers()
+                self._update_time_label()
+                return
+            self._timeline_signature = None
             old = self.track_scroll.takeWidget()
             if old is not None:
                 old.deleteLater()
@@ -493,11 +518,8 @@ class TimelineMixin:
             self._playhead_markers = []
             self._end_markers = self._end_markers[:1]
             self._costume_hover_ticks = {}
-            self._tick_scale = min(self._zoom_requested,
-                                   16_000_000 / max(1, self.project.duration_ticks + TICKS_PER_SECOND))
-            length = max(600, self.track_scroll.viewport().width() - TRACK_HEADER_WIDTH,
-                         round((self.project.duration_ticks + TICKS_PER_SECOND) * self._tick_scale),
-                         round(self.project.duration_ticks * self._tick_scale) + 180)
+            self._timeline_headers = {}
+            self._timeline_spans = []
             self._position_stage_playhead()
             if not self._timeline_lanes:
                 self.ruler_layout.addWidget(self._make_scroll(TimeLane(self, length, True)), 1)
@@ -516,6 +538,7 @@ class TimelineMixin:
             except ValueError as error:
                 timeline_data = {}
                 sound_schedule = []
+                signature = None
                 self.statusBar().showMessage(str(error))
             for track in reversed(self.project.visual_tracks):
                 row = QWidget()
@@ -523,9 +546,7 @@ class TimelineMixin:
                 line.setContentsMargins(0, 0, 0, 0)
                 header = QWidget()
                 header.setFixedWidth(TRACK_HEADER_WIDTH)
-                if track.id == self.project.active_visual_track_id:
-                    header.setObjectName("selectedTrackHeader")
-                    header.setStyleSheet(f"QWidget#selectedTrackHeader {{ border-left: 3px solid {self.settings.accent}; }}")
+                self._timeline_headers[track.id] = header
                 h = QHBoxLayout(header)
                 h.setContentsMargins(2, 0, 2, 0)
                 h.setSpacing(4)
@@ -578,10 +599,9 @@ class TimelineMixin:
                     selected = (costume_id == track.sprite.active_costume_id
                                 and track.id == self.project.active_visual_track_id)
                     self._style_segment(button, index, len(spans), selected=selected)
-                    if width >= 35 and costume is not None and visible:
-                        image = image_for(costume.drawing).scaled(20, 20, Qt.AspectRatioMode.KeepAspectRatio,
-                                                                Qt.TransformationMode.FastTransformation)
-                        button.setIcon(QIcon(QPixmap.fromImage(image)))
+                    button._costume_selected = selected
+                    self._timeline_spans.append((button, track.id, costume_id, index, len(spans),
+                                                 width >= 35 and costume is not None and visible))
                     button.clicked.connect(lambda checked=False, tid=track.id, cid=costume_id,
                                            tick=start: self._select_costume(tid, cid, tick))
                 marker_ticks = track.sprite.program.event_ticks() if track.sprite.program.is_static else evaluated_markers
@@ -609,7 +629,6 @@ class TimelineMixin:
                 self._mark_playhead(lane)
                 line.addWidget(self._make_scroll(lane), 1)
                 track_rows[track.id] = row
-            dark = QApplication.palette().window().color().lightness() < 128
             divider = "#55555F" if dark else "#BFC0C9"
             for index, track_id in enumerate(self.project.timeline_order):
                 row = track_rows[track_id]
@@ -620,10 +639,42 @@ class TimelineMixin:
                 rows.addWidget(row)
             rows.addStretch()
             self.track_scroll.setWidget(content)
+            self._refresh_timeline_appearance()
+            self._timeline_signature = signature
             self._position_end_markers()
             self._update_time_label()
         finally:
             self._refreshing_sprites = False
+
+    def _refresh_timeline_appearance(self):
+        selected_track = self.project.active_visual_track_id
+        tracks = {track.id: track for track in self.project.visual_tracks}
+        costumes = {c.id: c for track in tracks.values() for c in track.sprite.costumes}
+        for track_id, header in self._timeline_headers.items():
+            name = "selectedTrackHeader" if track_id == selected_track else ""
+            if header.objectName() != name:
+                header.setObjectName(name)
+                header.setStyleSheet(
+                    f"QWidget#selectedTrackHeader {{ border-left: 3px solid {self.settings.accent}; }}"
+                    if name else "")
+        thumbnails = {}
+        for button, track_id, costume_id, index, count, show_thumbnail in self._timeline_spans:
+            selected = (track_id == selected_track
+                        and costume_id == tracks[track_id].sprite.active_costume_id)
+            if button._costume_selected != selected:
+                self._style_segment(button, index, count, selected=selected)
+                button._costume_selected = selected
+            if show_thumbnail:
+                drawing = costumes[costume_id].drawing
+                cached = thumbnails.get(costume_id) or self._timeline_thumbnails.get(costume_id)
+                if cached is None or cached[0] is not drawing or cached[1] != drawing.revision:
+                    image = image_for(drawing).scaled(20, 20, Qt.AspectRatioMode.KeepAspectRatio,
+                                                      Qt.TransformationMode.FastTransformation)
+                    cached = (drawing, drawing.revision, QIcon(QPixmap.fromImage(image)))
+                thumbnails[costume_id] = cached
+                if button.icon().cacheKey() != cached[2].cacheKey():
+                    button.setIcon(cached[2])
+        self._timeline_thumbnails = thumbnails
 
     def _sprite_state(self):
         return self.project.snapshot()

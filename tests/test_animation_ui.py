@@ -318,6 +318,7 @@ class SpriteUiTests(unittest.TestCase):
             bottom.enabled = False
             QTest.mousePress(preview, Qt.MouseButton.LeftButton, pos=start)
             self.assertIsNone(preview._press)
+            QTest.mouseRelease(preview, Qt.MouseButton.LeftButton, pos=start)
         finally:
             self.close_window(window)
 

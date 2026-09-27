@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Iterator
+from copy import deepcopy
 from dataclasses import dataclass
 import math
 
@@ -200,7 +201,9 @@ class PixelDocument:
             raise ValueError("RGBA byte length does not match canvas dimensions")
         self.width = width
         self.height = height
-        self.pixels = bytearray(pixels)
+        # Read-only buffers can be shared by saved states, costumes, and project
+        # history. Drawing operations detach them before the first write.
+        self.pixels: bytes | bytearray = bytes(pixels)
         self.revision = 0
         self.saved_state = self._snapshot()
         self.undo_stack: deque[DocumentState] = deque(maxlen=HISTORY_LIMIT)
@@ -228,11 +231,31 @@ class PixelDocument:
         self.saved_state = self._snapshot()
 
     def _snapshot(self) -> DocumentState:
-        return self.width, self.height, bytes(self.pixels)
+        return self.width, self.height, self.pixel_bytes()
+
+    def pixel_bytes(self) -> bytes:
+        """Return a stable RGBA buffer, shared until this document is edited."""
+        if isinstance(self.pixels, bytearray):
+            self.pixels = bytes(self.pixels)
+        return self.pixels
+
+    def __deepcopy__(self, memo):
+        # A project checkpoint copies metadata and history containers, but never
+        # duplicates the pixel payload of an unchanged costume.
+        self._snapshot()
+        result = type(self).__new__(type(self))
+        memo[id(self)] = result
+        result.__dict__ = deepcopy(self.__dict__, memo)
+        return result
+
+    def _writable_pixels(self) -> bytearray:
+        if isinstance(self.pixels, bytes):
+            self.pixels = bytearray(self.pixels)
+        return self.pixels
 
     def _restore(self, state: DocumentState) -> None:
         self.width, self.height, pixels = state
-        self.pixels = bytearray(pixels)
+        self.pixels = pixels
         self.revision += 1
 
     def resize_canvas(self, width: int, height: int) -> bool:
@@ -315,7 +338,7 @@ class PixelDocument:
         if len(color) != 4 or any(not 0 <= channel <= 255 for channel in color):
             raise ValueError("Color must be four 8-bit RGBA channels")
         index = (y * self.width + x) * 4
-        self.pixels[index:index + 4] = bytes(color)
+        self._writable_pixels()[index:index + 4] = bytes(color)
         self.revision += 1
 
     def begin_action(self) -> None:
@@ -391,19 +414,21 @@ class PixelDocument:
         self.copy_region(*selection)
         self.begin_action()
         row = bytes((right - left + 1) * 4)
+        pixels = self._writable_pixels()
         for y in range(top, bottom + 1):
             start = (y * self.width + left) * 4
-            self.pixels[start:start + len(row)] = row
+            pixels[start:start + len(row)] = row
         return self.commit_action()
 
     def flip_region(self, selection: tuple[int, int, int, int], horizontal: bool) -> bool:
         left, top, _, _ = selection
         block = self.copy_region(*selection).flipped(horizontal)
         self.begin_action()
+        pixels = self._writable_pixels()
         for y in range(block.height):
             target = ((top + y) * self.width + left) * 4
             source = y * block.width * 4
-            self.pixels[target:target + block.width * 4] = block.pixels[source:source + block.width * 4]
+            pixels[target:target + block.width * 4] = block.pixels[source:source + block.width * 4]
         return self.commit_action()
 
     def align_image(self, horizontal: str, vertical: str) -> bool:
@@ -496,10 +521,11 @@ class PixelDocument:
         self.begin_action()
         row_bytes = (right - left + 1) * 4
         selected_rows = []
+        pixels = self._writable_pixels()
         for y in range(top, bottom + 1):
             start = (y * self.width + left) * 4
             selected_rows.append(bytes(self.pixels[start:start + row_bytes]))
-            self.pixels[start:start + row_bytes] = bytes(row_bytes)
+            pixels[start:start + row_bytes] = bytes(row_bytes)
         for row_index, y in enumerate(range(top + dy, bottom + dy + 1)):
             row = selected_rows[row_index]
             for column in range(right - left + 1):

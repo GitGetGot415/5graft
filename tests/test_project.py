@@ -34,7 +34,7 @@ class ProjectTests(unittest.TestCase):
         self.assertFalse(original_ids & {duplicate.id, copied.id, *(f.id for f in copied.costumes)})
         for original, new in zip(sprite.costumes, copied.costumes):
             self.assertEqual(bytes(original.drawing.pixels), bytes(new.drawing.pixels))
-            self.assertIsNot(original.drawing.pixels, new.drawing.pixels)
+            self.assertIsNot(original.drawing, new.drawing)
         copied.active_costume.drawing.set_pixel(0, 0, (255, 0, 0, 255))
         self.assertEqual(sprite.active_costume.drawing.pixel(0, 0), (7, 8, 9, 0))
         self.assertEqual(copied.costumes[0].drawing.pixel(0, 0), (7, 8, 9, 0))

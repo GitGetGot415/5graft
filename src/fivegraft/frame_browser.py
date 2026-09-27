@@ -51,6 +51,7 @@ class CostumeBrowser(QListWidget):
         self.setDragDropOverwriteMode(False)
         self.setDropIndicatorShown(True)
         self._dragged_costume = None
+        self._thumbnails = {}
         self.currentItemChanged.connect(self._select_item)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._request_costume_menu)
@@ -102,6 +103,7 @@ class CostumeBrowser(QListWidget):
 
     def refresh(self, track):
         sprite = track.sprite
+        thumbnails = {}
         with QSignalBlocker(self):
             while self.count() > sprite.costume_count:
                 self.takeItem(self.count() - 1)
@@ -113,9 +115,15 @@ class CostumeBrowser(QListWidget):
                 item.setText(f"{costume.name}\n{sprite.width} x {sprite.height}")
                 item.setToolTip(f"{track.name} / {costume.name}; unused until selected by code")
                 item.setData(Qt.ItemDataRole.UserRole, (track.id, costume.id, -1))
-                thumbnail = image_for(costume.drawing).scaled(
-                    72, 72, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.FastTransformation)
-                item.setIcon(QIcon(QPixmap.fromImage(thumbnail)))
+                drawing = costume.drawing
+                cached = self._thumbnails.get(costume.id)
+                if cached is None or cached[0] is not drawing or cached[1] != drawing.revision:
+                    thumbnail = image_for(drawing).scaled(
+                        72, 72, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.FastTransformation)
+                    cached = (drawing, drawing.revision, QIcon(QPixmap.fromImage(thumbnail)))
+                thumbnails[costume.id] = cached
+                item.setIcon(cached[2])
+        self._thumbnails = thumbnails
         self.select_costume(sprite.costume_index(sprite.active_costume_id))
 
     def select_costume(self, index):

@@ -1,0 +1,196 @@
+"""Large-project regressions without machine-dependent timing thresholds."""
+
+from copy import deepcopy
+import os
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest
+from PySide6.QtWidgets import QApplication
+
+from fivegraft.canvas import CanvasWidget, image_for
+from fivegraft.frame_browser import CostumeBrowser
+from fivegraft.main_window import MainWindow
+from fivegraft.model import PixelBlock, PixelDocument
+from fivegraft.project import Project
+from fivegraft.settings import AppSettings
+from script_helpers import script_costumes
+
+
+@pytest.fixture
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+def test_project_history_shares_unchanged_pixels_and_restores_independent_edits():
+    project = Project.create(width=64, height=64)
+    sprite = project.active_track.sprite
+    for _ in range(8):
+        sprite.add_costume()
+    project.mark_saved()
+    original = [c.drawing.pixel_bytes() for c in sprite.costumes]
+    snapshots = [project.snapshot()]
+    for x in range(1, 13):
+        sprite.set_position(x, 0)
+        snapshots.append(project.snapshot())
+    # Twelve metadata edits must not retain twelve extra copies of every frame.
+    for snapshot in snapshots:
+        for costume, pixels in zip(snapshot[2][0].sprite.costumes, original):
+            assert costume.drawing.pixels is pixels
+            assert isinstance(pixels, bytes)
+    drawing = sprite.active_costume.drawing
+    drawing.begin_action()
+    drawing.set_pixel(0, 0, (10, 20, 30, 0))
+    drawing.commit_action()
+    edited = project.snapshot()
+    assert project.dirty
+    assert snapshots[-1][2][0].sprite.active_costume.drawing.pixel(0, 0) == (0, 0, 0, 0)
+    project.restore(snapshots[0])
+    assert not project.dirty
+    project.restore(edited)
+    assert project.active_document.pixel(0, 0) == (10, 20, 30, 0)
+    project.active_document.set_pixel(0, 0, (1, 2, 3, 255))
+    project.restore(edited)
+    assert project.active_document.pixel(0, 0) == (10, 20, 30, 0)
+    project.restore(snapshots[0])
+    assert not project.dirty
+
+
+@pytest.mark.parametrize("edit", [
+    lambda d: d.set_pixel(0, 0, (1, 2, 3, 255)),
+    lambda d: d.delete_region((0, 0, 2, 2)),
+    lambda d: d.flip_region((0, 0, 2, 2), True),
+    lambda d: d.move_region(0, 0, 1, 1, 1, 1),
+    lambda d: d.resize_canvas(5, 5),
+    lambda d: d.crop_to_content(),
+    lambda d: d.center_image(),
+    lambda d: d.paste_region(PixelBlock(1, 1, bytes((7, 8, 9, 0))), 3, 3),
+])
+def test_shared_documents_detach_for_drawing_operations(edit):
+    document = PixelDocument(4, 4)
+    document.set_pixel(0, 0, (100, 20, 30, 200))
+    document.set_pixel(1, 1, (40, 50, 60, 255))
+    document.mark_saved()
+    original = document._snapshot()
+    copied = deepcopy(document)
+    edit(copied)
+    assert copied._snapshot() != original
+    assert document._snapshot() == original
+    assert not document.dirty
+    assert copied.undo_stack is not document.undo_stack
+
+
+def test_snapshots_and_dirty_checks_during_stroke_do_not_share_mutable_pixels():
+    document = PixelDocument(2, 1)
+    document.begin_action()
+    document.set_pixel(0, 0, (1, 2, 3, 255))
+    copied = deepcopy(document)
+    assert document.dirty
+    document.set_pixel(1, 0, (4, 5, 6, 255))
+    assert copied.pixel(1, 0) == (0, 0, 0, 0)
+    document.cancel_action()
+    assert not document.dirty
+    assert copied.pixel(0, 0) == (1, 2, 3, 255)
+    copied.commit_action()
+    assert copied.undo()
+    assert not copied.dirty
+    assert copied.redo()
+    assert copied.pixel(0, 0) == (1, 2, 3, 255)
+
+
+def test_costume_thumbnails_reuse_pixels_and_invalidate_after_edit_or_restore(app):
+    project = Project.create(width=2, height=2)
+    track = project.active_track
+    sprite = track.sprite
+    sprite.add_costume()
+    browser = CostumeBrowser()
+    try:
+        with patch("fivegraft.frame_browser.image_for", wraps=image_for) as render:
+            browser.refresh(track)
+            assert render.call_count == 2
+            render.reset_mock()
+            sprite.rename_costume(sprite.active_costume_id, "Renamed")
+            sprite.move_costume(sprite.active_costume_id, -1)
+            browser.refresh(track)
+            assert render.call_count == 0
+            assert browser.item(0).text().startswith("Renamed")
+            sprite.active_costume.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+            browser.refresh(track)
+            assert render.call_count == 1
+            render.reset_mock()
+            sprite.active_costume.drawing = PixelDocument(2, 2)
+            browser.refresh(track)
+            assert render.call_count == 1
+            snapshot = project.snapshot()
+            project.restore(snapshot)
+            render.reset_mock()
+            browser.refresh(project.active_track)
+            assert render.call_count == 2
+            project.active_track.sprite.delete_costume(project.active_track.sprite.active_costume_id)
+            browser.refresh(project.active_track)
+            assert len(browser._thumbnails) == 1
+    finally:
+        browser.close()
+
+
+def test_timeline_reuses_rows_for_selection_and_pixels_but_rebuilds_for_code(app):
+    project = Project.create(width=2, height=2)
+    sprite = project.active_track.sprite
+    second = sprite.add_costume()
+    script_costumes(sprite, [12, 12])
+    with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
+        window = MainWindow(project)
+    try:
+        window.show()
+        app.processEvents()
+        window._refresh()
+        rows = window.track_scroll.widget()
+        button = next(b for b, tick in window._costume_hover_ticks.items() if tick == 12)
+        previous_icon = button.icon().cacheKey()
+        window._select_costume(project.active_track.id, sprite.costumes[0].id)
+        assert window.track_scroll.widget() is rows
+        assert not button._costume_selected
+        window._select_costume(project.active_track.id, second.id)
+        assert window.track_scroll.widget() is rows
+        assert button._costume_selected
+        assert button.icon().cacheKey() == previous_icon
+        second.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+        window._sprite_edited()
+        assert window.track_scroll.widget() is rows
+        assert button.icon().cacheKey() != previous_icon
+        window._restore_sprite_history(window._sprite_undo, window._sprite_redo)
+        assert window.track_scroll.widget() is rows
+        assert window.project.active_document.pixel(0, 0) == (0, 0, 0, 0)
+        assert button.icon().cacheKey() != previous_icon
+        script_costumes(project.active_track.sprite, [24, 24])
+        window._sprite_edited()
+        assert window.track_scroll.widget() is not rows
+        assert 24 in window._costume_hover_ticks.values()
+    finally:
+        with patch.object(window, "_confirm_unsaved", return_value=True):
+            window.close()
+
+
+def test_canvas_reuses_image_on_hover_and_detaches_selection_preview(app):
+    document = PixelDocument(2, 2, bytes((255, 0, 0, 255)) * 4)
+    canvas = CanvasWidget(document)
+    try:
+        canvas.show()
+        app.processEvents()
+        with patch("fivegraft.canvas.image_for", wraps=image_for) as render:
+            original = canvas.grab().toImage()
+            canvas.grab()
+            assert render.call_count == 0
+            canvas.selection = (0, 0, 0, 0)
+            canvas._moving_selection = True
+            canvas.grab()
+            assert document.pixel(0, 0) == (255, 0, 0, 255)
+            canvas._moving_selection = False
+            canvas.selection = None
+            assert canvas.grab().toImage() == original
+            document.set_pixel(0, 0, (0, 255, 0, 255))
+            assert canvas.grab().toImage() != original
+            assert render.call_count == 1
+    finally:
+        canvas.close()

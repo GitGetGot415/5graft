@@ -444,7 +444,7 @@ class _BaseMainWindow(QMainWindow):
         self._play_tick = self.project.playhead_tick
         self._showing_previous_costume = False
         self._hover_tick: int | None = None
-        self._timeline_thumbnails: dict[str, tuple[tuple[int, int], QIcon]] = {}
+        self._timeline_thumbnails: dict[str, tuple[PixelDocument, int, QIcon]] = {}
         self._play_timer = QTimer(self)
         self._play_timer.timeout.connect(self._play_step)
         self._play_clock = QElapsedTimer()

@@ -527,7 +527,7 @@ class Project:
                        t.sprite.width, t.sprite.height, t.sprite.x, t.sprite.y,
                        t.sprite.initial_costume_id, t.sprite.initial_visible,
                        t.sprite.program.content(),
-                       tuple((f.id, f.name, bytes(f.drawing.pixels)) for f in t.sprite.costumes),
+                       tuple((f.id, f.name, f.drawing.pixel_bytes()) for f in t.sprite.costumes),
                        tuple((s.id, s.name, s.media_type, s.data, s.duration_ms, s.trim_ms, s.volume)
                              for s in t.sprite.sounds))
                       for t in self.visual_tracks),
