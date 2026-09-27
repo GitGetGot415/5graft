@@ -7,7 +7,7 @@ from pathlib import Path
 import os
 import tempfile
 
-from PySide6.QtCore import Qt, QEvent, QTimer, QUrl
+from PySide6.QtCore import Qt, QEvent, QSignalBlocker, QTimer, QUrl
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
@@ -305,6 +305,35 @@ class TimelineMixin:
         layout.addWidget(self.duplicate_sprite_button)
         self._build_onion_section(root)
 
+    def _build_stage_timeline(self, outer):
+        section = self._add_section(outer, "stage_timeline", "Timeline")
+        section.setAccessibleName("Stage timeline controls")
+        commands = QHBoxLayout()
+        self.stage_play_button = QPushButton("Play")
+        self.stage_play_button.setFixedWidth(64)
+        self.stage_play_button.setAccessibleName("Stage playback")
+        self.stage_play_button.clicked.connect(self.toggle_play)
+        commands.addWidget(self.stage_play_button)
+        commands.addWidget(QLabel("Time zoom"))
+        self.stage_timeline_zoom = QSlider(Qt.Orientation.Horizontal)
+        self.stage_timeline_zoom.setAccessibleName("Stage timeline zoom")
+        self.stage_timeline_zoom.setToolTip("Zoom both timeline rulers")
+        self.stage_timeline_zoom.setRange(1, 16)
+        self.stage_timeline_zoom.setValue(4)
+        self.stage_timeline_zoom.valueChanged.connect(self._timeline_zoom_changed)
+        commands.addWidget(self.stage_timeline_zoom, 1)
+        section.content_layout.addLayout(commands)
+        self.stage_timeline_ruler = TimeLane(self, 600, True)
+        self.stage_timeline_ruler.setAccessibleName("Stage timeline ruler; click or drag to seek")
+        self.stage_timeline_scroll = QScrollArea()
+        self.stage_timeline_scroll.setAccessibleName("Stage timeline")
+        self.stage_timeline_scroll.setWidgetResizable(True)
+        self.stage_timeline_scroll.setFixedHeight(49)
+        self.stage_timeline_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        self.stage_timeline_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.stage_timeline_scroll.setWidget(self.stage_timeline_ruler)
+        section.content_layout.addWidget(self.stage_timeline_scroll)
+
     def _build_timeline(self, outer):
         self.timeline_section = self._add_section(outer, "timeline", "Timeline")
         self.timeline_section.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -367,7 +396,11 @@ class TimelineMixin:
 
     def _timeline_zoom_changed(self, scale):
         self._zoom_requested = scale
+        for slider in (self.timeline_zoom, self.stage_timeline_zoom):
+            with QSignalBlocker(slider):
+                slider.setValue(scale)
         self._refresh_sprite_ui()
+        self._position_stage_playhead()
 
     def _reveal_timeline_end(self):
         self._timeline_scrolls[0].ensureVisible(
@@ -420,6 +453,12 @@ class TimelineMixin:
         x = round(self._play_tick * self._tick_scale)
         for marker in self._playhead_markers:
             marker.move(x, 0)
+        self._position_stage_playhead()
+
+    def _position_stage_playhead(self):
+        self.stage_timeline_ruler.update()
+        self.stage_timeline_scroll.ensureVisible(
+            round(self._play_tick * self._tick_scale), 0, 24, 0)
 
     def _sync_timeline_scroll(self, source, value):
         self._timeline_offset = value
@@ -515,6 +554,8 @@ class TimelineMixin:
             length = max(600, self.track_scroll.viewport().width() - TRACK_HEADER_WIDTH,
                          round((self.project.duration_ticks + TICKS_PER_SECOND) * self._tick_scale),
                          round(self.project.duration_ticks * self._tick_scale) + 180)
+            self.stage_timeline_ruler.setMinimumWidth(length)
+            self._position_stage_playhead()
             if not self._timeline_lanes:
                 self.ruler_layout.addWidget(self._make_scroll(TimeLane(self, length, True)), 1)
                 self._mark_end(self._timeline_lanes[0])
@@ -1147,12 +1188,14 @@ class TimelineMixin:
         self._seek_audio(play=True)
         self._play_timer.start(16)
         self.play_button.setText("Pause")
+        self.stage_play_button.setText("Pause")
 
     def stop_playback(self):
         self._play_timer.stop()
         for player, output, path, signature in self._audio_players.values():
             player.stop()
         self.play_button.setText("Play")
+        self.stage_play_button.setText("Play")
 
     def _play_step(self):
         tick = min(self.project.duration_ticks,

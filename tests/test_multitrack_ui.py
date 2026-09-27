@@ -218,6 +218,70 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
+    def test_stage_timeline_controls_share_playback_zoom_and_seeking(self):
+        window = self.make_window()
+        try:
+            window.show()
+            self.app.processEvents()
+            section = window.sections["stage_timeline"]
+            self.assertIs(section.parentWidget(), window.stage_panel)
+            self.assertLess(section.geometry().bottom(), window.preview.y())
+            with patch("fivegraft.main_window.save_settings"):
+                window.sections["timeline"].set_expanded(False)
+            window.stage_timeline_zoom.setValue(8)
+            self.assertEqual(window.timeline_zoom.value(), 8)
+            self.assertEqual(window._tick_scale, 8)
+            window.timeline_zoom.setValue(2)
+            self.assertEqual(window.stage_timeline_zoom.value(), 2)
+            QTest.mouseClick(window.stage_timeline_ruler, Qt.MouseButton.LeftButton,
+                             pos=QPoint(80, 20))
+            self.assertEqual(window.project.playhead_tick, 40)
+            self.assertEqual(window._play_tick, 40)
+            clock = FakeClock()
+            window._play_clock = clock
+            window.stage_play_button.click()
+            self.assertTrue(window._play_timer.isActive())
+            self.assertEqual(window.play_button.text(), "Pause")
+            self.assertEqual(window.stage_play_button.text(), "Pause")
+            clock.value = 3000
+            window._play_step()
+            self.assertEqual(window._play_tick, 400)
+            scroll = window.stage_timeline_scroll
+            x = round(window._play_tick * window._tick_scale) - scroll.horizontalScrollBar().value()
+            self.assertGreaterEqual(x, 0)
+            self.assertLess(x, scroll.viewport().width())
+            window.play_button.click()
+            self.assertFalse(window._play_timer.isActive())
+            self.assertEqual(window.stage_play_button.text(), "Play")
+            window.stage_play_button.click()
+            clock.value = 10000
+            window._play_step()
+            self.assertEqual(window._play_tick, window.project.duration_ticks)
+            self.assertEqual(window.play_button.text(), "Play")
+            self.assertEqual(window.stage_play_button.text(), "Play")
+            self.assertFalse(window.project.dirty)
+        finally:
+            self.close_window(window)
+
+    def test_stage_timeline_survives_refresh_and_remembers_collapse(self):
+        window = self.make_window()
+        try:
+            ruler = window.stage_timeline_ruler
+            window.add_sprite_track()
+            window.undo()
+            self.assertIs(window.stage_timeline_ruler, ruler)
+            window.show()
+            self.app.processEvents()
+            height = window.preview.height()
+            with patch("fivegraft.main_window.save_settings") as save:
+                window.sections["stage_timeline"].header.click()
+                self.app.processEvents()
+                save.assert_called_once()
+            self.assertFalse(window.settings.section_expanded["stage_timeline"])
+            self.assertGreater(window.preview.height(), height)
+        finally:
+            self.close_window(window)
+
     def test_costume_browser_add_button_appends_and_supports_undo(self):
         window = self.make_window()
         try:

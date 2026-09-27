@@ -420,7 +420,9 @@ class _BaseMainWindow(QMainWindow):
         self._apply_appearance()
         QGuiApplication.styleHints().colorSchemeChanged.connect(self._system_appearance_changed)
         self._adopt_workspace_document()
-        self.resize(1260, 730)
+        self.resize(1260, 830)
+        if self.timeline_section.is_expanded():
+            self.workspace_splitter.setSizes([600, 180])
         self.setMinimumSize(720, 480)
 
     def _add_section(self, parent_layout: QVBoxLayout, key: str, title: str) -> CollapsibleSection:
@@ -561,6 +563,7 @@ class _BaseMainWindow(QMainWindow):
         self.stage_panel = QWidget()
         stage_layout = QVBoxLayout(self.stage_panel)
         stage_layout.setContentsMargins(0, 0, 0, 0)
+        self._build_stage_timeline(stage_layout)
         self.stage_dimensions = QLabel()
         self.stage_dimensions.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.resize_button = self._add_resize_header(

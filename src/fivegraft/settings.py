@@ -25,6 +25,7 @@ DEFAULT_SECTION_EXPANDED = {
     "onion_skins": False,
     "sprite_stage": False,
     "sprites": True,
+    "stage_timeline": True,
     "timeline": True,
 }
 DEFAULT_TOOL_SHORTCUTS = {tool: info.symbol for tool, info in TOOL_INFO.items() if info.shortcut}
