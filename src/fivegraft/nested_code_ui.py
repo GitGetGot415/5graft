@@ -123,7 +123,8 @@ class StatementLabel(QLabel):
         if event.button() == Qt.MouseButton.LeftButton:
             self.editor.select(self.node.id)
             self.editor.view.setFocus()
-            self.editor.begin_move(self.node.id, self.point(event))
+            self.editor.begin_move(self.node.id, self.point(event),
+                                   single=bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier))
 
     def mouseMoveEvent(self, event):
         self.editor.preview_move(self.point(event), event.globalPosition().toPoint())
@@ -700,15 +701,18 @@ class NestedEditorMixin:
         self.selected_id = stack.event.id if stack.event else stack.commands[0].id
         self.commit(program)
 
-    def begin_move(self, block_id, point):
+    def begin_move(self, block_id, point, *, single=False):
         self.window.stop_playback()
         stack, container, key, node = locate_node(self.program, block_id)
         nodes = stack.commands if container is None else container[key:] if isinstance(container, list) else [node]
+        if single:
+            nodes = [] if container is None else [node]
         ids = [n.id for n in walk_nodes(nodes)]
         if container is None:
             ids.insert(0, node.id)
         ids = [n for n in ids if n in self.items]
-        self.drag = {"block_id": block_id, "press": point, "index": -1 if container is None else key,
+        self.drag = {"block_id": block_id, "press": point, "single": single,
+                     "index": -1 if container is None else key,
                      "positions": {n: self.items[n].pos() for n in ids}, "moved": False,
                      "inputs": {n: self.items[n].input.grab() for n in ids if self.items[n].input is not None}}
 
@@ -782,8 +786,20 @@ class NestedEditorMixin:
             return
         program = deepcopy(self.program)
         source, container, key, _ = locate_node(program, node.id)
-        if deleting:
-            self.remove_node(program, node.id, suffix=True)
+        single = drag["single"]
+        if single and container is None and source.commands:
+            first_position = self.items[source.commands[0].id].pos()
+            remaining = source.commands
+            source.commands = []
+            detached = self.detached(program, remaining[0], first_position)
+            detached.commands = remaining
+            if not deleting:
+                source.x, source.y = self.workspace_position(position)
+            else:
+                self.remove_stack(program, source)
+                self.selected_id = None
+        elif deleting:
+            self.remove_node(program, node.id, suffix=not single)
             self.selected_id = None
             for block_id in drag["positions"]:
                 self.items[block_id].hide()
@@ -791,13 +807,19 @@ class NestedEditorMixin:
             source.x, source.y = self.workspace_position(position)
         elif target and target[:2] == (getattr(self.items[node.id], "owner", source.id), key):
             return
-        elif not target and container is source.commands and key == 0 and source.event is None:
+        elif (not target and container is source.commands and key == 0 and source.event is None
+              and (not single or len(container) == 1)):
             source.x, source.y = self.workspace_position(position)
         else:
-            moved = self.remove_node(program, node.id, suffix=True)
+            # Targets use indices from before extraction. Reconnect the old
+            # neighbors and account for the removed item when moving downward.
+            target_body = self.body_container(program, target[0]) if target else None
+            target_index = target[1] if target else None
+            if single and target_body is container and target_index > key:
+                target_index -= 1
+            moved = self.remove_node(program, node.id, suffix=not single)
             if target:
-                body = self.body_container(program, target[0])
-                body[target[1]:target[1]] = moved
+                target_body[target_index:target_index] = moved
             else:
                 detached = self.detached(program, moved[0], position)
                 detached.commands = moved

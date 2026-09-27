@@ -416,7 +416,8 @@ class BlockItem(QGraphicsPathItem):
         if event.button() == Qt.MouseButton.LeftButton:
             self.editor.select(self.block_id)
             self.editor.view.setFocus()
-            self.editor.begin_move(self.block_id, event.scenePos())
+            self.editor.begin_move(self.block_id, event.scenePos(),
+                                   single=bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier))
             event.accept()
         else:
             super().mousePressEvent(event)
@@ -553,7 +554,7 @@ class WorkspaceView(QGraphicsView):
         self.editor = editor
         self.setAcceptDrops(True)
         self.setAccessibleName("Sprite scripting workspace")
-        self.setToolTip("Drag blocks to connect them. Drag a block to move its suffix. Middle-drag to pan. Delete removes the selected block; Escape cancels a drag.")
+        self.setToolTip("Drag blocks to connect them. Drag a block to move its suffix; Ctrl-drag extracts just that block. Middle-drag to pan. Delete removes the selected block; Escape cancels a drag.")
         self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.setMinimumWidth(180)

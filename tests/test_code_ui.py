@@ -80,6 +80,74 @@ def test_palette_drop_snap_and_undo(window):
     assert editor.program.stacks[0].commands[0].value == 10
 
 
+@pytest.mark.parametrize("hat,index", [(True, 1), (False, 0), (True, -1)])
+def test_ctrl_drag_extracts_one_block_and_undo_restores(window, hat, index):
+    reset(window)
+    editor = window.code_panel
+    if hat:
+        editor.create_block("event", QPointF(40, 40))
+        flush()
+    for i, kind in enumerate(("set_x", "change_x", "set_y")):
+        editor.create_block(kind, QPointF(40, 40 + (HAT_HEIGHT if hat else 0) + BLOCK_HEIGHT * i))
+        flush()
+    source = editor.program.stacks[0]
+    ids = [c.id for c in source.commands]
+    block_id = source.event.id if index == -1 else ids[index]
+    before = editor.program.content()
+    history = len(window._sprite_undo)
+    item = editor.items[block_id]
+    origin = QPointF(item.pos())
+    grip = editor.view.mapFromScene(origin + QPointF(10, 15))
+    viewport = editor.view.viewport()
+    QTest.mousePress(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, grip)
+    assert editor.drag["single"]
+    assert set(editor.drag["positions"]) == {block_id}
+    editor.preview_move(editor.drag["press"] + QPointF(250, 150))
+    assert editor.program.content() == before
+    QTest.keyClick(editor.view, Qt.Key.Key_Escape)
+    QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=grip)
+    assert editor.items[block_id].pos() == origin
+    assert len(window._sprite_undo) == history
+    editor.begin_move(block_id, origin, single=True)
+    editor.finish_move(origin + QPointF(250, 150))
+    flush()
+    assert len(editor.program.stacks) == 2
+    if index == -1:
+        assert not editor.program.stacks[0].commands
+        assert editor.program.stacks[0].event.id == block_id
+        assert editor.program.stacks[1].event is None
+        assert [c.id for c in editor.program.stacks[1].commands] == ids
+    else:
+        assert [c.id for c in editor.program.stacks[0].commands] == [n for n in ids if n != block_id]
+        assert [c.id for c in editor.program.stacks[1].commands] == [block_id]
+    assert len(window._sprite_undo) == history + 1
+    after = editor.program.content()
+    window.undo()
+    flush()
+    assert editor.program.content() == before
+    window.redo()
+    flush()
+    assert editor.program.content() == after
+
+
+def test_ctrl_drag_down_same_stack_adjusts_insertion_index(window):
+    reset(window)
+    editor = window.code_panel
+    editor.create_block("event", QPointF(40, 40))
+    flush()
+    for i, kind in enumerate(("set_x", "change_x", "set_y", "change_y")):
+        editor.create_block(kind, QPointF(40, 40 + HAT_HEIGHT + BLOCK_HEIGHT * i))
+        flush()
+    source = editor.program.stacks[0]
+    ids = [c.id for c in source.commands]
+    target = next(t[2] for t in editor.targets if t[:2] == (source.id, 3))
+    editor.begin_move(ids[0], editor.items[ids[0]].pos(), single=True)
+    editor.finish_move(target)
+    flush()
+    assert [c.id for c in editor.program.stacks[0].commands] == [ids[1], ids[2], ids[0], ids[3]]
+    window.project.validate()
+
+
 def test_suffix_detach_attach_stack_move_and_cancel(window):
     reset(window)
     editor = window.code_panel

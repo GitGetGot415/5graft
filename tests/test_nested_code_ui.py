@@ -91,6 +91,43 @@ def test_nested_drag_cancel_detach_and_no_self_nesting(window):
     assert e.program.content() == before
 
 
+def test_ctrl_drag_nested_control_keeps_children_but_leaves_following_siblings(window):
+    from fivegraft.nested_code_ui import StatementLabel
+    reset(window)
+    e = window.code_panel
+    e.create_block("event", QPointF(40, 40))
+    flush()
+    e.create_block("repeat", QPointF(40, 88))
+    flush()
+    outer = e.program.stacks[0].commands[0]
+    target = next(t[2] for t in e.targets if t[:2] == ((outer.id, "body"), 0))
+    e.create_block("repeat", target)
+    flush()
+    inner = locate_node(e.program, outer.id)[3].bodies["body"][0]
+    target = next(t[2] for t in e.targets if t[:2] == ((inner.id, "body"), 0))
+    e.create_block("show", target)
+    flush()
+    child = locate_node(e.program, inner.id)[3].bodies["body"][0]
+    target = next(t[2] for t in e.targets if t[:2] == ((outer.id, "body"), 1))
+    e.create_block("hide", target)
+    flush()
+    sibling = locate_node(e.program, outer.id)[3].bodies["body"][1]
+    label = next(w for w in e.items[inner.id].header.findChildren(StatementLabel) if w.node.id == inner.id)
+    QTest.mousePress(label, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier)
+    assert e.drag["single"]
+    assert set(e.drag["positions"]) == {inner.id, child.id}
+    e.cancel_move()
+    QTest.mouseRelease(label, Qt.MouseButton.LeftButton)
+    origin = e.items[inner.id].pos()
+    e.begin_move(inner.id, origin, single=True)
+    e.finish_move(origin + QPointF(400, 120))
+    flush()
+    assert [n.id for n in locate_node(e.program, outer.id)[3].bodies["body"]] == [sibling.id]
+    assert e.program.stacks[1].commands[0].id == inner.id
+    assert e.program.stacks[1].commands[0].bodies["body"][0].id == child.id
+    window.project.validate()
+
+
 def test_literal_keyboard_commit_cancel_and_boolean_socket_types(window):
     reset(window)
     e = window.code_panel
