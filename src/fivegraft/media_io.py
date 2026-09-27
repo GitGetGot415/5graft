@@ -156,6 +156,21 @@ def import_mp4_timing(sprite, sample_ticks, end, *, start_tick=0):
     sprite.validate()
 
 
+def _check_decoded_limits(count: int, width: int, height: int, *, estimated: bool = False) -> None:
+    problems = []
+    qualifier = "Estimated " if estimated else ""
+    if count > MAX_COSTUMES:
+        problems.append(f"{qualifier}frame count: {count:,}; limit: {MAX_COSTUMES:,} frames.")
+    decoded_bytes = count * width * height * 4
+    if decoded_bytes > MAX_DECODED_BYTES:
+        problems.append(
+            f"{qualifier}decoded pixels: {decoded_bytes:,} bytes ({decoded_bytes / 1024**2:,.2f} MiB) "
+            f"for {count:,} frames at {width} x {height}; "
+            f"limit: {MAX_DECODED_BYTES / 1024**2:g} MiB.")
+    if problems:
+        raise MediaError("MP4 import exceeds these limits:\n" + "\n".join(problems))
+
+
 def load_mp4(path: str | Path, *, sample_ticks: int = 1, start_tick: int = 0, width: int | None = None,
              height: int | None = None,
              progress: Callable[[int, int], bool] | None = None) -> tuple[Sprite, AudioClip | None]:
@@ -167,8 +182,7 @@ def load_mp4(path: str | Path, *, sample_ticks: int = 1, start_tick: int = 0, wi
     height = height or int(metadata["height"])
     PixelDocument._validate_size(width, height)
     estimated = round(float(metadata["duration"]) * fps)
-    if estimated > MAX_COSTUMES or estimated * width * height * 4 > MAX_DECODED_BYTES:
-        raise MediaError("Chosen sampling interval and stage exceed 4096 frames or 256 MiB of decoded pixels")
+    _check_decoded_limits(estimated, width, height, estimated=True)
     command = [ffmpeg_executable(), "-hide_banner", "-loglevel", "error", "-i", str(path),
                "-map", "0:v:0", "-vf",
                f"fps={fps},scale={width}:{height}:flags=neighbor:force_original_aspect_ratio=decrease,"
@@ -189,8 +203,7 @@ def load_mp4(path: str | Path, *, sample_ticks: int = 1, start_tick: int = 0, wi
                     break
                 if len(payload) != frame_bytes:
                     raise MediaError("MP4 decoded an incomplete frame")
-                if index >= MAX_COSTUMES or (index + 1) * frame_bytes > MAX_DECODED_BYTES:
-                    raise MediaError("MP4 exceeds the decoded frame limit")
+                _check_decoded_limits(index + 1, width, height)
                 sprite.costumes.append(Costume(new_id(), PixelDocument(width, height, payload), f"Costume {index + 1}"))
                 index += 1
                 if progress is not None and not progress(index, max(estimated, index)):

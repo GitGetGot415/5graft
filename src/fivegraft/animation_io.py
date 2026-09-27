@@ -78,10 +78,18 @@ def load_apng(path: str | Path, *, start_tick: int = 0) -> tuple[Sprite, float]:
                 raise SpriteIoError("APNG stage dimensions must be 1–4096 pixels")
             first = 1 if image.info.get("default_image", False) else 0
             count = image.n_frames - first
-            if not 1 <= count <= MAX_COSTUMES:
-                raise SpriteIoError("APNG must contain 1–4096 displayed frames")
-            if count * width * height * 4 > 512 * 1024 * 1024:
-                raise SpriteIoError("APNG frames would exceed the 512 MiB sprite limit")
+            if count < 1:
+                raise SpriteIoError("APNG contains no displayed frames")
+            problems = []
+            if count > MAX_COSTUMES:
+                problems.append(f"Frame count: {count:,}; limit: {MAX_COSTUMES:,} frames.")
+            decoded_bytes = count * width * height * 4
+            if decoded_bytes > 512 * 1024 * 1024:
+                problems.append(
+                    f"Decoded pixels: {decoded_bytes:,} bytes ({decoded_bytes / 1024**2:,.2f} MiB) "
+                    f"for {count:,} frames at {width} x {height}; limit: 512 MiB.")
+            if problems:
+                raise SpriteIoError("APNG import exceeds these limits:\n" + "\n".join(problems))
             loop = image.info.get("loop", 0)
             if type(loop) is not int or not 0 <= loop <= 65535:
                 raise SpriteIoError("APNG loop count is invalid")

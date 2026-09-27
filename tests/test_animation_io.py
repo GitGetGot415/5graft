@@ -4,12 +4,13 @@ from pathlib import Path
 import unittest
 import zlib
 from fractions import Fraction
+from unittest.mock import MagicMock
 
 from PIL import Image
 import pytest
 
 from fivegraft.animation import Costume, Sprite, new_id
-from fivegraft.animation_io import _chunk, import_timing, load_apng, save_apng
+from fivegraft.animation_io import SpriteIoError, _chunk, import_timing, load_apng, save_apng
 from fivegraft.code import NEXT_COSTUME, MAX_PROJECT_TICK
 from fivegraft.model import PixelDocument
 from fivegraft.runtime import ProjectEvaluator
@@ -116,6 +117,29 @@ def test_import_rejects_hide_beyond_clock_limit():
     sprite = Sprite(new_id(), "Timing", 1, 1)
     with pytest.raises(ValueError, match="Final hide tick"):
         import_timing(sprite, [Fraction(0), Fraction(1, 120)], start_tick=MAX_PROJECT_TICK - 1)
+
+
+@pytest.mark.parametrize("count,size,frame_error,memory_error", [
+    (4097, 1, True, False), (129, 1024, False, True), (4097, 1024, True, True),
+])
+def test_apng_reports_only_exceeded_limits(tmp_path, monkeypatch, count, size, frame_error, memory_error):
+    source = tmp_path / "large.png"
+    source.touch()
+    image = MagicMock(format="PNG", size=(size, size), n_frames=count, info={})
+    image.get_format_mimetype.return_value = "image/apng"
+    image.__enter__.return_value = image
+    monkeypatch.setattr(Image, "open", lambda path: image)
+    with pytest.raises(SpriteIoError) as error:
+        load_apng(source)
+    message = str(error.value)
+    assert ("Frame count:" in message) == frame_error
+    assert ("Decoded pixels:" in message) == memory_error
+    if frame_error:
+        assert "Frame count: 4,097; limit: 4,096 frames." in message
+    if memory_error:
+        assert f"Decoded pixels: {count * size * size * 4:,} bytes" in message
+        assert "at 1024 x 1024; limit: 512 MiB." in message
+    image.seek.assert_not_called()
 
 
 if __name__ == "__main__":
