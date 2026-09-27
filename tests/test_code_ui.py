@@ -5,9 +5,9 @@ from unittest.mock import patch
 
 import pytest
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt
-from PySide6.QtGui import QDragEnterEvent, QDropEvent, QMouseEvent
+from PySide6.QtGui import QContextMenuEvent, QDragEnterEvent, QDropEvent, QMouseEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMenu
 
 from fivegraft.animation import AudioClip, new_id
 from fivegraft.app import apply_app_font
@@ -291,6 +291,164 @@ def test_delete_reconnects_neighbors_hat_and_detached_stack(window):
     editor.delete_selected(whole_stack=True)
     flush()
     assert len(editor.program.stacks) == 2
+
+
+def context_action(editor, point, label, *, enabled=True):
+    position = editor.view.mapFromScene(point)
+    viewport = editor.view.viewport()
+    event = QContextMenuEvent(QContextMenuEvent.Reason.Mouse, position, viewport.mapToGlobal(position))
+
+    def choose(menu, *_args):
+        action = next(action for action in menu.actions() if action.text() == label)
+        assert action.isEnabled() == enabled
+        if enabled:
+            action.trigger()
+
+    class ActionMenu(QMenu):
+        def exec(self, *_args):
+            choose(self)
+
+    with patch("fivegraft.code_ui.QMenu", ActionMenu):
+        QApplication.sendEvent(viewport, event)
+    assert event.isAccepted()
+    flush()
+
+
+def test_context_copy_paste_snapshot_and_duplicate_history(window):
+    reset(window)
+    editor = window.code_panel
+    context_action(editor, QPointF(400, 300), "Paste", enabled=False)
+    editor.create_block("event", QPointF(40, 40))
+    flush()
+    editor.create_block("change_x", QPointF(40, 40 + HAT_HEIGHT))
+    flush()
+    source = editor.program.stacks[0]
+    before = editor.program.content()
+    original_ids = set(editor.program.ids())
+    history = len(window._sprite_undo)
+    window.project.mark_saved()
+    context_action(editor, QPointF(50, 70), "Copy")
+    assert editor.program.content() == before
+    assert len(window._sprite_undo) == history
+    assert not window.project.dirty
+    context_action(editor, QPointF(50, 70), "Duplicate")
+    duplicate = editor.program.stacks[-1]
+    assert duplicate.event.tick == source.event.tick
+    assert duplicate.commands[0].value == source.commands[0].value
+    assert (duplicate.x, duplicate.y) != (source.x, source.y)
+    assert len(window._sprite_undo) == history + 1
+    assert len(set(editor.program.ids())) == len(list(editor.program.ids()))
+    duplicated = editor.program.content()
+    window.undo()
+    flush()
+    assert editor.program.content() == before
+    window.redo()
+    flush()
+    assert editor.program.content() == duplicated
+    editor.edit_value(source.commands[0].id, 99)
+    flush()
+    context_action(editor, QPointF(400, 300), "Paste")
+    pasted = editor.program.stacks[-1]
+    assert (pasted.x, pasted.y) == (400, 300)
+    assert pasted.commands[0].value == 10
+    assert pasted.id not in original_ids
+    assert pasted.event.id not in original_ids
+    assert pasted.commands[0].id not in original_ids
+    saved = editor.program.content()
+    window.undo()
+    flush()
+    assert len(editor.program.stacks) == 2
+    window.redo()
+    flush()
+    assert editor.program.content() == saved
+
+
+def test_copy_suffix_paste_between_blocks_and_repeat(window):
+    reset(window)
+    editor = window.code_panel
+    editor.create_block("event", QPointF(40, 40))
+    flush()
+    for index, kind in enumerate(("set_x", "wait", "hide")):
+        editor.create_block(kind, QPointF(40, 40 + HAT_HEIGHT + index * BLOCK_HEIGHT))
+        flush()
+    source = editor.program.stacks[0]
+    editor.select(source.commands[1].id)
+    editor.copy_selected()
+    editor.select(source.commands[0].id)
+    editor.duplicate_selected()
+    flush()
+    assert editor.program.stacks[-1].event is None
+    assert [c.kind for c in editor.program.stacks[-1].commands] == ["set_x", "wait", "hide"]
+    # Duplicate leaves the copied suffix available. Pasting at a connection
+    # inserts the whole suffix and preserves both neighboring blocks.
+    point = QPointF(40, 40 + HAT_HEIGHT + BLOCK_HEIGHT)
+    history = len(window._sprite_undo)
+    context_action(editor, point + QPointF(10, -5), "Paste")
+    assert [c.kind for c in editor.program.stacks[0].commands] == ["set_x", "wait", "hide", "wait", "hide"]
+    assert len(window._sprite_undo) == history + 1
+    editor.paste_blocks(QPointF(500, 400))
+    flush()
+    pasted = editor.program.stacks[-1]
+    assert pasted.event is None
+    assert [c.kind for c in pasted.commands] == ["wait", "hide"]
+    assert len(set(editor.program.ids())) == len(list(editor.program.ids()))
+    window.project.validate()
+
+
+@pytest.mark.parametrize("matching_name", [True, False])
+def test_copy_to_another_sprite_remaps_costumes_and_saves(window, tmp_path, matching_name):
+    editor = window.code_panel
+    source_track = window.project.active_track
+    source = source_track.sprite.program.stacks[0]
+    source.commands.append(CostumeCommand(new_id(), source_track.sprite.active_costume_id))
+    editor.rebuild()
+    editor.select(source.event.id)
+    editor.copy_selected()
+    source_content = editor.program.content()
+    window.duplicate_sprite()
+    flush()
+    destination = window.project.active_track.sprite
+    matching_id = destination.active_costume_id
+    if not matching_name:
+        destination.active_costume.name = "Different costume"
+    destination.add_costume()
+    expected_costume = matching_id if matching_name else destination.active_costume_id
+    reset(window)
+    history = len(window._sprite_undo)
+    editor.paste_blocks(QPointF(400, 300))
+    flush()
+    pasted = editor.program.stacks[0]
+    assert pasted.event.tick == source.event.tick
+    assert pasted.commands[-1].costume_id == expected_costume
+    assert source_track.sprite.program.content() == source_content
+    assert set(editor.program.ids()).isdisjoint(source_track.sprite.program.ids())
+    assert len(window._sprite_undo) == history + 1
+    window.project.validate()
+    saved = editor.program.content()
+    window.undo()
+    flush()
+    assert not editor.program.stacks
+    window.redo()
+    flush()
+    assert editor.program.content() == saved
+    path = tmp_path / "pasted.5graft"
+    save_project(path, window.project)
+    assert load_project(path).active_track.sprite.program.content() == saved
+
+
+def test_paste_rejected_at_stack_limit_is_atomic(window):
+    editor = window.code_panel
+    editor.select(editor.program.stacks[0].event.id)
+    editor.copy_selected()
+    before = editor.program.content()
+    history = len(window._sprite_undo)
+    with patch("fivegraft.code.MAX_STACKS", len(editor.program.stacks)), \
+            patch("fivegraft.code_ui.QMessageBox.warning") as warning:
+        editor.paste_blocks(QPointF(400, 300))
+    flush()
+    warning.assert_called_once()
+    assert editor.program.content() == before
+    assert len(window._sprite_undo) == history
 
 
 def test_row_switch_audio_selection_playback_refresh_and_saved_layout(window, tmp_path):

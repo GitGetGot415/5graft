@@ -336,6 +336,10 @@ class BlockItem(QGraphicsPathItem):
     def contextMenuEvent(self, event):
         self.editor.select(self.block_id)
         menu = QMenu()
+        menu.addAction("Duplicate", self.editor.duplicate_selected)
+        menu.addAction("Copy", self.editor.copy_selected)
+        self.editor.add_paste_action(menu, event.scenePos())
+        menu.addSeparator()
         menu.addAction("Delete stack" if self.hat else "Delete block (reconnect neighbors)",
                        lambda: self.editor.delete_selected())
         if not self.hat:
@@ -416,6 +420,15 @@ class WorkspaceView(QGraphicsView):
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.setMinimumWidth(180)
         self.pan = None
+
+    def contextMenuEvent(self, event):
+        if self.itemAt(event.pos()) is not None:
+            super().contextMenuEvent(event)
+            return
+        menu = QMenu(self)
+        self.editor.add_paste_action(menu, self.mapToScene(event.pos()))
+        menu.exec(event.globalPos())
+        event.accept()
 
     def drawBackground(self, painter, rect):
         # The view can retain a palette inherited from the tab stylesheet.
@@ -540,6 +553,7 @@ class CodeEditor(QWidget):
         self._pending = False
         self._states = {}
         self.selected_id = None
+        self._block_clipboard = None
         self.items = {}
         self.drag = None
         self.insertion = None
@@ -795,6 +809,63 @@ class CodeEditor(QWidget):
                 command.costume_id = value
             elif isinstance(command, MotionCommand):
                 command.value = value
+        self.commit(program)
+
+    def selected_blocks(self):
+        stack, index = self.locate(self.program, self.selected_id)
+        if stack is None:
+            return None
+        copied = deepcopy(stack)
+        if index >= 0:
+            copied.event = None
+            copied.commands = copied.commands[index:]
+        costumes = self.window.project.active_track.sprite.costumes
+        return copied, {costume.id: costume.name for costume in costumes}
+
+    def copy_selected(self):
+        copied = self.selected_blocks()
+        if copied is not None:
+            self._block_clipboard = copied
+
+    def duplicate_selected(self):
+        copied = self.selected_blocks()
+        if copied is None:
+            return
+        item = self.items[self.selected_id]
+        self.insert_copy(copied, item.pos() + QPointF(item.width + 24, 24), snap=False)
+
+    def add_paste_action(self, menu, point):
+        action = menu.addAction("Paste", lambda: self.paste_blocks(point))
+        action.setEnabled(self._block_clipboard is not None)
+
+    def paste_blocks(self, point):
+        if self._block_clipboard is not None:
+            self.insert_copy(self._block_clipboard, point)
+
+    def insert_copy(self, copied, point, *, snap=True):
+        stack, costume_names = copied
+        stack = deepcopy(stack)
+        stack.id = new_id()
+        stack.x, stack.y = self.workspace_position(point)
+        if stack.event is not None:
+            stack.event.id = new_id()
+        sprite = self.window.project.active_track.sprite
+        costume_ids = {costume.id for costume in sprite.costumes}
+        for command in stack.commands:
+            command.id = new_id()
+            if isinstance(command, CostumeCommand) and command.costume_id not in costume_ids:
+                name = costume_names.get(command.costume_id)
+                command.costume_id = next((costume.id for costume in sprite.costumes
+                                           if costume.name == name), sprite.active_costume_id)
+        program = deepcopy(self.program)
+        target = self.snap_target(point, stack.event is not None) if snap else None
+        if target:
+            destination = next(s for s in program.stacks if s.id == target[0])
+            destination.commands[target[1]:target[1]] = stack.commands
+        else:
+            program.stacks.append(stack)
+            program.execution_order.append(stack.id)
+        self.selected_id = stack.event.id if stack.event else stack.commands[0].id
         self.commit(program)
 
     @staticmethod
