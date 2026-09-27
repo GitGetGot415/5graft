@@ -646,6 +646,119 @@ def test_go_to_mode_input_order_undo_and_save(window, tmp_path):
     assert loaded.state_at(loaded.active_track.sprite, 0) == state
 
 
+@pytest.mark.parametrize("kind, choice", [("go_to", "change"), ("glide", "sine"),
+                                         ("math", "floor"), ("and", "or")])
+@pytest.mark.parametrize("zoom", [1, 2])
+def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom):
+    from fivegraft.code import Program, CodeStack, new_id
+    from fivegraft.code_ui import CostumeInput
+
+    reset(window)
+    e = window.code_panel
+    selector_node = make_block(kind)
+    # Exercise an extra QWidget parent for selectors inside reporter sockets.
+    node = (make_block("go_to", x=selector_node) if kind == "math" else
+            make_block("if", condition=selector_node) if kind == "and" else selector_node)
+    other_node = make_block("wait")
+    stacks = [CodeStack(new_id(), 80, 80, commands=[node]),
+              CodeStack(new_id(), 600, 500, commands=[other_node])]
+    e.commit(Program(stacks, [s.id for s in stacks]))
+    flush()
+    e.view.set_zoom(zoom)
+    block, other = e.items[node.id], e.items[other_node.id]
+    e.view.ensureVisible(block)
+    flush()
+    selector = next(w for w in block.header.findChildren(CostumeInput) if w.block_id == selector_node.id)
+    original_z = block.zValue()
+    before = e.program.content()
+    history = len(window._sprite_undo)
+    viewport = e.view.viewport()
+    for dismiss in ("escape", "select"):
+        other.setPos(600, 500)
+        local = selector.mapTo(block.header, selector.rect().center())
+        point = e.view.mapFromScene(block.header.graphicsProxyWidget().mapToScene(QPointF(local)))
+        QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=point)
+        flush()
+        assert selector.view().isVisible()
+        assert e.drag is None
+        popup_widget = selector.view().window()
+        popup = popup_widget.graphicsProxyWidget()
+        index = selector.model().index(selector.findData(choice), 0)
+        selector.view().scrollTo(index)
+        row = selector.view().visualRect(index).intersected(selector.view().viewport().rect()).center()
+        scene_point = popup.mapToScene(QPointF(selector.view().viewport().mapTo(popup_widget, row)))
+        # A neighboring block must not paint over the menu or intercept clicks.
+        other.setPos(scene_point - QPointF(other.width / 2, other.height / 2))
+        assert other.contains(other.mapFromScene(scene_point))
+        hit = e.view.itemAt(e.view.mapFromScene(scene_point))
+        assert hit is popup or popup.isAncestorOf(hit)
+        if dismiss == "escape":
+            QTest.keyClick(selector.view(), Qt.Key.Key_Escape)
+            flush()
+            assert not selector.view().isVisible()
+            assert block.zValue() == original_z
+            assert e.program.content() == before
+            assert len(window._sprite_undo) == history
+        else:
+            QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=e.view.mapFromScene(scene_point))
+            flush()
+            saved = locate_node(e.program, selector_node.id)[3]
+            assert (saved.kind if kind == "and" else saved.inputs["mode" if kind == "go_to" else
+                    "curve" if kind == "glide" else "function"]) == choice
+            assert e.drag is None
+            assert len(window._sprite_undo) == history + 1
+
+
+@pytest.mark.parametrize("zoom", [.25, 1, 3])
+@pytest.mark.parametrize("edge", [False, True])
+@pytest.mark.parametrize("corner", ["left", "right"])
+def test_position_dropdown_repeated_native_option_clicks(window, zoom, edge, corner):
+    from fivegraft.code_ui import ReferenceInput
+    from fivegraft.nested_code_ui import widget_scene_point
+
+    reset(window)
+    e = window.code_panel
+    e.create_block("go_to", QPointF(120, 120))
+    flush()
+    node_id = e.program.stacks[0].commands[0].id
+    e.view.set_zoom(zoom)
+    viewport = e.view.viewport()
+    target = window.windowHandle()
+    history = len(window._sprite_undo)
+
+    def click(scene_point):
+        point = viewport.mapTo(window, e.view.mapFromScene(scene_point))
+        QTest.mouseMove(target, point)
+        QTest.mousePress(target, Qt.MouseButton.LeftButton, pos=point)
+        QTest.qWait(30)
+        QTest.mouseRelease(target, Qt.MouseButton.LeftButton, pos=point)
+        flush()
+
+    for iteration, mode in enumerate(("change", "set", "change"), 1):
+        block = e.items[node_id]
+        e.view.ensureVisible(block)
+        flush()
+        selector = block.header.findChild(ReferenceInput)
+        if edge:
+            bounds = e.view.mapToScene(viewport.rect()).boundingRect()
+            offset = selector.mapTo(block.header, selector.rect().center())
+            block.setPos(bounds.center().x() - offset.x(), bounds.bottom() - block.height)
+        if not edge:
+            e.view.centerOn(widget_scene_point(selector, QPointF(selector.rect().center())))
+        click(widget_scene_point(selector, QPointF(selector.rect().center())))
+        assert selector.view().isVisible()
+        index = selector.model().index(selector.findData(mode), 0)
+        row = selector.view().visualRect(index).intersected(selector.view().viewport().rect())
+        assert not row.isEmpty()
+        local = QPointF(row.left() + 3 if corner == "left" else row.right() - 3, row.center().y())
+        scene_point = widget_scene_point(selector.view().viewport(), local)
+        print("OPTION TARGET", window.childAt(viewport.mapTo(window, e.view.mapFromScene(scene_point))))
+        click(scene_point)
+        assert locate_node(e.program, node_id)[3].inputs["mode"] == mode
+        assert e.drag is None
+        assert len(window._sprite_undo) == history + iteration
+
+
 def test_seed_dialog_undo_redo(window):
     from unittest.mock import patch
     reset(window)

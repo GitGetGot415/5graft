@@ -206,7 +206,13 @@ class CostumeInput(QComboBox):
 
     def eventFilter(self, watched, event):
         if watched is self._popup and event.type() in (QEvent.Type.Show, QEvent.Type.Hide):
-            proxy = self.graphicsProxyWidget()
+            # Rich blocks embed the whole input row, not each selector. Walk
+            # through reporter/row widgets to find the owning scene proxy.
+            widget = self
+            proxy = widget.graphicsProxyWidget()
+            while proxy is None and widget.parentWidget() is not None:
+                widget = widget.parentWidget()
+                proxy = widget.graphicsProxyWidget()
             if proxy is not None:
                 block = proxy.topLevelItem()
                 if event.type() == QEvent.Type.Show and self._popup_z is None:
