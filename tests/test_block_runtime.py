@@ -11,6 +11,7 @@ from fivegraft.project import Project, SpriteTrack
 from fivegraft.project_io import save_project, load_project
 from fivegraft.runtime import ProjectEvaluator, RuntimeDiagnostic, EvaluationCancelled, pixel_position
 from fivegraft.values import rounded, equal
+from fivegraft.easing import GLIDE_CURVES, EASING_DIRECTIONS, eased_progress
 
 
 def script(*nodes, tick=0):
@@ -122,6 +123,55 @@ def test_glide_fractional_pixels_competing_writes_and_exact_finish():
         a = ProjectEvaluator.for_sprite(before).evaluate(tick).sprites[s.id]
         v = p.state_at(s, tick)
         assert (v.x, v.y) == (a.x + 2, a.y + 3)
+
+
+@pytest.mark.parametrize("curve", GLIDE_CURVES)
+@pytest.mark.parametrize("direction", EASING_DIRECTIONS)
+def test_glide_easing_seek_checkpoint_and_exact_completion(curve, direction):
+    p, s = setup()
+    p.set_duration_ticks(30)
+    s.set_position(-10, 8)
+    install(s, script(b("glide", x=80, y=-40, ticks=20, curve=curve, easing=direction),
+                      b("change_y", value=1)))
+    p.validate()
+    evaluator = p.evaluator()
+    evaluator.evaluate(5)
+    evaluator._checkpoint()
+    for tick in (0, 5, 10, 15, 20, 29, 7, 20, 0):
+        state = evaluator.evaluate(tick).sprites[s.id]
+        if tick < 20:
+            progress = eased_progress(tick / 20, curve, direction)
+            assert (state.x, state.y) == pytest.approx((-10 + 90 * progress, 8 - 48 * progress))
+        else:
+            assert (state.x, state.y) == (80, -39)
+
+
+def test_eased_glide_axis_override_and_zero_duration():
+    p, s = setup()
+    install(s, script(b("glide", ticks=4, x=20, y=40, curve="quad", easing="in"), b("change_y", value=1)),
+            script(b("set_x", value=9), tick=2))
+    assert pixel_position(p.state_at(s, 2)) == (9, 10)
+    assert pixel_position(p.state_at(s, 4)) == (9, 41)
+    install(s, script(b("glide", ticks=0, x=20, y=40, curve="elastic", easing="out"), b("change_y", value=1)))
+    assert pixel_position(p.state_at(s, 0)) == (20, 41)
+
+
+def test_glide_without_explicit_curve_uses_linear_defaults():
+    p, s = setup()
+    glide = Block(new_id(), "glide", {"x": 8, "y": -4, "ticks": 4})
+    install(s, script(glide))
+    s.program = Program.from_payload(s.program.payload())
+    assert pixel_position(p.state_at(s, 2)) == (4, -2)
+
+
+@pytest.mark.parametrize("field, invalid", [("curve", "unknown"), ("easing", "sideways"), ("curve", b("x_position"))])
+def test_invalid_glide_choices_are_rejected(field, invalid):
+    p, s = setup()
+    glide = b("glide")
+    glide.inputs[field] = invalid
+    install(s, script(glide))
+    with pytest.raises(ValueError):
+        p.validate()
 
 
 def test_expression_paths_and_crop_are_rejected_atomically():
@@ -267,12 +317,14 @@ def test_removed_block_kinds_are_rejected(kind):
         Program.from_payload(s.program.payload())
 
 
-def test_glide_apng_matches_preview_and_preserves_destination_on_failure(tmp_path):
+@pytest.mark.parametrize("curve, direction", [("linear", "in"), ("sine", "in out"), ("bounce", "out")])
+def test_glide_apng_matches_preview_and_preserves_destination_on_failure(tmp_path, curve, direction):
     from PIL import Image
     from fivegraft.timeline_export import save_timeline_apng
     p, s = setup()
     p.set_duration_ticks(6)
-    install(s, script(b("switch_costume", costume_id=s.active_costume_id), b("glide", ticks=4, x=4, y=0)))
+    install(s, script(b("switch_costume", costume_id=s.active_costume_id),
+                      b("glide", ticks=4, x=4, y=0, curve=curve, easing=direction)))
     path = tmp_path / "output.png"
     save_timeline_apng(path, p)
     decoded = []
@@ -378,10 +430,12 @@ def test_malformed_nested_payloads_rejected_before_png_decode(tmp_path, monkeypa
             load_project(path)
 
 
-def test_mp4_preencoding_frames_match_glide_preview(monkeypatch, tmp_path):
+@pytest.mark.parametrize("curve, direction", [("linear", "in"), ("back", "in out"), ("elastic", "out")])
+def test_mp4_preencoding_frames_match_glide_preview(monkeypatch, tmp_path, curve, direction):
     from fivegraft.timeline_export import save_timeline_mp4
     p, s = setup()
-    install(s, script(b("switch_costume", costume_id=s.active_costume_id), b("glide", ticks=10, x=10, y=0)))
+    install(s, script(b("switch_costume", costume_id=s.active_costume_id),
+                      b("glide", ticks=10, x=10, y=0, curve=curve, easing=direction)))
     frames = []
     monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames", lambda path, w, h, fps, count, drawings, *args, **kwargs:
                         frames.extend(bytes(d.pixels) for d in drawings))

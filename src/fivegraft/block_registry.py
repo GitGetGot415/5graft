@@ -2,12 +2,15 @@
 
 from dataclasses import dataclass
 
+from .easing import GLIDE_CURVES, EASING_DIRECTIONS
+
 
 @dataclass(frozen=True)
 class Input:
     name: str
     type: str = "number"
     default: object = 0
+    optional: bool = False
 
 
 @dataclass(frozen=True)
@@ -32,8 +35,10 @@ for kind, label in (("set_x", "set x to"), ("set_y", "set y to"),
                     ("change_x", "change x by"), ("change_y", "change y by")):
     define(kind, "Motion", label, [N("value", default=10 if kind.startswith("change") else 0)])
 define("go_to", "Motion", "go to", [N("x"), N("y")])
-define("glide", "Motion", "glide", [N("ticks", default=120), N("x"), N("y")],
-       help="Linear glide in ticks. Later coordinate writes cancel that axis. The stack resumes at completion.")
+define("glide", "Motion", "glide", [N("x"), N("y"), N("ticks", default=120),
+       N("curve", "glide_curve", "linear", optional=True), N("easing", "glide_easing", "in out", optional=True)],
+       help="Glide to X/Y over ticks using a curve and easing direction. Back and elastic can overshoot. "
+            "Later coordinate writes cancel that axis. The stack resumes at completion.")
 for axis in ("x", "y"):
     define(axis + "_position", "Motion", axis + " position", result="number")
 define("switch_costume", "Looks", "switch costume to", [N("costume_id", "costume", "")])
@@ -61,6 +66,7 @@ for kind in ("and", "or"):
 define("not", "Operators", "not", [N("value", "boolean", False)], result="boolean")
 define("round", "Operators", "round", [N("value")], result="number")
 MATH_FUNCTIONS = ("abs", "floor", "ceiling", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log", "exp", "10^")
+INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide_easing": EASING_DIRECTIONS}
 define("math", "Operators", "math", [N("function", "function", "abs"), N("value")], result="number")
 CATEGORIES = ("Motion", "Looks", "Control", "Operators")
 REPORTERS = tuple(k for k, d in BLOCKS.items() if d.result)

@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QApplication,
     QGraphicsPathItem, QGraphicsProxyWidget, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
     QMenu, QPushButton, QWidget)
 
-from .block_registry import (BLOCKS, REPORTERS, accepts,
+from .block_registry import (BLOCKS, REPORTERS, accepts, INPUT_CHOICES,
                              OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label, CONDITIONALS)
 from .code import (Block, CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand,
     VisibilityCommand, MOTION_KINDS, new_id, make_block, node_inputs, set_input, walk_nodes,
@@ -165,11 +165,11 @@ class InputRow(QWidget):
                 from .code_ui import OperatorInput
                 row.addWidget(OperatorInput(editor, node))
             elif len(specs) > 1 and node.kind not in OPERATOR_CHOICES:
-                row.addWidget(QLabel(spec.name.replace("_id", "")))
-            v = node.inputs[spec.name]
+                row.addWidget(QLabel("type" if spec.name == "curve" else spec.name.replace("_id", "")))
+            v = node.inputs.get(spec.name, spec.default)
             if isinstance(v, Block):
                 widget = InputRow(editor, v, reporter=True)
-            elif spec.type in ("costume", "function"):
+            elif spec.type == "costume" or spec.type in INPUT_CHOICES:
                 from .code_ui import ReferenceInput
                 widget = ReferenceInput(editor, node, spec, v)
             else:

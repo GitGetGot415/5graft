@@ -210,9 +210,11 @@ class ReferenceInput(CostumeInput):
         self.editor, self.block_id, self.saved_value = editor, node.id, value
         self.input_name = spec.name
         self.setFixedHeight(INPUT_HEIGHT)
-        self.setAccessibleName(BLOCKS[node.kind].label + ": " + spec.type)
-        from .block_registry import MATH_FUNCTIONS
-        options = [(f, f) for f in MATH_FUNCTIONS] if spec.type == "function" else [(c.name, c.id) for c in editor.window.project.active_track.sprite.costumes]
+        self.setAccessibleName(BLOCKS[node.kind].label + ": " +
+                               ("type" if spec.name == "curve" else spec.name.replace("_id", "")))
+        from .block_registry import INPUT_CHOICES
+        options = ([(v, v) for v in INPUT_CHOICES[spec.type]] if spec.type in INPUT_CHOICES else
+                   [(c.name, c.id) for c in editor.window.project.active_track.sprite.costumes])
         for label, ref in options:
             self.addItem(label, ref)
         self.setValue(value)

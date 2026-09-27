@@ -11,6 +11,7 @@ import pickle
 from .code import (Block, SpriteState, MAX_PROJECT_TICK, integer, node_inputs,
                    sprite_evaluator, conditional_branches)
 from .values import number, boolean, whole, rounded, comparable, value
+from .easing import eased_progress
 
 MAX_INSTRUCTIONS = 100_000
 MAX_INVOCATIONS = 2048
@@ -236,7 +237,8 @@ class ProjectEvaluator:
                 self._write_position(task.sprite, x=x if duration == 0 else state.x, y=y if duration == 0 else state.y)
                 if duration:
                     for axis, target in (("x", x), ("y", y)):
-                        self.state.glides[task.sprite, axis] = (tick, tick + duration, getattr(state, axis), target, node.id)
+                        self.state.glides[task.sprite, axis] = (tick, tick + duration, getattr(state, axis), target,
+                                                              node.id, args.get("curve", "linear"), args.get("easing", "in out"))
                     task.due = tick + duration
                     return
             elif kind == "switch_costume":
@@ -276,9 +278,9 @@ class ProjectEvaluator:
         return min(due, default=None)
 
     def _glides(self, tick):
-        for (sid, axis), (start, end, a, b, node_id) in list(self.state.glides.items()):
+        for (sid, axis), (start, end, a, b, node_id, curve, easing) in list(self.state.glides.items()):
             self.context = sid, node_id
-            v = b if tick >= end else a + (b - a) * ((tick - start) / (end - start))
+            v = b if tick >= end else a + (b - a) * eased_progress((tick - start) / (end - start), curve, easing)
             self.state.sprites[sid] = replace(self.state.sprites[sid], **{axis: value(v)})
             if tick >= end:
                 del self.state.glides[sid, axis]

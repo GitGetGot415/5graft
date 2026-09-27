@@ -336,12 +336,57 @@ def test_seed_dialog_undo_redo(window):
         e.edit_seed()
     flush()
     assert window.project.random_seed == 1234
+
     window.undo()
     flush()
     assert window.project.random_seed == 0
     window.redo()
     flush()
     assert window.project.random_seed == 1234
+
+
+def test_glide_choices_input_order_undo_and_save(window, tmp_path):
+    from PySide6.QtWidgets import QLabel
+    from fivegraft.block_registry import INPUT_CHOICES
+    from fivegraft.code import Program, CodeStack, EventHat, new_id
+    from fivegraft.code_ui import ReferenceInput
+    from fivegraft.project_io import load_project, save_project
+    reset(window)
+    e = window.code_panel
+    glide = make_block("glide", x=40, y=20, ticks=8)
+    window.project.active_track.sprite.set_position(0, 0)
+    stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[glide])
+    e.commit(Program([stack], [stack.id]))
+    flush()
+    header = e.items[glide.id].header
+    assert [w.text() for w in header.findChildren(QLabel)] == ["glide", "x", "y", "ticks", "type", "easing"]
+    before = e.program.content()
+    for name, choice, input_type in (("curve", "quad", "glide_curve"), ("easing", "in", "glide_easing")):
+        combo = next(c for c in e.items[glide.id].header.findChildren(ReferenceInput) if c.input_name == name)
+        assert tuple(combo.itemText(i) for i in range(combo.count())) == INPUT_CHOICES[input_type]
+        history = len(window._sprite_undo)
+        combo.setCurrentIndex(combo.findData(choice))
+        combo.activated.emit(combo.currentIndex())
+        flush()
+        assert locate_node(e.program, glide.id)[3].inputs[name] == choice
+        assert len(window._sprite_undo) == history + 1
+    sprite = window.project.active_track.sprite
+    state = window.project.state_at(sprite, 4)
+    assert (state.x, state.y) == (10, 5)
+    after = e.program.content()
+    window.undo()
+    window.undo()
+    flush()
+    assert e.program.content() == before
+    window.redo()
+    window.redo()
+    flush()
+    assert e.program.content() == after
+    path = tmp_path / "eased-glide.5graft"
+    save_project(path, window.project)
+    loaded = load_project(path)
+    assert loaded.active_track.sprite.program.content() == after
+    assert loaded.state_at(loaded.active_track.sprite, 4) == state
 
 
 def test_reporter_self_drop_and_wrong_type_leave_code_unchanged(window):

@@ -9,7 +9,7 @@ from functools import lru_cache
 import json
 import re
 from uuid import uuid4
-from .block_registry import BLOCKS, REPORTERS, STATEMENTS, accepts, MATH_FUNCTIONS, CONDITIONALS, Input
+from .block_registry import BLOCKS, REPORTERS, STATEMENTS, accepts, INPUT_CHOICES, CONDITIONALS, Input
 from .values import value, number, boolean, whole
 
 ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -538,9 +538,9 @@ def validate_socket(v, socket):
     elif socket == "costume":
         if not isinstance(v, str) or not ID_PATTERN.fullmatch(v):
             raise ValueError(f"Missing {socket} reference")
-    elif socket == "function":
-        if v not in MATH_FUNCTIONS:
-            raise ValueError("Unknown math function")
+    elif socket in INPUT_CHOICES:
+        if v not in INPUT_CHOICES[socket]:
+            raise ValueError(f"Unknown {socket.replace('_', ' ')}")
     else:
         value(v)
 
@@ -549,12 +549,16 @@ def validate_block(node, costume_ids=None):
     definition = BLOCKS.get(node.kind)
     if definition is None or node.kind == "event":
         raise ValueError("Unknown code block")
-    if type(node.inputs) is not dict or set(node.inputs) != {i.name for i in block_input_specs(node)}:
+    if type(node.inputs) is not dict:
+        raise ValueError("Invalid block inputs")
+    specs = block_input_specs(node)
+    required = {i.name for i in specs if not i.optional}
+    if not required <= set(node.inputs) <= {i.name for i in specs}:
         raise ValueError("Invalid block inputs")
     if type(node.bodies) is not dict or set(node.bodies) != set(block_body_names(node)):
         raise ValueError("Invalid block bodies")
-    for i in block_input_specs(node):
-        v = node.inputs[i.name]
+    for i in specs:
+        v = node.inputs.get(i.name, i.default)
         validate_socket(v, i.type)
         if i.type == "costume" and costume_ids is not None and v not in costume_ids:
             raise ValueError("Switch costume references a missing costume in this sprite")
