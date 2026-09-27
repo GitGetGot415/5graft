@@ -1284,8 +1284,15 @@ class _BaseMainWindow(QMainWindow):
 
     def _refresh_color_button(self) -> None:
         color = self.active_color
+        # Choose the text color with greater contrast against the opaque swatch.
+        channels = [value / 255 for value in color[:3]]
+        linear = [value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+                  for value in channels]
+        luminance = sum(value * weight for value, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
+        text_color = "#000000" if luminance > 0.179 else "#FFFFFF"
         self.color_button.setText(color_to_hex(color))
-        self.color_button.setStyleSheet(f"background-color: rgb({color[0]}, {color[1]}, {color[2]}); color: #111; font-weight: bold;")
+        self.color_button.setStyleSheet(
+            f"background-color: rgb({color[0]}, {color[1]}, {color[2]}); color: {text_color}; font-weight: bold;")
         self.color_button.setToolTip("Current drawing color " + color_to_hex(color))
 
 
