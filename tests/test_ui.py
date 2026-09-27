@@ -329,6 +329,37 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(self.window.document.pixel(2, 2), blue)
         self.assertEqual(self.window.document.pixel(4, 3), TRANSPARENT)
 
+    def test_blank_marquee_clears_selection_without_editing_pixels(self):
+        document = self.window.document
+        document.set_pixel(1, 1, (0, 0, 0, 1))
+        document.set_pixel(5, 5, (123, 45, 67, 0))
+        document.mark_saved()
+        before = bytes(document.pixels)
+        self.window.select_tool("select")
+        canvas = self.window.canvas
+        rect = canvas._image_rect()
+
+        def point(x, y):
+            return QPoint(round(rect.x() + canvas.zoom * (x + 0.5)),
+                          round(rect.y() + canvas.zoom * (y + 0.5)))
+
+        for start, end in (((4, 4), (6, 6)), ((6, 6), (4, 4)), ((5, 5), (5, 5))):
+            with self.subTest(start=start, end=end):
+                canvas.clear_selection()
+                QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=point(0, 0))
+                QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=point(2, 2))
+                self.assertEqual(canvas.selection, (1, 1, 1, 1))
+                QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=point(*start))
+                QTest.mouseMove(canvas, point(*end))
+                QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=point(*end))
+                self.assertIsNone(canvas.selection)
+                self.assertIsNone(canvas._visible_selection())
+                self.assertIsNone(canvas._selection_handle_placement)
+                self.assertFalse(self.window.copy_selection_button.isEnabled())
+                self.assertEqual(bytes(document.pixels), before)
+                self.assertEqual(len(document.undo_stack), 0)
+                self.assertFalse(document.dirty)
+
     def test_selection_edge_stretch_rotate_copy_and_paste(self):
         document = self.window.document
         red = (255, 0, 0, 255)

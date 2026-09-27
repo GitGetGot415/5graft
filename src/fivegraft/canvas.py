@@ -737,8 +737,8 @@ class CanvasWidget(QWidget):
         return left <= point[0] <= right and top <= point[1] <= bottom
 
     def _trim_selection_to_pixels(self, bounds: tuple[int, int, int, int]
-                                  ) -> tuple[int, int, int, int]:
-        """Tighten a new marquee around its nontransparent pixels, if any."""
+                                  ) -> tuple[int, int, int, int] | None:
+        """Tighten a new marquee around nontransparent pixels, or discard it."""
         left, top, right, bottom = bounds
         min_x, min_y = right, bottom
         max_x = max_y = -1
@@ -750,7 +750,7 @@ class CanvasWidget(QWidget):
                     min_y = min(min_y, y)
                     max_x = max(max_x, x)
                     max_y = max(max_y, y)
-        return (min_x, min_y, max_x, max_y) if max_x >= 0 else bounds
+        return (min_x, min_y, max_x, max_y) if max_x >= 0 else None
 
     def _start_selection_action(self, point: tuple[int, int], position: QPointF) -> None:
         handle = self._handle_at(position)
@@ -1077,9 +1077,8 @@ class CanvasWidget(QWidget):
             top, bottom = sorted((self._start[1], end[1]))
             self.selection = self._trim_selection_to_pixels((left, top, right, bottom))
             rect = self._selection_screen_rect()
-            assert rect is not None
-            self._selection_handle_placement = self._initial_rotation_handle_placement(
-                rect, event.position())
+            self._selection_handle_placement = (
+                self._initial_rotation_handle_placement(rect, event.position()) if rect is not None else None)
             self._selecting = False
             self._start = self._end = None
             self.update()
