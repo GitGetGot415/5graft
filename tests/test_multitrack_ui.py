@@ -406,7 +406,7 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertEqual(controls.height(), 36)
             self.assertLess(controls.parentWidget().height(), 54)
             self.assertFalse(window.track_scroll.findChildren(QLineEdit))
-            self.assertEqual(controls.parentWidget().width(), 180)
+            self.assertEqual(controls.parentWidget().width(), 120)
             self.assertLess(add_row.width(), controls.parentWidget().width())
             self.assertFalse({label.text() for label in window.track_scroll.findChildren(QLabel)}
                              & {"SPRITE", "AUDIO", "MP4", "APNG"})
