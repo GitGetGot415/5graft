@@ -54,6 +54,34 @@ def block_width(content_width, hat=False):
     return max(88 if hat else 0, content_width + 2 * BLOCK_PADDING)
 
 
+def socket_path(rect, boolean=False):
+    path = QPainterPath()
+    if boolean:
+        tip = min(12, rect.height() / 2)
+        path.moveTo(rect.left() + tip, rect.top())
+        for point in (QPointF(rect.right() - tip, rect.top()),
+                      QPointF(rect.right(), rect.center().y()),
+                      QPointF(rect.right() - tip, rect.bottom()),
+                      QPointF(rect.left() + tip, rect.bottom()),
+                      QPointF(rect.left(), rect.center().y())):
+            path.lineTo(point)
+        path.closeSubpath()
+    else:
+        radius = rect.height() / 2
+        path.addRoundedRect(rect, radius, radius)
+    return path
+
+
+def paint_input_background(control, boolean=False):
+    palette = QApplication.palette()
+    painter = QPainter(control)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setBrush(palette.base())
+    painter.setPen(QPen(palette.highlight().color() if control.hasFocus() else palette.mid().color(), 1))
+    painter.drawPath(socket_path(QRectF(control.rect()).adjusted(0.5, 0.5, -0.5, -0.5), boolean))
+    painter.end()
+
+
 def apply_input_palette(control):
     palette = QApplication.palette()
     proxy = control.graphicsProxyWidget()
@@ -61,13 +89,14 @@ def apply_input_palette(control):
         proxy.setPalette(palette)
     control.setPalette(palette)
     selector = "QSpinBox" if isinstance(control, QSpinBox) else "QComboBox"
-    padding = "2px 5px" if isinstance(control, QSpinBox) else "1px 4px"
+    numeric = isinstance(control, QSpinBox)
+    padding = "2px 10px" if numeric else "1px 4px"
     # Resolve colors from the application, not the embedded widget's cached
     # stylesheet palette, so existing controls follow every theme change.
     control.setStyleSheet(
-        f"{selector} {{ background: {palette.base().color().name()}; "
+        f"{selector} {{ background: {'transparent' if numeric else palette.base().color().name()}; "
         f"color: {palette.text().color().name()}; "
-        f"border: 1px solid {palette.mid().color().name()}; "
+        f"border: {'none' if numeric else '1px solid ' + palette.mid().color().name()}; "
         f"border-radius: 0px; padding: {padding}; }}"
         "QSpinBox QLineEdit { border: none; border-radius: 0px; background: transparent; }")
     control.setPalette(palette)
@@ -259,6 +288,7 @@ def tooltip(kind):
 class OperandInput(QSpinBox):
     def __init__(self, editor, block_id, kind, value):
         super().__init__()
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.editor, self.block_id, self.kind = editor, block_id, kind
         self.saved_value = value
         self.setRange(0 if kind in ("event", "wait") else MIN_POSITION,
@@ -274,7 +304,11 @@ class OperandInput(QSpinBox):
 
     def fit_width(self):
         # Include the frame, stylesheet padding, and room for the text cursor.
-        self.setFixedWidth(max(36, text_width(self.lineEdit().text(), self.font()) + 20))
+        self.setFixedWidth(max(40, text_width(self.lineEdit().text(), self.font()) + 28))
+
+    def paintEvent(self, event):
+        paint_input_background(self)
+        super().paintEvent(event)
 
     def setValue(self, value):
         super().setValue(value)
@@ -711,6 +745,12 @@ class _CodeEditorBase(QWidget):
         for item in self.items.values():
             if item.input is not None:
                 apply_input_palette(item.input)
+            if hasattr(item, "header"):
+                from .nested_code_ui import LiteralInput
+                for control in item.header.findChildren(LiteralInput):
+                    control.setPalette(palette)
+                for control in item.header.findChildren(CostumeInput):
+                    apply_input_palette(control)
         self.view.resetCachedContent()
         self.view.viewport().update()
 

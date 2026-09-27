@@ -33,14 +33,23 @@ def literal_text(v):
 class LiteralInput(QLineEdit):
     def __init__(self, editor, node, spec, v):
         super().__init__(literal_text(v))
+        from .code_ui import INPUT_HEIGHT
         self.editor, self.node_id, self.spec, self.saved = editor, node.id, spec, v
         self.setAccessibleName(f"{BLOCKS[node.kind].label}: {spec.name} ({spec.type})")
         self.setToolTip("Enter or leave the field to commit. Escape cancels. Right-click to insert a reporter.")
         self.setMinimumWidth(45)
         self.setMaximumWidth(180)
-        self.textChanged.connect(lambda: self.setFixedWidth(min(180, max(45, self.fontMetrics().horizontalAdvance(self.text()) + 16))))
+        self.setFixedHeight(INPUT_HEIGHT)
+        self.setTextMargins(12, 0, 12, 0)
+        self.setStyleSheet("QLineEdit { background: transparent; border: none; padding: 0px; }")
+        self.textChanged.connect(lambda: self.setFixedWidth(min(180, max(45, self.fontMetrics().horizontalAdvance(self.text()) + 28))))
         self.textChanged.emit(self.text())
         self.editingFinished.connect(self.commit)
+
+    def paintEvent(self, event):
+        from .code_ui import paint_input_background
+        paint_input_background(self, self.spec.type == "boolean")
+        super().paintEvent(event)
 
     def commit(self):
         if self.editor._rebuilding:
@@ -163,8 +172,6 @@ class InputRow(QWidget):
                 widget = ReferenceInput(editor, node, spec, v)
             else:
                 widget = LiteralInput(editor, node, spec, v)
-                if spec.type == "boolean":
-                    widget.setStyleSheet("border: 2px solid #357B46; border-radius: 8px;")
             row.addWidget(widget)
             if spec.type in ("number", "boolean", "value", "text"):
                 editor.sockets.append((node.id, spec, widget))
@@ -531,12 +538,18 @@ class NestedEditorMixin:
                 candidates.append((rect.width() * rect.height(), node_id, spec, rect))
         return min(candidates, key=lambda c: c[0])[1:] if candidates else None
 
+    def show_socket_insertion(self, target):
+        from .code_ui import socket_path
+        self.insertion = self.view.scene().addPath(
+            socket_path(target[2], target[1].type == "boolean"), QPen(QColor("#55CC77"), 3))
+        self.insertion.setZValue(1001)
+
     def palette_insertion(self, point, kind):
         if kind in REPORTERS:
             self.hide_insertion()
             target = self.socket_target(point, BLOCKS[kind].result)
             if target:
-                self.insertion = self.view.scene().addRect(target[2], QPen(QColor("#55CC77"), 3))
+                self.show_socket_insertion(target)
                 self.insertion.setZValue(1000)
         else:
             self.show_insertion(point, kind in ("event", "receive"))
@@ -791,8 +804,7 @@ class NestedEditorMixin:
             node = locate_node(self.program, drag["reporter"])[3]
             target = self.socket_target(point, BLOCKS[node.kind].result, {n.id for n in walk_nodes([node])})
             if target:
-                self.insertion = self.view.scene().addRect(target[2], QPen(QColor("#55CC77"), 3))
-                self.insertion.setZValue(1001)
+                self.show_socket_insertion(target)
             self.view.ensureVisible(QRectF(point.x() - 20, point.y() - 20, 40, 40), 20, 20)
 
     def cancel_move(self):

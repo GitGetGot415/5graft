@@ -599,7 +599,7 @@ def test_code_follows_both_themes_without_dirtying_or_rebuilding(window):
         for control in controls:
             # Check rendered pixels too: stylesheet colors can remain stale
             # even when the surrounding view has received the new palette.
-            pixel = control.grab().toImage().pixelColor(3, 3)
+            pixel = control.grab().toImage().pixelColor(control.width() // 2, 3)
             assert pixel == QApplication.palette().base().color()
             assert control.palette().text().color() == QApplication.palette().text().color()
         selector.showPopup()
