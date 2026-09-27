@@ -525,7 +525,6 @@ class TimelineMixin:
                 line.addWidget(header)
                 lane = TimeLane(self, length, height=ANIMATION_LANE_HEIGHT)
                 lane.setAccessibleName(f"Frames for {track.name}")
-                frame_end = round(track.start_tick * self._tick_scale)
                 interval = 0
                 selected_cell = None
                 for index, frame in enumerate(track.animation.frames):
@@ -538,7 +537,6 @@ class TimelineMixin:
                     button = TrackButton(str(index + 1) if width >= 24 else "", lane, track.id)
                     lane.moving_widgets.append(button)
                     button.setGeometry(x, FRAME_TOP, width, FRAME_HEIGHT)
-                    frame_end = max(frame_end, x + width)
                     button.setAccessibleName(f"{track.name} frame {index + 1} at {start / CLOCK_FPS:.3f} seconds")
                     button.setToolTip(f"{button.accessibleName()}; duration {frame.duration_frames} frame intervals")
                     button.setMouseTracking(True)
@@ -552,31 +550,15 @@ class TimelineMixin:
                     self._frame_hover_ticks[button] = first_visible
                     selected = (frame.id == track.animation.active_frame_id
                                 and track.id == self.project.active_visual_track_id)
-                    self._style_segment(button, index, track.animation.frame_count + 1, selected=selected)
+                    self._style_segment(button, index, track.animation.frame_count, selected=selected)
                     if selected:
                         selected_cell = (button, index)
-                        self._add_frame_order_controls(lane, x, width, index, track.animation.frame_count)
                     if width >= 35:
                         image = image_for(frame.drawing).scaled(20, 20, Qt.AspectRatioMode.KeepAspectRatio,
                                                                 Qt.TransformationMode.FastTransformation)
                         button.setIcon(QIcon(QPixmap.fromImage(image)))
                     button.clicked.connect(lambda checked=False, tid=track.id, fid=frame.id,
                                            tick=start: self._select_frame(tid, fid, tick))
-                new_frame = QPushButton("+", lane)
-                new_frame.setAccessibleName(f"Append new frame to {track.name}")
-                new_frame.setToolTip("Append a blank frame to this animation")
-                new_frame.setGeometry(frame_end, FRAME_TOP, 28, FRAME_HEIGHT)
-                self._style_segment(new_frame, track.animation.frame_count, track.animation.frame_count + 1)
-                new_frame.clicked.connect(
-                    lambda checked=False, tid=track.id: self.add_frame(track_id=tid, at_end=True))
-                lane.moving_widgets.append(new_frame)
-                add_png = QPushButton("Add PNG", lane)
-                add_png.setAccessibleName(f"Add PNG to {track.name}")
-                add_png.setToolTip("Import PNG frames into this animation")
-                add_png.setGeometry(frame_end + 40, FRAME_TOP, 100, FRAME_HEIGHT)
-                add_png.clicked.connect(
-                    lambda checked=False, tid=track.id: self.import_png_frames(track_id=tid))
-                lane.moving_widgets.append(add_png)
                 if selected_cell is not None:
                     cell, index = selected_cell
                     handle = FrameDurationHandle(lane, cell, track, index)
@@ -645,20 +627,6 @@ class TimelineMixin:
             self._update_time_label()
         finally:
             self._refreshing_animations = False
-
-    def _add_frame_order_controls(self, lane, x, width, index, count):
-        controls = QWidget(lane)
-        lane.moving_widgets.append(controls)
-        controls.setGeometry(max(0, x + (width - 48) // 2), 2, 48, 22)
-        layout = QHBoxLayout(controls)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        for label, offset, action in (("←", -1, "Move frame left"), ("→", 1, "Move frame right")):
-            button = self._button(label, lambda checked=False, step=offset: self.move_frame(step), action)
-            button.setFixedSize(24, 22)
-            self._style_segment(button, 0 if offset < 0 else 1, 2)
-            button.setEnabled(0 <= index + offset < count)
-            layout.addWidget(button)
 
     def _animation_state(self):
         return self.project.snapshot()

@@ -6,9 +6,9 @@ from unittest.mock import Mock, patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox
-from PySide6.QtCore import QEvent, QPoint, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtGui import QColor, QMouseEvent
+from PySide6.QtGui import QColor, QMouseEvent, QDropEvent
 
 from fivegraft.animation import AudioClip, ProjectAnimation, new_id
 from fivegraft.main_window import MainWindow
@@ -216,18 +216,11 @@ class MultitrackUiTests(unittest.TestCase):
             self.app.processEvents()
             buttons = window.timeline_panel.findChildren(QPushButton)
             add_row = next(button for button in buttons if button.text() == "Add row")
-            add_png = next(button for button in buttons if button.text() == "Add PNG")
             self.assertEqual([action.text() for action in add_row.menu().actions()],
                              ["Animation", "Audio", "APNG", "MP4"])
-            self.assertIsNone(add_png.menu())
-            new_frame = next(button for button in buttons if button.text() == "+")
             self.assertIs(add_row.parentWidget(), window.track_scroll.widget())
-            self.assertGreater(add_row.y(), add_png.mapTo(add_row.parentWidget(), QPoint(0, 0)).y())
-            self.assertIs(add_png.parentWidget(), window._timeline_lanes[1])
-            frame = next(iter(window._frame_hover_ticks))
-            self.assertEqual(new_frame.x(), frame.geometry().right() + 1)
-            self.assertEqual((new_frame.y(), new_frame.height()), (frame.y(), frame.height()))
-            self.assertGreater(add_png.x(), new_frame.geometry().right())
+            self.assertFalse(any(button.text() in ("+", "Add PNG") for button in buttons))
+            self.assertFalse(any(button.accessibleName().startswith("Move frame ") for button in buttons))
             toolbar_labels = [button.text() for button in buttons
                               if button.parentWidget() is window.timeline_panel]
             self.assertNotIn("Add row", toolbar_labels)
@@ -247,14 +240,14 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertFalse({label.text() for label in window.track_scroll.findChildren(QLabel)}
                              & {"ANIMATION", "AUDIO", "MP4", "APNG"})
 
-            new_frame.click()
+            window.add_preview_frame_button.click()
             self.assertEqual(len(window.project.active_track.animation.frames), 2)
             add_row.menu().actions()[0].trigger()
             self.assertEqual(len(window.project.visual_tracks), 2)
         finally:
             self.close_window(window)
 
-    def test_plus_stays_joined_and_appends_after_last_frame_with_undo(self):
+    def test_preview_add_appends_and_timeline_strip_ends_at_last_frame(self):
         project = Project.create(width=1, height=1, initially_saved=True)
         animation = project.active_track.animation
         first = animation.active_frame
@@ -270,14 +263,10 @@ class MultitrackUiTests(unittest.TestCase):
                 self.app.processEvents()
                 lane = window._timeline_lanes[1]
                 last = list(window._frame_hover_ticks)[-1]
-                plus = next(button for button in lane.findChildren(QPushButton) if button.text() == "+")
-                self.assertEqual(plus.x(), last.geometry().right() + 1)
-                self.assertEqual(plus.height(), last.height())
-                self.assertNotIn("border-top-right-radius", last.styleSheet())
-                self.assertIn("border-top-right-radius", plus.styleSheet())
-                self.assertIn(plus, lane.moving_widgets)
+                self.assertFalse(any(button.text() == "+" for button in lane.findChildren(QPushButton)))
+                self.assertIn("border-top-right-radius", last.styleSheet())
             history = len(window._animation_undo)
-            plus.click()
+            window.add_preview_frame_button.click()
             self.assertEqual([frame.id for frame in animation.frames[:2]], [first.id, second.id])
             self.assertEqual(animation.frame_count, 3)
             self.assertEqual(bytes(animation.frames[-1].drawing.pixels), bytes(4))
@@ -422,8 +411,6 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertEqual(len(window._animation_undo), history)
             cell = next(iter(window._frame_hover_ticks))
             self.assertEqual(cell.width(), 80)
-            plus = next(button for button in cell.parentWidget().findChildren(QPushButton) if button.text() == "+")
-            self.assertEqual(plus.x(), cell.geometry().right() + 1)
             handle = window.track_scroll.widget().findChild(FrameDurationHandle)
             QTest.mouseClick(handle, Qt.MouseButton.LeftButton)
             self.assertEqual(len(window._animation_undo), history)
@@ -588,92 +575,71 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
-    def test_frame_arrows_follow_selection_and_reordering(self):
+    def test_preview_drop_reorders_frames_and_undoes_once(self):
         project = Project.create(width=1, height=1, initially_saved=True)
         animation = project.active_track.animation
         first = animation.active_frame
+        first.duration_frames = 3
+        first.drawing.set_pixel(0, 0, (17, 23, 41, 59))
         second = animation.add_frame()
+        third = animation.add_frame()
+        animation.active_frame_id = first.id
+        project.mark_saved()
         window = self.make_window(project)
         try:
+            window.resize(1260, 1000)
             window.show()
             self.app.processEvents()
+            browser = window.frame_browser
+            original = [first.id, second.id, third.id]
+            history = len(window._animation_undo)
 
-            def arrows():
-                return [next(button for button in window.track_scroll.widget().findChildren(QPushButton)
-                             if button.accessibleName() == f"Move frame {direction}")
-                        for direction in ("left", "right")]
+            def drop(source, target, after):
+                browser.setCurrentRow(source)
+                self.app.processEvents()
+                rect = browser.visualItemRect(browser.item(target))
+                pos = QPoint(rect.center().x(), rect.bottom() - 1 if after else rect.top() + 1)
+                mime = browser.mimeData(browser.selectedItems())
+                internal_event = type("InternalDrop", (QDropEvent,), {"source": lambda event: browser})
+                event = internal_event(QPointF(pos), Qt.DropAction.MoveAction, mime,
+                                       Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+                browser._dragged_frame = browser.currentItem().data(Qt.ItemDataRole.UserRole)
+                browser.dropEvent(event)
+                browser._dragged_frame = None
+                self.assertTrue(event.isAccepted())
+                self.app.processEvents()
 
-            left, right = arrows()
-            cell = next(button for button in window._frame_hover_ticks if "frame 2" in button.accessibleName())
-            controls = left.parentWidget()
-            self.assertIs(controls.parentWidget(), cell.parentWidget())
-            self.assertLess(controls.geometry().bottom(), cell.y())
-            self.assertLessEqual(abs(controls.geometry().center().x() - cell.geometry().center().x()), 1)
-            self.assertTrue(left.isEnabled())
-            self.assertFalse(right.isEnabled())
-            left.click()
-            self.app.processEvents()
-            self.assertEqual([frame.id for frame in animation.frames], [second.id, first.id])
-            self.assertEqual(animation.active_frame_id, second.id)
-            self.assertFalse(arrows()[0].isEnabled())
-            self.assertTrue(arrows()[1].isEnabled())
-            window._select_frame(project.active_track.id, first.id, 10)
-            self.app.processEvents()
-            self.assertTrue(arrows()[0].isEnabled())
-            self.assertFalse(arrows()[1].isEnabled())
-            window._timeline_zoom_changed(1)
-            self.app.processEvents()
-            self.assertGreaterEqual(arrows()[0].parentWidget().x(), 0)
+            drop(0, 2, True)
+            self.assertEqual([frame.id for frame in animation.frames], [second.id, third.id, first.id])
+            self.assertEqual(animation.active_frame_id, first.id)
+            self.assertEqual(browser.currentRow(), 2)
+            self.assertIs(window.document, first.drawing)
+            self.assertEqual(first.duration_frames, 3)
+            self.assertEqual(first.drawing.pixel(0, 0), (17, 23, 41, 59))
+            self.assertEqual(len(window._animation_undo), history + 1)
+            window.undo()
+            self.assertEqual([frame.id for frame in project.active_track.animation.frames], original)
+            window.redo()
+            self.assertEqual(browser.currentRow(), 2)
+            drop(2, 0, False)
+            self.assertEqual([frame.id for frame in project.active_track.animation.frames], original)
+            history = len(window._animation_undo)
+            drop(0, 0, False)
+            self.assertEqual(len(window._animation_undo), history)
         finally:
             self.close_window(window)
 
-    def test_row_add_buttons_target_inactive_animation_and_follow_all_rows(self):
-        project = Project.create(width=1, height=1, initially_saved=True)
-        target = project.active_track
-        active = AnimationTrack(new_id(), "Other", ProjectAnimation(new_id(), "Other", 1, 1))
-        project.add_visual_track(active)
-        project.add_audio_track(AudioTrack(new_id(), "Sound", AudioClip(new_id(), "audio/wav", b"RIFFdata", 1000)))
-        with patch.object(MainWindow, "_sync_audio"):
-            window = self.make_window(project)
+    def test_preview_png_button_imports_into_selected_animation(self):
+        window = self.make_window()
         try:
-            window.show()
-            self.app.processEvents()
-
-            def target_button(action):
-                return next(button for button in window.track_scroll.widget().findChildren(QPushButton)
-                            if button.accessibleName() == f"{action} {target.name}")
-
-            rows = window.track_scroll.widget().layout()
-            self.assertEqual(rows.itemAt(3).widget().text(), "Add row")
-            self.assertEqual(len([button for button in window.track_scroll.widget().findChildren(QPushButton)
-                                  if button.text() == "Add PNG"]), 2)
-            selected_document = window.document
-            with patch.object(window, "_sync_audio"):
-                target_button("Append new frame to").click()
-            self.assertEqual(target.animation.frame_count, 2)
-            self.assertEqual(active.animation.frame_count, 1)
-            self.assertEqual(project.active_visual_track_id, active.id)
-            self.assertIs(window.document, selected_document)
-
-            image = PixelDocument(1, 1, bytes((17, 23, 41, 59)))
+            image = PixelDocument(2, 2, bytes((17, 23, 41, 59)) * 4)
             with (patch("fivegraft.timeline_ui.QFileDialog.getOpenFileNames", return_value=(["image.png"], "")),
-                  patch("fivegraft.timeline_ui.load_png", return_value=image),
-                  patch.object(window, "_sync_audio")):
-                target_button("Add PNG to").click()
-            self.assertEqual(target.animation.frame_count, 3)
-            self.assertEqual(target.animation.active_frame.drawing.pixel(0, 0), (17, 23, 41, 59))
-            self.assertEqual(active.animation.frame_count, 1)
-            self.assertEqual(project.active_visual_track_id, active.id)
-            self.assertIs(window.document, selected_document)
-            with patch.object(window, "_sync_audio"):
-                window.undo()
-            self.assertEqual(window._visual_track(target.id).animation.frame_count, 2)
-            self.assertEqual(project.active_visual_track_id, active.id)
-
-            with patch("fivegraft.timeline_ui.QFileDialog.getOpenFileNames", return_value=([], "")):
-                target_button("Add PNG to").click()
-            self.assertEqual(project.active_visual_track_id, active.id)
-            self.assertEqual(window._visual_track(target.id).animation.frame_count, 2)
+                  patch("fivegraft.timeline_ui.load_png", return_value=image)):
+                window.add_preview_png_button.click()
+            self.assertEqual(window.project.active_track.animation.frame_count, 2)
+            self.assertEqual(window.document.pixel(0, 0), (17, 23, 41, 59))
+            window.undo()
+            self.assertEqual(window.project.active_track.animation.frame_count, 1)
         finally:
             self.close_window(window)
 

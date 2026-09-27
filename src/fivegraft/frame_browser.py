@@ -1,7 +1,7 @@
 """Scrollable thumbnail cards for the selected animation's frames."""
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QSignalBlocker, Signal
-from PySide6.QtGui import QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QDrag, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QListWidget, QListWidgetItem, QStyledItemDelegate, QStyle
 
 from .canvas import image_for
@@ -36,6 +36,8 @@ class FrameCardDelegate(QStyledItemDelegate):
 class FrameBrowser(QListWidget):
     frame_selected = Signal(str, str, int)
     frame_menu_requested = Signal(str, str, int, QPoint)
+    frame_moved = Signal(str, str, int)
+    drag_started = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -45,9 +47,50 @@ class FrameBrowser(QListWidget):
         self.setUniformItemSizes(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollMode(self.ScrollMode.ScrollPerPixel)
+        self.setDragDropMode(self.DragDropMode.InternalMove)
+        self.setDefaultDropAction(Qt.DropAction.MoveAction)
+        self.setDragDropOverwriteMode(False)
+        self.setDropIndicatorShown(True)
+        self._dragged_frame = None
         self.currentItemChanged.connect(self._select_item)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._request_frame_menu)
+
+    def startDrag(self, supported_actions):
+        self.drag_started.emit()
+        item = self.currentItem()
+        if item is None:
+            return
+        self._dragged_frame = item.data(Qt.ItemDataRole.UserRole)
+        drag = QDrag(self)
+        drag.setMimeData(self.mimeData([item]))
+        drag.setPixmap(item.icon().pixmap(72, 72))
+        try:
+            drag.exec(Qt.DropAction.MoveAction)
+        finally:
+            self._dragged_frame = None
+            self.setState(self.State.NoState)
+            self.viewport().update()
+
+    def dropEvent(self, event):
+        if event.source() is not self or self._dragged_frame is None:
+            event.ignore()
+            return
+        track_id, frame_id, _ = self._dragged_frame
+        old_row = next((row for row in range(self.count())
+                        if self.item(row).data(Qt.ItemDataRole.UserRole)[:2] == (track_id, frame_id)), None)
+        if old_row is None:
+            event.ignore()
+            return
+        position = event.position().toPoint()
+        target = self.itemAt(position)
+        insertion = self.count() if target is None else self.row(target) + (
+            position.y() > self.visualItemRect(target).center().y())
+        new_row = insertion - (insertion > old_row)
+        event.setDropAction(Qt.DropAction.MoveAction)
+        event.accept()
+        if new_row != old_row:
+            self.frame_moved.emit(track_id, frame_id, new_row)
 
     def _request_frame_menu(self, position):
         item = self.itemAt(position)
@@ -68,6 +111,7 @@ class FrameBrowser(QListWidget):
                 if index == self.count():
                     self.addItem(QListWidgetItem())
                 item = self.item(index)
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsDropEnabled)
                 item.setText(f"Frame {index + 1}\n{animation.width} x {animation.height}")
                 item.setToolTip(f"{track.name} / frame {index + 1}; "
                                 f"duration {frame.duration_frames} frame intervals")

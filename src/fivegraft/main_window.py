@@ -768,6 +768,8 @@ class _BaseMainWindow(QMainWindow):
         rail.addStretch()
         self.frame_browser = FrameBrowser()
         self.frame_browser.frame_selected.connect(self._select_frame)
+        self.frame_browser.frame_moved.connect(self._move_preview_frame)
+        self.frame_browser.drag_started.connect(self.stop_playback)
         self.frame_browser.frame_menu_requested.connect(
             lambda tid, fid, tick, position: self._show_frame_menu(
                 self.frame_browser.viewport(), tid, fid, tick, position))
@@ -944,6 +946,18 @@ class _BaseMainWindow(QMainWindow):
         self.stop_playback()
         self.canvas.commit_floating()
         if animation.move_frame(animation.active_frame_id, offset):
+            self._frame_list_changed()
+
+    def _move_preview_frame(self, track_id: str, frame_id: str, index: int) -> None:
+        track = self.project.active_track
+        if track.id != track_id:
+            self.frame_browser.refresh(track)
+            return
+        animation = track.animation
+        self.stop_playback()
+        self.canvas.commit_floating()
+        if animation.move_frame(frame_id, index - animation.frame_index(frame_id)):
+            animation.active_frame_id = frame_id
             self._frame_list_changed()
 
 
