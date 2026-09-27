@@ -449,7 +449,7 @@ class PaletteBlock(QWidget):
         self.hat = kind in ("event", "receive")
         self.label_padding = 18 if definition.result else BLOCK_PADDING
         if kind == "event":
-            self.label = "when timeline tick [0]\noccurs"
+            self.label = "when timeline tick [0] occurs"
         elif kind not in (*MOTION_KINDS, "wait", "switch_costume", "hide", "show"):
             self.label = palette_label(kind)
         else:
