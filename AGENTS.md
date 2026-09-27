@@ -37,8 +37,7 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 - Preserve exact 8-bit RGBA values in PNG import/export. The checkerboard, pixel grid, and shape preview are display-only.
 - Keep sprite costumes independent. PNG imports create unused assets; browser order never determines playback. Code controls costumes, visibility, and motion at 120 ticks per second. Project duration is manually set with the timeline End bar, independent of code and audio. Playback and exports share the endpoint and evaluator. Keep onion skins display-only, using adjacent costumes in browser order.
 - Keep the app offline. Use native dialogs and keep the existing 1â€“4096 pixel canvas limit unless the user asks to change it.
-- This is currently a private repository.
-- Add migrations and compatibility layers for old settings.
+- This is currently a private repository. Do not add migrations and compatibility layers for old settings, however if there are any projects that currently exist in test_fivegraft, migrate those beforehand. This is because as of right now, those are the only projects that exist for 5graft. Adding compatibility laters is unessecary once all those have been converted.
 - Keep the README concise: update it when a change affects the overview, getting started, setup, or build instructions. Do not append a feature-by-feature changelog or enumerate every UI tweak, edge case, and implementation detail. Revise existing text instead of adding overlapping descriptions; put useful usage details in `docs/USAGE.md` only when needed.
 - Keep third-party notices accurate when bundling resources.
 
