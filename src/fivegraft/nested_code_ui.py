@@ -191,7 +191,7 @@ class InputRow(QWidget):
         if not self.paint_background:
             return
         from .code_ui import category_color
-        color = category_color(self.definition.category)
+        color = category_color(self.definition.category, self.editor.window.settings)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setBrush(color)
@@ -253,7 +253,7 @@ class RichBlockItem(QGraphicsPathItem):
 
     def paint(self, painter, option, widget=None):
         from .code_ui import category_color
-        color = category_color(BLOCKS[self.kind].category)
+        color = category_color(BLOCKS[self.kind].category, self.editor.window.settings)
         self.setBrush(color)
         self.setPen(QPen(QColor("white") if self.isSelected() else color.darker(140), 3 if self.isSelected() else 1))
         super().paint(painter, option, widget)

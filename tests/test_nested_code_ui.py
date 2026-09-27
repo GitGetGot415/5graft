@@ -136,12 +136,12 @@ def test_every_palette_block_is_accessible_and_creates_valid_code(window):
 
 def test_simplified_categories_and_control_timeline_hat(window):
     from PySide6.QtWidgets import QPushButton
-    from fivegraft.code_ui import COLOR_ROLES, category
+    from fivegraft.code_ui import category
     reset(window)
     e = window.code_panel
     assert [e.categories.item(i).text() for i in range(e.categories.count())] == [
         "Motion", "Looks", "Control", "Operators"]
-    assert set(COLOR_ROLES) == {"Motion", "Looks", "Control", "Operators"}
+    assert set(window.settings.block_colors) == {"Motion", "Looks", "Control", "Operators"}
     assert not {"variable", "list_add", "broadcast", "broadcast_wait", "receive"} & set(e.palette_blocks)
     assert not any("Variables" in button.text() for button in e.findChildren(QPushButton))
     assert not hasattr(e, "inspector")
@@ -151,8 +151,42 @@ def test_simplified_categories_and_control_timeline_hat(window):
     e.create_block("event", QPointF(40, 40))
     flush()
     hat = e.items[e.program.stacks[0].event.id]
-    assert hat.brush().color() == QApplication.palette().accent().color()
+    assert hat.brush().color().name().upper() == window.settings.block_colors["Control"]
     assert not e.grab().isNull()
+
+
+def test_custom_block_colors_refresh_palette_workspace_and_nested_reporters(window):
+    from PySide6.QtGui import QColor
+    from fivegraft.nested_code_ui import InputRow
+    reset(window)
+    e = window.code_panel
+    e.create_block("set_x", QPointF(40, 40))
+    flush()
+    motion = e.program.stacks[0].commands[0]
+    e.create_block("add", socket_point(e, motion.id, "value"))
+    flush()
+    items = dict(e.items)
+    window.project.mark_saved()
+    for colors in (
+        {"Motion": "#123456", "Looks": "#654321", "Control": "#789ABC", "Operators": "#AB3456"},
+        {"Motion": "#CC4455", "Looks": "#55CC66", "Control": "#6655CC", "Operators": "#889922"},
+    ):
+        window.settings.block_colors = colors
+        window.settings.accent = "#FFFFFF"
+        window.settings.secondary = "#000000"
+        window._apply_appearance()
+        flush()
+        for index, (category_name, kind) in enumerate(zip(colors, ("set_x", "switch_costume", "repeat", "add"))):
+            expected = QColor(colors[category_name])
+            assert e.categories.item(index).foreground().color() == expected
+            block = e.palette_blocks[kind]
+            assert block.grab().toImage().pixelColor(8, 10) == expected
+        e.view.viewport().grab()
+        assert e.items[motion.id].brush().color() == QColor(colors["Motion"])
+        row = e.items[motion.id].header.findChild(InputRow)
+        assert row.grab().toImage().pixelColor(3, row.height() // 2) == QColor(colors["Operators"])
+        assert e.items == items
+        assert not window.project.dirty
 
 
 def test_if_plus_adds_ordered_branches_and_preserves_code_undo_save(window, tmp_path):

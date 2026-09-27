@@ -257,6 +257,13 @@ class SettingsDialog(QDialog):
         self.setMinimumWidth(410)
         self.draft = deepcopy(settings)
         layout = QVBoxLayout(self)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        scroll.setWidget(content)
+        layout.addWidget(scroll, 1)
+        self.resize(460, 700)
         form = QFormLayout()
         self.appearance = QComboBox()
         self.appearance.addItems(["System", "Light", "Dark"])
@@ -274,6 +281,15 @@ class SettingsDialog(QDialog):
         self.secondary.clicked.connect(self._choose_secondary)
         self._refresh_secondary()
         form.addRow("Secondary color", self.secondary)
+
+        self.block_color_buttons = {}
+        for category in self.draft.block_colors:
+            button = QPushButton()
+            button.setAccessibleName(f"Choose {category.lower()} block color")
+            button.clicked.connect(lambda checked=False, name=category: self._choose_block_color(name))
+            self.block_color_buttons[category] = button
+            form.addRow(f"{category} blocks", button)
+        self._refresh_block_colors()
 
         self.grid = QCheckBox(f"Show pixel grid from {GRID_ZOOM_THRESHOLD * 100}% zoom")
         self.grid.setChecked(self.draft.grid_enabled)
@@ -305,8 +321,8 @@ class SettingsDialog(QDialog):
             self.rotation_handle_placement.findData(self.draft.rotation_handle_placement))
         self.rotation_handle_placement.setAccessibleName("Initial rotation handle position")
         form.addRow("Rotation handle starts", self.rotation_handle_placement)
-        layout.addLayout(form)
-        layout.addWidget(QLabel("Keyboard shortcuts"))
+        content_layout.addLayout(form)
+        content_layout.addWidget(QLabel("Keyboard shortcuts"))
 
         shortcut_form = QFormLayout()
         self.edits: dict[str, QKeySequenceEdit] = {}
@@ -315,7 +331,7 @@ class SettingsDialog(QDialog):
             edit.setAccessibleName(f"{label} shortcut")
             shortcut_form.addRow(label, edit)
             self.edits[action] = edit
-        layout.addLayout(shortcut_form)
+        content_layout.addLayout(shortcut_form)
 
         bottom = QHBoxLayout()
         restore = QPushButton("Restore Defaults")
@@ -342,6 +358,23 @@ class SettingsDialog(QDialog):
     def _choose_secondary(self) -> None:
         self._choose_interface_color("secondary", self._refresh_secondary)
 
+    def _refresh_block_colors(self) -> None:
+        for category, button in self.block_color_buttons.items():
+            color = self.draft.block_colors[category]
+            button.setText(color)
+            text_color = "white" if QColor(color).lightness() < 128 else "black"
+            button.setStyleSheet(f"background-color: {color}; color: {text_color}; font-weight: bold;")
+
+    def _choose_block_color(self, category: str) -> None:
+        chosen = parse_hex(self.draft.block_colors[category], 255)
+        assert chosen is not None
+        picker = ColorPicker(chosen, self.draft.recent_colors, self)
+        result = picker.exec()
+        self.draft.recent_colors = picker.recent_colors
+        if result == QDialog.DialogCode.Accepted:
+            self.draft.block_colors[category] = color_to_hex((*picker.current[:3], 255))
+            self._refresh_block_colors()
+
     def _choose_interface_color(self, name: str, refresh: Callable[[], None]) -> None:
         chosen = parse_hex(getattr(self.draft, name), 255)
         assert chosen is not None
@@ -362,6 +395,7 @@ class SettingsDialog(QDialog):
             self.rotation_handle_placement.findData(self.draft.rotation_handle_placement))
         self._refresh_accent()
         self._refresh_secondary()
+        self._refresh_block_colors()
         for action, edit in self.edits.items():
             edit.setKeySequence(QKeySequence(self.draft.shortcuts[action]))
 

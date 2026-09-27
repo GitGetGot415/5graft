@@ -161,7 +161,7 @@ def test_drag_back_to_palette_deletes_dragged_group_and_undo_restores(window, ki
     sample = viewport.mapTo(editor, sample)
     # Check the composed editor image: the dragged block must cover the
     # palette itself, not just have a higher Z value inside the scene.
-    assert editor.grab().toImage().pixelColor(sample) == category_color(category(item.kind))
+    assert editor.grab().toImage().pixelColor(sample) == category_color(category(item.kind), window.settings)
     assert editor.program.content() == before
     assert len(window._sprite_undo) == history
     QTest.keyClick(editor.view, Qt.Key.Key_Escape)

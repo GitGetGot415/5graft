@@ -223,6 +223,28 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(dialog.secondary.text(), "#D47FFF")
         dialog.close()
 
+    def test_block_colors_can_be_chosen_cancelled_and_restored(self):
+        original = dict(self.window.settings.block_colors)
+        dialog = SettingsDialog(self.window.settings, self.window)
+
+        def choose_color(picker):
+            picker.current = (18, 52, 86, 128)
+            return QDialog.DialogCode.Accepted
+
+        for category, button in dialog.block_color_buttons.items():
+            self.assertEqual(button.text(), original[category])
+            with patch.object(ColorPicker, "exec", choose_color):
+                button.click()
+            self.assertEqual(dialog.draft.block_colors[category], "#123456")
+            self.assertEqual(button.text(), "#123456")
+        self.assertEqual(self.window.settings.block_colors, original)
+        dialog.reject()
+        self.assertEqual(self.window.settings.block_colors, original)
+        dialog._restore_defaults()
+        self.assertEqual(dialog.draft.block_colors, original)
+        self.assertEqual({name: button.text() for name, button in dialog.block_color_buttons.items()}, original)
+        dialog.close()
+
     def test_zoom_button_background_updates_when_appearance_changes(self):
         self.window.settings.appearance = "Dark"
         self.window._apply_appearance()
