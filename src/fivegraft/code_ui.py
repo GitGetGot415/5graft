@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from collections import OrderedDict
 import math
+from time import perf_counter
 
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QDrag, QFont, QFontMetricsF, QIcon, QPalette, QPixmap, QPainter, QPainterPath, QPen, QRegion
@@ -29,6 +31,9 @@ INPUT_HEIGHT = 24
 BLOCK_PADDING = 10
 CONTENT_GAP = 8
 CODE_ZOOM_LEVELS = (.25, .5, .75, 1, 1.25, 1.5, 2, 3, 4)
+MAX_CACHED_WORKSPACES = 3
+MAX_CACHED_BLOCKS = 12000
+ASYNC_LAYOUT_BLOCKS = 200
 LABELS = {"set_x": "set x to", "set_y": "set y to",
           "change_x": "change x by", "change_y": "change y by",
           "event": "when timeline tick", "wait": "wait",
@@ -822,6 +827,11 @@ class _CodeEditorBase(QWidget):
         self._rebuilding = False
         self._pending = False
         self._states = {}
+        self._workspaces = OrderedDict()
+        self._building = None
+        self._build_timer = QTimer(self)
+        self._build_timer.setSingleShot(True)
+        self._build_timer.timeout.connect(self._continue_build)
         self.costume_model = QStandardItemModel(self)
         self._costume_model_signature = None
         self._costume_thumbnails = {}
@@ -937,6 +947,7 @@ class _CodeEditorBase(QWidget):
         self.window._save_settings_quietly()
 
     def refresh_appearance(self):
+        self._clear_workspaces()
         palette = QApplication.palette()
         self.setPalette(palette)
         for index, name in enumerate(CATEGORIES):
@@ -978,19 +989,142 @@ class _CodeEditorBase(QWidget):
         for kind, block in self.palette_blocks.items():
             block.setVisible(category(kind) == self.palette_title.text())
 
+    def _workspace_signature(self):
+        track = self.window.project.active_track
+        return (id(self.window.project), track.id, self.program.content(), self.window.project.duration_ticks,
+                tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes),
+                tuple((s.id, s.name) for s in track.sprite.sounds),
+                self.window.project.random_seed)
+
     def sync(self):
         self.refresh_diagnostic()
         track = self.window.project.active_track
         self.name_label.setText(f"Code: {track.name}")
-        signature = (id(self.window.project), track.id, self.program.content(), self.window.project.duration_ticks,
-                     tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes),
-                     tuple((s.id, s.name) for s in track.sprite.sounds),
-                     self.window.project.random_seed)
+        if not self.isVisible():
+            return
+        signature = self._workspace_signature()
+        if self._building is not None:
+            if signature == self._building[1]:
+                return
+            self._cancel_build()
         if signature == self._signature:
             return
         if not self._pending:
             self._pending = True
-            QTimer.singleShot(0, self.rebuild)
+            QTimer.singleShot(0, self._rebuild_if_visible)
+
+    def _rebuild_if_visible(self):
+        self._pending = False
+        if self.isVisible():
+            self.rebuild()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.sync()
+
+    def hideEvent(self, event):
+        self._cancel_build()
+        super().hideEvent(event)
+
+    _workspace_fields = ("items", "sockets", "targets", "costume_model", "_costume_model_signature",
+                         "_costume_thumbnails", "_signature", "_layout_signature")
+
+    @staticmethod
+    def _dispose_workspace(workspace):
+        workspace["scene"].clear()
+        workspace["scene"].deleteLater()
+        workspace["costume_model"].deleteLater()
+
+    def _clear_workspaces(self):
+        for workspace in self._workspaces.values():
+            self._dispose_workspace(workspace)
+        self._workspaces.clear()
+
+    def _switch_workspace(self, track, signature):
+        """Keep a bounded cache of complete scenes, including their shared selectors."""
+        same_project = self._project is self.window.project
+        if not same_project:
+            self._clear_workspaces()
+        cached = self._workspaces.pop(track.id, None)
+        if cached is not None and cached["_signature"] != signature:
+            self._dispose_workspace(cached)
+            cached = None
+        old = {name: getattr(self, name, None) for name in self._workspace_fields}
+        old["scene"] = self.view.scene()
+        old["bounds"] = self.view.sceneRect()
+        if same_project and self._signature is not None:
+            self._workspaces[self._track_id] = old
+        self.view.setScene(QGraphicsScene(self.view) if cached is None else cached["scene"])
+        if not same_project or self._signature is None:
+            self._dispose_workspace(old)
+        if cached is None:
+            self.items, self.sockets, self.targets = {}, [], []
+            self.costume_model = QStandardItemModel(self)
+            self._costume_model_signature = None
+            self._costume_thumbnails = {}
+            self._signature = self._layout_signature = None
+        else:
+            for name in self._workspace_fields:
+                setattr(self, name, cached[name])
+            self.view.setSceneRect(cached["bounds"])
+        track_ids = {t.id for t in self.window.project.visual_tracks}
+        for track_id in list(self._workspaces):
+            if track_id not in track_ids:
+                self._dispose_workspace(self._workspaces.pop(track_id))
+        while (len(self._workspaces) > MAX_CACHED_WORKSPACES or
+               sum(len(w["items"]) for w in self._workspaces.values()) > MAX_CACHED_BLOCKS):
+            self._dispose_workspace(self._workspaces.popitem(last=False)[1])
+        return cached is not None
+
+    def _cancel_build(self):
+        self._build_timer.stop()
+        if self._building is None:
+            return
+        self._building[0].close()
+        self._building = None
+        self.view.scene().clear()
+        self.items.clear()
+        self.sockets, self.targets = [], []
+        self._signature = self._layout_signature = None
+        self._rebuilding = False
+        self.setEnabled(True)
+
+    def _continue_build(self):
+        if self._building is None:
+            return
+        iterator, signature, layout_signature, state = self._building
+        if signature[:2] != (id(self.window.project), self.window.project.active_track.id):
+            self._cancel_build()
+            self.sync()
+            return
+        deadline = perf_counter() + .008
+        try:
+            for _ in range(32):
+                next(iterator)
+                if perf_counter() >= deadline:
+                    break
+        except StopIteration:
+            self._building = None
+            self._finish_layout(signature, layout_signature, state)
+            self._rebuilding = False
+            self.setEnabled(True)
+            self.name_label.setText(f"Code: {self.window.project.active_track.name}")
+            return
+        except Exception:
+            self._cancel_build()
+            raise
+        self._build_timer.start(0)
+
+    def _finish_layout(self, signature, layout_signature, state, previous_bounds=None):
+        bounds = self.view.scene().itemsBoundingRect().adjusted(-100, -100, 500, 500)
+        bounds = bounds.united(QRectF(0, 0, 1000, 800))
+        if previous_bounds is not None:
+            bounds = bounds.united(previous_bounds)
+        self.view.setSceneRect(bounds)
+        self.view.horizontalScrollBar().setValue(state[1])
+        self.view.verticalScrollBar().setValue(state[2])
+        self._signature = signature
+        self._layout_signature = layout_signature
 
     def _sync_costume_model(self):
         costumes = self.window.project.active_track.sprite.costumes
@@ -1023,12 +1157,31 @@ class _CodeEditorBase(QWidget):
 
     def rebuild(self):
         self._pending = False
-        self._sync_costume_model()
+        self._cancel_build()
         track = self.window.project.active_track
-        signature = (id(self.window.project), track.id, self.program.content(), self.window.project.duration_ticks,
-                     tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes),
-                     tuple((s.id, s.name) for s in track.sprite.sounds),
-                     self.window.project.random_seed)
+        signature = self._workspace_signature()
+        switching = self._track_id != track.id or self._project is not self.window.project
+        previous_bounds = self.view.sceneRect()
+        if self.drag is not None:
+            self.cancel_move()
+        if self._track_id is not None:
+            self._states[self._track_id] = (self.selected_id, self.view.horizontalScrollBar().value(),
+                                           self.view.verticalScrollBar().value())
+        if self._project is not self.window.project:
+            self._states.clear()
+        state = self._states.get(track.id, (None, 0, 0))
+        if switching:
+            self.clear_palette_preview()
+            self.hide_insertion()
+            cached = self._switch_workspace(track, signature)
+            self._track_id, self._project = track.id, self.window.project
+            self.selected_id = state[0]
+            if cached:
+                self.select(self.selected_id)
+                self.view.horizontalScrollBar().setValue(state[1])
+                self.view.verticalScrollBar().setValue(state[2])
+                return
+        self._sync_costume_model()
         layout_signature = (id(self.window.project), track.id, tuple(
             (s.id, s.x, s.y, s.event.id if s.event else None, tuple((c.id, c.kind) for c in s.commands))
             for s in self.program.stacks),
@@ -1050,41 +1203,25 @@ class _CodeEditorBase(QWidget):
                     item.update()
             self._signature = signature
             return
-        if self.drag is not None:
-            self.cancel_move()
-        switching = self._track_id != track.id or self._project is not self.window.project
-        previous_bounds = self.view.sceneRect()
-        if self._track_id is not None:
-            self._states[self._track_id] = (self.selected_id, self.view.horizontalScrollBar().value(),
-                                           self.view.verticalScrollBar().value())
-        if self._project is not self.window.project:
-            self._states.clear()
-        state = self._states.get(track.id, (None, 0, 0))
-        self._track_id, self._project = track.id, self.window.project
-        if switching:
-            self.selected_id = state[0]
         self._rebuilding = True
         try:
             self.clear_palette_preview()
             self.hide_insertion()
-            if switching:
-                self.view.scene().clear()
-                self.items.clear()
             self.insertion = None
+            if not self.items and sum(1 for _ in self.program.nodes()) >= ASYNC_LAYOUT_BLOCKS:
+                # No old controls are being reused, so this layout can be
+                # canceled safely if the user selects another sprite.
+                self._signature = self._layout_signature = None
+                self._building = (self.iter_build_stacks(), signature, layout_signature, state)
+                self.setEnabled(False)
+                self.name_label.setText(f"Code: {track.name} (loading...)")
+                self._build_timer.start(0)
+                return
             self.build_stacks(reuse=not switching)
-            bounds = self.view.scene().itemsBoundingRect().adjusted(-100, -100, 500, 500)
-            bounds = bounds.united(QRectF(0, 0, 1000, 800))
-            if not switching:
-                # Moving/deleting blocks must not shrink the scrollable area
-                # and clamp a camera position established by zooming or panning.
-                bounds = bounds.united(previous_bounds)
-            self.view.setSceneRect(bounds)
-            self.view.horizontalScrollBar().setValue(state[1])
-            self.view.verticalScrollBar().setValue(state[2])
-            self._signature = signature
-            self._layout_signature = layout_signature
+            self._finish_layout(signature, layout_signature, state, None if switching else previous_bounds)
         finally:
-            self._rebuilding = False
+            if self._building is None:
+                self._rebuilding = False
 
     def select(self, block_id):
         self.selected_id = block_id

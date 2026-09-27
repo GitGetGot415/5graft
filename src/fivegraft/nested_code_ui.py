@@ -356,6 +356,11 @@ class NestedEditorMixin:
         return True
 
     def build_stacks(self, *, stacks=None, scene=None, items=None, reuse=False):
+        for _ in self.iter_build_stacks(stacks=stacks, scene=scene, items=items, reuse=reuse):
+            pass
+
+    def iter_build_stacks(self, *, stacks=None, scene=None, items=None, reuse=False):
+        """Yield between blocks so large first-time layouts can share the UI thread."""
         from .code_ui import BlockItem, CostumeInput
         from shiboken6 import delete
         scene = self.view.scene() if scene is None else scene
@@ -395,6 +400,7 @@ class NestedEditorMixin:
                 item.setSelected(node.id == self.selected_id)
                 if not rich and item.input is not None and node.kind in (*MOTION_KINDS, "wait"):
                     self.sockets.append((node.id, BLOCKS[node.kind].inputs[0], item.input))
+                yield
                 openings = []
                 for branch_index, body_name in enumerate(block_body_names(node)):
                     body = node.bodies[body_name]
@@ -412,7 +418,7 @@ class NestedEditorMixin:
                     top = y + item.height
                     body_owner = (node.id, body_name)
                     self.targets.append((body_owner, 0, QPointF(x + BODY_INSET, top), item.width, node.id))
-                    bottom = build(stack, body, body_owner, x + BODY_INSET, top)
+                    bottom = yield from build(stack, body, body_owner, x + BODY_INSET, top)
                     item.width = max(item.width, *(items[n.id].width + BODY_INSET for n in body), 120)
                     bottom = max(bottom, top + 32)
                     openings.append((top - y, bottom - y))
@@ -456,7 +462,8 @@ class NestedEditorMixin:
                 items[stack.event.id] = item
                 y += item.height
                 self.targets.append((stack.id, 0, QPointF(stack.x, y), item.width, stack.event.id))
-            build(stack, stack.commands, stack.id, stack.x, y)
+                yield
+            yield from build(stack, stack.commands, stack.id, stack.x, y)
         # Rebuilds run after mouse-release handling. Explicitly dispose removed
         # graphics items and their embedded controls without clearing survivors.
         for item in previous.values():

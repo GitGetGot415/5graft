@@ -216,6 +216,8 @@ def test_costume_popup_stays_reachable_at_workspace_edges(editor_window, edge, m
 def test_looks_wait_palette_selectors_names_and_undo(editor_window):
     window = editor_window
     editor = window.code_panel
+    window.editor_tabs.setCurrentWidget(editor)
+    flush()
     sprite = window.project.active_track.sprite
     assert [editor.categories.item(i).text() for i in range(editor.categories.count())] == ["Motion", "Looks", "Sound", "Control", "Operators"]
     editor.set_category(1)
@@ -253,6 +255,7 @@ def test_looks_wait_palette_selectors_names_and_undo(editor_window):
 
 def test_costume_field_fits_selected_name_and_undo(editor_window):
     window = editor_window
+    window.editor_tabs.setCurrentWidget(window.code_panel)
     sprite = window.project.active_track.sprite
     sprite.rename_costume(sprite.costumes[1].id, "A much longer costume name")
     window._sprite_edited()
@@ -277,6 +280,8 @@ def test_costume_field_fits_selected_name_and_undo(editor_window):
 def test_new_block_variants_snap_detach_cancel_and_do_not_extend_when_detached(editor_window):
     window = editor_window
     editor = window.code_panel
+    window.editor_tabs.setCurrentWidget(editor)
+    flush()
     for kind, cls in (("wait", WaitCommand), ("hide", VisibilityCommand),
                       ("show", VisibilityCommand), ("switch_costume", CostumeCommand)):
         duration = window.project.duration_ticks

@@ -7,15 +7,16 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtCore import QPointF
+from PySide6.QtCore import QPointF, QTimer
 from PySide6.QtWidgets import QApplication
 
 from fivegraft.canvas import CanvasWidget, image_for
-from fivegraft.code import make_block
+from fivegraft.animation import Sprite, new_id
+from fivegraft.code import CodeStack, EventHat, Program, make_block
 from fivegraft.frame_browser import CostumeBrowser
 from fivegraft.main_window import MainWindow
 from fivegraft.model import PixelBlock, PixelDocument
-from fivegraft.project import Project
+from fivegraft.project import Project, SpriteTrack
 from fivegraft.settings import AppSettings
 from script_helpers import script_costumes
 
@@ -325,3 +326,158 @@ def test_reused_blocks_follow_nested_owners_and_rebuild_when_input_type_changes(
     app.processEvents()
     assert not isValid(rich)
     assert editor.items[command.id].input.value() == 5
+
+
+def add_code_track(window, count=3, *, nested=False):
+    sprite = Sprite(new_id(), "More code", 1, 1)
+    commands = [make_block("wait", ticks=1) for _ in range(count)]
+    if nested:
+        loop = make_block("repeat", count=2)
+        loop.bodies["body"] = commands
+        commands = [loop]
+    stack = CodeStack(new_id(), event=EventHat(new_id()), commands=commands)
+    sprite.program = Program([stack], [stack.id])
+    track = SpriteTrack(new_id(), sprite.name, sprite)
+    window.project.add_visual_track(track, select=False)
+    return track
+
+
+def finish_code_load(editor, app):
+    for _ in range(2000):
+        app.processEvents()
+        if not editor._pending and editor._building is None:
+            return
+    pytest.fail("Code layout did not finish")
+
+
+def test_switching_sprites_reuses_workspace_controls_and_camera(code_window, app):
+    editor = code_window.code_panel
+    original_track = code_window.project.active_track
+    original_items = dict(editor.items)
+    original_model = editor.costume_model
+    selected = original_track.sprite.program.stacks[0].commands[3].id
+    editor.select(selected)
+    editor.view.verticalScrollBar().setValue(180)
+    scroll = editor.view.verticalScrollBar().value()
+    other = add_code_track(code_window)
+    code_window._select_sprite(other.id)
+    finish_code_load(editor, app)
+    with patch.object(editor, "build_stacks", wraps=editor.build_stacks) as build:
+        code_window._select_sprite(original_track.id)
+        finish_code_load(editor, app)
+        build.assert_not_called()
+    assert editor.items == original_items
+    assert editor.costume_model is original_model
+    assert editor.selected_id == selected
+    assert editor.view.verticalScrollBar().value() == scroll
+    assert any(t[4] == selected for t in editor.targets)
+    editor.edit_value(selected, 23)
+    finish_code_load(editor, app)
+    assert editor.items[selected].input.value() == 23
+    code_window.undo()
+    finish_code_load(editor, app)
+    assert editor.items[selected].input.value() == 10
+
+
+@pytest.mark.parametrize("change", ["code", "name", "pixels", "restore"])
+def test_cached_workspace_invalidates_after_inactive_sprite_changes(code_window, app, change):
+    from shiboken6 import isValid
+    editor = code_window.code_panel
+    original = code_window.project.active_track
+    costume = original.sprite.costumes[0]
+    command = original.sprite.program.stacks[0].commands[0]
+    old_item = editor.items[command.id]
+    other = add_code_track(code_window)
+    code_window._select_sprite(other.id)
+    finish_code_load(editor, app)
+    if change == "code":
+        command.costume_id = original.sprite.costumes[1].id
+    elif change == "name":
+        costume.name = "Renamed offscreen"
+    elif change == "pixels":
+        costume.drawing.set_pixel(0, 0, (255, 0, 0, 255))
+    else:
+        code_window.project.restore(code_window.project.snapshot())
+    code_window._select_sprite(original.id)
+    finish_code_load(editor, app)
+    assert not isValid(old_item)
+    selector = editor.items[command.id].input
+    assert selector.currentData() == command.costume_id
+    if change == "name":
+        assert selector.currentText() == costume.name
+    if change == "pixels":
+        assert selector.itemIcon(selector.findData(costume.id)).pixmap(24, 24).toImage().pixelColor(0, 0).red() == 255
+
+
+def test_workspace_cache_is_bounded_and_cleared_for_appearance_and_projects(code_window, app, monkeypatch):
+    from shiboken6 import isValid
+    monkeypatch.setattr("fivegraft.code_ui.MAX_CACHED_WORKSPACES", 2)
+    monkeypatch.setattr("fivegraft.code_ui.MAX_CACHED_BLOCKS", 6)
+    editor = code_window.code_panel
+    original = next(iter(editor.items.values()))
+    for _ in range(4):
+        track = add_code_track(code_window, count=1)
+        code_window._select_sprite(track.id)
+        finish_code_load(editor, app)
+        assert len(editor._workspaces) <= 2
+        assert sum(len(w["items"]) for w in editor._workspaces.values()) <= 6
+    assert not isValid(original)
+    editor.refresh_appearance()
+    assert not editor._workspaces
+    code_window._select_sprite(code_window.project.visual_tracks[0].id)
+    finish_code_load(editor, app)
+    assert editor._workspaces
+    code_window.project = Project.create(width=1, height=1)
+    code_window._select_sprite(code_window.project.active_track.id)
+    finish_code_load(editor, app)
+    assert not editor._workspaces
+
+
+def test_large_nested_workspace_yields_to_events_and_finishes_layout(code_window, app):
+    editor = code_window.code_panel
+    track = add_code_track(code_window, count=240, nested=True)
+    code_window._select_sprite(track.id)
+    app.processEvents()
+    assert editor._building is not None
+    turns = []
+    QTimer.singleShot(0, lambda: turns.append(len(editor.items)))
+    finish_code_load(editor, app)
+    assert turns and turns[0] < 242
+    assert len(editor.items) == 242
+    assert editor.isEnabled() and not editor._rebuilding
+    loop = track.sprite.program.stacks[0].commands[0]
+    last = loop.bodies["body"][-1]
+    parent, child = editor.items[loop.id], editor.items[last.id]
+    assert child.pos().y() + child.height < parent.pos().y() + parent.height
+    assert child.owner == (loop.id, "body")
+    assert any(t[0] == (loop.id, "body") and t[4] == last.id for t in editor.targets)
+
+
+def test_large_load_can_be_canceled_by_switching_sprites_or_tabs(code_window, app):
+    from shiboken6 import isValid
+    editor = code_window.code_panel
+    original = code_window.project.active_track
+    track = add_code_track(code_window, count=240)
+    code_window._select_sprite(track.id)
+    app.processEvents()
+    editor._continue_build()
+    partial = list(editor.items.values())
+    assert partial and editor._building is not None
+    code_window._select_sprite(original.id)
+    finish_code_load(editor, app)
+    assert all(not isValid(item) for item in partial)
+    assert editor._track_id == original.id and editor.isEnabled()
+    code_window._select_sprite(track.id)
+    app.processEvents()
+    assert editor._building is not None
+    code_window.editor_tabs.setCurrentWidget(code_window.editor_panel)
+    app.processEvents()
+    assert editor._building is None and not editor.items
+    with patch.object(editor, "iter_build_stacks", wraps=editor.iter_build_stacks) as build:
+        code_window._select_sprite(original.id)
+        code_window._select_sprite(track.id)
+        app.processEvents()
+        build.assert_not_called()
+    code_window.editor_tabs.setCurrentWidget(editor)
+    finish_code_load(editor, app)
+    assert len(editor.items) == 241 and editor._track_id == track.id
