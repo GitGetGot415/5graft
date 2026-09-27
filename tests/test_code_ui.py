@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication, QMenu
 from fivegraft.animation import AudioClip, new_id
 from fivegraft.app import apply_app_font
 from fivegraft.code import CostumeCommand, WaitCommand, evaluate_position, MAX_POSITION
-from fivegraft.code_ui import BLOCK_HEIGHT, HAT_HEIGHT, MIME_BLOCK, COLORS, category
+from fivegraft.code_ui import BLOCK_HEIGHT, HAT_HEIGHT, MIME_BLOCK, category_color, category
 from fivegraft.main_window import MainWindow
 from fivegraft.project import AudioTrack
 from fivegraft.project_io import load_project, save_project
@@ -161,7 +161,7 @@ def test_drag_back_to_palette_deletes_dragged_group_and_undo_restores(window, ki
     sample = viewport.mapTo(editor, sample)
     # Check the composed editor image: the dragged block must cover the
     # palette itself, not just have a higher Z value inside the scene.
-    assert editor.grab().toImage().pixelColor(sample) == COLORS[category(item.kind)]
+    assert editor.grab().toImage().pixelColor(sample) == category_color(category(item.kind))
     assert editor.program.content() == before
     assert len(window._sprite_undo) == history
     QTest.keyClick(editor.view, Qt.Key.Key_Escape)

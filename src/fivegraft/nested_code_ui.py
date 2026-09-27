@@ -144,13 +144,11 @@ class StatementLabel(QLabel):
 class InputRow(QWidget):
     def __init__(self, editor, node, *, reporter=False, paint_background=True, specs=None, label_text=None):
         super().__init__()
-        from .code_ui import COLORS
         self.editor = editor
         definition = BLOCKS[node.kind]
         self.definition, self.reporter = definition, reporter
         self.paint_background = paint_background
         self.setAccessibleName(definition.label + (" reporter" if reporter else " block inputs"))
-        self.color = COLORS[definition.category]
         self.setStyleSheet("InputRow { background: transparent; border: none; } QLabel { color: white; background: transparent; }")
         row = QHBoxLayout(self)
         row.setContentsMargins(14 if reporter else 8, 4, 14 if reporter else 8, 4)
@@ -192,10 +190,12 @@ class InputRow(QWidget):
     def paintEvent(self, event):
         if not self.paint_background:
             return
+        from .code_ui import category_color
+        color = category_color(self.definition.category)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setBrush(self.color)
-        painter.setPen(QPen(self.color.darker(150), 1))
+        painter.setBrush(color)
+        painter.setPen(QPen(color.darker(150), 1))
         path = QPainterPath()
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         if self.reporter and self.definition.result == "boolean":
@@ -252,8 +252,8 @@ class RichBlockItem(QGraphicsPathItem):
         self.setPath(path)
 
     def paint(self, painter, option, widget=None):
-        from .code_ui import COLORS
-        color = COLORS[BLOCKS[self.kind].category]
+        from .code_ui import category_color
+        color = category_color(BLOCKS[self.kind].category)
         self.setBrush(color)
         self.setPen(QPen(QColor("white") if self.isSelected() else color.darker(140), 3 if self.isSelected() else 1))
         super().paint(painter, option, widget)

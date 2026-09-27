@@ -6,7 +6,7 @@ from copy import deepcopy
 import math
 
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QDrag, QFontMetricsF, QIcon, QPixmap, QPainter, QPainterPath, QPen, QRegion
+from PySide6.QtGui import QColor, QDrag, QFontMetricsF, QIcon, QPalette, QPixmap, QPainter, QPainterPath, QPen, QRegion
 from PySide6.QtWidgets import (
     QApplication, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget,
     QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QListWidget, QMenu,
@@ -32,14 +32,18 @@ LABELS = {"set_x": "set x to", "set_y": "set y to",
           "event": "when timeline tick", "wait": "wait",
           "switch_costume": "switch costume to", "hide": "hide", "show": "show"}
 LABELS.update({k: d.label for k, d in BLOCKS.items()})
-COLORS = {"Motion": QColor("#4C69D1"), "Looks": QColor("#9956CA"),
-          "Control": QColor("#AE7026"), "Operators": QColor("#397D44")}
+COLOR_ROLES = {"Motion": QPalette.ColorRole.Highlight, "Looks": QPalette.ColorRole.Highlight,
+               "Control": QPalette.ColorRole.Accent, "Operators": QPalette.ColorRole.Accent}
 TICK_HELP = ("Absolute, zero-based timeline tick: 120 ticks per second. "
              "The End bar sets project length. Waits delay only their own stack.")
 
 
 def category(kind):
     return BLOCKS[kind].category
+
+
+def category_color(name):
+    return QApplication.palette().color(COLOR_ROLES[name])
 
 
 def text_width(text, font):
@@ -390,7 +394,7 @@ class BlockItem(QGraphicsPathItem):
         self.setPath(block_path(self.width, self.hat))
 
     def refresh_pen(self):
-        color = COLORS[category(self.kind)]
+        color = category_color(category(self.kind))
         self.setBrush(color)
         self.setPen(QPen(QColor("#FFFFFF") if self.isSelected() else color.darker(140),
                          3 if self.isSelected() else 1))
@@ -502,7 +506,7 @@ class PaletteBlock(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.translate(3, 3)
-        color = COLORS[category(self.kind)]
+        color = category_color(category(self.kind))
         painter.setPen(QPen(self.palette().text().color() if self.hasFocus() else color.darker(140), 2))
         painter.setBrush(color)
         painter.drawPath(self.outline)
@@ -711,7 +715,7 @@ class _CodeEditorBase(QWidget):
         self.categories.setFixedWidth(88)
         self.categories.setAccessibleName("Block categories")
         for index, name in enumerate(CATEGORIES):
-            self.categories.item(index).setForeground(COLORS[name])
+            self.categories.item(index).setForeground(category_color(name))
         columns.addWidget(self.categories)
         palette_scroll = QScrollArea()
         self.palette_scroll = palette_scroll
@@ -740,6 +744,10 @@ class _CodeEditorBase(QWidget):
     def refresh_appearance(self):
         palette = QApplication.palette()
         self.setPalette(palette)
+        for index, name in enumerate(CATEGORIES):
+            self.categories.item(index).setForeground(category_color(name))
+        for block in self.palette_blocks.values():
+            block.update()
         self.view.setPalette(palette)
         self.view.viewport().setPalette(palette)
         self.view.scene().setPalette(palette)
@@ -747,8 +755,11 @@ class _CodeEditorBase(QWidget):
             if item.input is not None:
                 apply_input_palette(item.input)
             if hasattr(item, "header"):
-                from .nested_code_ui import LiteralInput
+                from .nested_code_ui import InputRow, LiteralInput
                 for header in item.headers:
+                    header.update()
+                    for row in header.findChildren(InputRow):
+                        row.update()
                     for control in header.findChildren(LiteralInput):
                         control.setPalette(palette)
                     for control in header.findChildren(CostumeInput):

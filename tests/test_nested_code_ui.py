@@ -136,12 +136,12 @@ def test_every_palette_block_is_accessible_and_creates_valid_code(window):
 
 def test_simplified_categories_and_control_timeline_hat(window):
     from PySide6.QtWidgets import QPushButton
-    from fivegraft.code_ui import COLORS, category
+    from fivegraft.code_ui import COLOR_ROLES, category
     reset(window)
     e = window.code_panel
     assert [e.categories.item(i).text() for i in range(e.categories.count())] == [
         "Motion", "Looks", "Control", "Operators"]
-    assert set(COLORS) == {"Motion", "Looks", "Control", "Operators"}
+    assert set(COLOR_ROLES) == {"Motion", "Looks", "Control", "Operators"}
     assert not {"variable", "list_add", "broadcast", "broadcast_wait", "receive"} & set(e.palette_blocks)
     assert not any("Variables" in button.text() for button in e.findChildren(QPushButton))
     assert not hasattr(e, "inspector")
@@ -151,7 +151,7 @@ def test_simplified_categories_and_control_timeline_hat(window):
     e.create_block("event", QPointF(40, 40))
     flush()
     hat = e.items[e.program.stacks[0].event.id]
-    assert hat.brush().color() == COLORS["Control"]
+    assert hat.brush().color() == QApplication.palette().accent().color()
     assert not e.grab().isNull()
 
 
