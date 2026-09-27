@@ -587,11 +587,6 @@ class CodeEditor(QWidget):
         self.view = WorkspaceView(self)
         columns.addWidget(self.view, 1)
         layout.addLayout(columns, 1)
-        help_label = QLabel("120 ticks = 1 second. Same-tick events run in stack creation order.\n"
-                            "Drag to connect; drag back to the palette to delete the dragged blocks.\n"
-                            "Disconnected blocks do not run. Delete removes one block or a hat's entire stack.")
-        help_label.setWordWrap(True)
-        layout.addWidget(help_label)
         self.categories.currentRowChanged.connect(self.set_category)
         self.categories.setCurrentRow(0)
         self.drag_overlay = BlockDragOverlay(self)
