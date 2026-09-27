@@ -170,7 +170,13 @@ def test_drag_back_to_palette_deletes_dragged_group_and_undo_restores(window, ki
     assert editor.palette_title.text() == "Motion"
     assert not editor.drag_overlay.isVisible()
     drag_to_palette()
+    dragged_ids = tuple(editor.drag["positions"])
     QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=drop)
+    # The scene rebuild is deferred. Deleted blocks must already be hidden
+    # on release, rather than flashing back at their original positions.
+    assert not editor.drag_overlay.isVisible()
+    assert all(block_id not in editor.items or not editor.items[block_id].isVisible()
+               for block_id in dragged_ids)
     flush()
     if kind == "suffix":
         assert [c.kind for c in editor.program.stacks[0].commands] == ["set_x"]

@@ -953,6 +953,10 @@ class CodeEditor(QWidget):
         # drop a no-op, or validation rejects it. A successful commit will
         # render the new layout on the next event-loop turn.
         for block_id, original in drag["positions"].items():
+            if deleting:
+                # The rebuild is deferred: hide deleted blocks before resetting
+                # their geometry so they cannot flash back into the workspace.
+                self.items[block_id].hide()
             self.items[block_id].setPos(original)
             self.items[block_id].setZValue(0)
         if deleting:
@@ -964,6 +968,9 @@ class CodeEditor(QWidget):
                     self.remove_stack(program, source)
             self.selected_id = None
             self.commit(program)
+            if self.program is not program:
+                for block_id in drag["positions"]:
+                    self.items[block_id].show()
             return
         if index == -1:
             source.x, source.y = x, y
