@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 from .canvas import image_for
 from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand, VisibilityCommand,
                    operand, COMMAND_KINDS, MOTION_KINDS, MAX_POSITION,
-                   MIN_POSITION, MAX_PROJECT_TICK, MAX_WORKSPACE_COORDINATE, new_id, Block)
+                   MIN_POSITION, MAX_PROJECT_TICK, MAX_WORKSPACE_COORDINATE, new_id, Block, COSTUME_CHOICES)
 from .block_registry import BLOCKS, REPORTERS, CATEGORIES, OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label
 
 MIME_BLOCK = "application/x-fivegraft-block"
@@ -264,6 +264,8 @@ class ReferenceInput(CostumeInput):
                    [(c.name, c.id) for c in editor.window.project.active_track.sprite.costumes])
         if spec.type == "sound":
             options.insert(0, ("Choose sound", ""))
+        elif spec.type == "costume":
+            options[:0] = COSTUME_CHOICES
         for label, ref in options:
             self.addItem(label, ref)
         self.setValue(value)
@@ -327,7 +329,7 @@ def tooltip(kind):
         return BLOCKS[kind].help or ("Read an evaluated value at this point in execution." if kind in REPORTERS else
                                    "Nested bodies run in order. Each loop iteration yields at least one tick. The End bar sets project length.")
     if kind == "switch_costume":
-        return "Select a costume by its stable ID. Switching does not show a hidden sprite."
+        return "Select a named costume, or Next/Previous in browser order with wraparound. Switching does not show a hidden sprite."
     if kind in ("hide", "show"):
         return "Change visibility without resetting the costume or motion."
     direction = "rightward" if kind.endswith("x") else "downward"
@@ -998,6 +1000,10 @@ class _CodeEditorBase(QWidget):
         # Each block keeps its own selection, while all selectors share one
         # list of names and thumbnails for the active sprite.
         model = QStandardItemModel(self)
+        for label, target in COSTUME_CHOICES:
+            item = QStandardItem(label)
+            item.setData(target, Qt.ItemDataRole.UserRole)
+            model.appendRow(item)
         thumbnails = {}
         for costume in costumes:
             drawing = costume.drawing

@@ -227,8 +227,9 @@ def test_code_selectors_share_choices_but_keep_independent_selections(code_windo
     assert [s.currentData() for s in selectors] == [c.id for c in sprite.costumes]
     before = len(code_window._sprite_undo)
     with patch("fivegraft.code_ui.image_for", wraps=image_for) as render:
-        selectors[0].setCurrentIndex(2)
-        selectors[0].activated.emit(2)
+        index = selectors[0].findData(sprite.costumes[2].id)
+        selectors[0].setCurrentIndex(index)
+        selectors[0].activated.emit(index)
         app.processEvents()
         assert render.call_count == 0
     assert selectors[0].currentData() == sprite.costumes[2].id
@@ -283,7 +284,7 @@ def test_code_costume_changes_refresh_each_thumbnail_once_and_keep_selection(cod
         app.processEvents()
         assert render.call_count == 1
         assert [s.currentData() for s in selectors] == selections
-        assert all(s.itemIcon(0).pixmap(24, 24).toImage().pixelColor(0, 0).red() == 255
+        assert all(s.itemIcon(s.findData(sprite.costumes[0].id)).pixmap(24, 24).toImage().pixelColor(0, 0).red() == 255
                    for s in selectors)
         sprite.rename_costume(sprite.costumes[0].id, "A longer name")
         sprite.move_costume(sprite.costumes[0].id, 1)

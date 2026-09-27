@@ -9,7 +9,7 @@ import math
 import pickle
 
 from .code import (Block, SpriteState, MAX_PROJECT_TICK, integer, node_inputs,
-                   sprite_evaluator, conditional_branches)
+                   sprite_evaluator, conditional_branches, resolve_costume)
 from .values import number, boolean, whole, rounded, comparable, value
 from .easing import eased_progress
 
@@ -91,6 +91,7 @@ class ProjectEvaluator:
         sprites = {t.sprite.id: t.sprite for t in project.visual_tracks}
         self.programs = {sid: deepcopy(sprites[sid].program) for sid in self.order}
         self.costumes = {sid: {c.id: c.name for c in sprites[sid].costumes} for sid in self.order}
+        self.costume_order = {sid: tuple(costumes) for sid, costumes in self.costumes.items()}
         self.sounds = {sid: {s.id: (max(0, s.duration_ms - s.trim_ms) * 120 + 999) // 1000
                              for s in sprites[sid].sounds} for sid in self.order}
         self.nodes = {n.id: n for p in self.programs.values() for n in p.nodes()}
@@ -262,7 +263,8 @@ class ProjectEvaluator:
                     task.due = tick + duration
                     return
             elif kind == "switch_costume":
-                self.state.sprites[task.sprite] = replace(state, costume_id=args["costume_id"])
+                costume_id = resolve_costume(args["costume_id"], state.costume_id, self.costume_order[task.sprite])
+                self.state.sprites[task.sprite] = replace(state, costume_id=costume_id)
             elif kind in ("show", "hide"):
                 self.state.sprites[task.sprite] = replace(state, visible=kind == "show")
             elif kind == "wait":

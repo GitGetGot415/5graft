@@ -42,7 +42,7 @@ class MediaIoTests(unittest.TestCase):
             self.assertEqual(imported.costume_count, 2)
             self.assertIsNotNone(audio)
             self.assertGreaterEqual(audio.duration_ms, 900)
-            save_mp4(output, imported)
+            save_mp4(output, imported, duration_ticks=120)
             self.assertFalse(probe_mp4(output)["has_audio"])
 
     def test_corrupt_video_is_rejected(self):

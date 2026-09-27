@@ -20,6 +20,8 @@ from .animation import (AudioClip, MAX_AUDIO_BYTES, MAX_COSTUMES, Sprite,
                         Costume, new_id)
 from .model import MAX_SIZE, PixelDocument
 from .project import ScheduledSound, TICKS_PER_SECOND
+from .code import (CodeStack, CostumeCommand, EventHat, Program, WaitCommand, VisibilityCommand,
+                   NEXT_COSTUME, MAX_PROJECT_TICK, integer, make_block)
 
 MAX_VIDEO_FILE_BYTES = 256 * 1024 * 1024
 MAX_DECODED_BYTES = 256 * 1024 * 1024
@@ -128,6 +130,32 @@ def _read_exact(stream, count: int) -> bytes:
     return b"".join(parts)
 
 
+def import_mp4_timing(sprite, sample_ticks, end, *, start_tick=0):
+    """Build compact editable loops while preserving the sampled frame boundaries."""
+    integer(start_tick, "Insertion tick", 0, MAX_PROJECT_TICK - 1)
+    integer(sample_ticks, "Sampling interval", 1, TICKS_PER_SECOND)
+    final_tick = min(round(Fraction(end) * TICKS_PER_SECOND), sprite.costume_count * sample_ticks)
+    integer(start_tick + final_tick, "Final hide tick", start_tick, MAX_PROJECT_TICK - 1)
+    commands = []
+    if final_tick:
+        # The first Next selects frame one immediately at the event tick.
+        commands.append(CostumeCommand(new_id(), sprite.costumes[-1].id))
+        count, tail = divmod(final_tick, sample_ticks)
+        if count:
+            loop = make_block("repeat", count=count)
+            # Loop completion already yields one tick, including after the final
+            # iteration. Account for it rather than slowing the imported video.
+            loop.bodies["body"] = [CostumeCommand(new_id(), NEXT_COSTUME),
+                                   WaitCommand(new_id(), sample_ticks - 1)]
+            commands.append(loop)
+        if tail:
+            commands.extend([CostumeCommand(new_id(), NEXT_COSTUME), WaitCommand(new_id(), tail)])
+    commands.append(VisibilityCommand(new_id(), "hide"))
+    stack = CodeStack(new_id(), event=EventHat(new_id(), start_tick), commands=commands)
+    sprite.program = Program([stack], [stack.id])
+    sprite.validate()
+
+
 def load_mp4(path: str | Path, *, sample_ticks: int = 1, start_tick: int = 0, width: int | None = None,
              height: int | None = None,
              progress: Callable[[int, int], bool] | None = None) -> tuple[Sprite, AudioClip | None]:
@@ -194,10 +222,8 @@ def load_mp4(path: str | Path, *, sample_ticks: int = 1, start_tick: int = 0, wi
                 raise MediaError("Decoded audio exceeds the 64 MiB project limit")
             duration_ms = verify_audio(audio_path)
             audio = AudioClip(new_id(), "audio/wav", audio_path.read_bytes(), duration_ms)
-    from .animation_io import import_timing
     end = min(Fraction(str(metadata["duration"])), Fraction(len(sprite.costumes) * sample_ticks, TICKS_PER_SECOND))
-    boundaries = [min(Fraction(i * sample_ticks, TICKS_PER_SECOND), end) for i in range(len(sprite.costumes))] + [end]
-    import_timing(sprite, boundaries, start_tick=start_tick)
+    import_mp4_timing(sprite, sample_ticks, end, start_tick=start_tick)
     return sprite, audio
 
 

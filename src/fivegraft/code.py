@@ -26,6 +26,10 @@ MAX_PROGRAM_BYTES = 2_000_000
 MAX_PROJECT_CODE_BYTES = 8_000_000
 MOTION_KINDS = ("set_x", "set_y", "change_x", "change_y")
 LOOKS_KINDS = ("switch_costume", "hide", "show")
+NEXT_COSTUME = "@next"
+PREVIOUS_COSTUME = "@previous"
+COSTUME_CHOICES = (("Next costume", NEXT_COSTUME), ("Previous costume", PREVIOUS_COSTUME))
+RELATIVE_COSTUMES = (NEXT_COSTUME, PREVIOUS_COSTUME)
 COMMAND_KINDS = STATEMENTS
 MAX_DEPTH = 32
 
@@ -291,8 +295,9 @@ class Program:
                         validate_socket(command.ticks, "number")
                 elif isinstance(command, CostumeCommand) and command.kind == "switch_costume":
                     if (not isinstance(command.costume_id, str)
-                            or not ID_PATTERN.fullmatch(command.costume_id)
-                            or costume_ids is not None and command.costume_id not in costume_ids):
+                            or command.costume_id not in RELATIVE_COSTUMES and (
+                                not ID_PATTERN.fullmatch(command.costume_id)
+                                or costume_ids is not None and command.costume_id not in costume_ids)):
                         raise ValueError("Switch costume references a missing costume in this sprite")
                 elif not isinstance(command, VisibilityCommand) or command.kind not in ("hide", "show"):
                     raise ValueError("Unknown code block")
@@ -458,7 +463,7 @@ class SpriteState:
 
 
 @lru_cache(maxsize=128)
-def _states(x, y, costume_id, visible, schedule):
+def _states(x, y, costume_id, visible, schedule, costume_order):
     ticks, states = [-1], [SpriteState(x, y, costume_id, visible)]
     for tick, _priority, _index, kind, value in schedule.actions:
         if kind == "set_x":
@@ -470,7 +475,7 @@ def _states(x, y, costume_id, visible, schedule):
         elif kind == "change_y":
             y += value
         elif kind == "switch_costume":
-            costume_id = value
+            costume_id = resolve_costume(value, costume_id, costume_order)
         elif kind == "hide":
             visible = False
         elif kind == "show":
@@ -478,6 +483,18 @@ def _states(x, y, costume_id, visible, schedule):
         ticks.append(tick)
         states.append(SpriteState(x, y, costume_id, visible))
     return ticks, states
+
+
+def resolve_costume(target, current, costume_order):
+    """Resolve relative choices against playback state, never editor selection."""
+    if target not in RELATIVE_COSTUMES:
+        return target
+    try:
+        index = costume_order.index(current)
+    except ValueError:
+        return costume_order[0 if target == NEXT_COSTUME else -1]
+    step = 1 if target == NEXT_COSTUME else -1
+    return costume_order[(index + step) % len(costume_order)]
 
 
 def evaluate_sprite(sprite_or_track, tick: int) -> SpriteState:
@@ -496,7 +513,7 @@ def sprite_evaluator(sprite_or_track):
         evaluator = ProjectEvaluator.for_sprite(sprite)
         return lambda tick: evaluator.evaluate(tick).sprites[sprite.id]
     ticks, states = _states(sprite.x, sprite.y, sprite.initial_costume_id,
-                           sprite.initial_visible, sprite.program.schedule())
+                           sprite.initial_visible, sprite.program.schedule(), tuple(c.id for c in sprite.costumes))
 
     def evaluate(tick):
         integer(tick, "Evaluation tick", 0, MAX_PROJECT_TICK)
@@ -551,7 +568,8 @@ def validate_socket(v, socket):
     elif socket == "sound" and v == "":
         return
     elif socket in ("costume", "sound"):
-        if not isinstance(v, str) or not ID_PATTERN.fullmatch(v):
+        if not isinstance(v, str) or (not ID_PATTERN.fullmatch(v)
+                                     and not (socket == "costume" and v in RELATIVE_COSTUMES)):
             raise ValueError(f"Missing {socket} reference")
     elif socket in INPUT_CHOICES:
         if v not in INPUT_CHOICES[socket]:
@@ -575,7 +593,7 @@ def validate_block(node, costume_ids=None, sound_ids=None):
     for i in specs:
         v = node.inputs.get(i.name, i.default)
         validate_socket(v, i.type)
-        if i.type == "costume" and costume_ids is not None and v not in costume_ids:
+        if i.type == "costume" and costume_ids is not None and v not in costume_ids and v not in RELATIVE_COSTUMES:
             raise ValueError("Switch costume references a missing costume in this sprite")
         if i.type == "sound" and v and sound_ids is not None and v not in sound_ids:
             raise ValueError("Sound block references a missing sound in this sprite")

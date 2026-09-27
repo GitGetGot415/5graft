@@ -67,14 +67,14 @@ def test_costume_dropdown_opens_from_workspace_click(editor_window, click_arrow,
     history = len(window._sprite_undo)
     popup = selector.view().window()
     popup_proxy = popup.graphicsProxyWidget()
-    index = selector.model().index(1, 0)
+    index = selector.model().index(selector.findData(window.project.active_track.sprite.costumes[1].id), 0)
     row = selector.view().visualRect(index).center()
     popup_point = selector.view().viewport().mapTo(popup, row)
     choice = editor.view.mapFromScene(popup_proxy.mapToScene(QPointF(popup_point)))
     QTest.mouseClick(editor.view.viewport(), Qt.MouseButton.LeftButton, pos=choice)
     flush()
     assert not selector.view().isVisible()
-    assert editor.program.stacks[0].commands[0].costume_id == selector.itemData(1)
+    assert editor.program.stacks[0].commands[0].costume_id == selector.itemData(index.row())
     assert len(window._sprite_undo) == history + 1
     QTest.mouseClick(editor.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
     flush()
@@ -137,7 +137,8 @@ def test_costume_popup_is_painted_when_style_adds_a_shadow(editor_window):
     flush()
     assert selector.view().isVisible()
     popup_proxy = popup.graphicsProxyWidget()
-    index = selector.model().index(1, 0)
+    choice_id = window.project.active_track.sprite.costumes[1].id
+    index = selector.model().index(selector.findData(choice_id), 0)
     row = selector.view().visualRect(index)
     row_origin = selector.view().viewport().mapTo(popup, row.topLeft())
     top_left = editor.view.mapFromScene(popup_proxy.mapToScene(QPointF(row_origin)))
@@ -151,7 +152,7 @@ def test_costume_popup_is_painted_when_style_adds_a_shadow(editor_window):
     QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=choice)
     flush()
     assert not selector.view().isVisible()
-    assert editor.program.stacks[0].commands[0].costume_id == selector.itemData(1)
+    assert editor.program.stacks[0].commands[0].costume_id == choice_id
 
 
 @pytest.mark.parametrize("edge", ["bottom", "right"])
@@ -224,13 +225,14 @@ def test_looks_wait_palette_selectors_names_and_undo(editor_window):
     stack = sprite.program.stacks[0]
     selector = editor.items[stack.commands[0].id].input
     assert isinstance(selector, QComboBox)
-    assert [selector.itemText(i) for i in range(2)] == ["Idle", "Blink"]
-    assert all(not selector.itemIcon(i).isNull() for i in range(2))
+    assert [selector.itemText(i) for i in range(4)] == ["Next costume", "Previous costume", "Idle", "Blink"]
+    assert all(not selector.itemIcon(selector.findData(c.id)).isNull() for c in sprite.costumes)
     assert editor.items[stack.commands[4].id].input is None  # hide has no operand
     assert editor.items[stack.commands[6].id].input is None
     history = len(window._sprite_undo)
-    selector.setCurrentIndex(1)
-    selector.activated.emit(1)
+    index = selector.findData(sprite.costumes[1].id)
+    selector.setCurrentIndex(index)
+    selector.activated.emit(index)
     flush()
     assert evaluate_sprite(sprite, 0).costume_id == sprite.costumes[1].id
     assert len(window._sprite_undo) == history + 1
@@ -261,8 +263,9 @@ def test_costume_field_fits_selected_name_and_undo(editor_window):
     selector = item.input
     compact_width = item.width
     assert selector.width() < 120
-    selector.setCurrentIndex(1)
-    selector.activated.emit(1)
+    index = selector.findData(sprite.costumes[1].id)
+    selector.setCurrentIndex(index)
+    selector.activated.emit(index)
     flush()
     assert item.width > compact_width
     assert selector.width() > selector.fontMetrics().horizontalAdvance(selector.currentText())
