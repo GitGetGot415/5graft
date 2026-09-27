@@ -547,9 +547,6 @@ class TimelineMixin:
                 name.setAccessibleName(f"Visual row name {track.name}")
                 name.editingFinished.connect(lambda edit=name, tid=track.id: self._rename_track(tid, edit.text()))
                 h.addWidget(name, 1)
-                if isinstance(track, SpriteTrack):
-                    select = self._button("Edit", lambda tid=track.id: self._select_costume(tid, None), f"Select sprite {track.name}")
-                    h.addWidget(select)
                 h.addWidget(QLabel(f"{track.duration_ticks / TICKS_PER_SECOND:.1f}s"))
                 h.addWidget(self._row_order_controls(track))
                 line.addWidget(header)
@@ -610,9 +607,6 @@ class TimelineMixin:
                 name.setAccessibleName(f"Audio row name {track.name}")
                 name.editingFinished.connect(lambda edit=name, tid=track.id: self._rename_track(tid, edit.text()))
                 h.addWidget(name, 1)
-                if isinstance(track, SpriteTrack):
-                    select = self._button("Edit", lambda tid=track.id: self._select_costume(tid, None), f"Select sprite {track.name}")
-                    h.addWidget(select)
                 h.addWidget(QLabel(f"{track.duration_ticks / TICKS_PER_SECOND:.1f}s"))
                 h.addWidget(self._row_order_controls(track))
                 line.addWidget(header)
