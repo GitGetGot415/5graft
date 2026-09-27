@@ -59,8 +59,9 @@ class ProjectUiTests(unittest.TestCase):
 
     def test_projects_menu_keeps_project_commands_available(self):
         menu = self.window.projects_button.menu()
-        self.assertEqual([action.text() for action in menu.actions()], [
+        self.assertEqual([action.text() for action in menu.actions() if not action.isSeparator()], [
             "Project Browser", "New Project", "Open Project", "Save Project", "Save As",
+            "Open error logs",
         ])
         with tempfile.TemporaryDirectory() as folder:
             self.window.project_path = Path(folder) / "menu-save.5graft"

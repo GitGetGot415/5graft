@@ -3,8 +3,8 @@
 from copy import deepcopy
 import json
 
-from PySide6.QtCore import QMimeData, QPoint, QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QDrag, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
     QGraphicsPathItem, QGraphicsProxyWidget, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
     QListWidget, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
@@ -72,24 +72,26 @@ class LiteralInput(QLineEdit):
 class ReporterLabel(QLabel):
     def __init__(self, editor, node):
         super().__init__(BLOCKS[node.kind].label)
-        self.editor, self.node, self.press = editor, node, None
+        self.editor, self.node = editor, node
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.setAccessibleName(BLOCKS[node.kind].label + " reporter; drag to detach")
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
-            self.press = event.position()
+            self.editor.begin_reporter_move(self.node.id, self.point(event), self.parentWidget())
+            event.accept()
+
+    def point(self, event):
+        return self.editor.view.mapToScene(self.editor.view.viewport().mapFromGlobal(event.globalPosition().toPoint()))
 
     def mouseMoveEvent(self, event):
-        if self.press is not None and (event.position() - self.press).manhattanLength() >= QApplication.startDragDistance():
-            self.press = None
-            drag = QDrag(self)
-            mime = QMimeData()
-            mime.setData("application/x-fivegraft-block", self.node.kind.encode())
-            mime.setData("application/x-fivegraft-node", self.node.id.encode())
-            drag.setMimeData(mime)
-            drag.setPixmap(self.parentWidget().grab())
-            drag.exec(Qt.DropAction.MoveAction)
+        self.editor.preview_move(self.point(event), event.globalPosition().toPoint())
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.editor.finish_move(self.point(event), event.globalPosition().toPoint())
+            event.accept()
 
     def contextMenuEvent(self, event):
         menu = QMenu(self)
@@ -733,8 +735,60 @@ class NestedEditorMixin:
                      "positions": {n: self.items[n].pos() for n in ids}, "moved": False,
                      "inputs": {n: self.items[n].input.grab() for n in ids if self.items[n].input is not None}}
 
+    def begin_reporter_move(self, node_id, point, widget):
+        self.window.stop_playback()
+        self.cancel_move()
+        self.select(node_id)
+        self.view.setFocus()
+        origin = self.view.mapToScene(self.view.viewport().mapFromGlobal(widget.mapToGlobal(QPoint(0, 0))))
+        self.drag = {"reporter": node_id, "press": point, "origin": origin, "position": origin,
+                     "pixmap": widget.grab(), "preview": None, "positions": {}, "moved": False}
+
+    def preview_move(self, point, screen_position=None):
+        if self.drag is None or "reporter" not in self.drag:
+            return super().preview_move(point, screen_position)
+        drag = self.drag
+        delta = point - drag["press"]
+        if not drag["moved"] and delta.manhattanLength() < QApplication.startDragDistance():
+            return
+        drag["moved"] = True
+        drag["position"] = drag["origin"] + delta
+        if drag["preview"] is None:
+            drag["preview"] = self.view.scene().addPixmap(drag["pixmap"])
+            drag["preview"].setZValue(1000)
+            drag["preview"].setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        drag["preview"].setPos(drag["position"])
+        deleting = self.over_palette(point, screen_position)
+        self.show_palette_delete(deleting)
+        self.hide_insertion()
+        if not deleting:
+            node = locate_node(self.program, drag["reporter"])[3]
+            target = self.socket_target(point, BLOCKS[node.kind].result, {n.id for n in walk_nodes([node])})
+            if target:
+                self.insertion = self.view.scene().addRect(target[2], QPen(QColor("#55CC77"), 3))
+                self.insertion.setZValue(1001)
+            self.view.ensureVisible(QRectF(point.x() - 20, point.y() - 20, 40, 40), 20, 20)
+
+    def cancel_move(self):
+        if self.drag is not None and "reporter" in self.drag:
+            if self.drag["preview"] is not None:
+                self.view.scene().removeItem(self.drag["preview"])
+            self.drag = None
+        super().cancel_move()
+
     def finish_move(self, point, screen_position=None):
         if self.drag is None:
+            return
+        if "reporter" in self.drag:
+            self.preview_move(point, screen_position)
+            drag = self.drag
+            deleting = self.over_palette(point, screen_position)
+            self.cancel_move()
+            if drag["moved"]:
+                if deleting:
+                    self.delete_node(drag["reporter"])
+                else:
+                    self.drop_reporter(drag["reporter"], point)
             return
         deleting = self.over_palette(point, screen_position)
         self.preview_move(point, screen_position)

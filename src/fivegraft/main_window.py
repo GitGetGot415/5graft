@@ -487,6 +487,8 @@ class _BaseMainWindow(QMainWindow):
                 self.project_open_action = action
             elif label == "Save Project":
                 self.project_save_action = action
+        projects_menu.addSeparator()
+        projects_menu.addAction("Open error logs", self.open_error_logs)
         self.projects_button.setMenu(projects_menu)
         top.addWidget(self.projects_button)
         self.export_button = MenuButton("Export")
@@ -1502,6 +1504,18 @@ class _BaseMainWindow(QMainWindow):
         self._sprite_checkpoint = self._sprite_state()
         self._refresh()
         return True
+
+    def open_error_logs(self) -> None:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        from .diagnostics import log_directory
+        folder = log_directory()
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))):
+                raise OSError(f"Open this folder to view error logs:\n{folder}")
+        except OSError as error:
+            QMessageBox.warning(self, "Error logs", str(error))
 
     def open_settings(self) -> None:
         dialog = SettingsDialog(self.settings, self)

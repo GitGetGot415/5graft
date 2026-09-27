@@ -10,7 +10,8 @@ from PySide6.QtGui import QColor, QDrag, QFontMetricsF, QIcon, QPixmap, QPainter
 from PySide6.QtWidgets import (
     QApplication, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget,
     QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QListWidget, QMenu,
-    QMessageBox, QScrollArea, QSpinBox, QComboBox, QStyle, QStyleOptionComboBox, QVBoxLayout, QWidget,
+    QMessageBox, QScrollArea, QSpinBox, QComboBox, QStyle, QStyleOptionComboBox,
+    QStyleOptionGraphicsItem, QVBoxLayout, QWidget,
 )
 
 from .canvas import image_for
@@ -571,11 +572,18 @@ class BlockDragOverlay(QWidget):
         painter.setClipRegion(QRegion(self.rect()).subtracted(QRegion(viewport.rect().translated(offset))))
         painter.translate(offset)
         painter.setTransform(editor.view.viewportTransform(), True)
+        if "reporter" in editor.drag:
+            painter.drawPixmap(editor.drag["position"], editor.drag["pixmap"])
+            return
         for block_id in editor.drag["positions"]:
             item = editor.items[block_id]
             painter.save()
             painter.translate(item.pos())
-            item.paint(painter, None)
+            # Rich blocks delegate to QGraphicsPathItem.paint(), which reads
+            # the style option in native code. Passing None here crashes Qt.
+            option = QStyleOptionGraphicsItem()
+            option.exposedRect = item.boundingRect()
+            item.paint(painter, option, self)
             if item.input is not None:
                 painter.drawPixmap(item.input.graphicsProxyWidget().pos(), editor.drag["inputs"][block_id])
             painter.restore()

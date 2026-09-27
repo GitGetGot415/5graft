@@ -15,6 +15,10 @@ A new project contains one visual row with one transparent costume and a five-se
 A `.5graft` file is self-contained: it stores ordered visual rows, audio rows, each costume as a lossless 8-bit RGBA PNG, and embedded audio bytes. It can be moved as one file. Saves are written to a temporary sibling and replace the prior file only after the complete archive is closed and flushed. The app writes strict schema 13 projects with sprite dimensions, starting positions, costume IDs/names/order, nested code, workspace layouts, data definitions and initial values, message IDs, execution order, random seed, editor selections, layer order, audio, and the manually chosen End. Earlier schemas, including schema 12, are rejected; there is no migration. Runtime values and checkpoints are never saved.
 
 
+## Error logs
+
+For unexpected failures, use **Projects > Open error logs**. On Windows the files are in `%LOCALAPPDATA%\5graft\logs`; on macOS they are in `~/Library/Application Support/5graft/logs`. `app.log` records Python exception tracebacks and Qt warnings/errors, with rotated backups. `crash.log` records native fault traces when Python's fault handler can capture them. Logs stay local and work in packaged builds without a console. When launching from VS Code, console errors also appear in the integrated terminal. Logging starts with the next launch of this version; it cannot recover earlier crash output.
+
 ## Editor panels
 
 Click a section header or focus it and press Space to expand or collapse its controls. The triangle points down when open and right when closed. The drawing tools and sprite timeline start open; alignment, onion skins, selection actions, stage settings and Export start collapsed. Scroll the side panels or tool rail if expanded controls exceed the window height. Panel choices are remembered in local application settings and do not change project pixels.

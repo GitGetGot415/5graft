@@ -227,3 +227,53 @@ def test_runtime_failure_is_displayed_during_preview_and_hover(window):
     window._hover_tick = 0
     assert window._sprite_display().visible_bounds() is None
     assert not window._play_timer.isActive()
+
+
+def test_nested_operator_mouse_drag_to_palette_deletes_and_undo_restores(window):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QMouseEvent
+    from fivegraft.nested_code_ui import ReporterLabel
+    reset(window)
+    e = window.code_panel
+    e.create_block("if", QPointF(40, 40))
+    flush()
+    branch = e.program.stacks[0].commands[0]
+    e.insert_reporter(branch.id, "condition", "equals")
+    flush()
+    operator = e.program.stacks[0].commands[0].inputs["condition"]
+    e.insert_reporter(operator.id, "a", "add")
+    flush()
+    before = e.program.content()
+    history = len(window._sprite_undo)
+    viewport = e.view.viewport()
+    label = next(w for w in e.items[branch.id].header.findChildren(ReporterLabel) if w.node.id == operator.id)
+    origin = viewport.mapFromGlobal(label.mapToGlobal(label.rect().center()))
+    drop_global = e.palette_scroll.viewport().mapToGlobal(e.palette_scroll.viewport().rect().center())
+    drop = viewport.mapFromGlobal(drop_global)
+    def move():
+        QTest.mousePress(viewport, Qt.MouseButton.LeftButton, pos=origin)
+        event = QMouseEvent(QEvent.Type.MouseMove, QPointF(drop), QPointF(drop_global),
+                           Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        QApplication.sendEvent(viewport, event)
+    move()
+    assert e.drag["reporter"] == operator.id
+    assert e.palette_title.text() == "Release to delete"
+    assert e.drag_overlay.isVisible()
+    assert not e.grab().isNull()
+    assert e.program.content() == before
+    QTest.keyClick(e.view, Qt.Key.Key_Escape)
+    QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=drop)
+    assert e.program.content() == before
+    assert len(window._sprite_undo) == history
+    move()
+    QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=drop)
+    flush()
+    assert e.drag is None and not e.drag_overlay.isVisible()
+    assert e.program.stacks[0].commands[0].inputs["condition"] is False
+    assert len(window._sprite_undo) == history + 1
+    window.undo()
+    flush()
+    assert e.program.content() == before
+    window.redo()
+    flush()
+    assert e.program.stacks[0].commands[0].inputs["condition"] is False
