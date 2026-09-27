@@ -24,10 +24,10 @@ from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeComma
 from .block_registry import BLOCKS, REPORTERS, CATEGORIES, OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label
 
 MIME_BLOCK = "application/x-fivegraft-block"
-BLOCK_HEIGHT = 32
+BLOCK_HEIGHT = 26
 HAT_RISE = 16
 HAT_HEIGHT = BLOCK_HEIGHT + HAT_RISE
-INPUT_HEIGHT = 24
+INPUT_HEIGHT = 22
 BLOCK_PADDING = 10
 CONTENT_GAP = 8
 CODE_ZOOM_LEVELS = (.25, .5, .75, 1, 1.25, 1.5, 2, 3, 4)
@@ -123,7 +123,7 @@ def apply_input_palette(control):
     literal = isinstance(control, QLineEdit)
     selector = "QLineEdit" if literal else "QSpinBox" if isinstance(control, QSpinBox) else "QComboBox"
     numeric = isinstance(control, QSpinBox) or literal
-    padding = "0px" if literal else "2px 10px" if numeric else "1px 4px"
+    padding = "0px" if literal else "1px 10px" if numeric else "1px 4px"
     # Resolve colors from the application, not the embedded widget's cached
     # stylesheet palette, so existing controls follow every theme change.
     control.setStyleSheet(

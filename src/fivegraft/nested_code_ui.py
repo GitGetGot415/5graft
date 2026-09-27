@@ -175,7 +175,7 @@ class InputRow(QWidget):
         self.setFont(block_font())
         self.setStyleSheet("InputRow { background: transparent; border: none; } QLabel { color: white; background: transparent; }")
         row = QHBoxLayout(self)
-        row.setContentsMargins(14 if reporter else 8, 4, 14 if reporter else 8, 4)
+        row.setContentsMargins(14 if reporter else 8, 2, 14 if reporter else 8, 2)
         row.setSpacing(5)
         label = ReporterLabel(editor, node) if reporter else StatementLabel(editor, node)
         if label_text is not None:
@@ -237,6 +237,7 @@ class InputRow(QWidget):
 
 class RichBlockItem(QGraphicsPathItem):
     def __init__(self, editor, stack, block, kind, index):
+        from .code_ui import BLOCK_HEIGHT
         super().__init__()
         self.editor, self.stack_id, self.block_id = editor, stack.id, block.id
         self.kind, self.index = kind, index
@@ -250,7 +251,7 @@ class RichBlockItem(QGraphicsPathItem):
         proxy = QGraphicsProxyWidget(self)
         proxy.setWidget(self.header)
         self.width = self.header.sizeHint().width()
-        self.header_height = max(32, self.header.sizeHint().height())
+        self.header_height = max(BLOCK_HEIGHT, self.header.sizeHint().height())
         self.header.resize(self.width, self.header_height)
         self.height = self.header_height
         self.setToolTip(BLOCKS[kind].help or BLOCKS[kind].label)
@@ -361,7 +362,7 @@ class NestedEditorMixin:
 
     def iter_build_stacks(self, *, stacks=None, scene=None, items=None, reuse=False):
         """Yield between blocks so large first-time layouts can share the UI thread."""
-        from .code_ui import BlockItem, CostumeInput
+        from .code_ui import BLOCK_HEIGHT, BlockItem, CostumeInput
         from shiboken6 import delete
         scene = self.view.scene() if scene is None else scene
         items = self.items if items is None else items
@@ -412,7 +413,7 @@ class NestedEditorMixin:
                         proxy = QGraphicsProxyWidget(item)
                         proxy.setWidget(row)
                         proxy.setPos(18, item.height - 24)
-                        row.resize(row.sizeHint().width(), max(32, row.sizeHint().height()))
+                        row.resize(row.sizeHint().width(), max(BLOCK_HEIGHT, row.sizeHint().height()))
                         item.height = proxy.pos().y() + row.height()
                         item.width = max(item.width, row.width() + 18)
                     top = y + item.height
@@ -420,7 +421,7 @@ class NestedEditorMixin:
                     self.targets.append((body_owner, 0, QPointF(x + BODY_INSET, top), item.width, node.id))
                     bottom = yield from build(stack, body, body_owner, x + BODY_INSET, top)
                     item.width = max(item.width, *(items[n.id].width + BODY_INSET for n in body), 120)
-                    bottom = max(bottom, top + 32)
+                    bottom = max(bottom, top + BLOCK_HEIGHT)
                     openings.append((top - y, bottom - y))
                     item.height = bottom - y + 24
                 if node.kind in CONDITIONALS:
