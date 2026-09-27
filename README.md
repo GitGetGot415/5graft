@@ -6,7 +6,7 @@ Click or drag the timeline ruler to move the playhead (shown in your configured 
 
 Collapsing **Multitrack timeline** releases its space to the stage and canvas, leaving only its header visible. Reopening it restores the height you set before collapsing it.
 
-Set the selected animation's **FPS** (1–120) in **Selected row and stage**, alongside its position controls. FPS changes support undo/redo. Animation timeline rows are roughly one-third shorter, with compact frame thumbnails and buttons; duration grips remain available, while frame reordering uses drag and drop in the editor previews.
+Set the selected animation's **FPS** (1–120) in **Selected row and stage**, alongside its position controls. FPS changes support undo/redo. Timeline frame cells fill the space formerly used by reorder arrows, with a taller 48px click area and matching duration grips inside the compact animation rows. Frame reordering uses drag and drop in the editor previews.
 
 Drag the white square grip on the right edge of a selected timeline frame to hold that image for multiple frame intervals at its row FPS. Later frames move with the boundary; dragging left shortens the hold to a minimum of one interval. The preview commits as one undo step on release, and Escape cancels. Holds remain one editable frame and are preserved in playback, project saves, and APNG/MP4 exports.
 

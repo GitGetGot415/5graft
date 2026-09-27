@@ -27,9 +27,10 @@ from .project import (AnimationTrack, AudioTrack, CLOCK_FPS, MAX_PROJECT_AUDIO_B
 
 
 TRACK_HEADER_WIDTH = 280
-FRAME_TOP = 27
+FRAME_TOP = 3
 ANIMATION_LANE_HEIGHT = 54
-FRAME_HEIGHT = 24
+FRAME_HEIGHT = ANIMATION_LANE_HEIGHT - 2 * FRAME_TOP
+AUDIO_TOP = 27
 
 
 class TrackButton(QPushButton):
@@ -595,7 +596,7 @@ class TimelineMixin:
                 lane = TimeLane(self, length)
                 block = TrackButton(f"{track.name} ({track.duration_ticks / CLOCK_FPS:.2f}s)", lane, track.id)
                 lane.moving_widgets.append(block)
-                block.setGeometry(round(track.start_tick * self._tick_scale), FRAME_TOP,
+                block.setGeometry(round(track.start_tick * self._tick_scale), AUDIO_TOP,
                                   max(1, round(track.duration_ticks * self._tick_scale)), 42)
                 block.setAccessibleName(f"Audio {track.name} from {track.start_tick / CLOCK_FPS:.3f} seconds")
                 block.clicked.connect(lambda checked=False, tid=track.id: self._select_audio(tid))
