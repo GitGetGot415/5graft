@@ -9,7 +9,8 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBo
     QGraphicsPathItem, QGraphicsProxyWidget, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
     QListWidget, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
 
-from .block_registry import BLOCKS, REPORTERS, MATH_FUNCTIONS, accepts
+from .block_registry import (BLOCKS, REPORTERS, MATH_FUNCTIONS, accepts,
+                             OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label)
 from .code import (Block, CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand,
     VisibilityCommand, MOTION_KINDS, new_id, make_block, node_inputs, set_input, walk_nodes,
     locate_node, validate_socket, command_payload)
@@ -71,7 +72,7 @@ class LiteralInput(QLineEdit):
 
 class ReporterLabel(QLabel):
     def __init__(self, editor, node):
-        super().__init__(BLOCKS[node.kind].label)
+        super().__init__(OPERATOR_LABELS.get(node.kind, BLOCKS[node.kind].label))
         self.editor, self.node = editor, node
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.setAccessibleName(BLOCKS[node.kind].label + " reporter; drag to detach")
@@ -149,7 +150,10 @@ class InputRow(QWidget):
         label = ReporterLabel(editor, node) if reporter else StatementLabel(editor, node)
         row.addWidget(label)
         for spec in definition.inputs:
-            if len(definition.inputs) > 1:
+            if node.kind in OPERATOR_CHOICES and spec.name == "b":
+                from .code_ui import OperatorInput
+                row.addWidget(OperatorInput(editor, node))
+            elif len(definition.inputs) > 1 and node.kind not in OPERATOR_CHOICES:
                 row.addWidget(QLabel(spec.name.replace("_id", "")))
             v = node.inputs[spec.name]
             if isinstance(v, Block):
@@ -599,6 +603,14 @@ class NestedEditorMixin:
         self.selected_id = node.id
         self.commit(program)
 
+    def edit_operator(self, node_id, kind):
+        program = deepcopy(self.program)
+        found = locate_node(program, node_id)
+        if found is None or kind not in OPERATOR_CHOICES.get(found[3].kind, ()):
+            return
+        found[3].kind = kind
+        self.commit(program)
+
     def edit_input(self, node_id, name, v):
         program = deepcopy(self.program)
         found = locate_node(program, node_id)
@@ -622,9 +634,9 @@ class NestedEditorMixin:
 
     def reporter_menu(self, menu, node_id, spec):
         submenu = menu.addMenu("Insert reporter: " + spec.name)
-        for kind in REPORTERS:
-            if accepts(spec.type, BLOCKS[kind].result):
-                submenu.addAction(BLOCKS[kind].label, lambda k=kind: self.insert_reporter(node_id, spec.name, k))
+        for kind in PALETTE_KINDS:
+            if kind in REPORTERS and accepts(spec.type, BLOCKS[kind].result):
+                submenu.addAction(palette_label(kind), lambda k=kind: self.insert_reporter(node_id, spec.name, k))
 
     def add_input_menu(self, menu, node_id):
         node = locate_node(self.program, node_id)[3]

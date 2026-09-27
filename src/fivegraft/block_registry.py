@@ -85,6 +85,19 @@ CATEGORIES = ("Motion", "Events", "Looks", "Control", "Operators", "Variables", 
 REPORTERS = tuple(k for k, d in BLOCKS.items() if d.result)
 STATEMENTS = tuple(k for k, d in BLOCKS.items() if not d.result and k not in ("event", "receive"))
 
+# Shared UI families; the chosen operation remains the node's executable kind.
+OPERATOR_FAMILIES = (("calculate", ("add", "subtract", "multiply", "divide")),
+                     ("compare", ("less", "equals", "greater")))
+OPERATOR_CHOICES = {kind: kinds for _, kinds in OPERATOR_FAMILIES for kind in kinds}
+OPERATOR_LABELS = {kind: label for label, kinds in OPERATOR_FAMILIES for kind in kinds}
+PALETTE_KINDS = tuple(k for k in BLOCKS if k not in OPERATOR_CHOICES or k == OPERATOR_CHOICES[k][0])
+
+
+def palette_label(kind):
+    if kind in OPERATOR_CHOICES:
+        return OPERATOR_LABELS[kind] + " (" + " ".join(BLOCKS[k].label for k in OPERATOR_CHOICES[kind]) + ")"
+    return BLOCKS[kind].label
+
 
 def accepts(socket, result):
     return socket == "value" or socket == result or result == "value" and socket in ("number", "text", "boolean")

@@ -3,12 +3,14 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from copy import deepcopy
 
+import pytest
+
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtWidgets import QApplication, QMenu
 from PySide6.QtTest import QTest
 
 from fivegraft.code import Block, locate_node, make_block, node_inputs
-from fivegraft.block_registry import BLOCKS
+from fivegraft.block_registry import BLOCKS, PALETTE_KINDS
 from fivegraft.nested_code_ui import LiteralInput
 from test_code_ui import window, flush, reset
 
@@ -151,12 +153,63 @@ def test_every_palette_block_is_accessible_and_creates_valid_code(window):
     e.add_definition("items", "list", [])
     e.add_definition("go", "message", "")
     flush()
-    for i, kind in enumerate(BLOCKS):
+    for i, kind in enumerate(PALETTE_KINDS):
         e.create_block(kind, QPointF(600 + i * 1000, 500))
         flush()
         assert e.palette_blocks[kind].accessibleName()
         window.project.validate()
-    assert set(BLOCKS) == set(e.palette_blocks)
+    assert set(PALETTE_KINDS) == set(e.palette_blocks)
+    assert {"add", "less"} <= set(e.palette_blocks)
+    assert not {"subtract", "multiply", "divide", "equals", "greater"} & set(e.palette_blocks)
+
+
+@pytest.mark.parametrize("initial, choices, results", [
+    ("add", ("add", "subtract", "multiply", "divide"), (15, 9, 36, 4)),
+    ("less", ("less", "equals", "greater"), (False, False, True)),
+])
+def test_operator_selector_preserves_nested_inputs_undo_and_save(window, tmp_path, initial, choices, results):
+    from fivegraft.code import Program, CodeStack, EventHat, new_id
+    from fivegraft.code_ui import OperatorInput
+    from fivegraft.project_io import save_project, load_project
+
+    reset(window)
+    e = window.code_panel
+    variable = e.add_definition("result", initial=0)
+    expression = make_block(initial, a=make_block("add", a=8, b=4), b=3)
+    command = make_block("set_variable", variable_id=variable.id, value=expression)
+    stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[command])
+    e.commit(Program([stack], [stack.id]))
+    flush()
+    original_inputs = deepcopy(expression.inputs)
+
+    for kind, expected in zip(choices, results):
+        combo = next(c for c in e.items[command.id].header.findChildren(OperatorInput)
+                     if c.block_id == expression.id)
+        assert tuple(combo.itemData(i) for i in range(combo.count())) == choices
+        before = e.program.content()
+        previous = combo.currentData()
+        history = len(window._sprite_undo)
+        combo.setCurrentIndex(combo.findData(kind))
+        combo.activated.emit(combo.currentIndex())
+        flush()
+        node = locate_node(e.program, expression.id)[3]
+        assert node.kind == kind and node.inputs == original_inputs
+        assert window.project.evaluator(fresh=True).evaluate(0).data[variable.id] == expected
+        assert len(window._sprite_undo) == history + (kind != previous)
+        if kind != previous:
+            after = e.program.content()
+            window.undo()
+            flush()
+            assert e.program.content() == before
+            window.redo()
+            flush()
+            assert e.program.content() == after
+
+    path = tmp_path / "operators.5graft"
+    save_project(path, window.project)
+    restored = load_project(path)
+    assert restored.active_track.sprite.program.content() == e.program.content()
+    assert restored.evaluator().evaluate(0).data[variable.id] == results[-1]
 
 
 def test_shared_rename_and_seed_undo_refresh_selectors(window):

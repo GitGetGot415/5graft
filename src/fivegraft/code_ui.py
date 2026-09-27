@@ -18,7 +18,7 @@ from .canvas import image_for
 from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand, VisibilityCommand,
                    operand, COMMAND_KINDS, MOTION_KINDS, MAX_POSITION,
                    MIN_POSITION, MAX_PROJECT_TICK, MAX_WORKSPACE_COORDINATE, new_id, Block)
-from .block_registry import BLOCKS, REPORTERS, CATEGORIES
+from .block_registry import BLOCKS, REPORTERS, CATEGORIES, OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label
 
 MIME_BLOCK = "application/x-fivegraft-block"
 BLOCK_HEIGHT = 32
@@ -198,6 +198,29 @@ class ReferenceInput(CostumeInput):
         if value != self.saved_value:
             self.saved_value = value
             self.editor.edit_input(self.block_id, self.input_name, value)
+
+
+class OperatorInput(CostumeInput):
+    """Choose an operation using the embedded selectors' native popup handling."""
+
+    def __init__(self, editor, node):
+        QComboBox.__init__(self)
+        self.editor, self.block_id, self.saved_value = editor, node.id, node.kind
+        self.setFixedHeight(INPUT_HEIGHT)
+        self.setAccessibleName(OPERATOR_LABELS[node.kind] + " operator")
+        for kind in OPERATOR_CHOICES[node.kind]:
+            self.addItem(BLOCKS[kind].label, kind)
+        self.setValue(node.kind)
+        self.activated.connect(self.commit)
+        self._popup_z = self._popup = None
+        self._pressed = False
+        apply_input_palette(self)
+
+    def commit(self, _index):
+        kind = self.currentData()
+        if kind != self.saved_value:
+            self.saved_value = kind
+            self.editor.edit_operator(self.block_id, kind)
 
 
 def block_path(width, hat=False):
@@ -394,7 +417,7 @@ class PaletteBlock(QWidget):
         if kind == "event":
             self.label = "when timeline tick [0]\noccurs"
         elif kind not in (*MOTION_KINDS, "wait", "switch_costume", "hide", "show"):
-            self.label = LABELS[kind]
+            self.label = palette_label(kind)
         else:
             default = ("costume" if kind == "switch_costume" else 30 if kind == "wait"
                        else 10 if kind.startswith("change") else 0)
@@ -436,7 +459,7 @@ class PaletteBlock(QWidget):
             self.outline = block_path(self.block_width, self.hat)
         self.setFixedSize(self.block_width + 6, self.block_height + 6)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setAccessibleName(LABELS[kind] + " palette block")
+        self.setAccessibleName(palette_label(kind) + " palette block")
         self.setToolTip(tooltip(kind) + " Drag into the workspace, or press Enter to add.")
         self.setCursor(Qt.CursorShape.OpenHandCursor)
 
@@ -664,7 +687,7 @@ class _CodeEditorBase(QWidget):
         palette_layout.setContentsMargins(4, 4, 4, 4)
         self.palette_title = QLabel("Motion")
         palette_layout.addWidget(self.palette_title)
-        self.palette_blocks = {kind: PaletteBlock(self, kind) for kind in BLOCKS}
+        self.palette_blocks = {kind: PaletteBlock(self, kind) for kind in PALETTE_KINDS}
         for block in self.palette_blocks.values():
             palette_layout.addWidget(block)
         palette_layout.addStretch()
