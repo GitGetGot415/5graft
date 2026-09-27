@@ -6,7 +6,7 @@ from copy import deepcopy
 import math
 
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QDrag, QFontMetricsF, QIcon, QPixmap, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QDrag, QFontMetricsF, QIcon, QPixmap, QPainter, QPainterPath, QPen, QRegion
 from PySide6.QtWidgets import (
     QApplication, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget,
     QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QListWidget, QMenu,
@@ -478,6 +478,38 @@ class WorkspaceView(QGraphicsView):
             super().mouseReleaseEvent(event)
 
 
+class BlockDragOverlay(QWidget):
+    """Draw the dragged group beyond the graphics view's clipping boundary."""
+
+    def __init__(self, editor):
+        super().__init__(editor)
+        self.editor = editor
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+        self.hide()
+
+    def paintEvent(self, event):
+        editor = self.editor
+        if editor.drag is None:
+            return
+        painter = QPainter(self)
+        viewport = editor.view.viewport()
+        offset = viewport.mapTo(editor, QPoint(0, 0))
+        # The scene still paints the portion inside the workspace and keeps
+        # its mouse grab. Only extend that same preview over adjacent widgets.
+        painter.setClipRegion(QRegion(self.rect()).subtracted(QRegion(viewport.rect().translated(offset))))
+        painter.translate(offset)
+        painter.setTransform(editor.view.viewportTransform(), True)
+        for block_id in editor.drag["positions"]:
+            item = editor.items[block_id]
+            painter.save()
+            painter.translate(item.pos())
+            item.paint(painter, None)
+            if item.input is not None:
+                painter.drawPixmap(item.input.graphicsProxyWidget().pos(), editor.drag["inputs"][block_id])
+            painter.restore()
+
+
 class CodeEditor(QWidget):
     def __init__(self, window):
         super().__init__()
@@ -531,6 +563,7 @@ class CodeEditor(QWidget):
         layout.addWidget(help_label)
         self.categories.currentRowChanged.connect(self.set_category)
         self.categories.setCurrentRow(0)
+        self.drag_overlay = BlockDragOverlay(self)
         self.sync()
 
     def refresh_appearance(self):
@@ -774,7 +807,9 @@ class CodeEditor(QWidget):
         stack, index = self.locate(self.program, block_id)
         ids = ([stack.event.id] if index == -1 else []) + [c.id for c in stack.commands[max(0, index):]]
         self.drag = {"block_id": block_id, "press": point, "index": index,
-                     "positions": {value: self.items[value].pos() for value in ids}, "moved": False}
+                     "positions": {value: self.items[value].pos() for value in ids}, "moved": False,
+                     "inputs": {value: self.items[value].input.grab() for value in ids
+                                if self.items[value].input is not None}}
 
     def over_palette(self, point, screen_position=None):
         if screen_position is None:
@@ -784,6 +819,13 @@ class CodeEditor(QWidget):
 
     def show_palette_delete(self, deleting):
         self.palette_title.setText("Release to delete" if deleting else self.categories.currentItem().text())
+        if deleting:
+            self.drag_overlay.setGeometry(self.rect())
+            self.drag_overlay.show()
+            self.drag_overlay.raise_()
+            self.drag_overlay.update()
+        else:
+            self.drag_overlay.hide()
 
     def preview_move(self, point, screen_position=None):
         if self.drag is None:

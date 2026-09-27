@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication
 from fivegraft.animation import AudioClip, new_id
 from fivegraft.app import apply_app_font
 from fivegraft.code import CostumeCommand, WaitCommand, evaluate_position, MAX_POSITION
-from fivegraft.code_ui import BLOCK_HEIGHT, HAT_HEIGHT, MIME_BLOCK
+from fivegraft.code_ui import BLOCK_HEIGHT, HAT_HEIGHT, MIME_BLOCK, COLORS, category
 from fivegraft.main_window import MainWindow
 from fivegraft.project import AudioTrack
 from fivegraft.project_io import load_project, save_project
@@ -154,12 +154,21 @@ def test_drag_back_to_palette_deletes_dragged_group_and_undo_restores(window, ki
 
     drag_to_palette()
     assert editor.palette_title.text() == "Release to delete"
+    assert editor.drag_overlay.isVisible()
+    assert editor.drag_overlay.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    item = editor.items[block_id]
+    sample = editor.view.mapFromScene(item.pos() + QPointF(4, item.height - 6))
+    sample = viewport.mapTo(editor, sample)
+    # Check the composed editor image: the dragged block must cover the
+    # palette itself, not just have a higher Z value inside the scene.
+    assert editor.grab().toImage().pixelColor(sample) == COLORS[category(item.kind)]
     assert editor.program.content() == before
     assert len(window._sprite_undo) == history
     QTest.keyClick(editor.view, Qt.Key.Key_Escape)
     QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=drop)
     assert editor.program.content() == before
     assert editor.palette_title.text() == "Motion"
+    assert not editor.drag_overlay.isVisible()
     drag_to_palette()
     QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=drop)
     flush()
@@ -170,6 +179,7 @@ def test_drag_back_to_palette_deletes_dragged_group_and_undo_restores(window, ki
         assert editor.program.execution_order == []
     assert len(window._sprite_undo) == history + 1
     assert editor.palette_title.text() == "Motion"
+    assert not editor.drag_overlay.isVisible()
     after = editor.program.content()
     window.undo()
     flush()
