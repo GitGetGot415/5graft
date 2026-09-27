@@ -388,6 +388,9 @@ class PaletteBlock(QWidget):
     def __init__(self, editor, kind):
         super().__init__()
         self.editor, self.kind, self.press = editor, kind, None
+        definition = BLOCKS[kind]
+        self.hat = kind in ("event", "receive")
+        self.label_padding = 18 if definition.result else BLOCK_PADDING
         if kind == "event":
             self.label = "when timeline tick [0]\noccurs"
         elif kind not in (*MOTION_KINDS, "wait", "switch_costume", "hide", "show"):
@@ -398,8 +401,40 @@ class PaletteBlock(QWidget):
             self.label = LABELS[kind] if kind in ("hide", "show") else f"{LABELS[kind]} [{default}]"
             if kind == "wait":
                 self.label += " ticks"
-        self.block_width = block_width(text_width(self.label, self.font()), kind == "event")
-        self.setFixedSize(self.block_width + 6, (HAT_HEIGHT if kind == "event" else BLOCK_HEIGHT) + 6)
+        self.block_width = max(48 if definition.result else 0,
+                               block_width(text_width(self.label, self.font()), self.hat)
+                               + 2 * (self.label_padding - BLOCK_PADDING))
+        self.block_height = HAT_HEIGHT if self.hat else BLOCK_HEIGHT
+        self.outline = QPainterPath()
+        self.branch_labels = []
+        if definition.result == "boolean":
+            self.outline.moveTo(16, 0)
+            for x, y in ((self.block_width - 16, 0), (self.block_width, BLOCK_HEIGHT / 2),
+                         (self.block_width - 16, BLOCK_HEIGHT), (16, BLOCK_HEIGHT), (0, BLOCK_HEIGHT / 2)):
+                self.outline.lineTo(x, y)
+            self.outline.closeSubpath()
+        elif definition.result:
+            self.outline.addRoundedRect(0, 0, self.block_width, BLOCK_HEIGHT, BLOCK_HEIGHT / 2, BLOCK_HEIGHT / 2)
+        elif definition.bodies:
+            self.block_width = max(96, self.block_width)
+            openings = []
+            for index, body in enumerate(definition.bodies):
+                top = self.block_height
+                openings.append(QRectF(18, top, self.block_width, 20))
+                self.block_height += 20
+                if index + 1 < len(definition.bodies):
+                    self.branch_labels.append(("else", self.block_height))
+                    self.block_height += 24
+                else:
+                    self.block_height += 12
+            self.outline.addRect(0, 0, self.block_width, self.block_height)
+            for opening in openings:
+                cutout = QPainterPath()
+                cutout.addRect(opening)
+                self.outline = self.outline.subtracted(cutout)
+        else:
+            self.outline = block_path(self.block_width, self.hat)
+        self.setFixedSize(self.block_width + 6, self.block_height + 6)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAccessibleName(LABELS[kind] + " palette block")
         self.setToolTip(tooltip(kind) + " Drag into the workspace, or press Enter to add.")
@@ -412,11 +447,13 @@ class PaletteBlock(QWidget):
         color = COLORS[category(self.kind)]
         painter.setPen(QPen(self.palette().text().color() if self.hasFocus() else color.darker(140), 2))
         painter.setBrush(color)
-        painter.drawPath(block_path(self.block_width, self.kind == "event"))
+        painter.drawPath(self.outline)
         painter.setPen(QColor("white"))
-        painter.drawText(QRectF(BLOCK_PADDING, HAT_RISE if self.kind == "event" else 0,
-                               self.block_width - 2 * BLOCK_PADDING, BLOCK_HEIGHT),
-                         Qt.AlignmentFlag.AlignVCenter, self.label)
+        painter.drawText(QRectF(self.label_padding, HAT_RISE if self.hat else 0,
+                               self.block_width - 2 * self.label_padding, BLOCK_HEIGHT),
+                         Qt.AlignmentFlag.AlignVCenter, "if" if self.kind == "if_else" else self.label)
+        for label, top in self.branch_labels:
+            painter.drawText(QRectF(24, top, self.block_width - 24, 24), Qt.AlignmentFlag.AlignVCenter, label)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
