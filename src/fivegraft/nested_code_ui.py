@@ -3,7 +3,7 @@
 from copy import deepcopy
 import json
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QApplication,
     QGraphicsPathItem, QGraphicsProxyWidget, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
@@ -764,6 +764,26 @@ class NestedEditorMixin:
     def finish_move(self, point, screen_position=None):
         if self.drag is None:
             return
+        # Cleanup restores the original scene before committing the new model.
+        # Keep that intermediate layout off screen until the deferred rebuild;
+        # rebuilding here would delete the item handling the mouse release.
+        resume_updates = self.view.updatesEnabled()
+        if resume_updates:
+            self.view.setUpdatesEnabled(False)
+        try:
+            self._finish_move(point, screen_position)
+        finally:
+            if resume_updates:
+                QTimer.singleShot(0, self._finish_drop_repaint)
+
+    def _finish_drop_repaint(self):
+        try:
+            if self._pending:
+                self.rebuild()
+        finally:
+            self.view.setUpdatesEnabled(True)
+
+    def _finish_move(self, point, screen_position=None):
         if "reporter" in self.drag:
             self.preview_move(point, screen_position)
             drag = self.drag

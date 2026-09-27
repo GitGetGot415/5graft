@@ -5,7 +5,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from unittest.mock import patch
 
 import pytest
-from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt
+from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, QPointF, Qt
 from PySide6.QtGui import QContextMenuEvent, QDragEnterEvent, QDropEvent, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMenu
@@ -146,6 +146,45 @@ def test_ctrl_drag_down_same_stack_adjusts_insertion_index(window):
     flush()
     assert [c.id for c in editor.program.stacks[0].commands] == [ids[1], ids[2], ids[0], ids[3]]
     window.project.validate()
+
+
+@pytest.mark.parametrize("single,hat", [(False, False), (True, False), (False, True)])
+def test_drop_never_paints_restored_origin_before_deferred_rebuild(window, single, hat):
+    editor = window.code_panel
+    source = editor.program.stacks[0]
+    block_id = source.event.id if hat else source.commands[0].id
+    origin = QPointF(editor.items[block_id].pos())
+    destination = origin + QPointF(400, 200)
+    painted_positions = []
+
+    class PaintObserver(QObject):
+        def eventFilter(self, watched, event):
+            if event.type() == QEvent.Type.Paint:
+                painted_positions.append(QPointF(editor.items[block_id].pos()))
+            return False
+
+    observer = PaintObserver()
+    editor.view.viewport().installEventFilter(observer)
+    editor.begin_move(block_id, origin, single=single)
+    editor.preview_move(destination)
+    flush()
+    painted_positions.clear()
+    commit = editor.commit
+
+    def commit_with_repaint(program):
+        # Reproduce a paint during drop processing, before the queued rebuild.
+        editor.view.viewport().repaint()
+        commit(program)
+
+    with patch.object(editor, "commit", side_effect=commit_with_repaint):
+        editor.finish_move(destination)
+    assert origin not in painted_positions
+    flush()
+    assert editor.view.updatesEnabled()
+    assert editor.items[block_id].pos() == destination
+    editor.view.viewport().repaint()
+    assert painted_positions and all(position == destination for position in painted_positions)
+    editor.view.viewport().removeEventFilter(observer)
 
 
 def test_suffix_detach_attach_stack_move_and_cancel(window):
