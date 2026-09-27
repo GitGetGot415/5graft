@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication, QMenu
 from fivegraft.animation import AudioClip, new_id
 from fivegraft.app import apply_app_font
 from fivegraft.code import CostumeCommand, WaitCommand, evaluate_position, MAX_POSITION
-from fivegraft.code_ui import BLOCK_HEIGHT, HAT_HEIGHT, MIME_BLOCK, category_color, category
+from fivegraft.code_ui import BLOCK_HEIGHT, HAT_HEIGHT, MIME_BLOCK, category_color, category, input_palette
 from fivegraft.main_window import MainWindow
 from fivegraft.project_io import load_project, save_project
 from fivegraft.settings import AppSettings
@@ -669,8 +669,8 @@ def test_code_follows_both_themes_without_dirtying_or_rebuilding(window):
             # Check rendered pixels too: stylesheet colors can remain stale
             # even when the surrounding view has received the new palette.
             pixel = control.grab().toImage().pixelColor(control.width() // 2, 3)
-            assert pixel == QApplication.palette().base().color()
-            assert control.palette().text().color() == QApplication.palette().text().color()
+            assert pixel == input_palette(control).base().color()
+            assert control.palette().text().color() == input_palette(control).text().color()
         selector.showPopup()
         flush()
         assert selector.view().palette().base().color() == QApplication.palette().base().color()

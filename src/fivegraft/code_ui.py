@@ -6,10 +6,10 @@ from copy import deepcopy
 import math
 
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QDrag, QFontMetricsF, QIcon, QPixmap, QPainter, QPainterPath, QPen, QRegion
+from PySide6.QtGui import QColor, QDrag, QFont, QFontMetricsF, QIcon, QPalette, QPixmap, QPainter, QPainterPath, QPen, QRegion
 from PySide6.QtWidgets import (
     QApplication, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget,
-    QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QListWidget, QMenu,
+    QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMenu,
     QMessageBox, QScrollArea, QSpinBox, QComboBox, QStyle, QStyleOptionComboBox,
     QStyleOptionGraphicsItem, QVBoxLayout, QWidget,
 )
@@ -44,6 +44,29 @@ def category_color(name, settings):
     return QColor(settings.block_colors[name])
 
 
+def block_font():
+    font = QFont(QApplication.font())
+    font.setBold(True)
+    return font
+
+
+def input_palette(control):
+    palette = QApplication.palette()
+    color = category_color(control.block_category, control.editor.window.settings)
+    background = QColor(*(round(channel * .82 + 255 * .18)
+                          for channel in (color.red(), color.green(), color.blue())))
+    channels = [v / 255 for v in (background.red(), background.green(), background.blue())]
+    linear = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in channels]
+    luminance = sum(v * w for v, w in zip(linear, (.2126, .7152, .0722)))
+    foreground = QColor("black" if luminance > .179 else "white")
+    for role in (QPalette.ColorRole.Base, QPalette.ColorRole.Button):
+        palette.setColor(role, background)
+    for role in (QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText):
+        palette.setColor(role, foreground)
+    palette.setColor(QPalette.ColorRole.Mid, color.darker(130))
+    return palette
+
+
 def text_width(text, font):
     metrics = QFontMetricsF(font)
     return math.ceil(max(max(metrics.horizontalAdvance(line), metrics.boundingRect(line).width())
@@ -74,7 +97,7 @@ def socket_path(rect, boolean=False):
 
 
 def paint_input_background(control, boolean=False):
-    palette = QApplication.palette()
+    palette = input_palette(control)
     painter = QPainter(control)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setBrush(palette.base())
@@ -84,14 +107,16 @@ def paint_input_background(control, boolean=False):
 
 
 def apply_input_palette(control):
-    palette = QApplication.palette()
+    palette = input_palette(control)
+    control.setFont(block_font())
     proxy = control.graphicsProxyWidget()
     if proxy is not None:
         proxy.setPalette(palette)
     control.setPalette(palette)
-    selector = "QSpinBox" if isinstance(control, QSpinBox) else "QComboBox"
-    numeric = isinstance(control, QSpinBox)
-    padding = "2px 10px" if numeric else "1px 4px"
+    literal = isinstance(control, QLineEdit)
+    selector = "QLineEdit" if literal else "QSpinBox" if isinstance(control, QSpinBox) else "QComboBox"
+    numeric = isinstance(control, QSpinBox) or literal
+    padding = "0px" if literal else "2px 10px" if numeric else "1px 4px"
     # Resolve colors from the application, not the embedded widget's cached
     # stylesheet palette, so existing controls follow every theme change.
     control.setStyleSheet(
@@ -102,14 +127,15 @@ def apply_input_palette(control):
         "QSpinBox QLineEdit { border: none; border-radius: 0px; background: transparent; }")
     control.setPalette(palette)
     if isinstance(control, CostumeInput) and control._popup is not None:
-        control._popup.setPalette(palette)
-        control.view().setPalette(palette)
+        control._popup.setPalette(QApplication.palette())
+        control.view().setPalette(QApplication.palette())
 
 
 class CostumeInput(QComboBox):
     def __init__(self, editor, block_id, value):
         super().__init__()
         self.editor, self.block_id, self.saved_value = editor, block_id, value
+        self.block_category = category("switch_costume")
         self.setFixedHeight(INPUT_HEIGHT)
         self.setAccessibleName("Switch costume target")
         for costume in editor.window.project.active_track.sprite.costumes:
@@ -210,6 +236,7 @@ class ReferenceInput(CostumeInput):
     def __init__(self, editor, node, spec, value):
         QComboBox.__init__(self)
         self.editor, self.block_id, self.saved_value = editor, node.id, value
+        self.block_category = category(node.kind)
         self.input_name = spec.name
         self.setFixedHeight(INPUT_HEIGHT)
         self.setAccessibleName(BLOCKS[node.kind].label + ": " +
@@ -241,6 +268,7 @@ class OperatorInput(CostumeInput):
     def __init__(self, editor, node):
         QComboBox.__init__(self)
         self.editor, self.block_id, self.saved_value = editor, node.id, node.kind
+        self.block_category = category(node.kind)
         self.setFixedHeight(INPUT_HEIGHT)
         self.setAccessibleName(OPERATOR_LABELS[node.kind] + " operator")
         for kind in OPERATOR_CHOICES[node.kind]:
@@ -296,6 +324,7 @@ class OperandInput(QSpinBox):
         super().__init__()
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.editor, self.block_id, self.kind = editor, block_id, kind
+        self.block_category = category(kind)
         self.saved_value = value
         self.setRange(0 if kind in ("event", "wait") else MIN_POSITION,
                       (MAX_PROJECT_TICK - (kind == "event")) if kind in ("event", "wait") else MAX_POSITION)
@@ -378,7 +407,7 @@ class BlockItem(QGraphicsPathItem):
     def layout_contents(self):
         kind = self.kind
         text_y = HAT_RISE if self.hat else 0
-        self.label_rect = QRectF(BLOCK_PADDING, text_y, text_width(LABELS[kind], QApplication.font()), BLOCK_HEIGHT)
+        self.label_rect = QRectF(BLOCK_PADDING, text_y, text_width(LABELS[kind], block_font()), BLOCK_HEIGHT)
         right = self.label_rect.right()
         if self.input is not None:
             self.input.fit_width()
@@ -389,7 +418,7 @@ class BlockItem(QGraphicsPathItem):
         self.suffix_rect = QRectF()
         if self.suffix:
             self.suffix_rect = QRectF(right + CONTENT_GAP, text_y,
-                                      text_width(self.suffix, QApplication.font()), BLOCK_HEIGHT)
+                                      text_width(self.suffix, block_font()), BLOCK_HEIGHT)
             right = self.suffix_rect.right()
         self.width = block_width(right - BLOCK_PADDING, self.hat)
         self.setPath(block_path(self.width, self.hat))
@@ -406,7 +435,7 @@ class BlockItem(QGraphicsPathItem):
         painter.setPen(self.pen())
         painter.setBrush(self.brush())
         painter.drawPath(self.path())
-        painter.setFont(QApplication.font())
+        painter.setFont(block_font())
         painter.setPen(QColor("#FFFFFF"))
         painter.drawText(self.label_rect, Qt.AlignmentFlag.AlignVCenter, LABELS[self.kind])
         if self.suffix:
@@ -451,6 +480,7 @@ class BlockItem(QGraphicsPathItem):
 class PaletteBlock(QWidget):
     def __init__(self, editor, kind):
         super().__init__()
+        self.setFont(block_font())
         self.editor, self.kind, self.press = editor, kind, None
         definition = BLOCKS[kind]
         self.hat = kind == "event"
@@ -763,7 +793,7 @@ class _CodeEditorBase(QWidget):
                     for row in header.findChildren(InputRow):
                         row.update()
                     for control in header.findChildren(LiteralInput):
-                        control.setPalette(palette)
+                        apply_input_palette(control)
                     for control in header.findChildren(CostumeInput):
                         apply_input_palette(control)
         self.view.resetCachedContent()

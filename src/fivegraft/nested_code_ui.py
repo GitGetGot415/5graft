@@ -17,6 +17,8 @@ from .code import (Block, CodeStack, EventHat, MotionCommand, WaitCommand, Costu
     add_conditional_branch, remove_conditional_branch)
 from .values import value, text
 
+BODY_INSET = 18
+
 
 def parse_literal(source):
     try:
@@ -33,15 +35,16 @@ def literal_text(v):
 class LiteralInput(QLineEdit):
     def __init__(self, editor, node, spec, v):
         super().__init__(literal_text(v))
-        from .code_ui import INPUT_HEIGHT
+        from .code_ui import INPUT_HEIGHT, apply_input_palette
         self.editor, self.node_id, self.spec, self.saved = editor, node.id, spec, v
+        self.block_category = BLOCKS[node.kind].category
         self.setAccessibleName(f"{BLOCKS[node.kind].label}: {spec.name} ({spec.type})")
         self.setToolTip("Enter or leave the field to commit. Escape cancels. Right-click to insert a reporter.")
         self.setMinimumWidth(45)
         self.setMaximumWidth(180)
         self.setFixedHeight(INPUT_HEIGHT)
         self.setTextMargins(12, 0, 12, 0)
-        self.setStyleSheet("QLineEdit { background: transparent; border: none; padding: 0px; }")
+        apply_input_palette(self)
         self.textChanged.connect(lambda: self.setFixedWidth(min(180, max(45, self.fontMetrics().horizontalAdvance(self.text()) + 28))))
         self.textChanged.emit(self.text())
         self.editingFinished.connect(self.commit)
@@ -150,6 +153,8 @@ class InputRow(QWidget):
         self.definition, self.reporter = definition, reporter
         self.paint_background = paint_background
         self.setAccessibleName(definition.label + (" reporter" if reporter else " block inputs"))
+        from .code_ui import block_font
+        self.setFont(block_font())
         self.setStyleSheet("InputRow { background: transparent; border: none; } QLabel { color: white; background: transparent; }")
         row = QHBoxLayout(self)
         row.setContentsMargins(14 if reporter else 8, 4, 14 if reporter else 8, 4)
@@ -248,7 +253,7 @@ class RichBlockItem(QGraphicsPathItem):
             path.addRect(0, 0, self.width, self.height)
             for top, bottom in openings:
                 cutout = QPainterPath()
-                cutout.addRect(18, top, self.width, bottom - top)
+                cutout.addRect(BODY_INSET, top, self.width, bottom - top)
                 path = path.subtracted(cutout)
         self.setPath(path)
 
@@ -362,9 +367,9 @@ class NestedEditorMixin:
                         item.width = max(item.width, row.width() + 18)
                     top = y + item.height
                     body_owner = (node.id, body_name)
-                    self.targets.append((body_owner, 0, QPointF(x + 24, top), item.width, node.id))
-                    bottom = build(stack, body, body_owner, x + 24, top)
-                    item.width = max(item.width, *(self.items[n.id].width + 24 for n in body), 120)
+                    self.targets.append((body_owner, 0, QPointF(x + BODY_INSET, top), item.width, node.id))
+                    bottom = build(stack, body, body_owner, x + BODY_INSET, top)
+                    item.width = max(item.width, *(self.items[n.id].width + BODY_INSET for n in body), 120)
                     bottom = max(bottom, top + 32)
                     openings.append((top - y, bottom - y))
                     item.height = bottom - y + 24
