@@ -1299,13 +1299,10 @@ class TimelineMixin:
         name = name[:255]
         track = SpriteTrack(new_id(), name, sprite)
         if clip is not None:
-            from .code import CodeStack, EventHat, make_block
+            from .code import make_block
             clip.name = name.replace(" video", " audio")[:255]
             sprite.sounds.append(clip)
-            sound_stack = CodeStack(new_id(), event=EventHat(new_id(), self._play_tick),
-                                    commands=[make_block("start_sound", sound_id=clip.id)])
-            sprite.program.stacks.append(sound_stack)
-            sprite.program.execution_order.append(sound_stack.id)
+            sprite.program.stacks[0].commands.insert(0, make_block("start_sound", sound_id=clip.id))
         snapshot = self.project.snapshot()
         try:
             self.project.add_visual_track(track)

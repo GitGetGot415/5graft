@@ -1,5 +1,6 @@
 from script_helpers import script_sound
 import os
+from fractions import Fraction
 from pathlib import Path
 import unittest
 import tempfile
@@ -15,6 +16,7 @@ from PySide6.QtGui import QColor, QMouseEvent, QDropEvent
 from fivegraft.animation import AudioClip, Sprite, new_id
 from fivegraft.app import apply_app_font
 from fivegraft.main_window import MainWindow
+from fivegraft.media_io import import_mp4_timing
 from fivegraft.model import PixelDocument
 from fivegraft.png_io import load_png
 from fivegraft.project import SpriteTrack, Project
@@ -971,6 +973,9 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertIs(window.project.active_track.sprite, sprite)
             clip = AudioClip(new_id(), "audio/wav", b"RIFFdata", 1000)
             movie = Sprite(new_id(), "Video", 2, 2)
+            movie.add_costume()
+            window.seek(7)
+            import_mp4_timing(movie, 12, Fraction(24, 120), start_tick=7)
             with (patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName",
                         return_value=("sample.mp4", "")),
                   patch("fivegraft.timeline_ui.probe_mp4",
@@ -984,7 +989,21 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertEqual(len(window.project.visual_tracks), 3)
             self.assertIs(window.project.active_track.sprite, movie)
             self.assertEqual(sum(len(t.sprite.sounds) for t in window.project.visual_tracks), 1)
+            self.assertEqual(len(movie.program.stacks), 1)
+            stack = movie.program.stacks[0]
+            self.assertEqual(movie.program.execution_order, [stack.id])
+            self.assertEqual(stack.event.tick, 7)
+            self.assertEqual([command.kind for command in stack.commands],
+                             ["start_sound", "switch_costume", "repeat", "hide"])
+            self.assertEqual(stack.commands[0].inputs["sound_id"], clip.id)
+            self.assertEqual(window.project.state_at(movie, 7).costume_id, movie.costumes[0].id)
+            self.assertEqual(window.project.state_at(movie, 19).costume_id, movie.costumes[1].id)
+            self.assertFalse(window.project.state_at(movie, 31).visible)
+            sounds = window.project.sound_schedule()
+            self.assertEqual(len(sounds), 1)
+            self.assertEqual((sounds[0].start_tick, sounds[0].end_tick), (7, 127))
             second_movie = Sprite(new_id(), "Video two", 2, 2)
+            import_mp4_timing(second_movie, 12, Fraction(12, 120), start_tick=window._play_tick)
             second_clip = AudioClip(new_id(), "audio/wav", b"RIFFdata2", 1500)
             with (patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName",
                         return_value=("second.mp4", "")),
