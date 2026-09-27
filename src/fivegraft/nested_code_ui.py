@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication,
 from .block_registry import (BLOCKS, REPORTERS, accepts, INPUT_CHOICES,
                              OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label, CONDITIONALS)
 from .code import (Block, CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand,
-    VisibilityCommand, MOTION_KINDS, new_id, make_block, node_inputs, set_input, walk_nodes,
+    VisibilityCommand, MOTION_KINDS, new_id, make_block, node_inputs, set_input, walk_nodes, operand,
     locate_node, validate_socket, block_input_specs, block_body_names,
     add_conditional_branch, remove_conditional_branch)
 from .values import value, text
@@ -355,16 +355,40 @@ class NestedEditorMixin:
         self.sync()
         return True
 
-    def build_stacks(self, *, stacks=None, scene=None, items=None):
-        from .code_ui import BlockItem
+    def build_stacks(self, *, stacks=None, scene=None, items=None, reuse=False):
+        from .code_ui import BlockItem, CostumeInput
+        from shiboken6 import delete
         scene = self.view.scene() if scene is None else scene
         items = self.items if items is None else items
+        previous = dict(items) if reuse else {}
+        items.clear()
         self.sockets, self.targets = [], []
+
+        def simple_item(stack, node, kind, index):
+            item = previous.get(node.id)
+            if type(item) is BlockItem and item.kind == kind:
+                previous.pop(node.id)
+                item.stack_id, item.index = stack.id, index
+                if item.input is not None:
+                    value = node.tick if kind == "event" else operand(node)
+                    if isinstance(item.input, CostumeInput) and item.input.model() is not self.costume_model:
+                        item.input.setModel(self.costume_model)
+                        item.input.setValue(value)
+                    elif item.input.saved_value != value:
+                        item.input.setValue(value)
+                    item.input.saved_value = value
+                item.setVisible(True)
+                item.update()
+                return item
+            return BlockItem(self, stack, node, kind, index)
+
         def build(stack, nodes, owner, x, y):
             for index, node in enumerate(nodes):
                 rich = isinstance(node, Block) or any(isinstance(v, Block) for v in node_inputs(node).values())
-                item = (RichBlockItem if rich else BlockItem)(self, stack, node, node.kind, index)
-                scene.addItem(item)
+                item = (RichBlockItem(self, stack, node, node.kind, index) if rich else
+                        simple_item(stack, node, node.kind, index))
+                if item.scene() is None:
+                    scene.addItem(item)
                 item.setPos(x, y)
                 items[node.id] = item
                 item.owner = owner
@@ -423,8 +447,9 @@ class NestedEditorMixin:
         for stack in self.program.stacks if stacks is None else stacks:
             y = stack.y
             if stack.event:
-                item = BlockItem(self, stack, stack.event, "event", -1)
-                scene.addItem(item)
+                item = simple_item(stack, stack.event, "event", -1)
+                if item.scene() is None:
+                    scene.addItem(item)
                 item.setPos(stack.x, y)
                 item.owner = stack.id
                 item.setSelected(stack.event.id == self.selected_id)
@@ -432,6 +457,11 @@ class NestedEditorMixin:
                 y += item.height
                 self.targets.append((stack.id, 0, QPointF(stack.x, y), item.width, stack.event.id))
             build(stack, stack.commands, stack.id, stack.x, y)
+        # Rebuilds run after mouse-release handling. Explicitly dispose removed
+        # graphics items and their embedded controls without clearing survivors.
+        for item in previous.values():
+            scene.removeItem(item)
+            delete(item)
 
     def palette_drag_pixmap(self, kind):
         """Render the same geometry and inputs as a newly placed block."""

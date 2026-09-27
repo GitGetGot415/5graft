@@ -388,7 +388,7 @@ class Project:
     def evaluation_key(self):
         return (self.width, self.height, self.duration_ticks, self.random_seed, tuple(self.execution_order),
                 tuple((t.sprite.id, t.sprite.x, t.sprite.y, t.sprite.initial_costume_id,
-                       t.sprite.initial_visible, t.sprite.program.content(),
+                       t.sprite.initial_visible, t.sprite.program.evaluation_content(),
                        tuple((c.id, c.name) for c in t.sprite.costumes),
                        tuple((s.id, s.name, s.duration_ms, s.trim_ms, s.volume, id(s.data))
                              for s in t.sprite.sounds)) for t in self.visual_tracks))

@@ -7,9 +7,11 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
+from PySide6.QtCore import QPointF
 from PySide6.QtWidgets import QApplication
 
 from fivegraft.canvas import CanvasWidget, image_for
+from fivegraft.code import make_block
 from fivegraft.frame_browser import CostumeBrowser
 from fivegraft.main_window import MainWindow
 from fivegraft.model import PixelBlock, PixelDocument
@@ -194,3 +196,131 @@ def test_canvas_reuses_image_on_hover_and_detaches_selection_preview(app):
             assert render.call_count == 1
     finally:
         canvas.close()
+
+
+@pytest.fixture
+def code_window(app):
+    project = Project.create(width=16, height=16)
+    sprite = project.active_track.sprite
+    for _ in range(19):
+        sprite.add_costume()
+    script_costumes(sprite)
+    with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
+        window = MainWindow(project)
+    window.show()
+    window.editor_tabs.setCurrentWidget(window.code_panel)
+    app.processEvents()
+    window._refresh()
+    app.processEvents()
+    yield window
+    with patch.object(window, "_confirm_unsaved", return_value=True):
+        window.close()
+    app.processEvents()
+
+
+def test_code_selectors_share_choices_but_keep_independent_selections(code_window, app):
+    editor = code_window.code_panel
+    sprite = code_window.project.active_track.sprite
+    commands = editor.program.stacks[0].commands[::2]
+    selectors = [editor.items[c.id].input for c in commands]
+    assert all(s.model() is selectors[0].model() for s in selectors)
+    assert [s.currentData() for s in selectors] == [c.id for c in sprite.costumes]
+    before = len(code_window._sprite_undo)
+    with patch("fivegraft.code_ui.image_for", wraps=image_for) as render:
+        selectors[0].setCurrentIndex(2)
+        selectors[0].activated.emit(2)
+        app.processEvents()
+        assert render.call_count == 0
+    assert selectors[0].currentData() == sprite.costumes[2].id
+    assert [s.currentData() for s in selectors[1:]] == [c.id for c in sprite.costumes[1:]]
+    assert len(code_window._sprite_undo) == before + 1
+    code_window.undo()
+    app.processEvents()
+    assert all(editor.items[c.id].input is s for c, s in zip(commands, selectors))
+    assert [s.currentData() for s in selectors] == [c.id for c in sprite.costumes]
+
+
+def test_code_drop_and_stack_move_reuse_existing_controls(code_window, app):
+    editor = code_window.code_panel
+    stack = editor.program.stacks[0]
+    original = dict(editor.items)
+    history = len(code_window._sprite_undo)
+    target = next(t[2] for t in editor.targets if t[:2] == (stack.id, len(stack.commands)))
+    with patch("fivegraft.code_ui.image_for", wraps=image_for) as render:
+        editor.create_block("wait", target)
+        app.processEvents()
+        assert render.call_count == 0
+        assert all(editor.items[node_id] is item for node_id, item in original.items())
+        assert len(editor.program.stacks[0].commands) == len(stack.commands) + 1
+        assert len(code_window._sprite_undo) == history + 1
+        evaluator = code_window.project.evaluator()
+        origin = QPointF(editor.items[stack.event.id].pos())
+        delta = QPointF(90, 70)
+        editor.begin_move(stack.event.id, origin)
+        editor.finish_move(origin + delta)
+        app.processEvents()
+        assert render.call_count == 0
+        assert code_window.project.evaluator() is evaluator
+        assert all(editor.items[node_id] is item for node_id, item in original.items())
+        assert editor.items[stack.event.id].pos() == origin + delta
+        assert len(code_window._sprite_undo) == history + 2
+        moved_target = next(t[2] for t in editor.targets if t[:2] == (stack.id, len(stack.commands)))
+        assert moved_target == target + delta
+    code_window.undo()
+    app.processEvents()
+    assert editor.items[stack.event.id].pos() == origin
+
+
+def test_code_costume_changes_refresh_each_thumbnail_once_and_keep_selection(code_window, app):
+    editor = code_window.code_panel
+    sprite = code_window.project.active_track.sprite
+    commands = editor.program.stacks[0].commands[::2]
+    selectors = [editor.items[c.id].input for c in commands]
+    selections = [s.currentData() for s in selectors]
+    with patch("fivegraft.code_ui.image_for", wraps=image_for) as render:
+        sprite.costumes[0].drawing.set_pixel(0, 0, (255, 0, 0, 255))
+        code_window._sprite_edited()
+        app.processEvents()
+        assert render.call_count == 1
+        assert [s.currentData() for s in selectors] == selections
+        assert all(s.itemIcon(0).pixmap(24, 24).toImage().pixelColor(0, 0).red() == 255
+                   for s in selectors)
+        sprite.rename_costume(sprite.costumes[0].id, "A longer name")
+        sprite.move_costume(sprite.costumes[0].id, 1)
+        code_window._sprite_edited()
+        app.processEvents()
+        assert render.call_count == 1
+        assert selectors[0].currentText() == "A longer name"
+        assert [s.currentData() for s in selectors] == selections
+        replacement = PixelDocument(16, 16)
+        replacement.revision = sprite.costumes[0].drawing.revision
+        sprite.costumes[0].drawing = replacement
+        code_window._sprite_edited()
+        app.processEvents()
+        assert render.call_count == 2
+        assert all(editor.items[c.id].input is s for c, s in zip(commands, selectors))
+
+
+def test_reused_blocks_follow_nested_owners_and_rebuild_when_input_type_changes(code_window, app):
+    from shiboken6 import isValid
+    editor = code_window.code_panel
+    command = editor.program.stacks[0].commands[1]
+    original = editor.items[command.id]
+    program = deepcopy(editor.program)
+    moved = program.stacks[0].commands.pop(1)
+    repeat = make_block("repeat", count=2)
+    repeat.bodies["body"] = [moved]
+    program.stacks[0].commands.append(repeat)
+    editor.commit(program)
+    app.processEvents()
+    assert editor.items[command.id] is original
+    assert original.owner == (repeat.id, "body")
+    assert any(t[0] == (repeat.id, "body") and t[4] == command.id for t in editor.targets)
+    editor.edit_input(command.id, "ticks", make_block("add", a=1, b=2))
+    app.processEvents()
+    assert not isValid(original)
+    rich = editor.items[command.id]
+    editor.edit_input(command.id, "ticks", 5)
+    app.processEvents()
+    assert not isValid(rich)
+    assert editor.items[command.id].input.value() == 5

@@ -43,6 +43,53 @@ def example():
     return project
 
 
+def test_execution_cache_ignores_layout_and_disconnected_code_but_tracks_connections():
+    from fivegraft.code import make_block
+    project = Project.create(width=1, height=1)
+    sprite = project.active_track.sprite
+    stack = attach(sprite, [MotionCommand(new_id(), "set_x", 7)])
+    project.mark_saved()
+    evaluator = project.evaluator()
+    timeline = project.timeline_data()
+    stack.x += 100
+    stack.y -= 50
+    assert project.dirty
+    assert project.evaluator() is evaluator
+    detached = CodeStack(new_id(), commands=[make_block("set_x", value=123)])
+    sprite.program.stacks.append(detached)
+    sprite.program.execution_order.append(detached.id)
+    project.validate()
+    assert project.evaluator() is evaluator
+    assert project.timeline_data() is timeline
+    assert project.state_at(sprite, 0).x == project.evaluator(fresh=True).evaluate(0).sprites[sprite.id].x == 7
+    detached.event = EventHat(new_id(), 0)
+    assert project.evaluator() is not evaluator
+    assert project.state_at(sprite, 0).x == 123
+    sprite.program.execution_order.reverse()
+    assert project.state_at(sprite, 0).x == 7
+    sprite.program.execution_order.reverse()
+    detached.event.tick = 2
+    assert project.state_at(sprite, 0).x == 7
+    assert project.state_at(sprite, 2).x == 123
+    detached.event = None
+    assert project.state_at(sprite, 2).x == 7
+
+
+def test_execution_cache_tracks_nested_inputs_and_bodies():
+    from fivegraft.code import make_block
+    project = Project.create(width=1, height=1)
+    sprite = project.active_track.sprite
+    expression = make_block("add", a=1, b=2)
+    repeat = make_block("repeat", count=2)
+    repeat.bodies["body"] = [make_block("change_x", value=expression)]
+    attach(sprite, [repeat])
+    assert project.state_at(sprite, 1).x == 6
+    expression.inputs["a"] = 5
+    assert project.state_at(sprite, 1).x == 14
+    repeat.bodies["body"].append(make_block("set_y", value=9))
+    assert project.state_at(sprite, 1).y == 9
+
+
 def test_example_forward_reverse_direct_seek_spans_and_exports(tmp_path):
     project = example()
     sprite = project.active_track.sprite

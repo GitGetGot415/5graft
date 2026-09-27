@@ -329,6 +329,16 @@ class Program:
     def content(self):
         return json.dumps(self.payload(), sort_keys=True, ensure_ascii=False, allow_nan=False)
 
+    def evaluation_content(self):
+        """Execution cache key without workspace positions or disconnected code."""
+        stacks = [{"id": s.id, "event": {"id": s.event.id, "tick": s.event.tick},
+                   "commands": [command_payload(c) for c in s.commands]}
+                  for s in self.stacks if s.event is not None]
+        ids = {s["id"] for s in stacks}
+        payload = {"execution_order": [sid for sid in self.execution_order if sid in ids],
+                   "stacks": stacks}
+        return json.dumps(payload, sort_keys=True, ensure_ascii=False, allow_nan=False)
+
     def static_content(self):
         return (tuple(self.execution_order), tuple(
             (s.id, s.x, s.y, None if s.event is None else (s.event.id, s.event.tick),

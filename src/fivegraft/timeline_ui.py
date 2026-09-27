@@ -487,7 +487,7 @@ class TimelineMixin:
             dark = QApplication.palette().window().color().lightness() < 128
             signature = (
                 id(self.project), self.project.evaluation_key(), length, self._tick_scale,
-                tuple((t.id, t.name, t.enabled, t.sprite.width, t.sprite.height)
+                tuple((t.id, t.name, t.enabled, t.sprite.width, t.sprite.height, t.sprite.program.is_static)
                       for t in self.project.visual_tracks),
                 dark, self.settings.accent, self.settings.secondary,
                 tuple(self.settings.block_colors.items()),

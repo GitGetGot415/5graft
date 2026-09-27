@@ -7,6 +7,7 @@ import math
 
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QDrag, QFont, QFontMetricsF, QIcon, QPalette, QPixmap, QPainter, QPainterPath, QPen, QRegion
+from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QApplication, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget,
     QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMenu,
@@ -139,10 +140,7 @@ class CostumeInput(QComboBox):
         self.block_category = category("switch_costume")
         self.setFixedHeight(INPUT_HEIGHT)
         self.setAccessibleName("Switch costume target")
-        for costume in editor.window.project.active_track.sprite.costumes:
-            thumbnail = image_for(costume.drawing).scaled(24, 24, Qt.AspectRatioMode.KeepAspectRatio,
-                                                         Qt.TransformationMode.FastTransformation)
-            self.addItem(QIcon(QPixmap.fromImage(thumbnail)), costume.name, costume.id)
+        self.setModel(editor.costume_model)
         self.setValue(value)
         self.activated.connect(self.commit)
         self._popup_z = None
@@ -822,6 +820,9 @@ class _CodeEditorBase(QWidget):
         self._rebuilding = False
         self._pending = False
         self._states = {}
+        self.costume_model = QStandardItemModel(self)
+        self._costume_model_signature = None
+        self._costume_thumbnails = {}
         self.selected_id = None
         self._block_clipboard = None
         self.items = {}
@@ -989,8 +990,34 @@ class _CodeEditorBase(QWidget):
             self._pending = True
             QTimer.singleShot(0, self.rebuild)
 
+    def _sync_costume_model(self):
+        costumes = self.window.project.active_track.sprite.costumes
+        signature = tuple((c.id, c.name, c.drawing, c.drawing.revision) for c in costumes)
+        if signature == self._costume_model_signature:
+            return
+        # Each block keeps its own selection, while all selectors share one
+        # list of names and thumbnails for the active sprite.
+        model = QStandardItemModel(self)
+        thumbnails = {}
+        for costume in costumes:
+            drawing = costume.drawing
+            cached = self._costume_thumbnails.get(costume.id)
+            if cached is None or cached[0] is not drawing or cached[1] != drawing.revision:
+                thumbnail = image_for(drawing).scaled(24, 24, Qt.AspectRatioMode.KeepAspectRatio,
+                                                      Qt.TransformationMode.FastTransformation)
+                cached = (drawing, drawing.revision, QIcon(QPixmap.fromImage(thumbnail)))
+            thumbnails[costume.id] = cached
+            item = QStandardItem(cached[2], costume.name)
+            item.setData(costume.id, Qt.ItemDataRole.UserRole)
+            model.appendRow(item)
+        self.costume_model.deleteLater()
+        self.costume_model = model
+        self._costume_model_signature = signature
+        self._costume_thumbnails = thumbnails
+
     def rebuild(self):
         self._pending = False
+        self._sync_costume_model()
         track = self.window.project.active_track
         signature = (id(self.window.project), track.id, self.program.content(), self.window.project.duration_ticks,
                      tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes),
@@ -1033,10 +1060,12 @@ class _CodeEditorBase(QWidget):
         self._rebuilding = True
         try:
             self.clear_palette_preview()
-            self.view.scene().clear()
-            self.items.clear()
+            self.hide_insertion()
+            if switching:
+                self.view.scene().clear()
+                self.items.clear()
             self.insertion = None
-            self.build_stacks()
+            self.build_stacks(reuse=not switching)
             bounds = self.view.scene().itemsBoundingRect().adjusted(-100, -100, 500, 500)
             bounds = bounds.united(QRectF(0, 0, 1000, 800))
             if not switching:
