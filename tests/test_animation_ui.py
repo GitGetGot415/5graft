@@ -200,7 +200,7 @@ class SpriteUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
-    def test_duplicate_sprite_button_selects_copy_and_supports_undo_redo_and_save(self):
+    def test_duplicate_sprite_menu_selects_copy_and_supports_undo_redo_and_save(self):
         project = Project.create(width=3, height=2, initially_saved=True)
         source = project.active_track
         source.sprite.active_costume.drawing.set_pixel(1, 1, (1, 2, 3, 4))
@@ -208,7 +208,7 @@ class SpriteUiTests(unittest.TestCase):
         project.mark_saved()
         window = self.window_for(project)
         try:
-            window.duplicate_sprite_button.click()
+            window._sprite_menu(source.id).actions()[1].trigger()
             duplicate_id = project.active_visual_track_id
             self.assertNotEqual(duplicate_id, source.id)
             self.assertEqual(len(project.visual_tracks), 2)
@@ -231,7 +231,7 @@ class SpriteUiTests(unittest.TestCase):
                 self.assertEqual(loaded.active_visual_track_id, duplicate_id)
                 self.assertEqual(loaded.active_document.pixel(1, 1), (1, 2, 3, 4))
             with patch("fivegraft.project.MAX_VISUAL_TRACKS", 2), patch.object(QMessageBox, "warning") as warning:
-                window.duplicate_sprite_button.click()
+                window._sprite_menu(duplicate_id).actions()[1].trigger()
                 warning.assert_called_once()
             self.assertEqual(len(project.visual_tracks), 2)
             self.assertEqual(len(window._sprite_undo), 1)

@@ -1,6 +1,6 @@
 """Searchable sprite cards for the panel beneath the stage."""
 
-from PySide6.QtCore import QRect, QSize, Qt, QSignalBlocker, Signal
+from PySide6.QtCore import QPoint, QRect, QSize, Qt, QSignalBlocker, Signal
 from PySide6.QtGui import QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QListWidget, QListWidgetItem, QStyledItemDelegate, QStyle
 
@@ -41,6 +41,7 @@ class SpriteCardDelegate(QStyledItemDelegate):
 
 class SpriteBrowser(QListWidget):
     sprite_selected = Signal(str)
+    sprite_menu_requested = Signal(str, QPoint)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -59,6 +60,13 @@ class SpriteBrowser(QListWidget):
         self._query = ""
         self._thumbnails = {}
         self.currentItemChanged.connect(self._select_item)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._request_sprite_menu)
+
+    def _request_sprite_menu(self, position):
+        item = self.itemAt(position)
+        if item is not None:
+            self.sprite_menu_requested.emit(item.data(Qt.ItemDataRole.UserRole), position)
 
     def _select_item(self, item, previous):
         if item is not None:

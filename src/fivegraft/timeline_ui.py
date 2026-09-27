@@ -28,7 +28,7 @@ from .project import (SpriteTrack, AudioTrack, TICKS_PER_SECOND, MAX_PROJECT_AUD
 
 TRACK_HEADER_WIDTH = 280
 FRAME_TOP = 3
-SPRITE_LANE_HEIGHT = 54
+SPRITE_LANE_HEIGHT = 36
 FRAME_HEIGHT = SPRITE_LANE_HEIGHT - 2 * FRAME_TOP
 AUDIO_TOP = 27
 
@@ -310,11 +310,6 @@ class TimelineMixin:
             setattr(self, f"sprite_{field}", control)
             form.addRow(label, control)
         layout.addWidget(geometry_controls)
-        self.duplicate_sprite_button = QPushButton("Duplicate sprite")
-        self.duplicate_sprite_button.setAccessibleName("Duplicate selected sprite")
-        self.duplicate_sprite_button.setToolTip("Copy this sprite and all its costumes into a new row")
-        self.duplicate_sprite_button.clicked.connect(self.duplicate_sprite)
-        layout.addWidget(self.duplicate_sprite_button)
         self._build_onion_section(root)
 
     def _build_stage_timeline(self, outer):
@@ -497,23 +492,23 @@ class TimelineMixin:
         controls = QWidget()
         visual = isinstance(track, SpriteTrack)
         button_height = 18 if visual else 20
-        controls.setFixedSize(24, button_height * 3)
         layout = QVBoxLayout(controls)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        remove = self._remove_visual if visual else self._remove_audio
-        kind = "visual" if visual else "audio"
-        for index, (label, action, callback) in enumerate((
+        actions = [
             ("↑", f"Raise {track.name}", lambda: self._step_track(track.id, 1)),
-            ("×", f"Remove {kind} row {track.name}", lambda: remove(track.id)),
             ("↓", f"Lower {track.name}", lambda: self._step_track(track.id, -1)),
-        )):
+        ]
+        if not visual:
+            actions.insert(1, ("×", f"Remove audio row {track.name}", lambda: self._remove_audio(track.id)))
+        controls.setFixedSize(24, button_height * len(actions))
+        for index, (label, action, callback) in enumerate(actions):
             button = self._button(label, callback, action)
             button.setFixedSize(24, button_height)
-            if index != 1:
+            if index in (0, len(actions) - 1):
                 edge = "top" if index == 0 else "bottom"
                 button.setToolTip(f"{action}; Shift-click to move to {edge}")
-            self._style_segment(button, index, 3, vertical=True)
+            self._style_segment(button, index, len(actions), vertical=True)
             layout.addWidget(button)
         return controls
 
@@ -579,10 +574,12 @@ class TimelineMixin:
                 enabled.setAccessibleName(f"Enable visual row {track.name}")
                 enabled.toggled.connect(lambda value, tid=track.id: self._set_track_enabled(tid, value))
                 h.addWidget(enabled)
-                name = QLineEdit(track.name)
+                name = QLabel(track.name)
+                name.setTextFormat(Qt.TextFormat.PlainText)
+                name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
                 name.setMinimumWidth(60)
                 name.setAccessibleName(f"Visual row name {track.name}")
-                name.editingFinished.connect(lambda edit=name, tid=track.id: self._rename_track(tid, edit.text()))
+                name.setToolTip(f"{track.name}; right-click its sprite card to rename")
                 h.addWidget(name, 1)
                 h.addWidget(QLabel(f"{track.duration_ticks / TICKS_PER_SECOND:.1f}s"))
                 h.addWidget(self._row_order_controls(track))
@@ -924,6 +921,26 @@ class TimelineMixin:
             if accepted:
                 self._set_audio_volume(track_id, value)
 
+    def _show_sprite_menu(self, track_id, position):
+        menu = self._sprite_menu(track_id)
+        menu.exec(self.sprite_browser.viewport().mapToGlobal(position))
+        menu.deleteLater()
+
+    def _sprite_menu(self, track_id):
+        menu = QMenu(self)
+        menu.addAction("Rename").triggered.connect(lambda: self._rename_sprite(track_id))
+        menu.addAction("Duplicate").triggered.connect(lambda: self.duplicate_sprite(track_id=track_id))
+        delete = menu.addAction("Delete")
+        delete.setEnabled(len(self.project.visual_tracks) > 1)
+        delete.triggered.connect(lambda: self._remove_visual(track_id))
+        return menu
+
+    def _rename_sprite(self, track_id):
+        track = self._visual_track(track_id)
+        name, accepted = QInputDialog.getText(self, "Rename sprite", "Sprite name:", text=track.name)
+        if accepted:
+            self._rename_track(track_id, name)
+
     def _rename_track(self, track_id, name):
         track = self.project.track(track_id)
         if name.strip() == track.name:
@@ -979,12 +996,12 @@ class TimelineMixin:
             self._selected_audio_track_id = None
         self._sprite_edited()
 
-    def duplicate_sprite(self):
+    def duplicate_sprite(self, *, track_id=None):
         self.stop_playback()
         self.preview.cancel_drag()
         self.canvas.commit_floating()
         try:
-            self.project.duplicate_sprite(self.project.active_visual_track_id)
+            self.project.duplicate_sprite(self.project.active_visual_track_id if track_id is None else track_id)
         except ValueError as error:
             QMessageBox.warning(self, "Cannot duplicate sprite", str(error))
             return

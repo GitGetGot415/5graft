@@ -633,6 +633,7 @@ class _BaseMainWindow(QMainWindow):
         self.sprite_browser = SpriteBrowser()
         self.sprite_search.textChanged.connect(self.sprite_browser.set_search)
         self.sprite_browser.sprite_selected.connect(self._select_sprite)
+        self.sprite_browser.sprite_menu_requested.connect(self._show_sprite_menu)
         sprites_layout.addWidget(self.sprite_browser)
         self.stage_editor_splitter.addWidget(self.stage_panel)
         rail_panel = QWidget()

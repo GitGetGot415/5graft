@@ -89,7 +89,8 @@ class MultitrackUiTests(unittest.TestCase):
             viewport = window.controls_tray.viewport()
             self.assertLessEqual(window.controls_tray.widget().width(), viewport.width())
             self.assertEqual(window.sections["sprite_stage"].header.text(), "Selected row and stage")
-            self.assertEqual(window.duplicate_sprite_button.text(), "Duplicate sprite")
+            self.assertFalse(any(button.text() == "Duplicate sprite"
+                                 for button in window.controls_tray.findChildren(QPushButton)))
             for field in (window.sprite_x, window.sprite_y):
                 self.assertEqual(field.height(), window.sprite_previous.height())
                 self.assertEqual(field.fontMetrics().height(), window.sprite_previous.fontMetrics().height())
@@ -97,8 +98,7 @@ class MultitrackUiTests(unittest.TestCase):
                 self.assertEqual(label.geometry().center().y(), field.geometry().center().y())
                 self.assertLess(label.geometry().right(), field.geometry().left())
             controls = list(window.image_alignment_buttons.values()) + [
-                window.sprite_x, window.sprite_y,
-                window.duplicate_sprite_button]
+                window.sprite_x, window.sprite_y]
             for control in controls:
                 left = control.mapTo(viewport, QPoint(0, 0)).x()
                 self.assertGreaterEqual(left, 0)
@@ -399,11 +399,13 @@ class MultitrackUiTests(unittest.TestCase):
             controls = next(button for button in buttons if button.accessibleName() == f"Raise {name}").parentWidget()
             row_buttons = controls.findChildren(QPushButton)
             self.assertEqual([button.accessibleName() for button in row_buttons],
-                             [f"Raise {name}", f"Remove visual row {name}", f"Lower {name}"])
+                             [f"Raise {name}", f"Lower {name}"])
             self.assertEqual(row_buttons[0].x(), row_buttons[1].x())
             self.assertLess(row_buttons[0].y(), row_buttons[1].y())
             self.assertEqual(row_buttons[0].geometry().bottom() + 1, row_buttons[1].y())
-            self.assertEqual(row_buttons[1].geometry().bottom() + 1, row_buttons[2].y())
+            self.assertEqual(controls.height(), 36)
+            self.assertLess(controls.parentWidget().height(), 54)
+            self.assertFalse(window.track_scroll.findChildren(QLineEdit))
             self.assertEqual(controls.parentWidget().width(), 280)
             self.assertLess(add_row.width(), controls.parentWidget().width())
             self.assertFalse({label.text() for label in window.track_scroll.findChildren(QLabel)}
@@ -416,6 +418,66 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertEqual(window.sprite_browser.count(), 2)
             self.assertEqual(window.sprite_browser.currentItem().data(Qt.ItemDataRole.UserRole),
                              window.project.active_visual_track_id)
+        finally:
+            self.close_window(window)
+
+    def test_sprite_browser_context_menu_targets_clicked_card(self):
+        window = self.make_window()
+        try:
+            first_id = window.project.active_visual_track_id
+            window.add_sprite_track()
+            window.show()
+            self.app.processEvents()
+            browser = window.sprite_browser
+            item = next(browser.item(i) for i in range(browser.count())
+                        if browser.item(i).data(Qt.ItemDataRole.UserRole) == first_id)
+            position = browser.visualItemRect(item).center()
+            with patch.object(window, "_sprite_menu") as make_menu:
+                browser.customContextMenuRequested.emit(position)
+                make_menu.assert_called_once_with(first_id)
+                make_menu.return_value.exec.assert_called_once_with(browser.viewport().mapToGlobal(position))
+            with patch.object(window, "_sprite_menu") as make_menu:
+                browser.customContextMenuRequested.emit(QPoint(-1, -1))
+                make_menu.assert_not_called()
+        finally:
+            self.close_window(window)
+
+    def test_sprite_menu_rename_duplicate_delete_target_and_undo(self):
+        window = self.make_window()
+        try:
+            first_id = window.project.active_visual_track_id
+            self.assertFalse(window._sprite_menu(first_id).actions()[2].isEnabled())
+            window.add_sprite_track()
+            second_id = window.project.active_visual_track_id
+            menu = window._sprite_menu(first_id)
+            self.assertEqual([action.text() for action in menu.actions()], ["Rename", "Duplicate", "Delete"])
+            with patch("fivegraft.timeline_ui.QInputDialog.getText", return_value=("Hero", True)):
+                menu.actions()[0].trigger()
+            self.assertEqual(window.project.track(first_id).name, "Hero")
+            self.assertEqual(window.project.active_visual_track_id, second_id)
+            self.assertTrue(any(label.text() == "Hero" for label in window.track_scroll.findChildren(QLabel)))
+            window.undo()
+            self.assertNotEqual(window.project.track(first_id).name, "Hero")
+            window.redo()
+            menu.actions()[1].trigger()
+            copy_id = window.project.active_visual_track_id
+            self.assertNotIn(copy_id, (first_id, second_id))
+            self.assertTrue(window.project.active_track.name.startswith("Hero"))
+            self.assertEqual(window.document.width, 2)
+            window.undo()
+            self.assertEqual(len(window.project.visual_tracks), 2)
+            with patch("fivegraft.timeline_ui.QMessageBox.question", return_value=QMessageBox.StandardButton.No):
+                menu.actions()[2].trigger()
+            self.assertEqual(len(window.project.visual_tracks), 2)
+            with patch("fivegraft.timeline_ui.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes):
+                menu.actions()[2].trigger()
+            self.assertEqual([track.id for track in window.project.visual_tracks], [second_id])
+            self.assertEqual(window.sprite_browser.count(), 1)
+            window.undo()
+            self.assertEqual(window.project.track(first_id).name, "Hero")
+            self.assertEqual(window.sprite_browser.count(), 2)
+            window.redo()
+            self.assertEqual(window.sprite_browser.count(), 1)
         finally:
             self.close_window(window)
 
