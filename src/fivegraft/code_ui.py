@@ -19,8 +19,10 @@ from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeComma
                    MIN_POSITION, MAX_PROJECT_TICK, MAX_WORKSPACE_COORDINATE, new_id)
 
 MIME_BLOCK = "application/x-fivegraft-block"
-BLOCK_HEIGHT = 44
-HAT_HEIGHT = 60
+BLOCK_HEIGHT = 32
+HAT_RISE = 16
+HAT_HEIGHT = BLOCK_HEIGHT + HAT_RISE
+INPUT_HEIGHT = 24
 BLOCK_PADDING = 10
 CONTENT_GAP = 8
 LABELS = {"set_x": "set x to", "set_y": "set y to",
@@ -43,15 +45,17 @@ def text_width(text, font):
 
 
 def block_width(content_width, hat=False):
-    # Leave room for the connector (ending at x=50) or the hat arch (x=78).
-    return max(88 if hat else 60, content_width + 2 * BLOCK_PADDING)
+    # Only hats need extra width for their raised arch (ending at x=78).
+    return max(88 if hat else 0, content_width + 2 * BLOCK_PADDING)
 
 
 class CostumeInput(QComboBox):
     def __init__(self, editor, block_id, value):
         super().__init__()
         self.editor, self.block_id, self.saved_value = editor, block_id, value
-        self.setFixedHeight(26)
+        self.setFixedHeight(INPUT_HEIGHT)
+        self.setStyleSheet("QComboBox { background: palette(base); color: palette(text); "
+                          "border: 1px solid palette(mid); border-radius: 0px; padding: 1px 4px; }")
         self.setAccessibleName("Switch costume target")
         for costume in editor.window.project.active_track.sprite.costumes:
             thumbnail = image_for(costume.drawing).scaled(24, 24, Qt.AspectRatioMode.KeepAspectRatio,
@@ -69,7 +73,7 @@ class CostumeInput(QComboBox):
         if not self.itemIcon(self.currentIndex()).isNull():
             width += self.iconSize().width() + 4
         size = self.style().sizeFromContents(QStyle.ContentsType.CT_ComboBox, option,
-                                            QSize(width, 26), self)
+                                            QSize(width, INPUT_HEIGHT), self)
         self.setFixedWidth(max(40, size.width()))
 
     def showPopup(self):
@@ -107,21 +111,13 @@ class CostumeInput(QComboBox):
 def block_path(width, hat=False):
     height = HAT_HEIGHT if hat else BLOCK_HEIGHT
     path = QPainterPath()
-    path.moveTo(0, 16 if hat else 0)
+    path.moveTo(0, HAT_RISE if hat else 0)
     if hat:
-        path.cubicTo(12, -3, 62, -3, 78, 16)
-        path.lineTo(width, 16)
+        path.cubicTo(12, -3, 62, -3, 78, HAT_RISE)
+        path.lineTo(width, HAT_RISE)
     else:
-        path.lineTo(20, 0)
-        path.lineTo(26, 6)
-        path.lineTo(44, 6)
-        path.lineTo(50, 0)
         path.lineTo(width, 0)
     path.lineTo(width, height)
-    path.lineTo(50, height)
-    path.lineTo(44, height + 6)
-    path.lineTo(26, height + 6)
-    path.lineTo(20, height)
     path.lineTo(0, height)
     path.closeSubpath()
     return path
@@ -152,10 +148,11 @@ class OperandInput(QSpinBox):
         self.setValue(value)
         self.setKeyboardTracking(False)
         self.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
-        self.setFixedHeight(26)
+        self.setFixedHeight(INPUT_HEIGHT)
         self.setAccessibleName("Timeline tick" if kind == "event" else LABELS[kind] + " operand")
         self.setToolTip(tooltip(kind) + " Enter or leave the field to commit; Escape cancels.")
-        self.setStyleSheet("QSpinBox { background: #FFFFFF; color: #202030; border: 1px solid #CCCCDD; border-radius: 10px; padding: 2px 5px; }")
+        self.setStyleSheet("QSpinBox { background: #FFFFFF; color: #202030; border: 1px solid #CCCCDD; border-radius: 0px; padding: 2px 5px; }"
+                          "QSpinBox QLineEdit { border: none; border-radius: 0px; background: transparent; }")
         self.editingFinished.connect(self.commit)
 
     def fit_width(self):
@@ -223,19 +220,19 @@ class BlockItem(QGraphicsPathItem):
 
     def layout_contents(self):
         kind = self.kind
-        text_y = 21 if self.hat else 7
-        self.label_rect = QRectF(BLOCK_PADDING, text_y, text_width(LABELS[kind], QApplication.font()), 29)
+        text_y = HAT_RISE if self.hat else 0
+        self.label_rect = QRectF(BLOCK_PADDING, text_y, text_width(LABELS[kind], QApplication.font()), BLOCK_HEIGHT)
         right = self.label_rect.right()
         if self.input is not None:
             self.input.fit_width()
             proxy = self.input.graphicsProxyWidget()
-            proxy.setPos(right + CONTENT_GAP, 24 if self.hat else 10)
+            proxy.setPos(right + CONTENT_GAP, text_y + (BLOCK_HEIGHT - INPUT_HEIGHT) / 2)
             right = proxy.pos().x() + self.input.width()
         self.suffix = "occurs" if self.hat else "ticks" if kind == "wait" else ""
         self.suffix_rect = QRectF()
         if self.suffix:
             self.suffix_rect = QRectF(right + CONTENT_GAP, text_y,
-                                      text_width(self.suffix, QApplication.font()), 29)
+                                      text_width(self.suffix, QApplication.font()), BLOCK_HEIGHT)
             right = self.suffix_rect.right()
         self.width = block_width(right - BLOCK_PADDING, self.hat)
         self.setPath(block_path(self.width, self.hat))
@@ -300,7 +297,7 @@ class PaletteBlock(QWidget):
             if kind == "wait":
                 self.label += " ticks"
         self.block_width = block_width(text_width(self.label, self.font()), kind == "event")
-        self.setFixedSize(self.block_width + 6, 70 if kind == "event" else 56)
+        self.setFixedSize(self.block_width + 6, (HAT_HEIGHT if kind == "event" else BLOCK_HEIGHT) + 6)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAccessibleName(LABELS[kind] + " palette block")
         self.setToolTip(tooltip(kind) + " Drag into the workspace, or press Enter to add.")
@@ -315,8 +312,8 @@ class PaletteBlock(QWidget):
         painter.setBrush(color)
         painter.drawPath(block_path(self.block_width, self.kind == "event"))
         painter.setPen(QColor("white"))
-        painter.drawText(QRectF(BLOCK_PADDING, 20 if self.kind == "event" else 8,
-                               self.block_width - 2 * BLOCK_PADDING, 36 if self.kind == "event" else 30),
+        painter.drawText(QRectF(BLOCK_PADDING, HAT_RISE if self.kind == "event" else 0,
+                               self.block_width - 2 * BLOCK_PADDING, BLOCK_HEIGHT),
                          Qt.AlignmentFlag.AlignVCenter, self.label)
 
     def mousePressEvent(self, event):
