@@ -27,7 +27,7 @@ from .project import (SpriteTrack, AudioTrack, TICKS_PER_SECOND, MAX_PROJECT_AUD
                       MAX_START_TICK)
 
 
-TRACK_HEADER_WIDTH = 280
+TRACK_HEADER_WIDTH = 180
 FRAME_TOP = 3
 SPRITE_LANE_HEIGHT = 36
 FRAME_HEIGHT = SPRITE_LANE_HEIGHT - 2 * FRAME_TOP
@@ -352,14 +352,19 @@ class TimelineMixin:
         self.play_button.setFixedWidth(64)
         self.play_button.clicked.connect(self.toggle_play)
         commands.addWidget(self.play_button)
-        commands.addWidget(QLabel("Time zoom"))
+        commands.addStretch()
+        zoom_row = QWidget()
+        zoom_controls = QHBoxLayout(zoom_row)
+        zoom_controls.setContentsMargins(0, 0, 0, 0)
+        zoom_controls.setSpacing(6)
+        zoom_controls.addWidget(QLabel("Time zoom"))
         self.timeline_zoom = QSlider(Qt.Orientation.Horizontal)
         self.timeline_zoom.setAccessibleName("Time zoom")
         self.timeline_zoom.setToolTip("Zoom the timeline ruler and costumes")
         self.timeline_zoom.setRange(1, 16)
         self.timeline_zoom.setValue(4)
         self.timeline_zoom.valueChanged.connect(self._timeline_zoom_changed)
-        commands.addWidget(self.timeline_zoom, 1)
+        zoom_controls.addWidget(self.timeline_zoom, 1)
         self.timeline_end_button = QPushButton("End")
         self.timeline_end_button.setFixedWidth(44)
         self.timeline_end_button.setAccessibleName("Scroll to timeline end")
@@ -367,7 +372,7 @@ class TimelineMixin:
         self.timeline_end_button.clicked.connect(self._reveal_timeline_end)
         commands.addWidget(self.timeline_end_button)
         controls_layout.addWidget(command_row)
-        controls_layout.addWidget(QLabel(f"Time / {TICKS_PER_SECOND} ticks per second"))
+        controls_layout.addWidget(zoom_row)
         self._zoom_requested = 4
         self._tick_scale = 4.0
         self._timeline_scrolls = []
