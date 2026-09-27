@@ -139,6 +139,85 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
+    def test_sprite_cards_select_without_seeking_and_sync_with_timeline(self):
+        project = Project.create(width=2, height=2, initially_saved=True)
+        first = project.active_track
+        first.sprite.add_costume()
+        second = SpriteTrack(new_id(), "Second", Sprite(new_id(), "Second", 2, 2))
+        second.enabled = False
+        project.add_visual_track(second)
+        project.mark_saved()
+        window = self.make_window(project)
+        try:
+            window.show()
+            window.seek(37)
+            self.app.processEvents()
+            browser = window.sprite_browser
+            self.assertEqual(browser.count(), 2)
+            first_item = next(browser.item(i) for i in range(browser.count())
+                              if browser.item(i).data(Qt.ItemDataRole.UserRole) == first.id)
+            QTest.mouseClick(browser.viewport(), Qt.MouseButton.LeftButton,
+                             pos=browser.visualItemRect(first_item).center())
+            self.assertEqual(project.active_visual_track_id, first.id)
+            self.assertIs(window.document, first.sprite.active_costume.drawing)
+            self.assertEqual(window.costume_browser.currentRow(), 1)
+            self.assertEqual(window._play_tick, 37)
+            self.assertFalse(project.dirty)
+            window._select_costume(second.id, second.sprite.active_costume_id, 42)
+            self.assertEqual(browser.currentItem().data(Qt.ItemDataRole.UserRole), second.id)
+            self.assertFalse(browser.currentItem().icon().isNull())
+            self.assertFalse(project.dirty)
+        finally:
+            self.close_window(window)
+
+    def test_sprite_cards_search_and_follow_edits_and_undo(self):
+        window = self.make_window()
+        try:
+            browser = window.sprite_browser
+            first_id = window.project.active_visual_track_id
+            window.add_sprite_track()
+            second_id = window.project.active_visual_track_id
+            window._rename_track(second_id, "Cat")
+            self.assertEqual(browser.count(), 2)
+            window.sprite_search.setText("CAT")
+            visible = [browser.item(i) for i in range(browser.count())
+                       if not browser.item(i).isHidden()]
+            self.assertEqual([item.text() for item in visible], ["Cat"])
+            window._select_sprite(first_id)
+            self.assertEqual(window.project.active_visual_track_id, first_id)
+            window.sprite_search.clear()
+            self.assertTrue(all(not browser.item(i).isHidden() for i in range(browser.count())))
+            window.project.mark_saved()
+            window._remove_visual(second_id)
+            self.assertEqual(browser.count(), 1)
+            window.undo()
+            self.assertEqual(browser.count(), 2)
+            self.assertIn("Cat", [browser.item(i).text() for i in range(browser.count())])
+            window.redo()
+            self.assertEqual(browser.count(), 1)
+        finally:
+            self.close_window(window)
+
+    def test_sprites_panel_is_beneath_stage_and_collapse_releases_space(self):
+        window = self.make_window()
+        try:
+            window.show()
+            self.app.processEvents()
+            section = window.sections["sprites"]
+            self.assertIs(section.parentWidget(), window.stage_panel)
+            self.assertGreater(section.y(), window.preview.y())
+            self.assertTrue(section.is_expanded())
+            previous_height = window.preview.height()
+            with patch("fivegraft.main_window.save_settings") as save:
+                section.header.click()
+                self.app.processEvents()
+                self.assertGreater(window.preview.height(), previous_height)
+                self.assertFalse(window.settings.section_expanded["sprites"])
+                save.assert_called_once()
+            self.assertFalse(window.project.dirty)
+        finally:
+            self.close_window(window)
+
     def test_costume_browser_add_button_appends_and_supports_undo(self):
         window = self.make_window()
         try:

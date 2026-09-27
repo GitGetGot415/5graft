@@ -490,6 +490,7 @@ class TimelineMixin:
             sprite = self.project.active_track.sprite
             self.code_panel.sync()
             self.costume_browser.refresh(self.project.active_track)
+            self.sprite_browser.refresh(self.project)
             for field in ("x", "y"):
                 control = getattr(self, f"sprite_{field}")
                 control.blockSignals(True)
@@ -779,6 +780,11 @@ class TimelineMixin:
         if watched in getattr(self, "_costume_hover_ticks", {}) and event.type() in (QEvent.Type.Enter, QEvent.Type.Leave):
             self._refresh_stage_preview()
         return super().eventFilter(watched, event)
+
+    def _select_sprite(self, track_id):
+        track = self._visual_track(track_id)
+        self._selected_audio_track_id = None
+        self._select_costume(track_id, track.sprite.active_costume_id)
 
     def _select_costume(self, track_id, costume_id, tick=-1):
         self.stop_playback()

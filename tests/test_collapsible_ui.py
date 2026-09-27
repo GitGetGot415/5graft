@@ -67,7 +67,7 @@ class CollapsibleUiTests(unittest.TestCase):
             window = MainWindow(project)
             try:
                 stage = window.sections["sprite_stage"]
-                self.assertNotIn("sprites", window.sections)
+                self.assertIn("sprites", window.sections)
                 stage.set_expanded(True)
                 window.add_costume()
                 self.assertTrue(stage.header.isEnabled())

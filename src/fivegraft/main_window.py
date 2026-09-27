@@ -7,18 +7,19 @@ from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QRect, QSize, Qt, QTimer, QElapsedTimer
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QKeySequence, QPixmap, QPainter, QShortcut, QPen
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QKeySequence, QPixmap, QPainter, QPalette, QShortcut, QPen
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
     QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QMainWindow,
     QMessageBox, QPushButton, QDoubleSpinBox, QSpinBox, QToolButton, QVBoxLayout, QWidget,
-    QInputDialog, QSlider, QStyleFactory,
+    QInputDialog, QLineEdit, QSlider, QStyleFactory,
     QMenu, QScrollArea, QSplitter, QTabWidget,
     QProgressDialog, QColorDialog, QSizePolicy,
 )
 
 from .canvas import CanvasWidget, StagePreviewWidget, GRID_ZOOM_THRESHOLD, image_for
 from .frame_browser import CostumeBrowser
+from .sprite_browser import SpriteBrowser
 from .appearance import apply_palette, apply_window_icon
 from .color_picker import ColorPicker, color_to_hex, parse_hex
 from .model import DEFAULT_SIZE, DEFAULT_STAGE_SIZE, MAX_SIZE, PixelDocument, RGBA
@@ -565,6 +566,8 @@ class _BaseMainWindow(QMainWindow):
         self.resize_button = self._add_resize_header(
             stage_layout, self.stage_dimensions, "Resize project stage", self.resize_sprite_stage)
         self.preview = StagePreviewWidget()
+        # Leave room to enlarge the timeline while the sprite cards are open.
+        self.preview.setMinimumHeight(120)
         self.preview.pick_sprite = self._pick_stage_sprite
         self.preview.move_preview.connect(self._preview_stage_move)
         self.preview.move_finished.connect(self._finish_stage_move)
@@ -599,6 +602,16 @@ class _BaseMainWindow(QMainWindow):
         self.preview.zoom_changed.connect(lambda zoom: self.stage_zoom_label.setText(f"{round(zoom * 100)}%"))
         self._attach_zoom_controls(self.preview, self.stage_zoom_controls)
         stage_layout.addWidget(self.preview, 1)
+        sprites_layout = self._add_section(stage_layout, "sprites", "Sprites").content_layout
+        self.sprite_search = QLineEdit()
+        self.sprite_search.setPlaceholderText("Search sprites...")
+        self.sprite_search.setAccessibleName("Search sprites")
+        self.sprite_search.setClearButtonEnabled(True)
+        sprites_layout.addWidget(self.sprite_search)
+        self.sprite_browser = SpriteBrowser()
+        self.sprite_search.textChanged.connect(self.sprite_browser.set_search)
+        self.sprite_browser.sprite_selected.connect(self._select_sprite)
+        sprites_layout.addWidget(self.sprite_browser)
         self.stage_editor_splitter.addWidget(self.stage_panel)
         rail_panel = QWidget()
         rail = QVBoxLayout(rail_panel)
@@ -1165,6 +1178,11 @@ class _BaseMainWindow(QMainWindow):
 
     def _apply_appearance(self) -> None:
         dark = apply_palette(self.settings)
+        search_palette = QApplication.palette()
+        placeholder = search_palette.color(QPalette.ColorRole.Text)
+        placeholder.setAlpha(160)
+        search_palette.setColor(QPalette.ColorRole.PlaceholderText, placeholder)
+        self.sprite_search.setPalette(search_palette)
         # Resolve palette() entries again when the theme changes; Qt otherwise
         # retains the tab stylesheet's previous palette in its child widgets.
         self.editor_tabs.setPalette(QApplication.palette())
