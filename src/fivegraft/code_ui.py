@@ -49,13 +49,33 @@ def block_width(content_width, hat=False):
     return max(88 if hat else 0, content_width + 2 * BLOCK_PADDING)
 
 
+def apply_input_palette(control):
+    palette = QApplication.palette()
+    proxy = control.graphicsProxyWidget()
+    if proxy is not None:
+        proxy.setPalette(palette)
+    control.setPalette(palette)
+    selector = "QSpinBox" if isinstance(control, QSpinBox) else "QComboBox"
+    padding = "2px 5px" if isinstance(control, QSpinBox) else "1px 4px"
+    # Resolve colors from the application, not the embedded widget's cached
+    # stylesheet palette, so existing controls follow every theme change.
+    control.setStyleSheet(
+        f"{selector} {{ background: {palette.base().color().name()}; "
+        f"color: {palette.text().color().name()}; "
+        f"border: 1px solid {palette.mid().color().name()}; "
+        f"border-radius: 0px; padding: {padding}; }}"
+        "QSpinBox QLineEdit { border: none; border-radius: 0px; background: transparent; }")
+    control.setPalette(palette)
+    if isinstance(control, CostumeInput) and control._popup is not None:
+        control._popup.setPalette(palette)
+        control.view().setPalette(palette)
+
+
 class CostumeInput(QComboBox):
     def __init__(self, editor, block_id, value):
         super().__init__()
         self.editor, self.block_id, self.saved_value = editor, block_id, value
         self.setFixedHeight(INPUT_HEIGHT)
-        self.setStyleSheet("QComboBox { background: palette(base); color: palette(text); "
-                          "border: 1px solid palette(mid); border-radius: 0px; padding: 1px 4px; }")
         self.setAccessibleName("Switch costume target")
         for costume in editor.window.project.active_track.sprite.costumes:
             thumbnail = image_for(costume.drawing).scaled(24, 24, Qt.AspectRatioMode.KeepAspectRatio,
@@ -65,6 +85,7 @@ class CostumeInput(QComboBox):
         self.activated.connect(self.commit)
         self._popup_z = None
         self._popup = None
+        apply_input_palette(self)
 
     def fit_width(self):
         option = QStyleOptionComboBox()
@@ -78,6 +99,8 @@ class CostumeInput(QComboBox):
 
     def showPopup(self):
         self._popup = self.view().window()
+        self._popup.setPalette(QApplication.palette())
+        self.view().setPalette(QApplication.palette())
         self._popup.installEventFilter(self)
         super().showPopup()
 
@@ -151,8 +174,7 @@ class OperandInput(QSpinBox):
         self.setFixedHeight(INPUT_HEIGHT)
         self.setAccessibleName("Timeline tick" if kind == "event" else LABELS[kind] + " operand")
         self.setToolTip(tooltip(kind) + " Enter or leave the field to commit; Escape cancels.")
-        self.setStyleSheet("QSpinBox { background: #FFFFFF; color: #202030; border: 1px solid #CCCCDD; border-radius: 0px; padding: 2px 5px; }"
-                          "QSpinBox QLineEdit { border: none; border-radius: 0px; background: transparent; }")
+        apply_input_palette(self)
         self.editingFinished.connect(self.commit)
 
     def fit_width(self):
@@ -358,8 +380,11 @@ class WorkspaceView(QGraphicsView):
         self.pan = None
 
     def drawBackground(self, painter, rect):
-        painter.fillRect(rect, self.palette().base())
-        color = self.palette().text().color()
+        # The view can retain a palette inherited from the tab stylesheet.
+        # Paint the workspace from the current application theme directly.
+        palette = QApplication.palette()
+        painter.fillRect(rect, palette.base())
+        color = palette.text().color()
         color.setAlpha(35)
         painter.setPen(QPen(color, 1.5))
         for x in range(math.floor(rect.left() / 24) * 24, math.ceil(rect.right()), 24):
@@ -484,6 +509,18 @@ class CodeEditor(QWidget):
         self.categories.currentRowChanged.connect(self.set_category)
         self.categories.setCurrentRow(0)
         self.sync()
+
+    def refresh_appearance(self):
+        palette = QApplication.palette()
+        self.setPalette(palette)
+        self.view.setPalette(palette)
+        self.view.viewport().setPalette(palette)
+        self.view.scene().setPalette(palette)
+        for item in self.items.values():
+            if item.input is not None:
+                apply_input_palette(item.input)
+        self.view.resetCachedContent()
+        self.view.viewport().update()
 
     @property
     def program(self):

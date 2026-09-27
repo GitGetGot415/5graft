@@ -1170,6 +1170,7 @@ class _BaseMainWindow(QMainWindow):
         # retains the tab stylesheet's previous palette in its child widgets.
         self.editor_tabs.setPalette(QApplication.palette())
         self.editor_tabs.setStyleSheet(self.editor_tabs.styleSheet())
+        self.code_panel.refresh_appearance()
         for target, view, button in (("canvas", self.canvas, self.canvas_checker_button),
                                      ("stage", self.preview, self.stage_checker_button)):
             checker_dark = getattr(self.settings, f"{target}_checker_dark")

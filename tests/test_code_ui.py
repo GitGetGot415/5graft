@@ -349,11 +349,35 @@ def test_code_follows_both_themes_without_dirtying_or_rebuilding(window):
     editor = window.code_panel
     window.project.mark_saved()
     items = dict(editor.items)
-    for appearance, dark in (("Dark", True), ("Light", False)):
+    controls = [item.input for item in items.values() if item.input is not None]
+    selector = next(control for control in controls if hasattr(control, "showPopup"))
+    selector.showPopup()
+    selector.hidePopup()
+    for appearance, dark in (("Dark", True), ("Light", False), ("Dark", True)):
+        # Reproduce a view retaining the previous tab stylesheet palette.
+        editor.view.setPalette(QApplication.palette())
+        editor.view.viewport().setPalette(QApplication.palette())
         window.settings.appearance = appearance
         window._apply_appearance()
         flush()
         assert (editor.view.palette().base().color().lightness() < 128) == dark
+        background = editor.view.viewport().grab().toImage()
+        base = QApplication.palette().base().color()
+        # Sample empty workspace, allowing for the contrasting grid dots.
+        assert sum(background.pixelColor(x, y) == base
+                   for x in range(background.width() - 24, background.width() - 4)
+                   for y in range(background.height() - 24, background.height() - 4)) > 350
+        for control in controls:
+            # Check rendered pixels too: stylesheet colors can remain stale
+            # even when the surrounding view has received the new palette.
+            pixel = control.grab().toImage().pixelColor(3, 3)
+            assert pixel == QApplication.palette().base().color()
+            assert control.palette().text().color() == QApplication.palette().text().color()
+        selector.showPopup()
+        flush()
+        assert selector.view().palette().base().color() == QApplication.palette().base().color()
+        assert selector.view().palette().text().color() == QApplication.palette().text().color()
+        selector.hidePopup()
         assert editor.items == items
         assert not window.project.dirty
 
