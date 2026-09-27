@@ -7,7 +7,7 @@ from pathlib import Path
 import os
 import tempfile
 
-from PySide6.QtCore import Qt, QEvent, QUrl
+from PySide6.QtCore import Qt, QEvent, QTimer, QUrl
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
@@ -18,7 +18,7 @@ from .animation import (AudioClip, MAX_SPRITE_RGBA_BYTES, MAX_COSTUMES,
                         MIN_POSITION, MAX_POSITION, Sprite, new_id)
 from .animation_io import SpriteIoError, load_apng
 from .canvas import image_for
-from .code import clamp_translation, evaluate_position, translate_path
+from .code import MAX_PROJECT_TICK, clamp_translation, evaluate_position, translate_path
 from .media_io import MediaError, load_mp4, probe_mp4, verify_audio
 from .model import DEFAULT_SIZE, PixelDocument
 from .menu_button import MenuButton
@@ -105,6 +105,112 @@ class TrackButton(QPushButton):
             self.setDown(False)
             self.releaseMouse()
             self.editor._refresh_sprite_ui()
+            event.accept()
+        else:
+            super().keyPressEvent(event)
+
+
+class TimelineEndMarker(QWidget):
+    """Preview the project endpoint while dragging; commit once on release."""
+
+    def __init__(self, lane):
+        super().__init__(lane)
+        self.editor = lane.editor
+        self.ruler = lane.ruler
+        self._press = None
+        self.setFixedSize(48 if self.ruler else 10, lane.height())
+        self.setCursor(Qt.CursorShape.SizeHorCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName("Timeline end")
+        self._scroll_timer = QTimer(self)
+        self._scroll_timer.setInterval(30)
+        self._scroll_timer.timeout.connect(self._drag_step)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        color = QColor(self.editor.settings.accent)
+        painter.fillRect(4, 0, 3, self.height(), color)
+        if self.ruler:
+            painter.fillRect(4, 0, self.width() - 4, 19, color)
+            painter.setPen(QColor("black" if color.lightness() > 128 else "white"))
+            painter.drawText(10, 14, "End")
+
+    def mousePressEvent(self, event):
+        if event.button() != Qt.MouseButton.LeftButton:
+            return super().mousePressEvent(event)
+        self.editor.stop_playback()
+        self.editor.preview.cancel_drag()
+        self.setFocus()
+        self._press = event.globalPosition().toPoint()
+        self._pointer = self._press
+        self._dragging = False
+        self._start_tick = self.editor.project.duration_ticks
+        self._scroll_start = self.editor._timeline_offset
+        self.editor._duration_preview_tick = self._start_tick
+        event.accept()
+
+    def mouseMoveEvent(self, event):
+        if self._press is not None:
+            self._pointer = event.globalPosition().toPoint()
+            if not self._dragging:
+                if (self._pointer - self._press).manhattanLength() < QApplication.startDragDistance():
+                    return
+                self._dragging = True
+                self._scroll_timer.start()
+            self._drag_step()
+            event.accept()
+
+    def _drag_step(self):
+        if self._press is None:
+            return
+        editor = self.editor
+        viewport = self.parentWidget().parentWidget()
+        pointer_x = viewport.mapFromGlobal(self._pointer).x()
+        scroll = editor._timeline_scrolls[0].horizontalScrollBar()
+        if pointer_x < 20:
+            scroll.setValue(scroll.value() - 20)
+        elif pointer_x > viewport.width() - 20:
+            scroll.setValue(scroll.value() + 20)
+        pixels = self._pointer.x() - self._press.x() + editor._timeline_offset - self._scroll_start
+        editor._duration_preview_tick = min(MAX_PROJECT_TICK, max(
+            1, self._start_tick + round(pixels / editor._tick_scale)))
+        needed = min(16_777_215, round(editor._duration_preview_tick * editor._tick_scale) + 180)
+        for lane in editor._timeline_lanes:
+            lane.setMinimumWidth(max(lane.minimumWidth(), needed))
+        editor._position_end_markers()
+        editor._update_time_label()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self._press is not None:
+            self._pointer = event.globalPosition().toPoint()
+            if self._dragging:
+                self._drag_step()
+            self._finish(True)
+            event.accept()
+
+    def _finish(self, commit):
+        self._scroll_timer.stop()
+        self._press = None
+        tick = self.editor._duration_preview_tick
+        self.editor._duration_preview_tick = None
+        self.releaseMouse()
+        if commit and self.editor.project.set_duration_ticks(tick):
+            self.editor._sprite_edited()
+        else:
+            self.editor._refresh_sprite_ui()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape and self._press is not None:
+            self._finish(False)
+            event.accept()
+        elif self._press is None and event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
+            step = TICKS_PER_SECOND if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1
+            if event.key() == Qt.Key.Key_Left:
+                step = -step
+            self.editor.stop_playback()
+            tick = min(MAX_PROJECT_TICK, max(1, self.editor.project.duration_ticks + step))
+            if self.editor.project.set_duration_ticks(tick):
+                self.editor._sprite_edited()
             event.accept()
         else:
             super().keyPressEvent(event)
@@ -227,6 +333,12 @@ class TimelineMixin:
         self.timeline_zoom.setValue(4)
         self.timeline_zoom.valueChanged.connect(self._timeline_zoom_changed)
         commands.addWidget(self.timeline_zoom, 1)
+        self.timeline_end_button = QPushButton("End")
+        self.timeline_end_button.setFixedWidth(44)
+        self.timeline_end_button.setAccessibleName("Scroll to timeline end")
+        self.timeline_end_button.setToolTip("Scroll to the draggable project End bar")
+        self.timeline_end_button.clicked.connect(self._reveal_timeline_end)
+        commands.addWidget(self.timeline_end_button)
         controls_layout.addWidget(command_row)
         controls_layout.addWidget(QLabel(f"Time / {TICKS_PER_SECOND} ticks per second"))
         self._zoom_requested = 4
@@ -234,6 +346,8 @@ class TimelineMixin:
         self._timeline_scrolls = []
         self._timeline_lanes = []
         self._playhead_markers = []
+        self._end_markers = []
+        self._duration_preview_tick = None
         self._timeline_offset = 0
         self.ruler_container = QWidget()
         self.ruler_container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -254,6 +368,11 @@ class TimelineMixin:
     def _timeline_zoom_changed(self, scale):
         self._zoom_requested = scale
         self._refresh_sprite_ui()
+
+    def _reveal_timeline_end(self):
+        self._timeline_scrolls[0].ensureVisible(
+            round(self.project.duration_ticks * self._tick_scale), 0, 80, 0)
+        self._end_markers[0].setFocus()
 
     def _make_scroll(self, lane):
         scroll = QScrollArea()
@@ -279,6 +398,23 @@ class TimelineMixin:
         marker.show()
         marker.raise_()
         self._playhead_markers.append(marker)
+        self._mark_end(lane)
+
+    def _mark_end(self, lane):
+        marker = TimelineEndMarker(lane)
+        self._end_markers.append(marker)
+        marker.show()
+        marker.raise_()
+
+    def _position_end_markers(self):
+        tick = (self.project.duration_ticks if self._duration_preview_tick is None
+                else self._duration_preview_tick)
+        for marker in self._end_markers:
+            marker.move(round(tick * self._tick_scale) - 5, 0)
+            marker.setToolTip(f"End: {tick} ticks ({tick / TICKS_PER_SECOND:.3f}s). "
+                              "Drag to set playback/export length; Escape cancels. "
+                              "Arrow keys adjust one tick; Shift adjusts one second.")
+            marker.update()
 
     def _position_playhead(self):
         x = round(self._play_tick * self._tick_scale)
@@ -371,6 +507,7 @@ class TimelineMixin:
             self._timeline_scrolls = self._timeline_scrolls[:1]
             self._timeline_lanes = self._timeline_lanes[:1]
             self._playhead_markers = []
+            self._end_markers = self._end_markers[:1]
             self._costume_hover_ticks = {}
             self._tick_scale = min(self._zoom_requested,
                                    16_000_000 / max(1, self.project.duration_ticks + TICKS_PER_SECOND))
@@ -379,6 +516,7 @@ class TimelineMixin:
                          round(self.project.duration_ticks * self._tick_scale) + 180)
             if not self._timeline_lanes:
                 self.ruler_layout.addWidget(self._make_scroll(TimeLane(self, length, True)), 1)
+                self._mark_end(self._timeline_lanes[0])
                 spacer = QWidget()
                 spacer.setFixedWidth(self.track_scroll.verticalScrollBar().sizeHint().width()
                                      + self.track_scroll.frameWidth())
@@ -441,6 +579,8 @@ class TimelineMixin:
                     button.clicked.connect(lambda checked=False, tid=track.id, cid=costume_id,
                                            tick=start: self._select_costume(tid, cid, tick))
                 for tick in track.sprite.program.event_ticks():
+                    if tick >= self.project.duration_ticks:
+                        continue
                     marker = QWidget(lane)
                     marker.setGeometry(round(tick * self._tick_scale), 0, 2, 6)
                     marker.setStyleSheet(f"background: {self.settings.accent}")
@@ -512,6 +652,7 @@ class TimelineMixin:
             rows.addWidget(add_row)
             rows.addStretch()
             self.track_scroll.setWidget(content)
+            self._position_end_markers()
             self._update_time_label()
         finally:
             self._refreshing_sprites = False
@@ -894,8 +1035,10 @@ class TimelineMixin:
     def _update_time_label(self):
         track = self.project.active_track
         costume = track.sprite.costume_index(track.sprite.active_costume_id) + 1
+        end = (self.project.duration_ticks if self._duration_preview_tick is None
+               else self._duration_preview_tick)
         self.time_label.setText(f"{track.name} / costume {costume}/{track.sprite.costume_count} · "
-                                f"tick {self._play_tick}/{self.project.duration_ticks} · "
+                                f"tick {self._play_tick}/{end} · End {end / TICKS_PER_SECOND:.3f}s · "
                                 f"{TICKS_PER_SECOND} ticks/second")
 
     def _refresh(self, *, preserve_view=False):

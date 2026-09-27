@@ -320,7 +320,7 @@ def test_playback_scrub_hover_end_and_hidden_hit_testing_keep_edit_selection(edi
     assert not project.dirty
 
 
-def test_duration_shrink_clamps_playhead_with_single_undo_and_redo(editor_window):
+def test_shortening_code_preserves_duration_and_playhead_with_undo_and_redo(editor_window):
     window = editor_window
     window.seek(120)
     project = window.project
@@ -328,13 +328,14 @@ def test_duration_shrink_clamps_playhead_with_single_undo_and_redo(editor_window
     history = len(window._sprite_undo)
     window.code_panel.edit_value(last_wait.id, 0)
     flush()
-    assert project.duration_ticks == 61
-    assert project.playhead_tick == window._play_tick == 61
+    assert project.active_track.duration_ticks == 61
+    assert project.duration_ticks == project.playhead_tick == window._play_tick == 120
     assert len(window._sprite_undo) == history + 1
     window.undo()
     assert project.duration_ticks == project.playhead_tick == 120
     window.redo()
-    assert project.duration_ticks == project.playhead_tick == 61
+    assert project.duration_ticks == project.playhead_tick == 120
+    assert project.active_track.duration_ticks == 61
 
 
 def test_referenced_delete_is_explained_and_does_not_commit(editor_window):
@@ -349,7 +350,7 @@ def test_referenced_delete_is_explained_and_does_not_commit(editor_window):
     assert len(window._sprite_undo) == history
 
 
-def test_audio_trim_volume_dialogs_are_undoable_and_recompute_range(editor_window):
+def test_audio_trim_volume_dialogs_are_undoable_and_preserve_range(editor_window):
     window = editor_window
     audio = AudioTrack(new_id(), "Audio", AudioClip(new_id(), "audio/wav", b"x", 2000), start_tick=10)
     window.project.add_audio_track(audio)
@@ -362,7 +363,7 @@ def test_audio_trim_volume_dialogs_are_undoable_and_recompute_range(editor_windo
         assert window.project.duration_ticks == window._play_tick == 120
         assert len(window._sprite_undo) == history + 1
         window.undo()
-        assert window.project.duration_ticks == 250
+        assert window.project.duration_ticks == 120
         with patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(55, True)):
             window._edit_audio_property(audio.id, "volume")
         assert window.project.audio_tracks[0].clip.volume == 55

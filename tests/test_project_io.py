@@ -27,7 +27,7 @@ def manifest(**updates):
         "format": FORMAT_ID, "schema_version": SCHEMA_VERSION, "name": "Fixture",
         "created_at": "2026-01-01T00:00:00Z", "modified_at": "2026-01-01T00:00:00Z",
         "stage": {"width": 2, "height": 2}, "active_visual_track_id": "track_one",
-        "timeline_order": ["track_one"], "playhead_tick": 0,
+        "timeline_order": ["track_one"], "playhead_tick": 0, "duration_ticks": 600,
         "visual_tracks": [{"id": "track_one", "name": "One",
                            "enabled": True, "sprite_id": "sprite_one", "active_costume_id": "costume_one",
                            "width": 2, "height": 2, "x": 0, "y": 0,
@@ -41,13 +41,27 @@ def manifest(**updates):
 
 
 class ProjectIoTests(unittest.TestCase):
+    def test_rejects_invalid_or_missing_project_duration_before_decoding(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "duration.5graft"
+            for value in (0, -1, True, 1.5, None, 2 ** 31, "120"):
+                data = manifest(duration_ticks=value)
+                self._write_archive(path, data, {})
+                with self.assertRaisesRegex(ProjectFormatError, "duration_ticks"):
+                    load_project(path)
+            data = manifest()
+            del data["duration_ticks"]
+            self._write_archive(path, data, {})
+            with self.assertRaisesRegex(ProjectFormatError, "duration_ticks"):
+                load_project(path)
+
     def _write_archive(self, path, data, members):
         with zipfile.ZipFile(path, "w") as archive:
             archive.writestr("manifest.json", json.dumps(data))
             for name, payload in members.items():
                 archive.writestr(name, payload)
 
-    def test_schema_eleven_round_trip_multiple_rows_and_audio(self):
+    def test_schema_twelve_round_trip_multiple_rows_and_audio(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "roundtrip.5graft"
             project = Project.create("Exact pixels", 2, 2)
@@ -67,7 +81,7 @@ class ProjectIoTests(unittest.TestCase):
             self.assertFalse(project.dirty)
             with zipfile.ZipFile(path) as archive:
                 saved = json.loads(archive.read("manifest.json"))
-                self.assertEqual(saved["schema_version"], 11)
+                self.assertEqual(saved["schema_version"], 12)
                 self.assertEqual(len(saved["visual_tracks"]), 3)
                 for row in saved["visual_tracks"]:
                     self.assertNotIn("source_kind", row)
@@ -96,14 +110,15 @@ class ProjectIoTests(unittest.TestCase):
             project = Project.create(width=2, height=2)
             costume = project.active_track.sprite.active_costume
             script_costumes(project.active_track.sprite, [50])
+            project.set_duration_ticks(75)
             save_project(path, project)
             loaded = load_project(path)
             self.assertEqual(loaded.active_track.sprite.program, project.active_track.sprite.program)
-            self.assertEqual(loaded.duration_ticks, 50)
+            self.assertEqual(loaded.duration_ticks, 75)
             self.assertFalse(loaded.dirty)
 
             costume_path = "tracks/track_one/costumes/costume_one.png"
-            for version in range(1, 11):
+            for version in range(1, 12):
                 self._write_archive(path, manifest(schema_version=version), {costume_path: png_bytes()})
                 with self.assertRaisesRegex(ProjectFormatError, "unsupported schema"):
                     load_project(path)

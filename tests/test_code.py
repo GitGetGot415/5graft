@@ -44,7 +44,8 @@ def test_reconstruction_same_tick_order_detached_and_outside_events():
     for tick, expected in ((0, (15, 20)), (13, (40, 20)), (17, (39, 15)), (99, (39, 15)),
                            (3, (15, 20)), (17, (39, 15)), (120, (39, 50))):
         assert evaluate_position(sprite, tick) == expected
-    assert project.duration_ticks == 121
+    assert project.active_track.duration_ticks == 121
+    assert project.duration_ticks == 600
     assert original == project._content()
     # Explicit order wins over workspace/list order.
     sprite.program.execution_order[2], sprite.program.execution_order[-1] = (
@@ -137,6 +138,7 @@ def test_crop_coordinate_failure_is_atomic():
 
 def test_apng_boundaries_and_mp4_skipped_events(monkeypatch, tmp_path):
     project = moving_project()
+    project.set_duration_ticks(121)
     project.active_track.sprite.program.stacks.append(stack(120, ("set_x", 80)))
     project.active_track.sprite.program.execution_order.append(project.active_track.sprite.program.stacks[-1].id)
     assert _visual_spans(project) == [(0, 13), (13, 4), (17, 103), (120, 1)]
@@ -164,7 +166,8 @@ def test_delayed_costume_and_end_events():
                         stack(28, ("change_x", 6)), stack(45, ("set_y", 50)))
     a.program.stacks[0].commands += [WaitCommand(new_id(), 7), CostumeCommand(new_id(), a.active_costume_id)]
     a.program.stacks[-1].commands.append(VisibilityCommand(new_id(), "hide"))
-    assert project.duration_ticks == 46
+    assert track.duration_ticks == 46
+    project.set_duration_ticks(46)
     assert _visual_spans(project) == [(0, 3), (3, 7), (10, 17), (27, 1), (28, 17), (45, 1)]
     assert project.composite(10).pixel(25, 20)[3] == 255
     assert project.composite(27).pixel(29, 20)[3] == 255

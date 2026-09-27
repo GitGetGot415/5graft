@@ -27,6 +27,7 @@ def attach(sprite, commands, tick=0):
 
 def example():
     project = Project.create(width=2, height=1)
+    project.set_duration_ticks(120)
     sprite = project.active_track.sprite
     idle = sprite.active_costume
     idle.name = "Idle"
@@ -80,7 +81,8 @@ def test_final_wait_and_instantaneous_action_boundaries(wait, following, expecte
         commands.append(VisibilityCommand(new_id(), "hide"))
     attach(sprite, commands)
     project.validate()
-    assert project.duration_ticks == expected
+    assert project.active_track.duration_ticks == expected
+    assert project.duration_ticks == 600
 
 
 def test_waits_only_delay_their_stack_and_saved_order_resolves_resumed_actions():
@@ -114,7 +116,8 @@ def test_show_before_selection_and_switch_while_hidden_preserve_other_properties
     assert evaluate_sprite(sprite, 2) == SpriteState(0, 7, sprite.active_costume_id, False)
     assert project.active_track.costume_at_tick(4) is None
     assert evaluate_sprite(sprite, 5) == SpriteState(0, 7, sprite.active_costume_id, True)
-    assert project.duration_ticks == 6
+    assert project.active_track.duration_ticks == 6
+    assert project.duration_ticks == 600
 
 
 def test_empty_detached_disabled_zero_audio_and_long_wait_ranges():
@@ -126,18 +129,20 @@ def test_empty_detached_disabled_zero_audio_and_long_wait_ranges():
     sprite.program.execution_order.append(detached.id)
     audio = AudioTrack(new_id(), "Trimmed", AudioClip(new_id(), "audio/wav", b"x", 1, 1), start_tick=500)
     project.add_audio_track(audio)
-    assert project.duration_ticks == 1
+    assert project.duration_ticks == 600
     stack = attach(sprite, [WaitCommand(new_id(), MAX_PROJECT_TICK)])
     project.active_track.enabled = False
     project.validate()
-    assert project.duration_ticks == MAX_PROJECT_TICK
+    assert project.duration_ticks == 600
+    project.set_duration_ticks(MAX_PROJECT_TICK)
     assert len(sprite.program.schedule().actions) == 0
     assert project.active_track.spans(project.duration_ticks) == [(0, MAX_PROJECT_TICK, None, True)]
     stack.commands[0].ticks = 1
     audio.clip.trim_ms = 0
-    assert project.duration_ticks == 501  # ceil(1 ms * 120 / 1000)
+    assert audio.duration_ticks == 1  # ceil(1 ms * 120 / 1000)
+    assert project.duration_ticks == MAX_PROJECT_TICK
     audio.enabled = False
-    assert project.duration_ticks == 501
+    assert project.duration_ticks == MAX_PROJECT_TICK
 
 
 @pytest.mark.parametrize("value", [-1, True, False, 0.5, "1", None, MAX_PROJECT_TICK + 1])
@@ -194,13 +199,14 @@ def test_schema_roundtrip_keeps_every_identity_selection_and_derived_state(tmp_p
         assert loaded.composite(tick).pixels == project.composite(tick).pixels
     checkpoint = loaded.snapshot()
     loaded.active_track.sprite.program.stacks[0].commands[-1].ticks = 80
-    assert loaded.duration_ticks == 140 and loaded.dirty
+    assert loaded.active_track.duration_ticks == 140 and loaded.dirty
+    assert loaded.duration_ticks == 120
     loaded.restore(checkpoint)
     assert loaded.duration_ticks == 120 and not loaded.dirty
     with zipfile.ZipFile(path) as archive:
         data = json.loads(archive.read("manifest.json"))
-    assert data["schema_version"] == 11
-    assert "duration_ticks" not in data and "tick_rate" not in data
+    assert data["schema_version"] == 12
+    assert data["duration_ticks"] == 120 and "tick_rate" not in data
     assert all(not {"fps", "loop", "start_tick"} & row.keys() for row in data["visual_tracks"])
     assert all(set(c) == {"id", "name", "path"} for row in data["visual_tracks"] for c in row["costumes"])
 
@@ -224,7 +230,9 @@ def test_import_quantization_collisions_long_import_and_resource_limits(tmp_path
     project = Project.create(width=1, height=1)
     project.active_track.sprite = large
     save_project(tmp_path / "large.5graft", project)
-    assert load_project(tmp_path / "large.5graft").duration_ticks == 4097
+    loaded = load_project(tmp_path / "large.5graft")
+    assert loaded.active_track.duration_ticks == 4097
+    assert loaded.duration_ticks == 600
     large.program.stacks[0].commands.append(VisibilityCommand(new_id(), "show"))
     with pytest.raises(ValueError, match="8193"):
         large.validate()

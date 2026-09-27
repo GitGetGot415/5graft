@@ -392,13 +392,14 @@ def test_playback_skips_events_end_preview_replay_and_workspace_stable(window):
     assert not window.project.dirty
 
 
-def test_event_extends_range_and_start_only_numeric_edit(window):
+def test_event_preserves_project_range_and_start_only_numeric_edit(window):
     editor = window.code_panel
     event_id = editor.program.stacks[0].event.id
     old_duration = window.project.duration_ticks
     editor.edit_value(event_id, old_duration)
     flush()
-    assert window.project.duration_ticks == old_duration + 120
+    assert window.project.duration_ticks == old_duration
+    assert window.project.active_track.duration_ticks == old_duration + 120
     assert "Outside" not in editor.items[event_id].toolTip()
     assert editor.items[event_id].input.accessibleName() == "Timeline tick"
     before = editor.program.content()

@@ -1,4 +1,4 @@
-"""Validated, atomic schema 11 persistence for portable .5graft projects."""
+"""Validated, atomic schema 12 persistence for portable .5graft projects."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from .project import (SpriteTrack, AudioTrack, MAX_AUDIO_TRACKS, MAX_PROJECT_AUD
                       utc_timestamp)
 
 FORMAT_ID = "5graft-project"
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 MANIFEST_NAME = "manifest.json"
 MAX_MANIFEST_BYTES = 16_000_000
 MAX_PNG_BYTES = 128 * 1024 * 1024
@@ -58,7 +58,7 @@ def _member_path(value: object) -> str:
 
 def _fields(value, expected):
     if type(value) is not dict or set(value) != set(expected):
-        raise ProjectFormatError(f"Invalid manifest fields for schema 11: expected {sorted(expected)}.")
+        raise ProjectFormatError(f"Invalid manifest fields for schema {SCHEMA_VERSION}: expected {sorted(expected)}.")
 
 
 def _required_int(data: dict, key: str, minimum: int, maximum: int) -> int:
@@ -128,7 +128,8 @@ def _manifest_root(value: object) -> dict:
         qualifier = "newer " if version > SCHEMA_VERSION else ""
         raise ProjectFormatError(f"This project uses an unsupported {qualifier}schema version ({version}).")
     _fields(value, ("format", "schema_version", "name", "created_at", "modified_at", "stage",
-                    "active_visual_track_id", "playhead_tick", "timeline_order", "visual_tracks", "audio_tracks"))
+                    "active_visual_track_id", "playhead_tick", "duration_ticks", "timeline_order", "visual_tracks", "audio_tracks"))
+    _required_int(value, "duration_ticks", 1, MAX_PROJECT_TICK)
     _required_name(value, "name")
     for key in ("created_at", "modified_at"):
         timestamp = value.get(key)
@@ -281,7 +282,8 @@ def load_project(path: str | Path) -> Project:
                               _required_int(manifest, "playhead_tick", 0,
                                             MAX_PROJECT_TICK),
                               manifest.get("created_at"), manifest.get("modified_at"),
-                              initially_saved=True, timeline_order=timeline_order)
+                              initially_saved=True, timeline_order=timeline_order,
+                              duration_ticks=manifest["duration_ticks"])
             return project
     except ProjectFormatError:
         raise
@@ -303,6 +305,7 @@ def _manifest(project: Project, modified_at: str, project_name: str) -> dict:
         "stage": {"width": project.width, "height": project.height},
         "active_visual_track_id": project.active_visual_track_id,
         "playhead_tick": project.playhead_tick,
+        "duration_ticks": project.duration_ticks,
         "timeline_order": project.timeline_order,
         "visual_tracks": [
             {"id": track.id, "sprite_id": track.sprite.id, "name": track.name,

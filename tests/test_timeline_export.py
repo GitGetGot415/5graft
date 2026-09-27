@@ -55,6 +55,7 @@ class TimelineExportTests(unittest.TestCase):
         first.drawing = PixelDocument(4, 4, bytes((255, 0, 0, 255)) * 16)
         sprite.add_costume(PixelDocument(4, 4, bytes((0, 0, 255, 255)) * 16))
         script_costumes(sprite, [30, 10])
+        project.set_duration_ticks(40)
         with tempfile.TemporaryDirectory() as folder:
             for name, exporter, source in (("row", save_apng, sprite), ("timeline", save_timeline_apng, project)):
                 path = Path(folder) / f"{name}.png"
@@ -111,6 +112,7 @@ class TimelineExportTests(unittest.TestCase):
     def test_apng_splits_long_holds_and_cancel_preserves_destination(self):
         project = Project.create(width=1, height=1)
         script_costumes(project.active_track.sprite, start=70000)
+        project.set_duration_ticks(70010)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "timeline.png"
             save_timeline_apng(path, project)
@@ -148,6 +150,7 @@ class TimelineExportTests(unittest.TestCase):
                 new_id(), "audio/wav", data.getvalue(), 1000, trim_ms=250, volume=50), start_tick=tick))
         project.add_audio_track(AudioTrack(new_id(), "Disabled", AudioClip(
             new_id(), "audio/wav", b"invalid but disabled", 2300), enabled=False))
+        project.set_duration_ticks(276)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "timeline.mp4"
             save_timeline_mp4(path, project)
@@ -171,6 +174,11 @@ class TimelineExportTests(unittest.TestCase):
             self.assertAlmostEqual(rms(1.05, 1.2) / rms(0.6, 0.8), 2, delta=0.2)
             self.assertAlmostEqual(rms(1.4, 1.6) / rms(0.6, 0.8), 1, delta=0.2)
             self.assertLess(rms(1.9, 2.1), 10)
+            project.set_duration_ticks(90)
+            save_timeline_mp4(path, project)
+            self.assertAlmostEqual(probe_mp4(path)["duration"], 0.75, delta=1 / 120)
+            shortened, _ = load_mp4(path, sample_ticks=6)
+            self.assertEqual(shortened.costume_count, 15)
 
     def test_mp4_cancel_and_limits(self):
         project = Project.create(width=2, height=2)
@@ -181,8 +189,8 @@ class TimelineExportTests(unittest.TestCase):
                 save_timeline_mp4(path, project, progress=lambda current, total: False)
             self.assertEqual(path.read_bytes(), b"original")
             self.assertEqual(list(Path(folder).iterdir()), [path])
-        script_costumes(project.active_track.sprite, [432001])
+        project.set_duration_ticks(432001)
         with self.assertRaisesRegex(MediaError, "one hour"):
             timeline_mp4_frame_count(project)
-        script_costumes(project.active_track.sprite, [5000])
+        project.set_duration_ticks(5000)
         self.assertEqual(timeline_mp4_frame_count(project), 5000)

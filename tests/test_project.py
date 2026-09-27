@@ -166,7 +166,8 @@ class ProjectTests(unittest.TestCase):
             sprite.move_costume(second.id, -1)
             sprite.rename_costume(first.id, "Idle")
             sprite.add_costume(duplicate=True)
-            self.assertEqual(project.duration_ticks, 3 + length + 2)
+            self.assertEqual(track.duration_ticks, 3 + length + 2)
+            self.assertEqual(project.duration_ticks, 600)
             self.assertEqual(before, [track.costume_at_tick(t) for t in (2, 3, 3 + length, 3 + length + 2)])
 
     def test_audio_crossing_visual_rows_is_dirty_and_preserves_pixels(self):
@@ -221,7 +222,7 @@ class ProjectTests(unittest.TestCase):
         audio = AudioTrack(new_id(), "Sound", clip, start_tick=200)
         project.add_audio_track(audio)
         self.assertEqual(audio.duration_ticks, 120)
-        self.assertEqual(project.duration_ticks, 320)
+        self.assertEqual(project.duration_ticks, 600)
 
     def test_validation_removal_snapshots_and_dirty(self):
         project = Project.create(width=2, height=2, initially_saved=True)
@@ -290,7 +291,7 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(project.composite(0).pixel(0, 0), (0, 0, 255, 255))
         self.assertEqual(project.composite(5).pixel(0, 0), (255, 0, 0, 255))
         self.assertEqual(project.composite(10).pixel(0, 0), (0, 255, 0, 255))
-        self.assertEqual(project.duration_ticks, 20)
+        self.assertEqual(project.duration_ticks, 600)
 
     def test_track_count_limits_and_broken_active_reference(self):
         project = Project.create(width=1, height=1)

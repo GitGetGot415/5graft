@@ -288,7 +288,7 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertFalse(hasattr(window, "sprite_loop"))
             self.assertFalse(hasattr(window.project.active_track, "start_tick"))
             self.assertFalse(hasattr(window.project.active_track.sprite.active_costume, "duration_costumes"))
-            self.assertEqual(window.project.duration_ticks, 1)
+            self.assertEqual(window.project.duration_ticks, 600)
         finally:
             self.close_window(window)
 
@@ -306,7 +306,7 @@ class MultitrackUiTests(unittest.TestCase):
         QTest.mouseRelease(cell, Qt.MouseButton.LeftButton, pos=cell.mapFromGlobal(end))
         self.app.processEvents()
 
-    def test_wait_edit_updates_spans_and_duration_in_one_undo_step(self):
+    def test_wait_edit_updates_spans_without_changing_duration_in_one_undo_step(self):
         project = Project.create(width=1, height=1)
         sprite = project.active_track.sprite
         sprite.add_costume()
@@ -318,13 +318,13 @@ class MultitrackUiTests(unittest.TestCase):
             history = len(window._sprite_undo)
             window.code_panel.edit_value(wait.id, 30)
             self.app.processEvents()
-            self.assertEqual(project.duration_ticks, 40)
+            self.assertEqual(project.duration_ticks, 600)
             self.assertEqual(sorted(window._costume_hover_ticks.values()), [0, 30])
             self.assertEqual(len(window._sprite_undo), history + 1)
             window.undo()
-            self.assertEqual(project.duration_ticks, 20)
+            self.assertEqual(project.duration_ticks, 600)
             window.redo()
-            self.assertEqual(project.duration_ticks, 40)
+            self.assertEqual(project.duration_ticks, 600)
         finally:
             self.close_window(window)
 
@@ -352,7 +352,7 @@ class MultitrackUiTests(unittest.TestCase):
             QTest.mouseRelease(cell, Qt.MouseButton.LeftButton, pos=local)
             self.app.processEvents()
             self.assertEqual(audio.start_tick, 0)
-            self.assertEqual(project.duration_ticks, 120)
+            self.assertEqual(project.duration_ticks, 600)
             self.assertEqual(len(window._sprite_undo), history)
         finally:
             self.close_window(window)
@@ -685,7 +685,7 @@ class MultitrackUiTests(unittest.TestCase):
             window._play_clock = clock
             window.toggle_play()
             # Skip straight past the end, as can happen with a delayed timer.
-            clock.value = 1000
+            clock.value = 6000
             window._play_step()
             self.assertFalse(window._play_timer.isActive())
             self.assertEqual(project.playhead_tick, project.duration_ticks)
