@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QPushButton
+from PySide6.QtWidgets import QPushButton, QLabel
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtTest import QTest
 
@@ -436,7 +436,7 @@ def test_loading_audio_cannot_start_after_stop_disposal_or_error(window, tmp_pat
 
 
 @pytest.mark.parametrize("action", ["stop", "reset"])
-def test_sound_dropdown_keeps_start_time_for_non_playing_actions(window, tmp_path, action):
+def test_sound_dropdown_hides_start_time_for_non_playing_actions(window, tmp_path, action):
     reset(window)
     sprite = window.project.active_track.sprite
     clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250, name="Chime")
@@ -450,19 +450,28 @@ def test_sound_dropdown_keeps_start_time_for_non_playing_actions(window, tmp_pat
     assert "reset_gamut_effects" not in editor.palette_blocks
     header = editor.items[node.id].header
     mode = next(w for w in header.findChildren(ReferenceInput) if w.input_name == "mode")
+    assert header.layout().itemAt(1).widget() is mode
+    assert header.layout().itemAt(2).widget().text() == "from"
+    assert header.layout().itemAt(3).widget().text() == "0.1"
+    assert header.layout().itemAt(4).widget().input_name == "sound_id"
     assert [mode.itemData(i) for i in range(mode.count())] == ["start", "play until done", "stop", "reset"]
     assert [mode.itemText(i) for i in range(mode.count())] == ["start", "play", "stop", "reset"]
     mode.setCurrentIndex(mode.findData(action))
     mode.activated.emit(mode.currentIndex())
     flush()
-    field = editor.items[node.id].header.findChild(LiteralInput)
-    assert field.isVisible()
-    assert field.text() == "0.1"
+    header = editor.items[node.id].header
+    assert header.findChild(LiteralInput) is None
+    assert "from" not in [label.text() for label in header.findChildren(QLabel)]
+    assert not any(node_id == node.id and spec.name == "start_time" for node_id, spec, _ in editor.sockets)
+    assert sprite.program.stacks[0].commands[0].inputs["start_time"] == .1
     assert window.project.sound_schedule() == []
     assert window.project.state_at(sprite, 0).x == 9
     window.undo()
     flush()
     assert window.project.sound_schedule()[0].source_offset == .1
+    header = editor.items[node.id].header
+    assert header.findChild(LiteralInput).text() == "0.1"
+    assert "from" in [label.text() for label in header.findChildren(QLabel)]
 
 
 @pytest.mark.parametrize("kind", ["gamut", "gamut_effect", "gamut_filter"])
@@ -494,3 +503,44 @@ def test_all_sounds_selector_edit_undo_and_copy_to_empty_sprite(window, kind):
     editor.insert_copy(copied, QPointF(30, 30), snap=False)
     assert other.sprite.program.stacks[0].commands[0].inputs["sound_id"] == ALL_SOUNDS
     window.project.validate()
+
+
+@pytest.mark.parametrize("mode", ["start", "play until done"])
+def test_sound_mode_edits_defer_effect_processing_until_playback(window, tmp_path, mode):
+    reset(window)
+    sprite = window.project.active_track.sprite
+    clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250)
+    window.project.add_sound(sprite, clip)
+    node = make_block("gamut", mode="stop", sound_id=clip.id)
+    add_stack(sprite, make_block("gamut_filter", sound_id=clip.id, frequency=400), node)
+    window._sprite_edited()
+    flush()
+    header = window.code_panel.items[node.id].header
+    selector = next(w for w in header.findChildren(ReferenceInput) if w.input_name == "mode")
+    with patch("fivegraft.timeline_ui.render_gamut_audio", wraps=render_gamut_audio) as render, \
+            patch("fivegraft.timeline_ui.run_loading", side_effect=lambda parent, message, operation: operation()) as loading, \
+            patch("fivegraft.timeline_ui.QMediaPlayer") as players, patch("fivegraft.timeline_ui.QAudioOutput"):
+        players.PlaybackState = QMediaPlayer.PlaybackState
+        selector.setCurrentIndex(selector.findData(mode))
+        selector.activated.emit(selector.currentIndex())
+        flush()
+        render.assert_not_called()
+        loading.assert_not_called()
+        assert window._processed_audio == {}
+        assert window._audio_players == {}
+        # The work is still performed before the playback clock starts.
+        window.toggle_play()
+        window._play_timer.stop()
+        render.assert_called_once()
+        assert len(window._audio_players) == 1
+        path = next(iter(window._processed_audio.values()))[1]
+        assert path.exists()
+        # Cached voices remain usable through further edits and undo.
+        window.code_panel.edit_input(node.id, "start_time", .05)
+        flush()
+        assert not path.exists()
+        assert window._audio_players == {}
+        assert render.call_count == 1
+        window.undo()
+        flush()
+        assert render.call_count == 1

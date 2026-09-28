@@ -53,7 +53,7 @@ define("graphics", "Animation", "graphics", [N("mode", "graphics_mode", "set"),
             "Brightness runs from -100 (black) through 0 (unchanged) to 100 (white). Stored garb pixels stay unchanged.")
 define("reset_graphics", "Animation", "reset graphics",
        help="Remove all graphics effects from this sprite without changing its garb pixels.")
-define("gamut", "Sound", "sound", [N("start_time"), N("mode", "gamut_mode", "start"),
+define("gamut", "Sound", "sound", [N("mode", "gamut_mode", "start"), N("start_time"),
        N("sound_id", "sound", "")],
        help="Play a sound from a position in seconds after its trimmed beginning. "
             "Start continues immediately; play waits for the remaining audio. "

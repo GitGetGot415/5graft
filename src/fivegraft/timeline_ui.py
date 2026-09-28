@@ -1243,7 +1243,10 @@ class TimelineMixin:
         return path
 
     def _sync_audio(self):
-        self._seek_audio(play=self._play_timer.isActive())
+        playing = self._play_timer.isActive()
+        # Defer uncached effects while editing paused graft. Preparing effects
+        # belongs to playback or an explicit seek, not a dropdown's signal.
+        self._seek_audio(play=playing, prepare=playing)
 
     def _position_audio_player(self, voice_id, position, *, play=False):
         player = self._audio_players[voice_id][0]
@@ -1274,7 +1277,7 @@ class TimelineMixin:
             position += max(0, self._play_tick - tick) * 1000 // TICKS_PER_SECOND
         self._position_audio_player(voice_id, position, play=play)
 
-    def _seek_audio(self, *, play=False, drift_only=False):
+    def _seek_audio(self, *, play=False, drift_only=False, prepare=True):
         try:
             schedule = self.project.sound_schedule()
         except ValueError as error:
@@ -1297,6 +1300,8 @@ class TimelineMixin:
                 try:
                     if needs_processing(sound):
                         cached = self._processed_audio.get(voice_id)
+                        if cached is None and not prepare:
+                            continue
                         path = str(cached[1] if cached else run_loading(
                             self, "Preparing sound effects…", lambda: self._render_processed_audio(sound)))
                     else:

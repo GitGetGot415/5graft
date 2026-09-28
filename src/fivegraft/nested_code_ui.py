@@ -242,6 +242,10 @@ class InputRow(QWidget):
             if node.kind in CONDITIONALS:
                 specs = specs[:1]
         for spec in specs:
+            if node.kind == "gamut" and spec.name == "start_time":
+                if node.inputs.get("mode") in ("stop", "reset"):
+                    continue
+                row.addWidget(QLabel("from"))
             if node.kind == "math" and spec.name == "function":
                 continue
             if node.kind in OPERATOR_CHOICES and spec.name == "b":
