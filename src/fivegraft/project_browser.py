@@ -86,7 +86,14 @@ class ProjectBrowser(QMainWindow):
         self.setCentralWidget(central)
         layout = QVBoxLayout(central)
         self.heading = QLabel("Projects")
-        layout.addWidget(self.heading)
+        heading_row = QHBoxLayout()
+        heading_row.addWidget(self.heading)
+        heading_row.addStretch()
+        self.error_logs_button = QPushButton("Open error logs")
+        self.error_logs_button.setToolTip("Open the folder containing app.log and crash.log")
+        self.error_logs_button.clicked.connect(self.open_error_logs)
+        heading_row.addWidget(self.error_logs_button)
+        layout.addLayout(heading_row)
         self.folder_label = QLabel()
         self.folder_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.folder_label)
@@ -124,6 +131,10 @@ class ProjectBrowser(QMainWindow):
         self._apply_appearance()
         QGuiApplication.styleHints().colorSchemeChanged.connect(self._system_appearance_changed)
         self.refresh()
+
+    def open_error_logs(self) -> None:
+        from .diagnostics import open_error_logs
+        open_error_logs(self)
 
     def _apply_appearance(self) -> None:
         dark = apply_palette(self.settings)

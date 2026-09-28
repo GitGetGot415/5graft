@@ -17,7 +17,7 @@ A `.5graft` file is self-contained: it stores ordered sprites with their gamut a
 
 ## Error logs
 
-For unexpected failures, use **Projects > Open error logs**. On Windows the files are in `%LOCALAPPDATA%\5graft\logs`; on macOS they are in `~/Library/Application Support/5graft/logs`. `app.log` records Python exception tracebacks and Qt warnings/errors, with rotated backups. `crash.log` records native fault traces when Python's fault handler can capture them. Logs stay local and work in packaged builds without a console. When launching from VS Code, console errors also appear in the integrated terminal. Logging starts with the next launch of this version; it cannot recover earlier crash output.
+For unexpected failures, click **Open error logs** in the project browser, or use **Projects > Open error logs** inside the editor. Both open the log folder; no project needs to be open. On Windows the files are in `%LOCALAPPDATA%\5graft\logs`; on macOS they are in `~/Library/Application Support/5graft/logs`. `app.log` records Python exception tracebacks and Qt warnings/errors, with rotated backups. `crash.log` records native fault traces when Python's fault handler can capture them. Logs stay local and work in packaged builds without a console. When launching from VS Code, console errors also appear in the integrated terminal. Logging starts with the next launch of this version; it cannot recover earlier crash output.
 
 ## Editor panels
 

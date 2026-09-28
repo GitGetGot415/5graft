@@ -1532,16 +1532,8 @@ class _BaseMainWindow(QMainWindow):
         return True
 
     def open_error_logs(self) -> None:
-        from PySide6.QtCore import QUrl
-        from PySide6.QtGui import QDesktopServices
-        from .diagnostics import log_directory
-        folder = log_directory()
-        try:
-            folder.mkdir(parents=True, exist_ok=True)
-            if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))):
-                raise OSError(f"Open this folder to view error logs:\n{folder}")
-        except OSError as error:
-            QMessageBox.warning(self, "Error logs", str(error))
+        from .diagnostics import open_error_logs
+        open_error_logs(self)
 
     def open_settings(self) -> None:
         dialog = SettingsDialog(self.settings, self)
