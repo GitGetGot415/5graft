@@ -451,6 +451,7 @@ def test_sound_dropdown_keeps_start_time_for_non_playing_actions(window, tmp_pat
     header = editor.items[node.id].header
     mode = next(w for w in header.findChildren(ReferenceInput) if w.input_name == "mode")
     assert [mode.itemData(i) for i in range(mode.count())] == ["start", "play until done", "stop", "reset"]
+    assert [mode.itemText(i) for i in range(mode.count())] == ["start", "play", "stop", "reset"]
     mode.setCurrentIndex(mode.findData(action))
     mode.activated.emit(mode.currentIndex())
     flush()

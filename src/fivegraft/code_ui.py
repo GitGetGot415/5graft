@@ -320,6 +320,8 @@ class ReferenceInput(CostumeInput):
         elif spec.type == "costume":
             options[:0] = COSTUME_CHOICES
         for label, ref in options:
+            if spec.type == "gamut_mode" and ref == "play until done":
+                label = "play"
             self.addItem(label, ref)
         self.setValue(value)
         self.activated.connect(self.commit)

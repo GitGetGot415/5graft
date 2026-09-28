@@ -56,17 +56,17 @@ define("reset_graphics", "Animation", "reset graphics",
 define("gamut", "Sound", "sound", [N("start_time"), N("mode", "gamut_mode", "start"),
        N("sound_id", "sound", "")],
        help="Play a sound from a position in seconds after its trimmed beginning. "
-            "Start continues immediately; play until done waits for the remaining audio. "
+            "Start continues immediately; play waits for the remaining audio. "
             "Negative positions start at zero; positions at or past the end do nothing. "
             "Stop ends active plays of the selected sound and resumes stacks waiting on them. "
             "Reset restores its volume to 100%, pitch to 0, and disables both filters. "
             "Stop and reset ignore start time and continue immediately. All sounds targets every sound in this sprite; "
-            "play until done starts them together and waits for them all.")
+            "play starts them together and waits for them all.")
 define("gamut_effect", "Sound", "sound effect", [N("mode", "coordinate_mode", "set"),
        N("effect", "gamut_effect", "volume"), N("sound_id", "sound", ""), N("value", default=100)],
        help="Set or change the selected sound's volume (0–200%, multiplying its asset volume) or pitch "
             "(-36 to 36 semitones). Pitch changes speed too: +12 doubles it. Applies to active and future "
-            "plays, including overlaps; play until done follows pitch changes. Values are clamped. "
+            "plays, including overlaps; play follows pitch changes. Values are clamped. "
             "All sounds applies the effect to every sound in this sprite.")
 define("gamut_filter", "Sound", "set", [N("filter", "gamut_filter", "highpass"),
        N("sound_id", "sound", ""), N("frequency", default=400), N("peak", default=.707)],
