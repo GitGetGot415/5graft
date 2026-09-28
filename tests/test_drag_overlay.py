@@ -8,7 +8,7 @@ import sys
 import pytest
 
 
-@pytest.mark.parametrize("kind", ["if", "if_else", "repeat", "equals"])
+@pytest.mark.parametrize("kind", ["if", "if_else", "repeat", "compare"])
 def test_rich_block_palette_overlay_paints_and_deletes_safely(kind):
     source = r'''
 import faulthandler
@@ -38,7 +38,7 @@ app.processEvents()
 stack = editor.program.stacks[0]
 block = stack.event if stack.event else stack.commands[0]
 if kind in ('if', 'if_else'):
-    editor.insert_reporter(block.id, 'condition', 'equals')
+    editor.insert_reporter(block.id, 'condition', 'compare')
     app.processEvents()
 elif kind == 'repeat':
     editor.insert_reporter(block.id, 'count', 'add')
@@ -50,7 +50,7 @@ assert isinstance(item, RichBlockItem)
 # Grab the painted border, outside the embedded header. This uses the rich
 # graphics-item drag path, rather than the reporter label's pixmap path.
 viewport = editor.view.viewport()
-grip = QPointF(item.width / 2, item.height - 1) if kind == 'equals' else QPointF(2, item.height - 2)
+grip = QPointF(item.width / 2, item.height - 1) if kind == 'compare' else QPointF(2, item.height - 2)
 origin = editor.view.mapFromScene(item.pos() + grip)
 drop_global = editor.palette_scroll.viewport().mapToGlobal(editor.palette_scroll.viewport().rect().center())
 drop = viewport.mapFromGlobal(drop_global)

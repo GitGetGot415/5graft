@@ -11,14 +11,28 @@ from PySide6.QtWidgets import (QApplication,
     QMenu, QPushButton, QWidget)
 
 from .block_registry import (BLOCKS, REPORTERS, accepts, INPUT_CHOICES,
-                             OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label, CONDITIONALS)
+                             OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label, CONDITIONALS, CHAIN_KINDS)
 from .code import (Block, CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand,
     VisibilityCommand, MOTION_KINDS, new_id, make_block, node_inputs, set_input, walk_nodes, operand,
     locate_node, validate_socket, block_input_specs, block_body_names,
-    add_conditional_branch, remove_conditional_branch)
+    add_conditional_branch, remove_conditional_branch, add_chain_input, remove_chain_input, MAX_COMMANDS)
 from .values import value, text
 
 BODY_INSET = 18
+
+
+def adjustment_button(symbol, name, tip, enabled, callback):
+    button = QPushButton(symbol)
+    button.setFixedSize(24, 20)
+    button.setAccessibleName(name)
+    button.setToolTip(tip)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setStyleSheet("QPushButton { color: rgba(255,255,255,180); background: transparent; border: none; }"
+                         "QPushButton:hover, QPushButton:focus { color: white; background: rgba(255,255,255,30); }"
+                         "QPushButton:disabled { color: rgba(255,255,255,60); background: transparent; }")
+    button.setEnabled(enabled)
+    button.clicked.connect(callback)
+    return button
 
 
 def parse_literal(source):
@@ -186,7 +200,11 @@ class InputRow(QWidget):
         if node.kind == "math":
             from .code_ui import MathInput
             row.addWidget(MathInput(editor, node))
-        specs = definition.inputs if specs is None else specs
+        main_header = specs is None
+        if main_header:
+            specs = block_input_specs(node)
+            if node.kind in CONDITIONALS:
+                specs = specs[:1]
         for spec in specs:
             if node.kind == "math" and spec.name == "function":
                 continue
@@ -194,7 +212,7 @@ class InputRow(QWidget):
                 from .code_ui import OperatorInput
                 row.addWidget(OperatorInput(editor, node))
             elif (len(specs) > 1 and node.kind not in OPERATOR_CHOICES and
-                  node.kind != "math" and spec.name != "mode"):
+                  node.kind not in (*CHAIN_KINDS, "math") and spec.name != "mode"):
                 row.addWidget(QLabel("garb" if spec.type == "costume" else
                                      "type" if spec.name == "curve" else spec.name.replace("_id", "")))
             v = node.inputs.get(spec.name, spec.default)
@@ -208,6 +226,25 @@ class InputRow(QWidget):
             row.addWidget(widget)
             if spec.type in ("number", "boolean", "value", "text"):
                 editor.sockets.append((node.id, spec, widget))
+        if main_header and node.kind in (*CHAIN_KINDS, *CONDITIONALS):
+            chain = node.kind in CHAIN_KINDS
+            controls = (
+                ("+", "Add input" if chain else "Add else branch",
+                 "Add an input and operator." if chain else "Add else; further clicks insert else if before the final else.",
+                 len(node.inputs) < MAX_COMMANDS * 2 - 1 if chain else True,
+                 editor.add_boolean_input if chain else editor.add_else_branch,
+                 "add_input_button" if chain else "branch_button"),
+                ("-", "Remove input" if chain else "Remove else branch",
+                 "Remove the last input; its reporter detaches beside this block." if chain else
+                 "Remove the last else if, then else. Its blocks detach beside this block.",
+                 len(node.inputs) > 3 if chain else "else" in node.bodies,
+                 editor.remove_boolean_input if chain else editor.remove_else_branch,
+                 "remove_input_button" if chain else "remove_branch_button"))
+            for symbol, name, tip, enabled, handler, attribute in controls:
+                button = adjustment_button(symbol, name, tip, enabled,
+                    lambda checked=False, node_id=node.id, change=handler: change(node_id))
+                row.addWidget(button)
+                setattr(self, attribute, button)
         self.adjustSize()
 
     def drag_pixmap(self):
@@ -257,6 +294,9 @@ class RichBlockItem(QGraphicsPathItem):
         self.header = InputRow(editor, display, reporter=kind in REPORTERS, paint_background=False,
                                label_text="if" if kind in CONDITIONALS else None)
         self.headers = [self.header]
+        if kind in CONDITIONALS:
+            self.branch_button = self.header.branch_button
+            self.remove_branch_button = self.header.remove_branch_button
         proxy = QGraphicsProxyWidget(self)
         proxy.setWidget(self.header)
         self.width = self.header.sizeHint().width()
@@ -335,7 +375,7 @@ class NestedEditorMixin:
 
     def iter_build_stacks(self, *, stacks=None, scene=None, items=None, reuse=False):
         """Yield between blocks so large first-time layouts can share the UI thread."""
-        from .code_ui import BLOCK_HEIGHT, BlockItem, CostumeInput
+        from .code_ui import BLOCK_HEIGHT, CONTROL_FOOTER_HEIGHT, BlockItem, CostumeInput
         from shiboken6 import delete
         scene = self.view.scene() if scene is None else scene
         items = self.items if items is None else items
@@ -385,7 +425,7 @@ class NestedEditorMixin:
                         item.headers.append(row)
                         proxy = QGraphicsProxyWidget(item)
                         proxy.setWidget(row)
-                        proxy.setPos(18, item.height - 24)
+                        proxy.setPos(BODY_INSET, item.height - CONTROL_FOOTER_HEIGHT)
                         row.resize(row.sizeHint().width(), max(BLOCK_HEIGHT, row.sizeHint().height()))
                         item.height = proxy.pos().y() + row.height()
                         item.width = max(item.width, row.width() + 18)
@@ -396,27 +436,7 @@ class NestedEditorMixin:
                     item.width = max(item.width, *(items[n.id].width + BODY_INSET for n in body), 120)
                     bottom = max(bottom, top + BLOCK_HEIGHT)
                     openings.append((top - y, bottom - y))
-                    item.height = bottom - y + 24
-                if node.kind in CONDITIONALS:
-                    for offset, symbol, name, tip, handler, attribute in (
-                            (0, "+", "Add else branch", "Add else; further clicks insert else if before the final else.",
-                             self.add_else_branch, "branch_button"),
-                            (26, "-", "Remove else branch", "Remove the last else if, then else. Its blocks detach beside this block.",
-                             self.remove_else_branch, "remove_branch_button")):
-                        button = QPushButton(symbol)
-                        button.setFixedSize(24, 20)
-                        button.setAccessibleName(name)
-                        button.setToolTip(tip)
-                        button.setCursor(Qt.CursorShape.PointingHandCursor)
-                        button.setStyleSheet("QPushButton { color: rgba(255,255,255,180); background: transparent; border: none; }"
-                                             "QPushButton:hover, QPushButton:focus { color: white; background: rgba(255,255,255,30); }"
-                                             "QPushButton:disabled { color: rgba(255,255,255,60); background: transparent; }")
-                        button.setEnabled(symbol == "+" or "else" in node.bodies)
-                        button.clicked.connect(lambda checked=False, node_id=node.id, change=handler: change(node_id))
-                        proxy = QGraphicsProxyWidget(item)
-                        proxy.setWidget(button)
-                        proxy.setPos(22 + offset, item.height - 22)
-                        setattr(item, attribute, button)
+                    item.height = bottom - y + CONTROL_FOOTER_HEIGHT
                 if openings:
                     item.layout_shape(openings)
                     item.setZValue(-1)
@@ -590,6 +610,32 @@ class NestedEditorMixin:
             else:
                 self.detached(program, node, point)
         self.selected_id = node.id
+        self.commit(program)
+
+    def add_boolean_input(self, node_id):
+        program = deepcopy(self.program)
+        found = locate_node(program, node_id)
+        if found is None or found[3].kind not in CHAIN_KINDS:
+            return
+        add_chain_input(found[3])
+        self.selected_id = node_id
+        self.commit(program)
+
+    def remove_boolean_input(self, node_id):
+        program = deepcopy(self.program)
+        found = locate_node(program, node_id)
+        if found is None or found[3].kind not in CHAIN_KINDS or len(found[3].inputs) <= 3:
+            return
+        removed = remove_chain_input(found[3])
+        if isinstance(removed, Block):
+            item = self.items.get(node_id)
+            # Nested reporters share their containing statement's graphics item.
+            if node_id not in self.items:
+                item = next(item for item in self.items.values() if hasattr(item, "header") and
+                            any(label.node.id == node_id for header in item.headers
+                                for label in header.findChildren(ReporterLabel)))
+            self.detached(program, removed, item.pos() + QPointF(item.width + 40, 0))
+        self.selected_id = node_id
         self.commit(program)
 
     def add_else_branch(self, node_id):

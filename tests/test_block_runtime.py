@@ -106,7 +106,8 @@ def test_invalid_go_to_mode_is_rejected(mode):
 @pytest.mark.parametrize("kind, left", [("and", False), ("or", True)])
 def test_boolean_choices_short_circuit(kind, left):
     p, s = setup()
-    condition = b(kind, a=left, b=b("equals", a=b("divide", a=1, b=0), b=0))
+    condition = b("logic", value_0=left, operator_0=kind,
+                  value_1=b("compare", value_0=b("divide", a=1, b=0), value_1=0, operator_0='='))
     branch = b("if_else", condition=condition)
     branch.bodies["body"] = [b("go_to", x=1)]
     branch.bodies["else"] = [b("go_to", x=2)]
@@ -116,9 +117,9 @@ def test_boolean_choices_short_circuit(kind, left):
 
 def test_repeat_until_if_else_and_immediate_wait_until():
     p, s = setup()
-    loop = b("repeat_until", condition=b("greater", a=b("get", property="x position"), b=2))
+    loop = b("repeat_until", condition=b("compare", value_0=b("get", property="x position"), value_1=2, operator_0='>'))
     loop.bodies["body"] = [b("change_x", value=1)]
-    branch = b("if_else", condition=b("equals", a=b("get", property="x position"), b=3))
+    branch = b("if_else", condition=b("compare", value_0=b("get", property="x position"), value_1=3, operator_0='='))
     branch.bodies["body"] = [b("set_y", value=7)]
     branch.bodies["else"] = [b("set_y", value=-7)]
     install(s, script(loop, b("wait_until", condition=True), branch))
@@ -153,7 +154,7 @@ def test_if_chain_does_not_evaluate_conditions_after_a_match():
     branch = b("if", condition=True)
     add_conditional_branch(branch)
     add_conditional_branch(branch)
-    branch.inputs["condition_1"] = b("equals", a=b("divide", a=1, b=0), b=1)
+    branch.inputs["condition_1"] = b("compare", value_0=b("divide", a=1, b=0), value_1=1, operator_0='=')
     branch.bodies["body"] = [b("set_x", value=7)]
     install(s, script(branch))
     assert p.state_at(s, 0).x == 7
@@ -268,7 +269,7 @@ def test_expression_paths_and_crop_are_rejected_atomically():
 
 def test_wait_until_observes_later_write_next_tick():
     p, s = setup()
-    install(s, script(b("wait_until", condition=b("equals", a=b("get", property="x position"), b=1)), b("set_x", value=4)),
+    install(s, script(b("wait_until", condition=b("compare", value_0=b("get", property="x position"), value_1=1, operator_0='=')), b("set_x", value=4)),
             script(b("set_x", value=1)))
     assert p.state_at(s, 0).x == 1
     assert p.state_at(s, 1).x == 4
@@ -315,20 +316,105 @@ def test_reporter_values(expr, expected):
 
 
 @pytest.mark.parametrize("kind, a, other, expected", [
-    ("greater_equal", 4, 4, True), ("greater_equal", 5, 4, True),
-    ("greater_equal", 3, 4, False), ("greater_equal", "4", 4, True),
-    ("less_equal", 4, 4, True), ("less_equal", 3, 4, True),
-    ("less_equal", 5, 4, False), ("less_equal", "a", "b", True),
-    ("not_equals", 4, 4, False), ("not_equals", "4", 4, False),
-    ("not_equals", "A", "a", True), ("not_equals", True, 1, False),
+    ("≥", 4, 4, True), ("≥", 5, 4, True),
+    ("≥", 3, 4, False), ("≥", "4", 4, True),
+    ("≤", 4, 4, True), ("≤", 3, 4, True),
+    ("≤", 5, 4, False), ("≤", "a", "b", True),
+    ("!=", 4, 4, False), ("!=", "4", 4, False),
+    ("!=", "A", "a", True), ("!=", True, 1, False),
 ])
 def test_comparison_reporters(kind, a, other, expected):
     p, s = setup()
-    branch = b("if_else", condition=b(kind, a=a, b=other))
+    branch = b("if_else", condition=b("compare", value_0=a, operator_0=kind, value_1=other))
     branch.bodies["body"] = [b("set_x", value=1)]
     branch.bodies["else"] = [b("set_x", value=0)]
     install(s, script(branch))
     assert p.state_at(s, 0).x == int(expected)
+
+
+@pytest.mark.parametrize("values, operators, expected", [
+    ((1, 2, 3, 3), ("<", "<", "="), True),
+    ((1, 2, 3), ("<", ">"), False),
+    (("2", 2, 1, 4), ("=", "≥", "!="), True),
+    (("a", "b", "a"), ("<", "≤"), False),
+])
+def test_compare_chains_check_adjacent_values(values, operators, expected):
+    p, s = setup()
+    inputs = {f"value_{i}": v for i, v in enumerate(values)}
+    inputs.update({f"operator_{i}": op for i, op in enumerate(operators)})
+    branch = b("if", condition=b("compare", **inputs))
+    branch.bodies["body"] = [b("set_x", value=1)]
+    install(s, script(branch))
+    p.validate()
+    assert p.state_at(s, 0).x == int(expected)
+
+
+@pytest.mark.parametrize("values, operators, expected", [
+    ((True, False, False), ("or", "and"), True),
+    ((False, True, False), ("or", "and"), False),
+    ((False, False, True), ("and", "or"), True),
+    ((True, True, False, True), ("and", "or", "and"), True),
+    ((False, True, True, False), ("and", "or", "and"), False),
+])
+def test_logic_chains_apply_and_before_or(values, operators, expected):
+    p, s = setup()
+    inputs = {f"value_{i}": v for i, v in enumerate(values)}
+    inputs.update({f"operator_{i}": op for i, op in enumerate(operators)})
+    branch = b("if", condition=b("logic", **inputs))
+    branch.bodies["body"] = [b("set_x", value=1)]
+    install(s, script(branch))
+    p.validate()
+    assert p.state_at(s, 0).x == int(expected)
+
+
+def test_chains_short_circuit_and_evaluate_shared_comparison_input_once(monkeypatch):
+    p, s = setup()
+    failing = b("compare", value_0=b("divide", a=1, b=0), operator_0="=", value_1=0)
+    chains = [b("logic", value_0=False, operator_0="and", value_1=failing, operator_1="or", value_2=True),
+              b("logic", value_0=True, operator_0="or", value_1=failing, operator_1="and", value_2=failing),
+              b("compare", value_0=1, operator_0=">", value_1=2, operator_1="<", value_2=b("divide", a=1, b=0))]
+    for chain, expected in zip(chains, (True, True, False)):
+        chain = deepcopy(chain)
+        # Do not reuse node IDs in two sockets.
+        if chain.kind == "logic" and "value_2" in chain.inputs and isinstance(chain.inputs["value_2"], Block):
+            chain.inputs["value_2"] = b("compare", value_0=b("divide", a=1, b=0))
+        branch = b("if", condition=chain)
+        branch.bodies["body"] = [b("set_x", value=1)]
+        install(s, script(branch))
+        p.validate()
+        assert p.state_at(s, 0).x == int(expected)
+    middle = b("get", property="x position")
+    chain = b("compare", value_0=-1, operator_0="<", value_1=middle, operator_1="<", value_2=1)
+    branch = b("if", condition=chain)
+    branch.bodies["body"] = [b("set_x", value=2)]
+    install(s, script(branch))
+    calls = []
+    original = ProjectEvaluator.expression
+    def expression(self, expr, task):
+        if isinstance(expr, Block) and expr.id == middle.id:
+            calls.append(expr.id)
+        return original(self, expr, task)
+    monkeypatch.setattr(ProjectEvaluator, "expression", expression)
+    assert p.state_at(s, 0).x == 2
+    assert calls == [middle.id]
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda n: n.inputs.pop("value_1"),
+    lambda n: n.inputs.update(value_3=0),
+    lambda n: n.inputs.update(value_2=0, operator_2="<"),
+    lambda n: n.inputs.update(operator_0="unknown"),
+    lambda n: n.inputs.update(operator_0=b("get")),
+])
+def test_malformed_chain_inputs_rejected(mutate):
+    p, s = setup()
+    chain = b("compare")
+    mutate(chain)
+    install(s, script(b("if", condition=chain)))
+    with pytest.raises(ValueError):
+        p.validate()
+    with pytest.raises(ValueError):
+        Program.from_payload(s.program.payload())
 
 
 @pytest.mark.parametrize("expr", [b("divide", a=1, b=0), b("mod", a=1, b=0),
@@ -475,13 +561,13 @@ def test_zero_repeat_zero_glide_zero_wait_and_get_garb_name():
     p, s = setup()
     repeat = b("repeat", count=0)
     repeat.bodies["body"] = [b("set_x", value=999)]
-    branch = b("if", condition=b("equals", a=b("get", property="garb name"), b=""))
+    branch = b("if", condition=b("compare", value_0=b("get", property="garb name"), value_1="", operator_0='='))
     branch.bodies["body"] = [b("set_y", value=9)]
     install(s, script(repeat, b("glide", ticks=0, x=3, y=4), b("wait", ticks=0), branch))
     assert pixel_position(p.state_at(s, 0)) == (3, 9)
     s.program.stacks[0].commands.insert(0, b("switch_costume", costume_id=s.active_costume_id))
     assert pixel_position(p.state_at(s, 0)) == (3, 4)
-    branch.inputs["condition"].inputs["b"] = s.active_costume.name
+    branch.inputs["condition"].inputs["value_1"] = s.active_costume.name
     assert pixel_position(p.state_at(s, 0)) == (3, 9)
 
 
@@ -530,7 +616,7 @@ def test_malformed_nested_payloads_rejected_before_png_decode(tmp_path, monkeypa
     def duplicate(p):
         p["stacks"][0]["commands"][0]["inputs"]["value"]["id"] = p["stacks"][0]["id"]
     def invalid_type(p):
-        p["stacks"][0]["commands"][0]["inputs"]["value"] = b("equals", a=1, b=1)
+        p["stacks"][0]["commands"][0]["inputs"]["value"] = b("compare", value_0=1, value_1=1, operator_0='=')
         from fivegraft.code import command_payload
         p["stacks"][0]["commands"][0]["inputs"]["value"] = command_payload(p["stacks"][0]["commands"][0]["inputs"]["value"])
     def removed_definitions(p):
@@ -595,7 +681,7 @@ def test_empty_nested_loops_repeat_count_captured_once_and_text_equality():
 def test_wait_until_matches_selected_mp4_frames(monkeypatch, tmp_path):
     from fivegraft.media_io import save_mp4
     p, s = setup()
-    install(s, script(b("wait_until", condition=b("equals", a=b("get", property="x position"), b=1)),
+    install(s, script(b("wait_until", condition=b("compare", value_0=b("get", property="x position"), value_1=1, operator_0='=')),
                       b("show"), b("switch_costume", costume_id=s.active_costume_id)),
             script(b("set_x", value=1), tick=5))
     frames = []

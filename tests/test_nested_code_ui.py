@@ -360,7 +360,7 @@ def test_every_palette_block_is_accessible_and_creates_valid_code(window):
         assert e.palette_blocks[kind].accessibleName()
         window.project.validate()
     assert set(PALETTE_KINDS) == set(e.palette_blocks)
-    assert {"add", "less", "and", "go_to", "math", "get"} <= set(e.palette_blocks)
+    assert {"add", "compare", "logic", "go_to", "math", "get"} <= set(e.palette_blocks)
     assert not {"subtract", "multiply", "divide", "power", "equals", "greater",
                 "greater_equal", "less_equal", "not_equals", "or",
                 "set_x", "set_y", "change_x", "change_y",
@@ -431,8 +431,9 @@ def test_simplified_categories_and_control_timeline_hat(window):
     assert not hasattr(window.settings, "block_colors")
     assert all(definition.category == ("Booleans" if definition.result == "boolean" else "Reporters")
                for definition in BLOCKS.values() if definition.result)
-    assert e.palette_blocks["less"].accessibleName() == "compare palette block"
-    assert e.palette_blocks["and"].accessibleName() == "logic palette block"
+    assert e.palette_blocks["compare"].accessibleName() == "compare palette block"
+    assert e.palette_blocks["logic"].accessibleName() == "logic palette block"
+    assert e.palette_blocks["switch_costume"].label == "set garb"
     assert e.palette_blocks["add"].accessibleName() == "calculate palette block"
     assert e.palette_blocks["get"].accessibleName() == "get palette block"
     assert e.palette_blocks["switch_costume"].accessibleName() == "set garb palette block"
@@ -510,7 +511,7 @@ def test_custom_block_colors_refresh_palette_workspace_and_nested_reporters(wind
                   for name in ("Animation", "Gamut", "Control", "Booleans", "Reporters")}
         window._apply_appearance()
         flush()
-        for index, (category_name, kind) in enumerate(zip(colors, ("go_to", "start_sound", "repeat", "and", "add"))):
+        for index, (category_name, kind) in enumerate(zip(colors, ("go_to", "start_sound", "repeat", "logic", "add"))):
             expected = QColor(colors[category_name])
             assert e.categories.item(index).foreground().color() == expected
             block = e.palette_blocks[kind]
@@ -565,10 +566,10 @@ def test_if_plus_adds_ordered_branches_and_preserves_code_undo_save(window, tmp_
     assert block_body_names(node) == ("body", "else_if_1", "else_if_2", "else")
     assert node.bodies["else"] == final_else
     assert all(any(t[0] == (node_id, name) for t in e.targets) for name in block_body_names(node))
-    e.create_block("less", socket_point(e, node_id, "condition_2"))
+    e.create_block("compare", socket_point(e, node_id, "condition_2"))
     flush()
     reporter = locate_node(e.program, node_id)[3].inputs["condition_2"]
-    assert reporter.kind == "less"
+    assert reporter.kind == "compare"
     e.delete_node(reporter.id)
     flush()
     assert locate_node(e.program, node_id)[3].inputs["condition_2"] is False
@@ -588,7 +589,7 @@ def test_if_minus_preserves_blocks_and_undoes_each_reduction(window, tmp_path, k
     branch = make_block(kind, condition=True)
     while len(block_body_names(branch)) < 4:
         add_conditional_branch(branch)
-    expression = make_block("less", a=make_block("add", a=1, b=2), b=4)
+    expression = make_block("compare", value_0=make_block("add", a=1, b=2), value_1=4, operator_0='<')
     branch.inputs["condition_2"] = expression
     loop = make_block("repeat", count=2)
     loop.bodies["body"] = [make_block("change_x", value=5)]
@@ -644,23 +645,150 @@ def test_if_minus_preserves_blocks_and_undoes_each_reduction(window, tmp_path, k
     assert load_project(path).active_track.sprite.program.content() == e.program.content()
 
 
+@pytest.mark.parametrize("kind", ["compare", "logic"])
+@pytest.mark.parametrize("nesting", ["detached", "condition", "condition_1"])
+def test_boolean_chain_controls_sockets_detachment_undo_save(window, tmp_path, kind, nesting):
+    from fivegraft.code import Program, CodeStack, new_id, add_conditional_branch, block_input_specs
+    from fivegraft.code_ui import ReferenceInput
+    from fivegraft.block_registry import INPUT_CHOICES
+    from fivegraft.nested_code_ui import ReporterLabel
+    from fivegraft.project_io import save_project, load_project
+    reset(window)
+    e = window.code_panel
+    chain = make_block(kind)
+    owner = chain
+    if nesting != "detached":
+        owner = make_block("if")
+        if nesting == "condition_1":
+            add_conditional_branch(owner)
+            add_conditional_branch(owner)
+        owner.inputs[nesting] = chain
+    stack = CodeStack(new_id(), 40, 40, commands=[owner])
+    e.commit(Program([stack], [stack.id]))
+    flush()
+
+    def row():
+        item = e.items[owner.id]
+        if nesting == "detached":
+            return item.header
+        return next(label.parentWidget() for header in item.headers for label in header.findChildren(ReporterLabel)
+                    if label.node.id == chain.id)
+
+    def click(attribute):
+        widget = row()
+        button = getattr(widget, attribute)
+        header = widget
+        while header.graphicsProxyWidget() is None:
+            header = header.parentWidget()
+        point = header.graphicsProxyWidget().mapToScene(QPointF(button.mapTo(header, button.rect().center())))
+        e.view._center_with_space(point)
+        flush()
+        before = e.program.content()
+        history = len(window._sprite_undo)
+        QTest.mouseClick(e.view.viewport(), Qt.MouseButton.LeftButton, pos=e.view.mapFromScene(point))
+        flush()
+        assert e.drag is None
+        assert len(window._sprite_undo) == history + 1
+        after = e.program.content()
+        window.undo()
+        flush()
+        assert e.program.content() == before
+        window.redo()
+        flush()
+        assert e.program.content() == after
+
+    assert not row().remove_input_button.isEnabled()
+    before = e.program.content()
+    e.remove_boolean_input(chain.id)
+    assert e.program.content() == before
+    click("add_input_button")
+    click("add_input_button")
+    controls = [row().layout().itemAt(i).widget() for i in range(row().layout().count())]
+    assert controls[-2:] == [row().add_input_button, row().remove_input_button]
+    assert [spec.name for node_id, spec, widget in e.sockets if node_id == chain.id] == [f"value_{i}" for i in range(4)]
+    choices = INPUT_CHOICES[kind + "_operator"]
+    for index, choice in enumerate(choices[-3:] if kind == "compare" else ("or", "and", "or")):
+        selector = next(c for c in row().findChildren(ReferenceInput)
+                        if c.block_id == chain.id and c.input_name == f"operator_{index}")
+        assert tuple(selector.itemData(i) for i in range(selector.count())) == choices
+        selector.setCurrentIndex(selector.findData(choice))
+        selector.activated.emit(selector.currentIndex())
+        flush()
+    saved = locate_node(e.program, chain.id)[3]
+    assert [saved.inputs[f"operator_{i}"] for i in range(3)] == (list(choices[-3:]) if kind == "compare" else ["or", "and", "or"])
+    assert [spec.name for spec in block_input_specs(saved)] == ["value_0", "operator_0", "value_1", "operator_1", "value_2", "operator_2", "value_3"]
+    removed = make_block("get") if kind == "compare" else make_block("not", value=False)
+    e.edit_input(chain.id, "value_3", removed)
+    flush()
+    expanded_path = tmp_path / "expanded-chains.5graft"
+    save_project(expanded_path, window.project)
+    expanded = load_project(expanded_path)
+    assert expanded.active_track.sprite.program.content() == e.program.content()
+    ids = {node.id for node in e.program.nodes()}
+    click("remove_input_button")
+    assert {node.id for node in e.program.nodes()} == ids
+    assert any(s.commands[0].id == removed.id and s.event is None for s in e.program.stacks)
+    assert "value_3" not in locate_node(e.program, chain.id)[3].inputs
+    click("remove_input_button")
+    assert set(locate_node(e.program, chain.id)[3].inputs) == {"value_0", "operator_0", "value_1"}
+    assert not row().remove_input_button.isEnabled()
+    path = tmp_path / "chains.5graft"
+    save_project(path, window.project)
+    loaded = load_project(path)
+    assert loaded.active_track.sprite.program.content() == e.program.content()
+    loaded.validate()
+
+
+@pytest.mark.parametrize("kind", ["if", "repeat"])
+@pytest.mark.parametrize("filled", [False, True])
+def test_control_footer_matches_preview_and_following_block_position(window, kind, filled):
+    from fivegraft.code import Program, CodeStack, new_id
+    from fivegraft.code_ui import CONTROL_FOOTER_HEIGHT
+    from fivegraft.nested_code_ui import BODY_INSET
+    reset(window)
+    e = window.code_panel
+    control = make_block(kind)
+    if filled:
+        loop = make_block("repeat")
+        loop.bodies["body"] = [make_block("wait", ticks=2)]
+        control.bodies["body"] = [loop, make_block("show")]
+    following = make_block("hide")
+    stack = CodeStack(new_id(), 40, 40, commands=[control, following])
+    e.commit(Program([stack], [stack.id]))
+    flush()
+    item = e.items[control.id]
+    assert CONTROL_FOOTER_HEIGHT == 12
+    assert e.items[following.id].pos() == item.pos() + QPointF(0, item.height)
+    assert item.path().contains(QPointF(BODY_INSET + 1, item.height - CONTROL_FOOTER_HEIGHT + .5))
+    assert not item.path().contains(QPointF(BODY_INSET + 1, item.height - CONTROL_FOOTER_HEIGHT - .5))
+    preview = e.palette_blocks[kind]
+    assert preview.outline.contains(QPointF(BODY_INSET + 1, preview.block_height - CONTROL_FOOTER_HEIGHT + .5))
+    assert not preview.outline.contains(QPointF(BODY_INSET + 1, preview.block_height - CONTROL_FOOTER_HEIGHT - .5))
+    target = next(t for t in e.targets if t[0] == stack.id and t[1] == 1)
+    assert target[2] == e.items[following.id].pos()
+    if kind == "if":
+        assert item.branch_button.parentWidget() is item.header
+        assert item.remove_branch_button.parentWidget() is item.header
+
+
 @pytest.mark.parametrize("initial, choices, results", [
     ("add", ("add", "subtract", "multiply", "divide", "power", "mod"), (15, 9, 36, 4, 1728, 0)),
-    ("less", ("less", "equals", "greater", "greater_equal", "less_equal", "not_equals"),
+    ("compare", ("<", "=", ">", "≥", "≤", "!="),
      (False, False, True, True, False, True)),
-    ("and", ("and", "or"), (False, True)),
+    ("logic", ("and", "or"), (False, True)),
 ])
 def test_operator_selector_preserves_nested_inputs_undo_and_save(window, tmp_path, initial, choices, results):
     from fivegraft.code import Program, CodeStack, EventHat, new_id
-    from fivegraft.code_ui import OperatorInput
+    from fivegraft.code_ui import OperatorInput, ReferenceInput
     from fivegraft.project_io import save_project, load_project
 
     reset(window)
     e = window.code_panel
-    expression = make_block(initial, a=make_block("add", a=8, b=4), b=3)
-    if initial == "and":
-        expression = make_block(initial, a=make_block("equals", a=8, b=8), b=False)
-    if initial in ("less", "and"):
+    expression = (make_block(initial, value_0=make_block("add", a=8, b=4), value_1=3) if initial == "compare"
+                  else make_block("add", a=make_block("add", a=8, b=4), b=3))
+    if initial == "logic":
+        expression = make_block(initial, value_0=make_block("compare", value_0=8, value_1=8, operator_0='='), value_1=False)
+    if initial in ("compare", "logic"):
         command = make_block("if_else", condition=expression)
         command.bodies["body"] = [make_block("go_to", x=1)]
         command.bodies["else"] = [make_block("go_to", x=0)]
@@ -672,7 +800,7 @@ def test_operator_selector_preserves_nested_inputs_undo_and_save(window, tmp_pat
     original_inputs = deepcopy(expression.inputs)
 
     for kind, expected in zip(choices, results):
-        combo = next(c for c in e.items[command.id].header.findChildren(OperatorInput)
+        combo = next(c for c in e.items[command.id].header.findChildren(OperatorInput if initial == "add" else ReferenceInput)
                      if c.block_id == expression.id)
         assert tuple(combo.itemData(i) for i in range(combo.count())) == choices
         before = e.program.content()
@@ -682,7 +810,8 @@ def test_operator_selector_preserves_nested_inputs_undo_and_save(window, tmp_pat
         combo.activated.emit(combo.currentIndex())
         flush()
         node = locate_node(e.program, expression.id)[3]
-        assert node.kind == kind and node.inputs == original_inputs
+        assert node.kind == (kind if initial == "add" else initial)
+        assert node.inputs == (original_inputs if initial == "add" else {**original_inputs, "operator_0": kind})
         assert window.project.evaluator(fresh=True).evaluate(0).sprites[window.project.active_track.sprite.id].x == expected
         assert len(window._sprite_undo) == history + (kind != previous)
         if kind != previous:
@@ -752,7 +881,7 @@ def test_go_to_mode_input_order_undo_and_save(window, tmp_path):
 
 @pytest.mark.parametrize("kind, choice", [("go_to", "change"), ("glide", "sine"),
                                          ("math", "floor"), ("math", "ceiling"),
-                                         ("add", "mod"), ("get", "garb name"), ("and", "or")])
+                                         ("add", "mod"), ("get", "garb name"), ("logic", "or")])
 @pytest.mark.parametrize("zoom", [.25, 1, 2])
 def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom):
     from fivegraft.code import Program, CodeStack, new_id
@@ -763,7 +892,7 @@ def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom)
     selector_node = make_block(kind)
     # Exercise an extra QWidget parent for selectors inside reporter sockets.
     node = (make_block("go_to", x=selector_node) if kind in ("math", "add", "get") else
-            make_block("if", condition=selector_node) if kind == "and" else selector_node)
+            make_block("if", condition=selector_node) if kind == "logic" else selector_node)
     other_node = make_block("wait")
     stacks = [CodeStack(new_id(), 80, 80, commands=[node]),
               CodeStack(new_id(), 600, 500, commands=[other_node])]
@@ -808,7 +937,7 @@ def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom)
             QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=e.view.mapFromScene(scene_point))
             flush()
             saved = locate_node(e.program, selector_node.id)[3]
-            assert (saved.kind if kind in ("and", "add") else saved.inputs["mode" if kind == "go_to" else
+            assert (saved.kind if kind == "add" else saved.inputs["operator_0" if kind == "logic" else "mode" if kind == "go_to" else
                     "curve" if kind == "glide" else "property" if kind == "get" else "function"]) == choice
             assert e.drag is None
             assert len(window._sprite_undo) == history + 1
@@ -1033,10 +1162,10 @@ def test_nested_operator_mouse_drag_to_palette_deletes_and_undo_restores(window)
     e.create_block("if", QPointF(40, 40))
     flush()
     branch = e.program.stacks[0].commands[0]
-    e.insert_reporter(branch.id, "condition", "equals")
+    e.insert_reporter(branch.id, "condition", "compare")
     flush()
     operator = e.program.stacks[0].commands[0].inputs["condition"]
-    e.insert_reporter(operator.id, "a", "add")
+    e.insert_reporter(operator.id, "value_0", "add")
     flush()
     before = e.program.content()
     history = len(window._sprite_undo)

@@ -18,8 +18,8 @@ MAX_INVOCATIONS = 2048
 MAX_CHECKPOINT_BYTES = 8 * 1024 * 1024
 MAX_CHECKPOINTS = 16
 MAX_SOUND_EVENTS = 4096
-COMPARISONS = {"less": operator.lt, "equals": operator.eq, "greater": operator.gt,
-               "greater_equal": operator.ge, "less_equal": operator.le, "not_equals": operator.ne}
+COMPARISONS = {"<": operator.lt, "=": operator.eq, ">": operator.gt,
+               "≥": operator.ge, "≤": operator.le, "!=": operator.ne}
 
 
 @dataclass(frozen=True)
@@ -153,12 +153,28 @@ class ProjectEvaluator:
             property_name = args["property"]
             result = (self.costumes[task.sprite].get(state.costume_id, "") if property_name == "garb name"
                       else getattr(state, property_name[0]))
-        elif kind in COMPARISONS:
-            a, b = comparable(read("a"), read("b"))
-            result = COMPARISONS[kind](a, b)
-        elif kind in ("and", "or"):
-            a = boolean(read("a"))
-            result = (a and boolean(read("b"))) if kind == "and" else (a or boolean(read("b")))
+        elif kind == "compare":
+            left = read("value_0")
+            result = True
+            for index in range((len(args) - 1) // 2):
+                self._charge(expr, task)
+                right = read(f"value_{index + 1}")
+                a, b = comparable(left, right)
+                if not COMPARISONS[args[f"operator_{index}"]](a, b):
+                    result = False
+                    break
+                left = right
+        elif kind == "logic":
+            # AND binds more tightly than OR. Skip failed AND tails and true OR tails.
+            result = boolean(read("value_0"))
+            for index in range((len(args) - 1) // 2):
+                self._charge(expr, task)
+                if args[f"operator_{index}"] == "or":
+                    if result:
+                        break
+                    result = boolean(read(f"value_{index + 1}"))
+                elif result:
+                    result = boolean(read(f"value_{index + 1}"))
         elif kind == "not":
             result = not boolean(read("value"))
         elif kind == "math":

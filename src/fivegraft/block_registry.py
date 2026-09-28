@@ -62,24 +62,28 @@ define("repeat_until", "Control", "repeat until", [N("condition", "boolean", Fal
 for kind, label in (("add", "+"), ("subtract", "-"), ("multiply", "*"),
                     ("divide", "/"), ("power", "^"), ("mod", "mod")):
     define(kind, "Reporters", label, [N("a"), N("b", default=1)], result="number")
-for kind, label in (("less", "<"), ("equals", "="), ("greater", ">"),
-                    ("greater_equal", "≥"), ("less_equal", "≤"), ("not_equals", "!=")):
-    define(kind, "Booleans", label, [N("a", "value", 0), N("b", "value", 0)], result="boolean")
-for kind in ("and", "or"):
-    define(kind, "Booleans", kind, [N("a", "boolean", False), N("b", "boolean", False)], result="boolean")
+CHAIN_KINDS = ("compare", "logic")
+COMPARISON_OPERATORS = ("<", "=", ">", "≥", "≤", "!=")
+LOGIC_OPERATORS = ("and", "or")
+for kind, socket, default, operation in (("compare", "value", 0, "<"),
+                                          ("logic", "boolean", False, "and")):
+    define(kind, "Booleans", kind,
+           [N("value_0", socket, default), N("operator_0", kind + "_operator", operation),
+            N("value_1", socket, default)], result="boolean",
+           help=("Compare adjacent values; every comparison must pass. Stops at the first failure."
+                 if kind == "compare" else "Combine booleans with AND before OR, skipping inputs that cannot affect the result."))
 define("not", "Booleans", "not", [N("value", "boolean", False)], result="boolean")
 MATH_FUNCTIONS = ("abs", "floor", "ceiling", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log")
 INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide_easing": EASING_DIRECTIONS,
-                 "coordinate_mode": ("set", "change"), "sprite_property": GET_PROPERTIES}
+                 "coordinate_mode": ("set", "change"), "sprite_property": GET_PROPERTIES,
+                 "compare_operator": COMPARISON_OPERATORS, "logic_operator": LOGIC_OPERATORS}
 define("math", "Reporters", "math", [N("function", "function", "abs"), N("value")], result="number")
 CATEGORIES = ("Animation", "Gamut", "Control", "Booleans", "Reporters")
 REPORTERS = tuple(k for k, d in BLOCKS.items() if d.result)
 STATEMENTS = tuple(k for k, d in BLOCKS.items() if not d.result and k != "event")
 
 # Shared UI families; the chosen operation remains the node's executable kind.
-OPERATOR_FAMILIES = (("calculate", ("add", "subtract", "multiply", "divide", "power", "mod")),
-                     ("compare", ("less", "equals", "greater", "greater_equal", "less_equal", "not_equals")),
-                     ("logic", ("and", "or")))
+OPERATOR_FAMILIES = (("calculate", ("add", "subtract", "multiply", "divide", "power", "mod")),)
 OPERATOR_CHOICES = {kind: kinds for _, kinds in OPERATOR_FAMILIES for kind in kinds}
 OPERATOR_LABELS = {kind: label for label, kinds in OPERATOR_FAMILIES for kind in kinds}
 CONDITIONALS = ("if", "if_else")
