@@ -767,8 +767,12 @@ def test_control_footer_matches_preview_and_following_block_position(window, kin
     target = next(t for t in e.targets if t[0] == stack.id and t[1] == 1)
     assert target[2] == e.items[following.id].pos()
     if kind == "if":
-        assert item.branch_button.parentWidget() is item.header
-        assert item.remove_branch_button.parentWidget() is item.header
+        controls = item.branch_button.parentWidget()
+        assert item.remove_branch_button.parentWidget() is controls
+        assert controls is not item.header
+        proxy = controls.graphicsProxyWidget()
+        assert proxy.pos() == QPointF(item.width - controls.width() - 2, item.height - 11)
+        assert controls.height() == 10
 
 
 @pytest.mark.parametrize("initial, choices, results", [

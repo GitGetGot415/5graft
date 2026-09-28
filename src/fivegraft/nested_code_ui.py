@@ -21,15 +21,34 @@ from .values import value, text
 BODY_INSET = 18
 
 
+class AdjustmentButton(QPushButton):
+    """Compact native button with a crisp symbol independent of the UI font."""
+
+    def __init__(self, symbol):
+        super().__init__(symbol)
+        self.setFixedSize(14, 10)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        active = self.isEnabled()
+        highlighted = active and (self.underMouse() or self.hasFocus() or self.isDown())
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setBrush(QColor(0, 0, 0, 140 if highlighted else 85 if active else 25))
+        painter.setPen(QPen(QColor(255, 255, 255, 180), 1) if self.hasFocus() else Qt.PenStyle.NoPen)
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 2, 2)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        painter.setPen(QPen(QColor(255, 255, 255, 255 if active else 80), 2))
+        center = QPointF(self.width() / 2, self.height() / 2)
+        painter.drawLine(center - QPointF(3, 0), center + QPointF(3, 0))
+        if self.text() == "+":
+            painter.drawLine(center - QPointF(0, 3), center + QPointF(0, 3))
+
+
 def adjustment_button(symbol, name, tip, enabled, callback):
-    button = QPushButton(symbol)
-    button.setFixedSize(24, 20)
+    button = AdjustmentButton(symbol)
     button.setAccessibleName(name)
     button.setToolTip(tip)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
-    button.setStyleSheet("QPushButton { color: rgba(255,255,255,180); background: transparent; border: none; }"
-                         "QPushButton:hover, QPushButton:focus { color: white; background: rgba(255,255,255,30); }"
-                         "QPushButton:disabled { color: rgba(255,255,255,60); background: transparent; }")
     button.setEnabled(enabled)
     button.clicked.connect(callback)
     return button
@@ -226,20 +245,12 @@ class InputRow(QWidget):
             row.addWidget(widget)
             if spec.type in ("number", "boolean", "value", "text"):
                 editor.sockets.append((node.id, spec, widget))
-        if main_header and node.kind in (*CHAIN_KINDS, *CONDITIONALS):
-            chain = node.kind in CHAIN_KINDS
+        if main_header and node.kind in CHAIN_KINDS:
             controls = (
-                ("+", "Add input" if chain else "Add else branch",
-                 "Add an input and operator." if chain else "Add else; further clicks insert else if before the final else.",
-                 len(node.inputs) < MAX_COMMANDS * 2 - 1 if chain else True,
-                 editor.add_boolean_input if chain else editor.add_else_branch,
-                 "add_input_button" if chain else "branch_button"),
-                ("-", "Remove input" if chain else "Remove else branch",
-                 "Remove the last input; its reporter detaches beside this block." if chain else
-                 "Remove the last else if, then else. Its blocks detach beside this block.",
-                 len(node.inputs) > 3 if chain else "else" in node.bodies,
-                 editor.remove_boolean_input if chain else editor.remove_else_branch,
-                 "remove_input_button" if chain else "remove_branch_button"))
+                ("+", "Add input", "Add an input and operator.",
+                 len(node.inputs) < MAX_COMMANDS * 2 - 1, editor.add_boolean_input, "add_input_button"),
+                ("-", "Remove input", "Remove the last input; its reporter detaches beside this block.",
+                 len(node.inputs) > 3, editor.remove_boolean_input, "remove_input_button"))
             for symbol, name, tip, enabled, handler, attribute in controls:
                 button = adjustment_button(symbol, name, tip, enabled,
                     lambda checked=False, node_id=node.id, change=handler: change(node_id))
@@ -294,9 +305,6 @@ class RichBlockItem(QGraphicsPathItem):
         self.header = InputRow(editor, display, reporter=kind in REPORTERS, paint_background=False,
                                label_text="if" if kind in CONDITIONALS else None)
         self.headers = [self.header]
-        if kind in CONDITIONALS:
-            self.branch_button = self.header.branch_button
-            self.remove_branch_button = self.header.remove_branch_button
         proxy = QGraphicsProxyWidget(self)
         proxy.setWidget(self.header)
         self.width = self.header.sizeHint().width()
@@ -437,6 +445,26 @@ class NestedEditorMixin:
                     bottom = max(bottom, top + BLOCK_HEIGHT)
                     openings.append((top - y, bottom - y))
                     item.height = bottom - y + CONTROL_FOOTER_HEIGHT
+                if node.kind in CONDITIONALS:
+                    controls = QWidget()
+                    controls.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+                    layout = QHBoxLayout(controls)
+                    layout.setContentsMargins(0, 0, 0, 0)
+                    layout.setSpacing(2)
+                    for symbol, name, tip, handler, attribute in (
+                            ("+", "Add else branch", "Add else; further clicks insert else if before the final else.",
+                             self.add_else_branch, "branch_button"),
+                            ("-", "Remove else branch", "Remove the last else if, then else. Its blocks detach beside this block.",
+                             self.remove_else_branch, "remove_branch_button")):
+                        button = adjustment_button(symbol, name, tip, symbol == "+" or "else" in node.bodies,
+                            lambda checked=False, node_id=node.id, change=handler: change(node_id))
+                        layout.addWidget(button)
+                        setattr(item, attribute, button)
+                    controls.adjustSize()
+                    proxy = QGraphicsProxyWidget(item)
+                    proxy.setWidget(controls)
+                    proxy.setPos(item.width - controls.width() - 2,
+                                 item.height - (CONTROL_FOOTER_HEIGHT + controls.height()) / 2)
                 if openings:
                     item.layout_shape(openings)
                     item.setZValue(-1)
