@@ -31,6 +31,7 @@ NEXT_COSTUME = "@next"
 PREVIOUS_COSTUME = "@previous"
 COSTUME_CHOICES = (("Next garb", NEXT_COSTUME), ("Prev garb", PREVIOUS_COSTUME))
 RELATIVE_COSTUMES = (NEXT_COSTUME, PREVIOUS_COSTUME)
+ALL_SOUNDS = "@all"
 COMMAND_KINDS = STATEMENTS
 MAX_DEPTH = 32
 
@@ -640,7 +641,7 @@ def validate_socket(v, socket):
         boolean(v)
     elif socket == "number":
         number(v)
-    elif socket == "sound" and v == "":
+    elif socket == "sound" and v in ("", ALL_SOUNDS):
         return
     elif socket in ("costume", "sound"):
         if not isinstance(v, str) or (not ID_PATTERN.fullmatch(v)
@@ -670,7 +671,7 @@ def validate_block(node, costume_ids=None, sound_ids=None):
         validate_socket(v, i.type)
         if i.type == "costume" and costume_ids is not None and v not in costume_ids and v not in RELATIVE_COSTUMES:
             raise ValueError("Set garb references a missing garb in this sprite")
-        if i.type == "sound" and v and sound_ids is not None and v not in sound_ids:
+        if i.type == "sound" and v not in ("", ALL_SOUNDS) and sound_ids is not None and v not in sound_ids:
             raise ValueError("Sound block references a missing sound in this sprite")
         if not isinstance(v, Block) and i.name in ("ticks", "count"):
             whole(v, i.name, 0, MAX_PROJECT_TICK)

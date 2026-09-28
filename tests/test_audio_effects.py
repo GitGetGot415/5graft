@@ -11,7 +11,7 @@ import pytest
 
 from fivegraft.animation import AudioClip, new_id
 from fivegraft.audio_effects import SoundEffects
-from fivegraft.code import make_block
+from fivegraft.code import make_block, ALL_SOUNDS
 from fivegraft.media_io import render_gamut_audio, save_mp4, ffmpeg_executable
 from fivegraft.project import Project
 from fivegraft.project_io import load_project, save_project
@@ -47,7 +47,7 @@ def test_effects_target_one_asset_apply_to_overlaps_and_reset_for_future_plays(t
     add_stack(sprite, make_block("gamut", sound_id=sound.id), tick=10)
     add_stack(sprite, make_block("gamut_effect", sound_id=sound.id, value=50),
               make_block("gamut_filter", sound_id=sound.id, frequency=800, peak=2), tick=20)
-    add_stack(sprite, make_block("reset_gamut_effects", sound_id=sound.id),
+    add_stack(sprite, make_block("gamut", mode="reset", sound_id=sound.id),
               make_block("gamut", sound_id=sound.id), tick=40)
     events = project.sound_schedule()
     assert len(events) == 4
@@ -195,3 +195,46 @@ def test_muted_voice_keeps_advancing_until_unmuted_and_end_clips_slow_pitch(tmp_
     add_stack(sprite, make_block("gamut_effect", effect="pitch", sound_id=clip.id, value=-36), tick=40)
     assert project.sound_schedule()[0].end_tick == 60
     assert project.state_at(sprite, 59).x == 0
+
+
+def test_sound_reset_updates_pitch_wait_without_restarting_playback():
+    project, sprite, sound = sound_project()
+    add_stack(sprite, make_block("gamut_effect", effect="pitch", sound_id=sound.id, value=12),
+              make_block("gamut", mode="play until done", sound_id=sound.id),
+              make_block("set_x", value=9))
+    add_stack(sprite, make_block("gamut", mode="reset", sound_id=sound.id,
+                                start_time=make_block("divide", a=1, b=0)), tick=30)
+    event, = project.sound_schedule()
+    assert event.end_tick == 90
+    assert [(c.tick, c.source_offset, c.effects.pitch) for c in event.changes] == [
+        (0, 0, 12), (30, .5, 0)]
+    for evaluator in (ProjectEvaluator(project), ProjectEvaluator(project, reference=True)):
+        for tick in (90, 29, 60, 89, 90):
+            assert evaluator.evaluate(tick).sprites[sprite.id].x == (9 if tick >= 90 else 0)
+
+
+
+def test_all_sound_effects_filters_and_reset_apply_per_asset_and_preserve_other_sprite():
+    project, sprite, sound = sound_project()
+    second = replace(sound, id=new_id())
+    project.add_sound(sprite, second)
+    other = project.duplicate_sprite(project.active_track.id).sprite
+    add_stack(other, make_block("gamut", sound_id=ALL_SOUNDS))
+    add_stack(sprite, make_block("gamut_effect", sound_id=sound.id, value=40),
+              make_block("gamut_effect", sound_id=second.id, value=70),
+              make_block("gamut", sound_id=ALL_SOUNDS))
+    add_stack(sprite, make_block("gamut_effect", mode="change", sound_id=ALL_SOUNDS, value=10),
+              make_block("gamut_filter", sound_id=ALL_SOUNDS, frequency=800, peak=2),
+              make_block("gamut_filter", sound_id=ALL_SOUNDS, filter="lowpass", frequency=2000), tick=20)
+    add_stack(sprite, make_block("gamut", mode="reset", sound_id=ALL_SOUNDS,
+                                start_time=make_block("divide", a=1, b=0)),
+              make_block("gamut", sound_id=ALL_SOUNDS), tick=40)
+    events = project.sound_schedule()
+    own = [e for e in events if e.sprite_id == sprite.id]
+    assert len(own) == 4
+    for event, original in zip(own[:2], (40, 70)):
+        assert [(c.tick, c.effects.volume, c.effects.highpass, c.effects.lowpass) for c in event.changes] == [
+            (0, original, 0, 0), (20, original + 10, 800, 2000), (40, 100, 0, 0)]
+    assert all(e.changes[0].effects == SoundEffects() for e in own[2:])
+    assert all(e.changes == (e.changes[0],) and e.changes[0].effects == SoundEffects()
+               for e in events if e.sprite_id == other.id)

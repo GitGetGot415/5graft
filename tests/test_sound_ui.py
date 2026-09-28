@@ -12,7 +12,7 @@ from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtTest import QTest
 
 from fivegraft.animation import AudioClip, Sprite, new_id
-from fivegraft.code import make_block
+from fivegraft.code import make_block, ALL_SOUNDS
 from fivegraft.code_ui import ReferenceInput
 from fivegraft.nested_code_ui import LiteralInput
 from fivegraft.project import SpriteTrack
@@ -142,7 +142,7 @@ def test_sound_players_seek_overlap_stop_at_end_and_cleanup(window, tmp_path):
     window.project.add_sound(sprite, clip)
     add_stack(sprite, make_block("gamut", start_time=.05, sound_id=clip.id), tick=10)
     add_stack(sprite, make_block("gamut", sound_id=clip.id), tick=20)
-    add_stack(sprite, make_block("stop_sounds"), tick=30)
+    add_stack(sprite, make_block("gamut", mode="stop", sound_id=clip.id), tick=30)
     window.project.set_duration_ticks(50)
     with patch("fivegraft.timeline_ui.QMediaPlayer") as players, patch("fivegraft.timeline_ui.QAudioOutput"):
         players.PlaybackState = QMediaPlayer.PlaybackState
@@ -222,7 +222,7 @@ def test_gamut_effect_controls_edit_filter_values_with_undo_and_default_target(w
     window.project.add_sound(sprite, clip)
     editor = window.code_panel
     assert editor.palette_blocks["gamut_filter"].label == "sound filter"
-    for kind in ("gamut_effect", "gamut_filter", "reset_gamut_effects"):
+    for kind in ("gamut", "gamut_effect", "gamut_filter"):
         assert editor.default_block(kind).inputs["sound_id"] == clip.id
     node = editor.default_block("gamut_filter")
     add_stack(sprite, node, make_block("gamut", sound_id=clip.id), tick=10)
@@ -433,3 +433,63 @@ def test_loading_audio_cannot_start_after_stop_disposal_or_error(window, tmp_pat
         player.mediaStatusChanged.connect.call_args.args[0](QMediaPlayer.MediaStatus.LoadedMedia)
         player.setPosition.assert_not_called()
         player.play.assert_not_called()
+
+
+@pytest.mark.parametrize("action", ["stop", "reset"])
+def test_sound_dropdown_keeps_start_time_for_non_playing_actions(window, tmp_path, action):
+    reset(window)
+    sprite = window.project.active_track.sprite
+    clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250, name="Chime")
+    window.project.add_sound(sprite, clip)
+    node = make_block("gamut", start_time=.1, sound_id=clip.id)
+    add_stack(sprite, node, make_block("set_x", value=9))
+    window._sprite_edited()
+    flush()
+    editor = window.code_panel
+    assert "stop_sounds" not in editor.palette_blocks
+    assert "reset_gamut_effects" not in editor.palette_blocks
+    header = editor.items[node.id].header
+    mode = next(w for w in header.findChildren(ReferenceInput) if w.input_name == "mode")
+    assert [mode.itemData(i) for i in range(mode.count())] == ["start", "play until done", "stop", "reset"]
+    mode.setCurrentIndex(mode.findData(action))
+    mode.activated.emit(mode.currentIndex())
+    flush()
+    field = editor.items[node.id].header.findChild(LiteralInput)
+    assert field.isVisible()
+    assert field.text() == "0.1"
+    assert window.project.sound_schedule() == []
+    assert window.project.state_at(sprite, 0).x == 9
+    window.undo()
+    flush()
+    assert window.project.sound_schedule()[0].source_offset == .1
+
+
+@pytest.mark.parametrize("kind", ["gamut", "gamut_effect", "gamut_filter"])
+def test_all_sounds_selector_edit_undo_and_copy_to_empty_sprite(window, kind):
+    from PySide6.QtCore import QPointF
+    reset(window)
+    sprite = window.project.active_track.sprite
+    node = make_block(kind)
+    add_stack(sprite, node)
+    window._sprite_edited()
+    flush()
+    editor = window.code_panel
+    header = editor.items[node.id].header
+    selector = next(w for w in header.findChildren(ReferenceInput) if w.input_name == "sound_id")
+    assert selector.itemText(selector.findData(ALL_SOUNDS)) == "All sounds"
+    selector.setCurrentIndex(selector.findData(ALL_SOUNDS))
+    selector.activated.emit(selector.currentIndex())
+    flush()
+    assert sprite.program.stacks[0].commands[0].inputs["sound_id"] == ALL_SOUNDS
+    editor.select(node.id)
+    copied = editor.selected_blocks()
+    window.undo()
+    flush()
+    assert window.project.active_track.sprite.program.stacks[0].commands[0].inputs["sound_id"] == ""
+    other = SpriteTrack(new_id(), "Other", Sprite(new_id(), "Other", 1, 1))
+    window.project.add_visual_track(other)
+    window._sprite_edited()
+    flush()
+    editor.insert_copy(copied, QPointF(30, 30), snap=False)
+    assert other.sprite.program.stacks[0].commands[0].inputs["sound_id"] == ALL_SOUNDS
+    window.project.validate()

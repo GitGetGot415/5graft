@@ -21,7 +21,7 @@ from .canvas import image_for
 from .loading_ui import LoadingOverlay
 from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand, VisibilityCommand,
                    operand, COMMAND_KINDS, MOTION_KINDS, MAX_POSITION,
-                   MIN_POSITION, MAX_PROJECT_TICK, MAX_WORKSPACE_COORDINATE, new_id, Block, COSTUME_CHOICES)
+                   MIN_POSITION, MAX_PROJECT_TICK, MAX_WORKSPACE_COORDINATE, new_id, Block, COSTUME_CHOICES, ALL_SOUNDS)
 from .block_registry import (BLOCKS, REPORTERS, CATEGORIES, OPERATOR_CHOICES, OPERATOR_LABELS,
                              PALETTE_KINDS, palette_label, MATH_FUNCTIONS)
 
@@ -316,7 +316,7 @@ class ReferenceInput(CostumeInput):
                    [(s.name, s.id) for s in editor.window.project.active_track.sprite.sounds] if spec.type == "sound" else
                    [(c.name, c.id) for c in editor.window.project.active_track.sprite.costumes])
         if spec.type == "sound":
-            options.insert(0, ("Choose sound", ""))
+            options[:0] = [("Choose sound", ""), ("All sounds", ALL_SOUNDS)]
         elif spec.type == "costume":
             options[:0] = COSTUME_CHOICES
         for label, ref in options:

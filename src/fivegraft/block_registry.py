@@ -57,22 +57,24 @@ define("gamut", "Sound", "sound", [N("start_time"), N("mode", "gamut_mode", "sta
        N("sound_id", "sound", "")],
        help="Play a sound from a position in seconds after its trimmed beginning. "
             "Start continues immediately; play until done waits for the remaining audio. "
-            "Negative positions start at zero; positions at or past the end do nothing.")
-define("stop_sounds", "Sound", "stop this sprite's sounds")
+            "Negative positions start at zero; positions at or past the end do nothing. "
+            "Stop ends active plays of the selected sound and resumes stacks waiting on them. "
+            "Reset restores its volume to 100%, pitch to 0, and disables both filters. "
+            "Stop and reset ignore start time and continue immediately. All sounds targets every sound in this sprite; "
+            "play until done starts them together and waits for them all.")
 define("gamut_effect", "Sound", "sound effect", [N("mode", "coordinate_mode", "set"),
        N("effect", "gamut_effect", "volume"), N("sound_id", "sound", ""), N("value", default=100)],
        help="Set or change the selected sound's volume (0–200%, multiplying its asset volume) or pitch "
             "(-36 to 36 semitones). Pitch changes speed too: +12 doubles it. Applies to active and future "
-            "plays, including overlaps; play until done follows pitch changes. Values are clamped.")
+            "plays, including overlaps; play until done follows pitch changes. Values are clamped. "
+            "All sounds applies the effect to every sound in this sprite.")
 define("gamut_filter", "Sound", "set", [N("filter", "gamut_filter", "highpass"),
        N("sound_id", "sound", ""), N("frequency", default=400), N("peak", default=.707)],
        help="Set a sound's highpass or lowpass cutoff in Hz (0–20000; 0 turns that filter off). "
             "Highpass removes low frequencies; lowpass removes high frequencies. Peak is resonance "
             "(Q, 0.1–30); 0.707 is smooth and larger values emphasize the cutoff. Applies to active and "
-            "future plays. Both filters can be used together. Values are clamped.")
-define("reset_gamut_effects", "Sound", "reset sound effects", [N("sound_id", "sound", "")],
-       help="Restore the selected sound's volume to 100%, pitch to 0, and disable both filters. "
-            "Applies to active and future plays without changing the stored asset.")
+            "future plays. Both filters can be used together. Values are clamped. "
+            "All sounds applies the filter to every sound in this sprite.")
 
 define("event", "Control", "when timeline tick", [N("tick")])
 define("wait", "Control", "wait", [N("ticks", default=30)],
@@ -104,7 +106,7 @@ MATH_FUNCTIONS = ("abs", "floor", "ceiling", "sqrt", "sin", "cos", "tan", "asin"
 INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide_easing": EASING_DIRECTIONS,
                  "coordinate_mode": ("set", "change"), "sprite_property": GET_PROPERTIES,
                  "graphics_mode": ("change", "set"), "graphics_effect": ("color", "opacity", "brightness"),
-                 "gamut_mode": ("start", "play until done"),
+                 "gamut_mode": ("start", "play until done", "stop", "reset"),
                  "gamut_effect": ("volume", "pitch"), "gamut_filter": ("highpass", "lowpass"),
                  "compare_operator": COMPARISON_OPERATORS, "logic_operator": LOGIC_OPERATORS,
                  "calculate_operator": CALCULATE_OPERATORS}

@@ -84,6 +84,7 @@ class LiteralInput(QLineEdit):
         if node.kind == "gamut" and spec.name == "start_time":
             self.setAccessibleName("sound: start time in seconds")
             self.setToolTip("Position in seconds after the sound's trimmed beginning; 0 starts at the beginning. "
+                            "Ignored for stop and reset. "
                             "Enter or leave the field to commit. Right-click to insert a reporter.")
         elif node.kind in ("gamut_effect", "gamut_filter"):
             unit = ("percent" if node.inputs.get("effect") == "volume" else "semitones") if spec.name == "value" else {
@@ -616,7 +617,7 @@ class NestedEditorMixin:
             return CostumeCommand(new_id(), self.window.project.active_track.sprite.active_costume_id)
         if kind in ("show", "hide"):
             return VisibilityCommand(new_id(), kind)
-        if kind in ("gamut", "gamut_effect", "gamut_filter", "reset_gamut_effects"):
+        if kind in ("gamut", "gamut_effect", "gamut_filter"):
             sounds = self.window.project.active_track.sprite.sounds
             return make_block(kind, sound_id=sounds[0].id if sounds else "")
         return make_block(kind)

@@ -72,7 +72,7 @@ def test_export_reuses_sound_asset_overlaps_and_obeys_stop_for_sprite_and_timeli
     project.add_sound(sprite, clip)
     add_stack(sprite, make_block("gamut", sound_id=clip.id))
     add_stack(sprite, make_block("gamut", sound_id=clip.id), tick=30)
-    add_stack(sprite, make_block("stop_sounds"), tick=90)
+    add_stack(sprite, make_block("gamut", mode="stop", sound_id=clip.id), tick=90)
     for mode in ("sprite", "timeline"):
         path = tmp_path / f"{mode}.mp4"
         if mode == "sprite":
@@ -113,7 +113,7 @@ def test_trimmed_sprite_export_crops_audio_source_and_keeps_gaps_overlaps_and_st
     project.add_sound(sprite, clip)
     add_stack(sprite, make_block("gamut", sound_id=clip.id))
     add_stack(sprite, make_block("gamut", sound_id=clip.id), tick=30)
-    add_stack(sprite, make_block("stop_sounds"), tick=151)
+    add_stack(sprite, make_block("gamut", mode="stop", sound_id=clip.id), tick=151)
     other = Sprite(new_id(), "Other", 2, 2)
     project.add_visual_track(SpriteTrack(new_id(), "Other", other))
     loud = BytesIO()

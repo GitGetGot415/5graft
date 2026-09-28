@@ -4,7 +4,7 @@ from unittest.mock import patch
 import pytest
 
 from fivegraft.animation import AudioClip, Sprite, new_id
-from fivegraft.code import CodeStack, EventHat, make_block
+from fivegraft.code import CodeStack, EventHat, make_block, ALL_SOUNDS
 from fivegraft.project import Project, SpriteTrack
 from fivegraft.project_io import load_project, save_project
 from fivegraft.runtime import ProjectEvaluator, RuntimeDiagnostic
@@ -48,7 +48,7 @@ def test_until_done_waits_exact_ticks_and_stop_wakes_only_own_sprite():
     second = replace(sound, id=new_id())
     project.add_sound(other, second)
     add_stack(other, make_block("gamut", mode="play until done", sound_id=second.id), make_block("set_x", value=5))
-    add_stack(sprite, make_block("stop_sounds"), tick=15)
+    add_stack(sprite, make_block("gamut", mode="stop", sound_id=sound.id), tick=15)
     assert project.state_at(sprite, 14).x == 0
     assert project.state_at(sprite, 15).x == 9
     assert project.state_at(other, 15).x == 0
@@ -160,3 +160,128 @@ def test_sound_event_limit_and_project_audio_limit_fail_cleanly():
         with pytest.raises(ValueError, match="64 MiB"):
             project.add_sound(sprite, replace(sound, id=new_id()))
     assert len(sprite.sounds) == count
+
+
+@pytest.mark.parametrize("mode", ["stop", "reset"])
+def test_non_playing_sound_modes_ignore_start_time_and_round_trip(mode, tmp_path):
+    project, sprite, sound = sound_project()
+    add_stack(sprite, make_block("gamut", mode=mode, sound_id=sound.id,
+                                start_time=make_block("divide", a=1, b=0)),
+              make_block("set_x", value=7))
+    path = tmp_path / f"{mode}.5graft"
+    save_project(path, project)
+    loaded = load_project(path)
+    assert loaded.sound_schedule() == []
+    assert loaded.state_at(loaded.active_track.sprite, 0).x == 7
+
+
+def test_stop_targets_selected_sound_overlaps_and_waiters():
+    project, sprite, sound = sound_project()
+    second = replace(sound, id=new_id())
+    project.add_sound(sprite, second)
+    add_stack(sprite, make_block("gamut", mode="play until done", sound_id=sound.id),
+              make_block("set_x", value=9))
+    add_stack(sprite, make_block("gamut", mode="play until done", sound_id=second.id),
+              make_block("set_y", value=5))
+    add_stack(sprite, make_block("gamut", sound_id=sound.id), tick=5)
+    add_stack(sprite, make_block("gamut", mode="stop", sound_id=sound.id), tick=15)
+    assert [(e.clip.id, e.end_tick) for e in project.sound_schedule()] == [
+        (sound.id, 15), (second.id, 120), (sound.id, 15)]
+    for evaluator in (ProjectEvaluator(project), ProjectEvaluator(project, reference=True)):
+        for tick in (120, 14, 15, 119, 120):
+            state = evaluator.evaluate(tick).sprites[sprite.id]
+            assert state.x == (9 if tick >= 15 else 0)
+            assert state.y == (5 if tick >= 120 else 0)
+
+
+@pytest.mark.parametrize("mode", ["start", "play until done"])
+def test_all_sounds_start_together_and_wait_for_longest(mode, tmp_path):
+    project, sprite, sound = sound_project()
+    second = replace(sound, id=new_id(), duration_ms=2001, trim_ms=501)
+    skipped = replace(sound, id=new_id(), duration_ms=200, trim_ms=200)
+    project.add_sound(sprite, second)
+    project.add_sound(sprite, skipped)
+    add_stack(sprite, make_block("gamut", mode=mode, sound_id=ALL_SOUNDS, start_time=.25),
+              make_block("set_x", value=9), tick=5)
+    path = tmp_path / "all.5graft"
+    save_project(path, project)
+    project = load_project(path)
+    sprite = project.active_track.sprite
+    assert [(e.clip.id, e.start_tick, e.end_tick, e.source_offset) for e in project.sound_schedule()] == [
+        (sound.id, 5, 95, .25), (second.id, 5, 155, .25)]
+    finish = 155 if mode == "play until done" else 5
+    for evaluator in (ProjectEvaluator(project), ProjectEvaluator(project, reference=True)):
+        for tick in (finish, finish - 1, 5, finish):
+            assert evaluator.evaluate(tick).sprites[sprite.id].x == (9 if tick >= finish else 0)
+    copied = project.duplicate_sprite(project.active_track.id).sprite
+    assert copied.program.stacks[0].commands[0].inputs["sound_id"] == ALL_SOUNDS
+    project.validate()
+    assert len(project.sound_schedule()) == 4
+
+
+@pytest.mark.parametrize("mode", ["start", "play until done", "stop", "reset"])
+def test_all_sounds_on_empty_sprite_continues_immediately(mode):
+    project = Project.create(width=1, height=1)
+    sprite = project.active_track.sprite
+    add_stack(sprite, make_block("gamut", mode=mode, sound_id=ALL_SOUNDS),
+              make_block("gamut_effect", sound_id=ALL_SOUNDS, value=50),
+              make_block("gamut_filter", sound_id=ALL_SOUNDS), make_block("set_x", value=7))
+    project.validate()
+    assert project.sound_schedule() == []
+    assert project.state_at(sprite, 0).x == 7
+
+
+def test_all_sounds_wait_follows_pitch_changes_and_partial_stop():
+    project, sprite, sound = sound_project()
+    second = replace(sound, id=new_id(), duration_ms=2001)
+    project.add_sound(sprite, second)
+    add_stack(sprite, make_block("gamut", mode="play until done", sound_id=ALL_SOUNDS),
+              make_block("set_x", value=9))
+    add_stack(sprite, make_block("gamut_effect", effect="pitch", sound_id=second.id, value=12), tick=30)
+    # The longer sound now ends at 135. Slowing the shorter one makes it the last voice at 165.
+    add_stack(sprite, make_block("gamut_effect", effect="pitch", sound_id=sound.id, value=-12), tick=75)
+    add_stack(sprite, make_block("gamut", mode="stop", sound_id=sound.id), tick=100)
+    assert [e.end_tick for e in project.sound_schedule()] == [100, 135]
+    for evaluator in (ProjectEvaluator(project), ProjectEvaluator(project, reference=True)):
+        for tick in (135, 29, 75, 100, 134, 135):
+            assert evaluator.evaluate(tick).sprites[sprite.id].x == (9 if tick >= 135 else 0)
+
+
+def test_all_sounds_stop_only_own_sprite_and_waits_only_for_started_group():
+    project, sprite, sound = sound_project()
+    second = replace(sound, id=new_id(), duration_ms=2001)
+    project.add_sound(sprite, second)
+    other = Sprite(new_id(), "Other", 1, 1)
+    project.add_visual_track(SpriteTrack(new_id(), "Other", other))
+    project.add_sound(other, replace(sound, id=new_id()))
+    add_stack(other, make_block("gamut", mode="play until done", sound_id=ALL_SOUNDS),
+              make_block("set_x", value=5))
+    add_stack(sprite, make_block("gamut", mode="play until done", sound_id=ALL_SOUNDS),
+              make_block("set_x", value=9))
+    add_stack(sprite, make_block("gamut", sound_id=ALL_SOUNDS), tick=5)
+    add_stack(sprite, make_block("gamut", mode="stop", sound_id=ALL_SOUNDS,
+                                start_time=make_block("divide", a=1, b=0)), tick=15)
+    schedule = project.sound_schedule()
+    assert all(e.end_tick == (15 if e.sprite_id == sprite.id else 120) for e in schedule)
+    assert project.state_at(sprite, 15).x == 9
+    assert project.state_at(other, 15).x == 0
+    assert project.state_at(other, 120).x == 5
+
+
+def test_all_sounds_wait_does_not_include_later_plays():
+    project, sprite, sound = sound_project()
+    add_stack(sprite, make_block("gamut", mode="play until done", sound_id=ALL_SOUNDS),
+              make_block("set_x", value=9))
+    add_stack(sprite, make_block("gamut", sound_id=ALL_SOUNDS), tick=30)
+    assert [e.end_tick for e in project.sound_schedule()] == [120, 150]
+    assert project.state_at(sprite, 119).x == 0
+    assert project.state_at(sprite, 120).x == 9
+
+
+def test_all_sounds_respects_simultaneous_playback_limit():
+    project, sprite, sound = sound_project()
+    for _ in range(63):
+        project.add_sound(sprite, replace(sound, id=new_id()))
+    add_stack(sprite, make_block("gamut", sound_id=sound.id), make_block("gamut", sound_id=ALL_SOUNDS))
+    with pytest.raises(RuntimeDiagnostic, match="64 simultaneous sounds"):
+        project.sound_schedule()

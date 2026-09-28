@@ -9,7 +9,7 @@ import operator
 import pickle
 
 from .code import (Block, SpriteState, MAX_PROJECT_TICK, integer, node_inputs,
-                   sprite_evaluator, conditional_branches, resolve_costume)
+                   sprite_evaluator, conditional_branches, resolve_costume, ALL_SOUNDS)
 from .values import number, boolean, whole, rounded, comparable, value
 from .easing import eased_progress
 from .block_registry import CALCULATE_KINDS, CALCULATE_SYMBOLS
@@ -65,7 +65,7 @@ class Invocation:
     frames: list
     due: int
     condition: str | None = None
-    waiting_sound: int | None = None
+    waiting_sounds: tuple[int, ...] = ()
 
 
 @dataclass
@@ -237,6 +237,16 @@ class ProjectEvaluator:
             remaining = nearest
         return max(1, math.ceil(remaining))
 
+    def _sound_targets(self, sid, selection):
+        if selection == ALL_SOUNDS:
+            return tuple(self.sounds[sid])
+        return (selection,) if selection in self.sounds[sid] else ()
+
+    def _refresh_sound_waits(self, changed):
+        for waiting in self.state.tasks.values():
+            if changed.intersection(waiting.waiting_sounds):
+                waiting.due = max(self.state.tick, *(self.state.sounds[i].end_tick for i in waiting.waiting_sounds))
+
     def _sound_effect(self, sid, sound_id, effects):
         if not sound_id or sound_id not in self.sounds[sid]:
             return
@@ -260,13 +270,11 @@ class ProjectEvaluator:
                     raise ValueError("Project exceeds 4096 active sound effect changes")
                 changes += (change,)
             self.state.sounds[index] = replace(sound, end_tick=min(self.end, tick + duration), changes=changes)
-            for waiting in self.state.tasks.values():
-                if waiting.waiting_sound == sound.id:
-                    waiting.due = tick + duration
+            self._refresh_sound_waits({sound.id})
 
     def _run(self, task):
         tick = self.state.tick
-        task.waiting_sound = None
+        task.waiting_sounds = ()
         if task.condition:
             node = self.nodes[task.condition]
             self._charge(node, task)
@@ -339,47 +347,56 @@ class ProjectEvaluator:
                     task.due = tick + duration
                     return
             elif kind == "gamut":
-                sound_id = args["sound_id"]
+                sound_ids = self._sound_targets(task.sprite, args["sound_id"])
+                if args["mode"] == "stop":
+                    stopped = {s.id for s in self.state.sounds
+                               if s.sprite_id == task.sprite and s.sound_id in sound_ids and s.end_tick > tick}
+                    self.state.sounds = [replace(s, end_tick=tick) if s.id in stopped else s
+                                         for s in self.state.sounds]
+                    self._refresh_sound_waits(stopped)
+                    continue
+                if args["mode"] == "reset":
+                    for sound_id in sound_ids:
+                        self._sound_effect(task.sprite, sound_id, SoundEffects())
+                    continue
                 offset = max(0, num("start_time"))
-                length = self.sounds[task.sprite].get(sound_id, 0)
-                effects = self.state.sound_effects.get((task.sprite, sound_id), SoundEffects())
-                duration = self._sound_duration(length / 1000 - offset, effects)
-                if duration:
-                    if len(self.state.sounds) >= MAX_SOUND_EVENTS:
-                        raise ValueError("Project exceeds 4096 sound playback events")
-                    if sum(s.end_tick > tick for s in self.state.sounds) >= 64:
-                        raise ValueError("Project exceeds 64 simultaneous sounds")
-                    self.state.sounds.append(SoundEvent(len(self.state.sounds), task.sprite, sound_id,
-                                                       tick, min(self.end, tick + duration), offset,
-                                                       (SoundChange(tick, offset, effects),)))
-                    if args["mode"] == "play until done":
-                        task.waiting_sound = self.state.sounds[-1].id
-                        task.due = tick + duration
-                        return
-            elif kind in ("gamut_effect", "gamut_filter", "reset_gamut_effects"):
-                sound_id = args["sound_id"]
-                effects = self.state.sound_effects.get((task.sprite, sound_id), SoundEffects())
+                started = []
+                for sound_id in sound_ids:
+                    length = self.sounds[task.sprite][sound_id]
+                    effects = self.state.sound_effects.get((task.sprite, sound_id), SoundEffects())
+                    duration = self._sound_duration(length / 1000 - offset, effects)
+                    if duration:
+                        if len(self.state.sounds) >= MAX_SOUND_EVENTS:
+                            raise ValueError("Project exceeds 4096 sound playback events")
+                        if sum(s.end_tick > tick for s in self.state.sounds) >= 64:
+                            raise ValueError("Project exceeds 64 simultaneous sounds")
+                        sound = SoundEvent(len(self.state.sounds), task.sprite, sound_id,
+                                           tick, min(self.end, tick + duration), offset,
+                                           (SoundChange(tick, offset, effects),))
+                        self.state.sounds.append(sound)
+                        started.append(sound.id)
+                if started and args["mode"] == "play until done":
+                    task.waiting_sounds = tuple(started)
+                    task.due = max(self.state.sounds[i].end_tick for i in started)
+                    return
+            elif kind in ("gamut_effect", "gamut_filter"):
+                sound_ids = self._sound_targets(task.sprite, args["sound_id"])
                 if kind == "gamut_effect":
                     effect = args["effect"]
                     amount = num("value")
-                    if args["mode"] == "change":
-                        amount = number(getattr(effects, effect) + amount)
-                    low, high = (0, 200) if effect == "volume" else (-36, 36)
-                    effects = replace(effects, **{effect: max(low, min(high, amount))})
-                elif kind == "gamut_filter":
+                else:
                     kind_name = args["filter"]
                     frequency, peak = num("frequency"), num("peak")
-                    effects = replace(effects, **{kind_name: max(0, min(20000, frequency)),
-                                                 kind_name + "_peak": max(.1, min(30, peak))})
-                else:
-                    effects = SoundEffects()
-                self._sound_effect(task.sprite, sound_id, effects)
-            elif kind == "stop_sounds":
-                self.state.sounds = [replace(s, end_tick=tick) if s.sprite_id == task.sprite and s.end_tick > tick else s
-                                     for s in self.state.sounds]
-                for waiting in self.state.tasks.values():
-                    if waiting.sprite == task.sprite and waiting.waiting_sound is not None:
-                        waiting.due = tick
+                for sound_id in sound_ids:
+                    effects = self.state.sound_effects.get((task.sprite, sound_id), SoundEffects())
+                    if kind == "gamut_effect":
+                        adjusted = number(getattr(effects, effect) + amount) if args["mode"] == "change" else amount
+                        low, high = (0, 200) if effect == "volume" else (-36, 36)
+                        effects = replace(effects, **{effect: max(low, min(high, adjusted))})
+                    else:
+                        effects = replace(effects, **{kind_name: max(0, min(20000, frequency)),
+                                                     kind_name + "_peak": max(.1, min(30, peak))})
+                    self._sound_effect(task.sprite, sound_id, effects)
             elif kind in ("if", "if_else"):
                 body = "else"
                 for condition, candidate in conditional_branches(node):
