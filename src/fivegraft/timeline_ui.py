@@ -1233,7 +1233,7 @@ class TimelineMixin:
             if voice_id in self._audio_failed:
                 continue
             output.setVolume(sound.clip.volume / 100)
-            position = sound.clip.trim_ms + (self._play_tick - sound.start_tick) * 1000 // TICKS_PER_SECOND
+            position = sound.clip.trim_ms + round(sound.source_offset * 1000) + (self._play_tick - sound.start_tick) * 1000 // TICKS_PER_SECOND
             if not drift_only or abs(player.position() - position) > 100:
                 player.setPosition(position)
             if play and player.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
@@ -1289,7 +1289,7 @@ class TimelineMixin:
             from .code import make_block
             clip.name = name.replace(" video", " audio")[:255]
             sprite.sounds.append(clip)
-            sprite.program.stacks[0].commands.insert(0, make_block("start_sound", sound_id=clip.id))
+            sprite.program.stacks[0].commands.insert(0, make_block("gamut", sound_id=clip.id))
         snapshot = self.project.snapshot()
         try:
             self.project.add_visual_track(track)

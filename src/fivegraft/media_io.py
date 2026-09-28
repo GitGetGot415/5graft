@@ -289,7 +289,7 @@ def save_mp4(path: str | Path, sprite: Sprite,
         evaluator.evaluate(duration - 1)
         clips = {s.id: s for s in sprite.sounds}
         sounds = [ScheduledSound(str(s.id), sprite.id, clips[s.sound_id].name, clips[s.sound_id],
-                                 s.start_tick, s.end_tick) for s in evaluator.state.sounds]
+                                 s.start_tick, s.end_tick, source_offset=s.source_offset) for s in evaluator.state.sounds]
     return _save_mp4_frames(path, sprite.width, sprite.height, TICKS_PER_SECOND,
                             end - start, (project.render_sprite_ticks(sprite, range(start, end)) if project is not None else sprite.render_ticks(range(start, end))),
                             (end - start) / TICKS_PER_SECOND, background=background, enlarge=enlarge, progress=progress,
@@ -327,12 +327,19 @@ def _save_mp4_frames(path: str | Path, stage_width: int, stage_height: int, fps:
             filters = []
             sources = {}
             source_labels = {}
+            source_offsets = {}
             for index, track in enumerate(audio_tracks, 1):
                 sources.setdefault(track.clip.id, []).append((index, track))
             for input_index, events in enumerate(sources.values(), 1):
                 source = audio_folder / f"{input_index}.audio"
                 source.write_bytes(events[0][1].clip.data)
-                command += ["-i", str(source)]
+                # Seek before decoding so late starts in short clips reach the
+                # audio filter before FFmpeg finishes the video stream.
+                offset = min(track.clip.trim_ms / 1000 + track.source_offset +
+                             max(0, start_tick - track.start_tick) / TICKS_PER_SECOND
+                             for _, track in events)
+                command += ["-ss", str(offset), "-i", str(source)]
+                source_offsets.update((index, offset) for index, _ in events)
                 if len(events) == 1:
                     source_labels[events[0][0]] = f"[{input_index}:a:0]"
                 else:
@@ -344,7 +351,8 @@ def _save_mp4_frames(path: str | Path, stage_width: int, stage_height: int, fps:
                 clip = track.clip
                 first = max(start_tick, track.start_tick)
                 end = min(start_tick + frame_count, track.end_tick)
-                source_start = clip.trim_ms / 1000 + (first - track.start_tick) / TICKS_PER_SECOND
+                source_start = max(0, clip.trim_ms / 1000 + track.source_offset +
+                                   (first - track.start_tick) / TICKS_PER_SECOND - source_offsets[index])
                 filters.append(
                     f"{source_labels[index]}atrim=start={source_start}:duration={(end - first) / TICKS_PER_SECOND},"
                     f"asetpts=PTS-STARTPTS,aresample=48000,volume={clip.volume / 100},"

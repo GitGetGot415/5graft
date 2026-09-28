@@ -53,8 +53,11 @@ define("graphics", "Animation", "graphics", [N("mode", "graphics_mode", "set"),
             "Brightness runs from -100 (black) through 0 (unchanged) to 100 (white). Stored garb pixels stay unchanged.")
 define("reset_graphics", "Animation", "reset graphics",
        help="Remove all graphics effects from this sprite without changing its garb pixels.")
-define("start_sound", "Gamut", "start gamut", [N("sound_id", "sound", "")])
-define("play_sound_until_done", "Gamut", "play gamut until done", [N("sound_id", "sound", "")])
+define("gamut", "Gamut", "gamut", [N("start_time"), N("mode", "gamut_mode", "start"),
+       N("sound_id", "sound", "")],
+       help="Play a gamut from a position in seconds after its trimmed beginning. "
+            "Start continues immediately; play until done waits for the remaining audio. "
+            "Negative positions start at zero; positions at or past the end do nothing.")
 define("stop_sounds", "Gamut", "stop this sprite's gamuts")
 
 define("event", "Control", "when timeline tick", [N("tick")])
@@ -87,6 +90,7 @@ MATH_FUNCTIONS = ("abs", "floor", "ceiling", "sqrt", "sin", "cos", "tan", "asin"
 INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide_easing": EASING_DIRECTIONS,
                  "coordinate_mode": ("set", "change"), "sprite_property": GET_PROPERTIES,
                  "graphics_mode": ("change", "set"), "graphics_effect": ("color", "opacity", "brightness"),
+                 "gamut_mode": ("start", "play until done"),
                  "compare_operator": COMPARISON_OPERATORS, "logic_operator": LOGIC_OPERATORS,
                  "calculate_operator": CALCULATE_OPERATORS}
 define("math", "Reporters", "math", [N("function", "function", "abs"), N("value")], result="number")

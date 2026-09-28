@@ -33,6 +33,7 @@ class SoundEvent:
     sound_id: str
     start_tick: int
     end_tick: int
+    source_offset: float = 0  # Seconds after the gamut's trimmed beginning.
 
 
 class RuntimeDiagnostic(ValueError):
@@ -96,7 +97,7 @@ class ProjectEvaluator:
         self.programs = {sid: deepcopy(sprites[sid].program) for sid in self.order}
         self.costumes = {sid: {c.id: c.name for c in sprites[sid].costumes} for sid in self.order}
         self.costume_order = {sid: tuple(costumes) for sid, costumes in self.costumes.items()}
-        self.sounds = {sid: {s.id: (max(0, s.duration_ms - s.trim_ms) * 120 + 999) // 1000
+        self.sounds = {sid: {s.id: max(0, s.duration_ms - s.trim_ms)
                              for s in sprites[sid].sounds} for sid in self.order}
         self.nodes = {n.id: n for p in self.programs.values() for n in p.nodes()}
         self.stacks = {s.id: s for p in self.programs.values() for s in p.stacks}
@@ -296,17 +297,26 @@ class ProjectEvaluator:
                 if duration:
                     task.due = tick + duration
                     return
-            elif kind in ("start_sound", "play_sound_until_done"):
+            elif kind == "gamut":
                 sound_id = args["sound_id"]
-                duration = self.sounds[task.sprite].get(sound_id, 0)
+                offset = max(0, num("start_time"))
+                length = self.sounds[task.sprite].get(sound_id, 0)
+                duration = 0
+                if offset < length / 1000:
+                    remaining_ticks = (length - offset * 1000) * 120 / 1000
+                    # Avoid an extra tick from floating-point noise at a tick boundary.
+                    nearest = round(remaining_ticks)
+                    if math.isclose(remaining_ticks, nearest, rel_tol=0, abs_tol=1e-9):
+                        remaining_ticks = nearest
+                    duration = max(1, math.ceil(remaining_ticks))
                 if duration:
                     if len(self.state.sounds) >= MAX_SOUND_EVENTS:
                         raise ValueError("Project exceeds 4096 gamut playback events")
                     if sum(s.end_tick > tick for s in self.state.sounds) >= 64:
                         raise ValueError("Project exceeds 64 simultaneous gamuts")
                     self.state.sounds.append(SoundEvent(len(self.state.sounds), task.sprite, sound_id,
-                                                       tick, min(self.end, tick + duration)))
-                    if kind == "play_sound_until_done":
+                                                       tick, min(self.end, tick + duration), offset))
+                    if args["mode"] == "play until done":
                         task.waiting_sound = self.state.sounds[-1].id
                         task.due = tick + duration
                         return

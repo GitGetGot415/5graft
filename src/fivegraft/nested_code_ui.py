@@ -81,6 +81,10 @@ class LiteralInput(QLineEdit):
         self.block_category = BLOCKS[node.kind].category
         self.setAccessibleName(f"{BLOCKS[node.kind].label}: {spec.name} ({spec.type})")
         self.setToolTip("Enter or leave the field to commit. Escape cancels. Right-click to insert a reporter.")
+        if node.kind == "gamut" and spec.name == "start_time":
+            self.setAccessibleName("gamut: start time in seconds")
+            self.setToolTip("Position in seconds after the gamut's trimmed beginning; 0 starts at the beginning. "
+                            "Enter or leave the field to commit. Right-click to insert a reporter.")
         self.setMinimumWidth(45)
         self.setMaximumWidth(180)
         self.setFixedHeight(INPUT_HEIGHT)
@@ -238,7 +242,7 @@ class InputRow(QWidget):
                 from .code_ui import OperatorInput
                 row.addWidget(OperatorInput(editor, node))
             elif (len(specs) > 1 and node.kind not in OPERATOR_CHOICES and
-                  node.kind not in (*CHAIN_KINDS, "math", "graphics") and spec.name != "mode"):
+                  node.kind not in (*CHAIN_KINDS, "math", "graphics", "gamut") and spec.name != "mode"):
                 row.addWidget(QLabel("garb" if spec.type == "costume" else
                                      "type" if spec.name == "curve" else spec.name.replace("_id", "")))
             if node.kind == "graphics" and spec.name == "value":
@@ -600,7 +604,7 @@ class NestedEditorMixin:
             return CostumeCommand(new_id(), self.window.project.active_track.sprite.active_costume_id)
         if kind in ("show", "hide"):
             return VisibilityCommand(new_id(), kind)
-        if kind in ("start_sound", "play_sound_until_done"):
+        if kind == "gamut":
             sounds = self.window.project.active_track.sprite.sounds
             return make_block(kind, sound_id=sounds[0].id if sounds else "")
         return make_block(kind)

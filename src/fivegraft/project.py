@@ -91,6 +91,7 @@ class ScheduledSound:
     start_tick: int
     end_tick: int
     enabled: bool = True
+    source_offset: float = 0  # Seconds after the gamut's trimmed beginning.
 
     @property
     def duration_ticks(self):
@@ -447,7 +448,7 @@ class Project:
         clips = {s.id: s for t in self.visual_tracks for s in t.sprite.sounds}
         return [ScheduledSound(f"{event.sprite_id}:{event.id}", event.sprite_id,
                                clips[event.sound_id].name, clips[event.sound_id],
-                               event.start_tick, event.end_tick, tracks[event.sprite_id].enabled)
+                               event.start_tick, event.end_tick, tracks[event.sprite_id].enabled, event.source_offset)
                 for event in self._sound_cache[1] if event.end_tick > event.start_tick]
 
     def state_at(self, sprite_or_track, tick, *, cancel=None):

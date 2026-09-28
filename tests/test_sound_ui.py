@@ -12,6 +12,7 @@ from PySide6.QtTest import QTest
 from fivegraft.animation import AudioClip, Sprite, new_id
 from fivegraft.code import make_block
 from fivegraft.code_ui import ReferenceInput
+from fivegraft.nested_code_ui import LiteralInput
 from fivegraft.project import SpriteTrack
 from test_code_ui import window, flush, reset
 from test_sound_runtime import add_stack
@@ -68,17 +69,19 @@ def test_sound_dropdown_rename_refresh_timeline_locality_and_referenced_delete(w
     sprite = window.project.active_track.sprite
     clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250, name="Chime")
     window.project.add_sound(sprite, clip)
-    start = make_block("start_sound", sound_id=clip.id)
-    add_stack(sprite, start, make_block("wait", ticks=10), make_block("start_sound", sound_id=clip.id))
+    start = make_block("gamut", sound_id=clip.id)
+    add_stack(sprite, start, make_block("wait", ticks=10), make_block("gamut", sound_id=clip.id))
     window._sprite_edited()
     flush()
     panel = window.sounds_panel
-    selector = window.code_panel.items[start.id].header.findChild(ReferenceInput)
+    selector = next(w for w in window.code_panel.items[start.id].header.findChildren(ReferenceInput)
+                    if w.input_name == "sound_id")
     assert selector.currentData() == clip.id
     panel.name.setText("Bell")
     panel.name.editingFinished.emit()
     flush()
-    selector = window.code_panel.items[start.id].header.findChild(ReferenceInput)
+    selector = next(w for w in window.code_panel.items[start.id].header.findChildren(ReferenceInput)
+                    if w.input_name == "sound_id")
     assert selector.currentText() == "Bell"
     cells = [b for b in window.track_scroll.findChildren(QPushButton) if ": gamut Bell," in b.accessibleName()]
     assert len(cells) == 2
@@ -134,8 +137,8 @@ def test_sound_players_seek_overlap_stop_at_end_and_cleanup(window, tmp_path):
     sprite = window.project.active_track.sprite
     clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250, 25)
     window.project.add_sound(sprite, clip)
-    add_stack(sprite, make_block("start_sound", sound_id=clip.id), tick=10)
-    add_stack(sprite, make_block("start_sound", sound_id=clip.id), tick=20)
+    add_stack(sprite, make_block("gamut", start_time=.05, sound_id=clip.id), tick=10)
+    add_stack(sprite, make_block("gamut", sound_id=clip.id), tick=20)
     add_stack(sprite, make_block("stop_sounds"), tick=30)
     window.project.set_duration_ticks(50)
     with patch("fivegraft.timeline_ui.QMediaPlayer") as players, patch("fivegraft.timeline_ui.QAudioOutput"):
@@ -143,7 +146,7 @@ def test_sound_players_seek_overlap_stop_at_end_and_cleanup(window, tmp_path):
         window._sprite_edited()
         window.seek(15)
         assert len(window._audio_players) == 1
-        players.return_value.setPosition.assert_called_with(25 + 5 * 1000 // 120)
+        players.return_value.setPosition.assert_called_with(25 + 50 + 5 * 1000 // 120)
         window.seek(25)
         assert len(window._audio_players) == 2
         paths = [entry[2] for entry in window._audio_players.values()]
@@ -162,7 +165,7 @@ def test_sound_copy_between_sprites_retargets_by_name_or_becomes_unselected(wind
     sprite = window.project.active_track.sprite
     clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250, name="Bell")
     window.project.add_sound(sprite, clip)
-    block = make_block("start_sound", sound_id=clip.id)
+    block = make_block("gamut", sound_id=clip.id)
     add_stack(sprite, block)
     window._sprite_edited()
     flush()
@@ -177,3 +180,33 @@ def test_sound_copy_between_sprites_retargets_by_name_or_becomes_unselected(wind
     editor.insert_copy(copied, QPointF(30, 30), snap=False)
     assert other.sprite.program.stacks[0].commands[0].inputs["sound_id"] == ""
     window.project.validate()
+
+
+def test_unified_gamut_inputs_edit_seconds_and_wait_mode_with_undo(window, tmp_path):
+    reset(window)
+    sprite = window.project.active_track.sprite
+    clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250, name="Chime")
+    window.project.add_sound(sprite, clip)
+    node = window.code_panel.default_block("gamut")
+    add_stack(sprite, node, make_block("set_x", value=9))
+    window._sprite_edited()
+    flush()
+    header = window.code_panel.items[node.id].header
+    field = header.findChild(LiteralInput)
+    assert field.text() == "0"
+    field.setText("0.1")
+    field.editingFinished.emit()
+    flush()
+    header = window.code_panel.items[node.id].header
+    mode = next(w for w in header.findChildren(ReferenceInput) if w.input_name == "mode")
+    mode.setCurrentIndex(mode.findData("play until done"))
+    mode.activated.emit(mode.currentIndex())
+    flush()
+    assert window.project.sound_schedule()[0].duration_ticks == 18
+    assert window.project.state_at(sprite, 17).x == 0
+    assert window.project.state_at(sprite, 18).x == 9
+    window.undo()
+    flush()
+    sprite = window.project.active_track.sprite
+    assert window.project.sound_schedule()[0].source_offset == .1
+    assert window.project.state_at(sprite, 0).x == 9
