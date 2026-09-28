@@ -84,6 +84,84 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
+    def test_timeline_column_drag_aligns_rows_and_survives_rebuilds_and_resize(self):
+        project = Project.create(width=2, height=2, initially_saved=True)
+        sprite = Sprite(new_id(), "Second sprite", 2, 2)
+        project.add_visual_track(SpriteTrack(new_id(), sprite.name, sprite), select=False)
+        project.mark_saved()
+        window = self.make_window(project)
+        try:
+            window.show()
+            self.app.processEvents()
+            ruler = window.timeline_ruler_splitter
+            original_display_width = ruler.widget(1).width()
+
+            def drag(splitter, delta):
+                handle = splitter.handle(1)
+                point = handle.rect().center()
+                QTest.mousePress(handle, Qt.MouseButton.LeftButton, pos=point)
+                QTest.mouseMove(handle, point + QPoint(delta, 0))
+                QTest.mouseRelease(handle, Qt.MouseButton.LeftButton, pos=point + QPoint(delta, 0))
+                self.app.processEvents()
+
+            def assert_aligned():
+                columns = [splitter.sizes()[0] - splitter._header_offset
+                           for splitter in window._timeline_column_splitters]
+                self.assertEqual(len(set(columns)), 1)
+                origins = [lane.mapTo(window.timeline_panel, QPoint()).x()
+                           for lane in window._timeline_lanes]
+                self.assertEqual(len(set(origins)), 1)
+                self.assertTrue(all(splitter.sizes()[1] >= 160
+                                    for splitter in window._timeline_column_splitters))
+
+            drag(window._timeline_column_splitters[1], 100)
+            wide = window._timeline_header_width
+            self.assertGreater(wide, 120)
+            self.assertLess(ruler.widget(1).width(), original_display_width)
+            assert_aligned()
+            drag(ruler, -50)
+            self.assertLess(window._timeline_header_width, wide)
+            wanted = window._timeline_header_width
+            assert_aligned()
+
+            window.timeline_zoom.setValue(8)
+            self.app.processEvents()
+            self.assertEqual(window._timeline_header_width, wanted)
+            self.assertIs(window.timeline_ruler_splitter, ruler)
+            assert_aligned()
+            order = list(project.timeline_order)
+            direction = 1 if order.index(project.active_visual_track_id) > 0 else -1
+            window._step_track(project.active_visual_track_id, direction)
+            self.app.processEvents()
+            self.assertNotEqual(project.timeline_order, order)
+            self.assertEqual(window._timeline_header_width, wanted)
+            assert_aligned()
+            window.undo()
+            self.app.processEvents()
+            self.assertEqual(project.timeline_order, order)
+            assert_aligned()
+            ruler.widget(1).horizontalScrollBar().setValue(200)
+            self.assertTrue(all(scroll.horizontalScrollBar().value() == 200
+                                for scroll in window._timeline_scrolls))
+
+            drag(ruler, 2000)
+            assert_aligned()
+            window.resize(720, 480)
+            self.app.processEvents()
+            assert_aligned()
+            window.timeline_zoom.setValue(4)
+            self.app.processEvents()
+            assert_aligned()
+            window.resize(1260, 830)
+            self.app.processEvents()
+            assert_aligned()
+            drag(ruler, -2000)
+            self.assertEqual(window._timeline_header_width, 120)
+            assert_aligned()
+            self.assertFalse(project.dirty)
+        finally:
+            self.close_window(window)
+
     def test_narrow_tray_alignment_and_row_controls_fit(self):
         window = self.make_window()
         try:

@@ -33,6 +33,8 @@ The timeline displays graft-generated spans with garb thumbnails/names, **Hidden
 
 The common clock is fixed at **120 ticks per second**, with zero-based integer ticks. Tick 120 is one second after tick 0. Use Play, ruler scrubbing, Time zoom, and synchronized scrolling to inspect it. Scrubbing and playback never change the selected drawing garb. At the end marker, the stage shows tick `duration - 1`; Play then restarts from zero. Hold **H** over the canvas to inspect the preceding timeline tick.
 
+Drag the divider just after a row's reorder arrows to give the row controls or animation display more space. The ruler and every sprite row resize together and keep that width while you edit or reorder sprites.
+
 A new sprite renders nothing until graft selects a garb. Rows composite bottom to top; the frontmost is listed first. Row enable/disable is separate from scripted hide/show: a disabled sprite cannot be made visible by graft. Compact sprite row headers have enable, read-only name, duration, and up/down controls. Right-click a sprite card in the browser to **Rename**, **Duplicate**, or **Delete** it, with undo/redo support. Select a sprite by clicking a span in its timeline row, including Hidden or No garb selected spans. Arrows reorder layers, and Shift-click moves to the top or bottom. The final sprite cannot be deleted.
 
 **Add row**, beside the sprite browser's search field beneath the Stage, offers Sprite and MP4. Choose Sprite to create and select a new sprite. Gamuts belong to sprites and never create separate timeline rows.

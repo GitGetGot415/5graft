@@ -12,7 +12,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
                                QLabel, QMenu, QMessageBox, QPushButton, QScrollArea,
-                               QSlider, QSpinBox, QSizePolicy, QVBoxLayout, QWidget)
+                               QSlider, QSpinBox, QSplitter, QSizePolicy, QVBoxLayout, QWidget)
 
 from .animation import (AudioClip, MAX_SPRITE_RGBA_BYTES, MAX_COSTUMES,
                         MIN_POSITION, MAX_POSITION, Sprite, new_id)
@@ -27,9 +27,24 @@ from .project import (SpriteTrack, TICKS_PER_SECOND, MAX_PROJECT_AUDIO_BYTES, MA
 
 
 TRACK_HEADER_WIDTH = 120
+TIMELINE_DISPLAY_MIN_WIDTH = 160
 FRAME_TOP = 3
 SPRITE_LANE_HEIGHT = 36
 FRAME_HEIGHT = SPRITE_LANE_HEIGHT - 2 * FRAME_TOP
+
+
+class TimelineColumnSplitter(QSplitter):
+    """Keep each row at the shared column width as the window changes size."""
+
+    def __init__(self, editor, offset=0):
+        super().__init__(Qt.Orientation.Horizontal)
+        self.editor = editor
+        self._header_offset = offset
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.count() == 2:
+            self.editor._size_timeline_splitter(self)
 
 
 class TimelineEndMarker(QWidget):
@@ -281,21 +296,53 @@ class TimelineMixin:
         self._end_markers = []
         self._duration_preview_tick = None
         self._timeline_offset = 0
+        self._timeline_header_width = TRACK_HEADER_WIDTH
+        self._timeline_column_splitters = []
         self.ruler_container = QWidget()
         self.ruler_container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.ruler_layout = QHBoxLayout(self.ruler_container)
         self.ruler_layout.setContentsMargins(0, 0, 0, 0)
-        self.ruler_layout.addWidget(self.timeline_controls, 0, Qt.AlignmentFlag.AlignTop)
+        self.ruler_layout.setSpacing(0)
         layout.addWidget(self.ruler_container)
         self.track_scroll = QScrollArea()
         self.track_scroll.setWidgetResizable(True)
         self.track_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
         self.track_scroll.setMinimumHeight(60)
-        self.timeline_controls.setFixedWidth(TRACK_HEADER_WIDTH + self.track_scroll.frameWidth())
+        self.timeline_controls.setMinimumWidth(TRACK_HEADER_WIDTH + self.track_scroll.frameWidth())
         layout.addWidget(self.track_scroll, 1)
         self.time_label = QLabel("0 / 0")
         layout.addWidget(self.time_label)
         self.timeline_section.content_layout.addWidget(self.timeline_panel, 1)
+
+    def _make_timeline_splitter(self, controls, display, *, offset=0):
+        splitter = TimelineColumnSplitter(self, offset)
+        splitter.setChildrenCollapsible(False)
+        splitter.setHandleWidth(6)
+        display.setMinimumWidth(TIMELINE_DISPLAY_MIN_WIDTH)
+        splitter.addWidget(controls)
+        splitter.addWidget(display)
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
+        handle = splitter.handle(1)
+        handle.setAccessibleName("Resize timeline row controls")
+        handle.setToolTip("Drag to resize row controls and animation display")
+        splitter.splitterMoved.connect(
+            lambda position, index: self._resize_timeline_columns(splitter.sizes()[0] - offset))
+        self._timeline_column_splitters.append(splitter)
+        self._size_timeline_splitter(splitter)
+        return splitter
+
+    def _size_timeline_splitter(self, splitter):
+        minimum = TRACK_HEADER_WIDTH + splitter._header_offset
+        width = max(minimum, min(self._timeline_header_width + splitter._header_offset,
+                                splitter.width() - splitter.handleWidth() - TIMELINE_DISPLAY_MIN_WIDTH))
+        splitter.setSizes([width, max(TIMELINE_DISPLAY_MIN_WIDTH,
+                                     splitter.width() - width - splitter.handleWidth())])
+
+    def _resize_timeline_columns(self, width):
+        self._timeline_header_width = max(TRACK_HEADER_WIDTH, width)
+        for splitter in self._timeline_column_splitters:
+            self._size_timeline_splitter(splitter)
 
     def _timeline_zoom_changed(self, scale):
         self._zoom_requested = scale
@@ -427,7 +474,7 @@ class TimelineMixin:
             self.sprite_browser.refresh(self.project)
             self._tick_scale = min(self._zoom_requested,
                                    16_000_000 / max(1, self.project.duration_ticks + TICKS_PER_SECOND))
-            length = max(600, self.track_scroll.viewport().width() - TRACK_HEADER_WIDTH,
+            length = max(600, self.track_scroll.viewport().width() - self._timeline_header_width,
                          round((self.project.duration_ticks + TICKS_PER_SECOND) * self._tick_scale),
                          round(self.project.duration_ticks * self._tick_scale) + 180)
             dark = QApplication.palette().window().color().lightness() < 128
@@ -465,9 +512,13 @@ class TimelineMixin:
             self._costume_hover_ticks = {}
             self._timeline_headers = {}
             self._timeline_spans = []
+            self._timeline_column_splitters = self._timeline_column_splitters[:1]
             self._position_stage_playhead()
             if not self._timeline_lanes:
-                self.ruler_layout.addWidget(self._make_scroll(TimeLane(self, length, True)), 1)
+                self.timeline_ruler_splitter = self._make_timeline_splitter(
+                    self.timeline_controls, self._make_scroll(TimeLane(self, length, True)),
+                    offset=self.track_scroll.frameWidth())
+                self.ruler_layout.addWidget(self.timeline_ruler_splitter, 1)
                 self._mark_end(self._timeline_lanes[0])
                 spacer = QWidget()
                 spacer.setFixedWidth(self.track_scroll.verticalScrollBar().sizeHint().width()
@@ -489,8 +540,9 @@ class TimelineMixin:
                 row = QWidget()
                 line = QHBoxLayout(row)
                 line.setContentsMargins(0, 0, 0, 0)
+                line.setSpacing(0)
                 header = QWidget()
-                header.setFixedWidth(TRACK_HEADER_WIDTH)
+                header.setMinimumWidth(TRACK_HEADER_WIDTH)
                 self._timeline_headers[track.id] = header
                 h = QHBoxLayout(header)
                 h.setContentsMargins(8, 0, 2, 0)
@@ -515,7 +567,6 @@ class TimelineMixin:
                 details.addWidget(duration)
                 h.addLayout(details, 1)
                 h.addWidget(self._row_order_controls(track))
-                line.addWidget(header)
                 sounds = [sound for sound in sound_schedule if sound.sprite_id == track.sprite.id]
                 sound_rows, row_ends = [], []
                 for sound in sounds:
@@ -572,7 +623,7 @@ class TimelineMixin:
                     block.setStyleSheet(f"background: {self.settings.secondary}; color: white; padding: 0;")
                     block.clicked.connect(lambda checked=False, tid=track.id, sid=sound.clip.id: self._show_sound(tid, sid))
                 self._mark_playhead(lane)
-                line.addWidget(self._make_scroll(lane), 1)
+                line.addWidget(self._make_timeline_splitter(header, self._make_scroll(lane)), 1)
                 track_rows[track.id] = row
             divider = "#55555F" if dark else "#BFC0C9"
             for index, track_id in enumerate(self.project.timeline_order):
