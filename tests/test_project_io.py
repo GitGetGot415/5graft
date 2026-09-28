@@ -32,8 +32,7 @@ def manifest(**updates):
         "execution_order": ["sprite_one"], "random_seed": 0,
         "visual_tracks": [{"id": "track_one", "name": "One",
                            "enabled": True, "sprite_id": "sprite_one", "active_costume_id": "costume_one",
-                           "width": 2, "height": 2, "x": 0, "y": 0,
-                           "initial_costume_id": None, "initial_visible": True,
+                           "width": 2, "height": 2,
                            "program": {"stacks": [], "execution_order": []},
                            "costumes": [{"id": "costume_one", "path": "tracks/track_one/costumes/costume_one.png",
                                        "name": "Garb 1"}], "sounds": []}],
@@ -69,7 +68,8 @@ class ProjectIoTests(unittest.TestCase):
             project = Project.create("Exact pixels", 2, 2)
             project.active_document.set_pixel(0, 0, (0, 1, 254, 255))
             for kind in ("first", "second"):
-                sprite = Sprite(new_id(), kind, 3, 4, x=-1, y=3)
+                sprite = Sprite(new_id(), kind, 3, 4)
+                sprite.set_position(-1, 3)
                 sprite.active_costume.drawing.set_pixel(1, 1, (255, 0, 127, 3))
                 project.add_visual_track(SpriteTrack(new_id(), kind, sprite,
                                                         enabled=kind == "first"))
@@ -81,7 +81,7 @@ class ProjectIoTests(unittest.TestCase):
             self.assertFalse(project.dirty)
             with zipfile.ZipFile(path) as archive:
                 saved = json.loads(archive.read("manifest.json"))
-                self.assertEqual(saved["schema_version"], 16)
+                self.assertEqual(saved["schema_version"], 17)
                 self.assertEqual(len(saved["visual_tracks"]), 3)
                 for row in saved["visual_tracks"]:
                     self.assertNotIn("source_kind", row)
@@ -217,7 +217,7 @@ class ProjectIoTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "geometry.5graft"
             costume_path = "tracks/track_one/costumes/costume_one.png"
-            for field in ("width", "height", "x", "y"):
+            for field in ("width", "height"):
                 values = [None, True, 1.5, "1"]
                 if field in ("width", "height"):
                     values += [0, -1, 4097]

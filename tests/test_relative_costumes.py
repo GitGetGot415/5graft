@@ -48,7 +48,6 @@ def test_relative_costumes_wrap_replay_and_follow_browser_order(rich):
 @pytest.mark.parametrize("choice", [NEXT_COSTUME, PREVIOUS_COSTUME])
 def test_relative_costumes_from_no_selection_keep_visibility(count, choice):
     project, sprite = project_with_costumes(count)
-    sprite.initial_visible = False
     stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[CostumeCommand(new_id(), choice)])
     sprite.program = Program([stack], [stack.id])
     state = project.state_at(sprite, 0)
@@ -121,10 +120,11 @@ def test_compact_mp4_code_matches_original_timing(sample_ticks, frames, tail):
     final = round(end * 120) + 7
     project.set_duration_ticks(final + 2)
     commands = sprite.program.stacks[0].commands
-    assert commands[1].kind == "repeat"
-    assert commands[1].bodies["body"][0].costume_id == NEXT_COSTUME
-    assert commands[1].bodies["body"][1].ticks == sample_ticks - 1
-    assert len(list(sprite.program.nodes())) <= 7
+    assert commands[0].kind == "show"
+    assert commands[2].kind == "repeat"
+    assert commands[2].bodies["body"][0].costume_id == NEXT_COSTUME
+    assert commands[2].bodies["body"][1].ticks == sample_ticks - 1
+    assert len(list(sprite.program.nodes())) <= 8
     expected = [(0, 0, 0, 0) if tick < 7 or tick >= final else
                 sprite.costumes[min((tick - 7) // sample_ticks, sprite.costume_count - 1)].drawing.pixel(0, 0)
                 for tick in range(final + 2)]
@@ -135,8 +135,8 @@ def test_compact_mp4_code_matches_original_timing(sample_ticks, frames, tail):
 def test_compact_mp4_limits_and_export_round_trip(tmp_path):
     project, sprite = project_with_costumes(4096)
     import_mp4_timing(sprite, 1, Fraction(4096, 120))
-    assert len(list(sprite.program.nodes())) == 5
-    assert sprite.program.stacks[0].commands[1].inputs["count"] == 4096
+    assert len(list(sprite.program.nodes())) == 6
+    assert sprite.program.stacks[0].commands[2].inputs["count"] == 4096
     assert sprite.render_local(4095).pixel(0, 0) == (255, 15, 0, 255)
     assert sprite.render_local(4096).pixel(0, 0) == (0, 0, 0, 0)
     with pytest.raises(ValueError):

@@ -6,81 +6,61 @@ import pytest
 from fivegraft.code import CodeStack, EventHat, Program, SpriteState, evaluate_sprite, make_block, new_id
 from fivegraft.project import Project
 from fivegraft.project_io import ProjectFormatError, load_project, save_project
-from fivegraft.media_io import save_mp4
-from fivegraft.timeline_export import save_timeline_mp4
+from fivegraft.runtime import ProjectEvaluator
 
 
 @pytest.mark.parametrize("dynamic", [False, True])
-def test_initial_state_precedes_code_in_both_evaluators(dynamic):
+def test_fixed_start_state_precedes_graft_in_both_evaluators(dynamic):
     project = Project.create(width=2, height=1)
     sprite = project.active_track.sprite
-    first = sprite.active_costume
-    second = sprite.add_costume()
-    sprite.x, sprite.y = 4, -2
-    sprite.initial_costume_id, sprite.initial_visible = first.id, False
-    commands = [make_block("show"), make_block("switch_costume", costume_id=second.id)]
-    if dynamic:
-        branch = make_block("if", condition=True)
-        branch.bodies["body"] = commands
-        commands = [branch]
+    first = sprite.active_costume_id
+    sprite.add_costume()
+    commands = [make_block("show"), make_block("switch_costume", costume_id=first),
+                make_block("go_to", x=4, y=-2)]
+    if not dynamic:
+        from fivegraft.code import CostumeCommand, MotionCommand, VisibilityCommand
+        commands = [VisibilityCommand(new_id(), "show"), CostumeCommand(new_id(), first),
+                    MotionCommand(new_id(), "set_x", 4), MotionCommand(new_id(), "set_y", -2)]
     stack = CodeStack(new_id(), event=EventHat(new_id(), 5), commands=commands)
     sprite.program = Program([stack], [stack.id])
     for tick in (0, 5, 19, 4, 0):
-        expected = SpriteState(4, -2, first.id if tick < 5 else second.id, tick >= 5)
+        expected = SpriteState(0, 0, None, False) if tick < 5 else SpriteState(4, -2, first, True)
         assert evaluate_sprite(sprite, tick) == expected
         assert project.state_at(sprite, tick) == expected
-    assert project.active_track.spans(20) == [(0, 5, first.id, False), (5, 20, second.id, True)]
+        assert ProjectEvaluator(project, reference=True).evaluate(tick).sprites[sprite.id] == expected
 
 
-def test_initialization_invalidates_caches_and_survives_save_and_duplication(tmp_path):
-    project = Project.create(width=2, height=1, initially_saved=True)
+def test_fixed_start_survives_save_and_duplication(tmp_path):
+    project = Project.create(width=2, height=1)
     sprite = project.active_track.sprite
-    assert project.state_at(sprite, 0).costume_id is None
-    assert project.active_track.spans(10, project)[0][2] is None
-    sprite.initial_costume_id = sprite.active_costume_id
-    sprite.initial_visible = False
-    assert project.dirty
-    assert project.state_at(sprite, 0) == SpriteState(0, 0, sprite.initial_costume_id, False)
-    assert project.active_track.spans(10, project)[0][2:] == (sprite.initial_costume_id, False)
     duplicate = project.duplicate_sprite(project.active_track.id).sprite
-    assert duplicate.initial_costume_id == duplicate.active_costume_id
-    assert duplicate.initial_costume_id != sprite.initial_costume_id
-    assert not duplicate.initial_visible
-    path = tmp_path / "initialization.5graft"
+    path = tmp_path / "fixed-start.5graft"
     save_project(path, project)
     loaded = load_project(path)
-    for before, after in zip(project.visual_tracks, loaded.visual_tracks):
-        assert after.sprite.initial_costume_id == before.sprite.initial_costume_id
-        assert after.sprite.initial_visible == before.sprite.initial_visible
+    for item in (sprite, duplicate, *(t.sprite for t in loaded.visual_tracks)):
+        assert evaluate_sprite(item, 0) == SpriteState(0, 0, None, False)
+    with zipfile.ZipFile(path) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+    assert all(not {"x", "y", "initial_visible", "initial_costume_id"} & row.keys()
+               for row in manifest["visual_tracks"])
     assert not loaded.dirty
 
 
-def test_initial_costume_drives_exports_independently_of_editor_selection(tmp_path, monkeypatch):
+@pytest.mark.parametrize("operation", ["show", "switch_costume"])
+def test_visibility_and_garb_require_separate_graft_blocks(operation):
     project = Project.create(width=1, height=1)
-    project.set_duration_ticks(12)
     sprite = project.active_track.sprite
-    sprite.active_costume.drawing.set_pixel(0, 0, (10, 20, 30, 255))
-    sprite.initial_costume_id = sprite.active_costume_id
-    sprite.add_costume()
-    frames = []
-    monkeypatch.setattr("fivegraft.media_io._save_mp4_frames",
-                        lambda path, width, height, fps, count, drawings, *args, **kwargs:
-                        frames.extend(bytes(d.pixels) for d in drawings))
-    monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames",
-                        lambda path, width, height, fps, count, drawings, *args, **kwargs:
-                        frames.extend(bytes(d.pixels) for d in drawings))
-    save_mp4(tmp_path / "sprite.mp4", sprite, duration_ticks=12)
-    save_timeline_mp4(tmp_path / "project.mp4", project)
-    assert frames == [bytes((10, 20, 30, 255))] * 24
-    with pytest.raises(ValueError, match="initialization"):
-        sprite.delete_costume(sprite.initial_costume_id)
-    sprite.initial_costume_id = None
-    sprite.delete_costume(sprite.costumes[0].id)
+    block = make_block(operation, **({"costume_id": sprite.active_costume_id} if operation == "switch_costume" else {}))
+    stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[block])
+    sprite.program = Program([stack], [stack.id])
+    state = project.state_at(sprite, 0)
+    assert state.visible == (operation == "show")
+    assert state.costume_id == (sprite.active_costume_id if operation == "switch_costume" else None)
+    assert project.composite(0).visible_bounds() is None
 
 
-@pytest.mark.parametrize("field,value", [("initial_visible", 1), ("initial_visible", None),
-                                         ("initial_costume_id", "missing"), ("initial_costume_id", [])])
-def test_invalid_initialization_is_rejected_on_load(tmp_path, field, value):
+@pytest.mark.parametrize("field,value", [("initial_visible", True), ("initial_costume_id", None), ("x", 1), ("y", 1)])
+def test_removed_starting_fields_are_rejected_on_load(tmp_path, field, value):
     path = tmp_path / "invalid.5graft"
     save_project(path, Project.create(width=1, height=1))
     with zipfile.ZipFile(path) as archive:

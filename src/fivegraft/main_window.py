@@ -6,7 +6,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QRect, QSize, Qt, QTimer, QElapsedTimer
+from PySide6.QtCore import QSignalBlocker, QRect, QSize, Qt, QTimer, QElapsedTimer
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QKeySequence, QPixmap, QPainter, QPalette, QShortcut, QPen
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
@@ -270,25 +270,16 @@ class SettingsDialog(QDialog):
         form.addRow("Appearance", self.appearance)
 
         self.accent = QPushButton()
-        self.accent.setAccessibleName("Choose interface accent color")
+        self.accent.setAccessibleName("Choose primary interface color")
         self.accent.clicked.connect(self._choose_accent)
         self._refresh_accent()
-        form.addRow("Accent color", self.accent)
+        form.addRow("Primary color", self.accent)
 
         self.secondary = QPushButton()
         self.secondary.setAccessibleName("Choose secondary interface color")
         self.secondary.clicked.connect(self._choose_secondary)
         self._refresh_secondary()
         form.addRow("Secondary color", self.secondary)
-
-        self.block_color_buttons = {}
-        for category in self.draft.block_colors:
-            button = QPushButton()
-            button.setAccessibleName(f"Choose {category.lower()} block color")
-            button.clicked.connect(lambda checked=False, name=category: self._choose_block_color(name))
-            self.block_color_buttons[category] = button
-            form.addRow(f"{category} blocks", button)
-        self._refresh_block_colors()
 
         self.grid = QCheckBox(f"Show pixel grid from {GRID_ZOOM_THRESHOLD * 100}% zoom")
         self.grid.setChecked(self.draft.grid_enabled)
@@ -357,23 +348,6 @@ class SettingsDialog(QDialog):
     def _choose_secondary(self) -> None:
         self._choose_interface_color("secondary", self._refresh_secondary)
 
-    def _refresh_block_colors(self) -> None:
-        for category, button in self.block_color_buttons.items():
-            color = self.draft.block_colors[category]
-            button.setText(color)
-            text_color = "white" if QColor(color).lightness() < 128 else "black"
-            button.setStyleSheet(f"background-color: {color}; color: {text_color}; font-weight: bold;")
-
-    def _choose_block_color(self, category: str) -> None:
-        chosen = parse_hex(self.draft.block_colors[category], 255)
-        assert chosen is not None
-        picker = ColorPicker(chosen, self.draft.recent_colors, self)
-        result = picker.exec()
-        self.draft.recent_colors = picker.recent_colors
-        if result == QDialog.DialogCode.Accepted:
-            self.draft.block_colors[category] = color_to_hex((*picker.current[:3], 255))
-            self._refresh_block_colors()
-
     def _choose_interface_color(self, name: str, refresh: Callable[[], None]) -> None:
         chosen = parse_hex(getattr(self.draft, name), 255)
         assert chosen is not None
@@ -394,7 +368,6 @@ class SettingsDialog(QDialog):
             self.rotation_handle_placement.findData(self.draft.rotation_handle_placement))
         self._refresh_accent()
         self._refresh_secondary()
-        self._refresh_block_colors()
         for action, edit in self.edits.items():
             edit.setKeySequence(QKeySequence(self.draft.shortcuts[action]))
 
@@ -797,7 +770,7 @@ class _BaseMainWindow(QMainWindow):
             button = QPushButton(label)
             button.setMinimumWidth(0)
             button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-            button.setMinimumHeight(38)
+            button.setFixedHeight(self.flip_horizontal_button.sizeHint().height())
             button.clicked.connect(
                 lambda checked=False, h=horizontal, v=vertical: self.align_image(h, v))
             self.image_alignment_layout.addWidget(button, index // 3, index % 3)
@@ -865,15 +838,14 @@ class _BaseMainWindow(QMainWindow):
         self.editor_tabs = QTabWidget()
         self.editor_tabs.setObjectName("editorTabs")
         self.editor_tabs.setAccessibleName("Editor mode")
-        self.editor_tabs.tabBar().setAccessibleName("Graft, Garbs, and Sounds")
+        self.editor_tabs.tabBar().setAccessibleName("Graft, Garbs, and Gamuts")
         from .code_ui import CodeEditor
         self.code_panel = CodeEditor(self)
-        self._build_initialization(self.code_panel.layout())
         self.editor_tabs.addTab(self.code_panel, "Graft")
         self.editor_tabs.addTab(self.editor_panel, "Garbs")
         from .sound_ui import SoundsPanel
         self.sounds_panel = SoundsPanel(self)
-        self.editor_tabs.addTab(self.sounds_panel, "Sounds")
+        self.editor_tabs.addTab(self.sounds_panel, "Gamuts")
         self.editor_tabs.currentChanged.connect(lambda: self.sounds_panel.stop_preview())
         self.editor_tabs.setCurrentWidget(self.editor_panel)
         self.editor_tabs.setStyleSheet("""
@@ -957,44 +929,58 @@ class _BaseMainWindow(QMainWindow):
         self.onion_enabled.toggled.connect(self._onion_enabled_changed)
         layout.addWidget(self.onion_enabled)
 
-        costume_options = QWidget()
-        costume_layout = QVBoxLayout(costume_options)
-        costume_layout.setContentsMargins(0, 0, 0, 0)
-        costume_layout.setSpacing(5)
-        counts = QHBoxLayout()
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(5)
+        grid.setVerticalSpacing(3)
         self.sprite_previous = QSpinBox()
         self.sprite_next = QSpinBox()
-        for label, control in (("Before", self.sprite_previous), ("After", self.sprite_next)):
-            control.setRange(0, 4)
-            control.setValue(1)
-            control.setAccessibleName(f"{label} garb neighbor count")
-            control.setToolTip("Adjacent garbs in browser order, independent of playback")
-            control.valueChanged.connect(self._update_onion_documents)
-            column = QVBoxLayout()
-            column.addWidget(QLabel(label))
-            column.addWidget(control)
-            counts.addLayout(column)
-        costume_layout.addLayout(counts)
         self.sprite_past_opacity = QSlider(Qt.Orientation.Horizontal)
         self.sprite_future_opacity = QSlider(Qt.Orientation.Horizontal)
-        for label, control in (("Before opacity", self.sprite_past_opacity),
-                               ("After opacity", self.sprite_future_opacity)):
-            control.setRange(5, 90)
-            control.setValue(30)
-            control.setAccessibleName(label)
-            control.valueChanged.connect(self._update_onion_documents)
-            costume_layout.addWidget(QLabel(label))
-            costume_layout.addWidget(control)
         self.sprite_past_tint = QComboBox()
         self.sprite_future_tint = QComboBox()
-        for label, control in (("Before tint", self.sprite_past_tint),
-                               ("After tint", self.sprite_future_tint)):
-            control.addItems(["Original", "Blue", "Red", "Green"])
-            control.setAccessibleName(label)
-            control.currentTextChanged.connect(self._update_onion_documents)
-            costume_layout.addWidget(QLabel(label))
-            costume_layout.addWidget(control)
-        layout.addWidget(costume_options)
+        for column, (side, count, opacity, tint) in enumerate((
+                ("Before", self.sprite_previous, self.sprite_past_opacity, self.sprite_past_tint),
+                ("After", self.sprite_next, self.sprite_future_opacity, self.sprite_future_tint))):
+            grid.addWidget(QLabel(side), 0, column)
+            count.setRange(0, 4)
+            count.setValue(1)
+            count.setAccessibleName(f"{side} garb neighbor count")
+            count.setToolTip("Adjacent garbs in browser order, independent of playback")
+            count.valueChanged.connect(self._update_onion_documents)
+            grid.addWidget(count, 1, column)
+            grid.addWidget(QLabel("Opacity"), 2, column)
+            opacity.setRange(5, 90)
+            opacity.setValue(30)
+            opacity.setAccessibleName(f"{side} opacity")
+            opacity.valueChanged.connect(self._update_onion_documents)
+            grid.addWidget(opacity, 3, column)
+            grid.addWidget(QLabel("Tint"), 4, column)
+            tint.addItems(["Original", "Blue", "Red", "Green"])
+            tint.setAccessibleName(f"{side} tint")
+            tint.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            tint.currentTextChanged.connect(self._update_onion_documents)
+            grid.addWidget(tint, 5, column)
+            grid.setColumnStretch(column, 1)
+        layout.addLayout(grid)
+        self.onion_reset_button = QPushButton("Reset to defaults")
+        self.onion_reset_button.setAccessibleName("Reset onion skins to defaults")
+        self.onion_reset_button.clicked.connect(self._reset_onion_skins)
+        layout.addWidget(self.onion_reset_button)
+
+    def _reset_onion_skins(self):
+        controls = (self.onion_enabled, self.sprite_previous, self.sprite_next,
+                    self.sprite_past_opacity, self.sprite_future_opacity,
+                    self.sprite_past_tint, self.sprite_future_tint)
+        blockers = [QSignalBlocker(control) for control in controls]
+        self.onion_enabled.setChecked(AppSettings().onion_enabled)
+        for control in (self.sprite_previous, self.sprite_next):
+            control.setValue(1)
+        for control in (self.sprite_past_opacity, self.sprite_future_opacity):
+            control.setValue(30)
+        for control in (self.sprite_past_tint, self.sprite_future_tint):
+            control.setCurrentText("Original")
+        del blockers
+        self._onion_enabled_changed(self.onion_enabled.isChecked())
 
 
     def _previous_costume_changed(self, active: bool) -> None:

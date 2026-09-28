@@ -25,11 +25,11 @@ def program(*stacks):
 def moving_project():
     project = Project.create(width=100, height=60, sprite_width=2, sprite_height=2)
     sprite = project.active_track.sprite
-    sprite.x, sprite.y = 10, 20
     sprite.active_costume.drawing.set_pixel(0, 0, (255, 0, 0, 255))
     sprite.program = program(stack(0, ("change_x", 5)), stack(13, ("set_x", 40)),
                                 stack(17, ("change_x", -3), ("change_y", -5)))
-    sprite.program.stacks[0].commands += [CostumeCommand(new_id(), sprite.active_costume_id), WaitCommand(new_id(), 120)]
+    sprite.program.stacks[0].commands.insert(0, MotionCommand(new_id(), "set_x", 10))
+    sprite.program.stacks[0].commands += [MotionCommand(new_id(), "set_y", 20), VisibilityCommand(new_id(), "show"), CostumeCommand(new_id(), sprite.active_costume_id), WaitCommand(new_id(), 120)]
     return project
 
 
@@ -58,7 +58,7 @@ def test_visibility_composite_and_large_derived_positions():
     project = moving_project()
     track = project.active_track
     commands = track.sprite.program.stacks[0].commands
-    commands.insert(1, WaitCommand(new_id(), 20))
+    commands.insert(3, WaitCommand(new_id(), 20))
     commands[-1].ticks = 100
     commands.append(VisibilityCommand(new_id(), "hide"))
     assert project.composite(19).visible_bounds() is None
@@ -87,7 +87,7 @@ def test_translate_path_including_future_and_detached_targets_and_shared_limits(
         assert evaluate_position(a, tick) == tuple(v + d for v, d in zip(evaluate_position(before, tick), (2, 10)))
     assert a.program.stacks[-1].commands[0].value == MAX_POSITION
     assert a.program.stacks[-1].commands[1].value == 2
-    assert a.program.stacks[0].commands[0].value == 5
+    assert a.program.stacks[1].commands[1].value == 5
 
 
 def test_duplicate_timing_edits_and_history_keep_program_independent():
@@ -98,7 +98,7 @@ def test_duplicate_timing_edits_and_history_keep_program_independent():
     assert not set(source.sprite.program.ids()) & set(copy.sprite.program.ids())
     assert copy.sprite.program.event_ticks() == {0, 13, 17}
     copy.sprite.program.stacks[0].commands[0].value = 33
-    assert source.sprite.program.stacks[0].commands[0].value == 5
+    assert source.sprite.program.stacks[0].commands[1].value == 5
     a = source.sprite
     original = a.program.content()
     a.add_costume(duplicate=True)
@@ -116,7 +116,7 @@ def test_crop_uses_motion_in_held_costume_and_translates_absolute_targets():
     assert project.crop_to_content()
     assert (project.width, project.height) == (26, 6)
     a = project.active_track.sprite
-    assert (a.x, a.y) == (-5, 5)
+    assert (a.x, a.y) == (0, 5)
     for tick in (0, 13, 17):
         x, y = evaluate_position(before, tick)
         assert evaluate_position(a, tick) == (x - 15, y - 15)
@@ -156,7 +156,7 @@ def test_delayed_costume_and_end_events():
     a.add_costume(duplicate=True)
     a.program = program(stack(3, ("set_x", 25)), stack(27, ("change_x", 4)),
                         stack(28, ("change_x", 6)), stack(45, ("set_y", 50)))
-    a.program.stacks[0].commands += [WaitCommand(new_id(), 7), CostumeCommand(new_id(), a.active_costume_id)]
+    a.program.stacks[0].commands += [MotionCommand(new_id(), "set_y", 20), VisibilityCommand(new_id(), "show"), WaitCommand(new_id(), 7), CostumeCommand(new_id(), a.active_costume_id)]
     a.program.stacks[-1].commands.append(VisibilityCommand(new_id(), "hide"))
     assert track.duration_ticks == 46
     project.set_duration_ticks(46)
@@ -191,7 +191,7 @@ def test_roundtrip_dirty_and_saved_start(tmp_path):
     save_project(path, project)
     loaded = load_project(path)
     assert loaded.active_track.sprite.program == project.active_track.sprite.program
-    assert (loaded.active_track.sprite.x, loaded.active_track.sprite.y) == (10, 20)
+    assert (loaded.active_track.sprite.x, loaded.active_track.sprite.y) == (15, 20)
     assert evaluate_position(loaded.active_track, 17) == (37, 15)
     for tick in (0, 99, 17, 3):
         loaded.composite(tick)

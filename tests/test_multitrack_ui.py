@@ -87,25 +87,17 @@ class MultitrackUiTests(unittest.TestCase):
     def test_narrow_tray_alignment_and_row_controls_fit(self):
         window = self.make_window()
         try:
-            for key in ("image_align", "onion_skins", "initialization"):
+            for key in ("image_align", "onion_skins"):
                 window.sections[key].set_expanded(True)
             window.show()
             self.app.processEvents()
             viewport = window.controls_tray.viewport()
             self.assertLessEqual(window.controls_tray.widget().width(), viewport.width())
-            self.assertEqual(window.sections["initialization"].header.text(), "Initializaion")
-            self.assertTrue(window.code_panel.isAncestorOf(window.sections["initialization"]))
-            self.assertFalse(window.controls_tray.isAncestorOf(window.sections["initialization"]))
+            self.assertNotIn("initialization", window.sections)
             self.assertFalse(any(button.text() == "Duplicate sprite"
                                  for button in window.controls_tray.findChildren(QPushButton)))
             window.editor_tabs.setCurrentWidget(window.code_panel)
             self.app.processEvents()
-            for field in (window.sprite_x, window.sprite_y):
-                self.assertEqual(field.height(), window.sprite_previous.height())
-                self.assertEqual(field.fontMetrics().height(), window.sprite_previous.fontMetrics().height())
-                label = field.parentWidget().layout().labelForField(field)
-                self.assertEqual(label.geometry().center().y(), field.geometry().center().y())
-                self.assertLess(label.geometry().right(), field.geometry().left())
             window.editor_tabs.setCurrentWidget(window.editor_panel)
             self.app.processEvents()
             controls = list(window.image_alignment_buttons.values())
@@ -117,37 +109,46 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
-    def test_initialization_edits_follow_sprite_selection_and_undo(self):
+    def test_onion_skins_reset_and_compact_layout(self):
+        window = self.make_window()
+        try:
+            window.sections["onion_skins"].set_expanded(True)
+            window.sections["image_align"].set_expanded(True)
+            window.show()
+            self.app.processEvents()
+            for before, after in ((window.sprite_past_tint, window.sprite_future_tint),
+                                  (window.sprite_past_opacity, window.sprite_future_opacity)):
+                self.assertEqual(before.mapTo(window, QPoint()).y(), after.mapTo(window, QPoint()).y())
+            for button in window.image_alignment_buttons.values():
+                self.assertEqual(button.height(), window.flip_horizontal_button.height())
+            original = window.project._content()
+            with patch("fivegraft.main_window.save_settings"):
+                window.onion_enabled.setChecked(False)
+                window.sprite_previous.setValue(4)
+                window.sprite_next.setValue(0)
+                window.sprite_past_opacity.setValue(90)
+                window.sprite_future_opacity.setValue(5)
+                window.sprite_past_tint.setCurrentText("Red")
+                window.sprite_future_tint.setCurrentText("Blue")
+                window.onion_reset_button.click()
+            self.assertTrue(window.onion_enabled.isChecked())
+            self.assertTrue(window.settings.onion_enabled)
+            self.assertEqual((window.sprite_previous.value(), window.sprite_next.value()), (1, 1))
+            self.assertEqual((window.sprite_past_opacity.value(), window.sprite_future_opacity.value()), (30, 30))
+            self.assertEqual((window.sprite_past_tint.currentText(), window.sprite_future_tint.currentText()), ("Original", "Original"))
+            self.assertEqual(window.project._content(), original)
+        finally:
+            self.close_window(window)
+
+    def test_every_sprite_starts_hidden_and_without_garb(self):
         project = Project.create(width=2, height=2, initially_saved=True)
-        first = project.active_track
-        costume = first.sprite.active_costume
-        first.sprite.add_costume()
-        project.mark_saved()
         window = self.make_window(project)
         try:
-            self.assertTrue(window.sprite_initial_visible.isChecked())
-            self.assertIsNone(window.sprite_initial_costume.currentData())
-            window.sprite_initial_costume.setCurrentIndex(window.sprite_initial_costume.findData(costume.id))
-            self.assertEqual(first.sprite.initial_costume_id, costume.id)
-            self.assertNotEqual(first.sprite.active_costume_id, costume.id)
-            self.assertEqual(project.state_at(first.sprite, 0).costume_id, costume.id)
-            self.assertTrue(project.dirty)
-            window.sprite_initial_visible.setChecked(False)
-            self.assertFalse(project.state_at(first.sprite, 0).visible)
-            window.undo()
-            self.assertTrue(project.active_track.sprite.initial_visible)
-            self.assertTrue(window.sprite_initial_visible.isChecked())
-            window.redo()
-            self.assertFalse(project.active_track.sprite.initial_visible)
-            window.sprite_x.setValue(7)
-            self.assertEqual(project.state_at(project.active_track.sprite, 0).x, 7)
-            window.add_sprite_track()
-            self.assertTrue(window.sprite_initial_visible.isChecked())
-            self.assertIsNone(window.sprite_initial_costume.currentData())
-            window._select_sprite(first.id)
-            self.assertFalse(window.sprite_initial_visible.isChecked())
-            self.assertEqual(window.sprite_initial_costume.currentData(), costume.id)
-            self.assertEqual(window.sprite_x.value(), 7)
+            self.assertNotIn("initialization", window.sections)
+            for _ in range(2):
+                state = project.state_at(project.active_track.sprite, 0)
+                self.assertEqual((state.x, state.y, state.costume_id, state.visible), (0, 0, None, False))
+                window.add_sprite_track()
         finally:
             self.close_window(window)
 
@@ -976,7 +977,7 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertEqual(movie.program.execution_order, [stack.id])
             self.assertEqual(stack.event.tick, 7)
             self.assertEqual([command.kind for command in stack.commands],
-                             ["start_sound", "switch_costume", "repeat", "hide"])
+                             ["start_sound", "show", "switch_costume", "repeat", "hide"])
             self.assertEqual(stack.commands[0].inputs["sound_id"], clip.id)
             self.assertEqual(window.project.state_at(movie, 7).costume_id, movie.costumes[0].id)
             self.assertEqual(window.project.state_at(movie, 19).costume_id, movie.costumes[1].id)

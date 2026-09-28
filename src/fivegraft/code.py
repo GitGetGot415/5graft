@@ -459,11 +459,12 @@ class SpriteState:
     x: int | float
     y: int | float
     costume_id: str | None = None
-    visible: bool = True
+    visible: bool = False
 
 
 @lru_cache(maxsize=128)
-def _states(x, y, costume_id, visible, schedule, costume_order):
+def _states(schedule, costume_order):
+    x, y, costume_id, visible = 0, 0, None, False
     ticks, states = [-1], [SpriteState(x, y, costume_id, visible)]
     for tick, _priority, _index, kind, value in schedule.actions:
         if kind == "set_x":
@@ -512,8 +513,7 @@ def sprite_evaluator(sprite_or_track):
         from .runtime import ProjectEvaluator
         evaluator = ProjectEvaluator.for_sprite(sprite)
         return lambda tick: evaluator.evaluate(tick).sprites[sprite.id]
-    ticks, states = _states(sprite.x, sprite.y, sprite.initial_costume_id,
-                           sprite.initial_visible, sprite.program.schedule(), tuple(c.id for c in sprite.costumes))
+    ticks, states = _states(sprite.program.schedule(), tuple(c.id for c in sprite.costumes))
 
     def evaluate(tick):
         integer(tick, "Evaluation tick", 0, MAX_PROJECT_TICK)
@@ -523,7 +523,7 @@ def sprite_evaluator(sprite_or_track):
 
 
 def evaluate_position(sprite_or_track, tick: int) -> tuple[int | float, int | float]:
-    """Reconstruct from the saved start, even when timer callbacks skip events."""
+    """Reconstruct from saved graft, even when timer callbacks skip events."""
     state = evaluate_sprite(sprite_or_track, tick)
     return state.x, state.y
 
@@ -548,17 +548,37 @@ def translate_path(sprite, dx, dy):
     """Translate the whole path atomically; callers can clamp a drag beforehand."""
     if (dx, dy) != clamp_translation(sprite, dx, dy):
         raise ValueError("Translated motion path exceeds the coordinate limit")
-    sprite.set_position(sprite.x + dx, sprite.y + dy)
+    if dx == dy == 0:
+        return
+    from copy import copy, deepcopy
+    original = sprite
+    sprite = copy(sprite)
+    sprite.program = deepcopy(sprite.program)
     for command in sprite.program.nodes():
         if command.kind in ("set_x", "set_y"):
             set_input(command, "value", node_inputs(command)["value"] + (dx if command.kind == "set_x" else dy))
         elif command.kind == "glide" or command.kind == "go_to" and command.inputs["mode"] == "set":
             command.inputs["x"] += dx
             command.inputs["y"] += dy
+    # Apply the origin shift before tick-zero graft, so glides capture it too.
+    first = next((s for s in sprite.program.stacks if s.id == sprite.program.execution_order[0]), None) if sprite.program.execution_order else None
+    if (first is not None and first.event is not None and first.event.tick == 0 and
+            len(first.commands) == 2 and all(isinstance(c, MotionCommand) for c in first.commands) and
+            [c.kind for c in first.commands] == ["change_x", "change_y"]):
+        first.commands[0].value += dx
+        first.commands[1].value += dy
+    else:
+        workspace_x = min(MAX_POSITION, max((s.x for s in sprite.program.stacks), default=-570) + 600)
+        offset = CodeStack(new_id(), x=workspace_x, event=EventHat(new_id()), commands=[
+            MotionCommand(new_id(), "change_x", dx), MotionCommand(new_id(), "change_y", dy)])
+        sprite.program.stacks.insert(0, offset)
+        sprite.program.execution_order.insert(0, offset.id)
+    sprite.program.validate({c.id for c in sprite.costumes}, {s.id for s in sprite.sounds})
+    original.program = sprite.program
 
 
 def validate_socket(v, socket):
-    socket_label = "garb" if socket == "costume" else socket
+    socket_label = {"costume": "garb", "sound": "gamut"}.get(socket, socket)
     if isinstance(v, Block):
         if v.kind not in REPORTERS or not accepts(socket, BLOCKS[v.kind].result):
             raise ValueError(f"Reporter does not fit {socket_label} socket")
@@ -597,7 +617,7 @@ def validate_block(node, costume_ids=None, sound_ids=None):
         if i.type == "costume" and costume_ids is not None and v not in costume_ids and v not in RELATIVE_COSTUMES:
             raise ValueError("Set garb references a missing garb in this sprite")
         if i.type == "sound" and v and sound_ids is not None and v not in sound_ids:
-            raise ValueError("Sound block references a missing sound in this sprite")
+            raise ValueError("Gamut block references a missing gamut in this sprite")
         if not isinstance(v, Block) and i.name in ("ticks", "count"):
             whole(v, i.name, 0, MAX_PROJECT_TICK)
     for body in node.bodies.values():

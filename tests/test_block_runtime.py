@@ -42,14 +42,13 @@ def test_loops_waits_conditions_atomic_go_to_and_replay():
     for tick in (19, 0, 8, 3, 12, 3):
         assert evaluator.evaluate(tick).sprites[s.id] == sequential[tick]
         assert ProjectEvaluator(p).evaluate(tick).sprites[s.id] == sequential[tick]
-    assert s.x == 0 and p.duration_ticks == 20
+    assert s.x == 2 and p.duration_ticks == 20
 
 
 @pytest.mark.parametrize("mode, expected", [("set", (3, 2)), ("change", (5, 5))])
 def test_go_to_modes_read_both_inputs_before_writing_and_replay(mode, expected):
     p, s = setup()
-    s.set_position(2, 3)
-    install(s, script(b("go_to", mode=mode, x=b("y_position"), y=b("x_position")), tick=2))
+    install(s, script(b("go_to", x=2, y=3)), script(b("go_to", mode=mode, x=b("y_position"), y=b("x_position")), tick=2))
     evaluator = p.evaluator()
     for tick in (0, 2, 19, 1, 2):
         state = evaluator.evaluate(tick).sprites[s.id]
@@ -62,7 +61,7 @@ def test_translate_path_preserves_go_to_change_amounts():
                       b("go_to", mode="change", x=-2, y=3)))
     before = deepcopy(s)
     translate_path(s, 10, -5)
-    assert s.program.stacks[0].commands[-1].inputs == {"mode": "change", "x": -2, "y": 3}
+    assert s.program.stacks[1].commands[-1].inputs == {"mode": "change", "x": -2, "y": 3}
     for tick in (0, 2, 19):
         old = ProjectEvaluator.for_sprite(before).evaluate(tick).sprites[s.id]
         current = p.state_at(s, tick)
@@ -83,7 +82,7 @@ def test_go_to_modes_export_matches_preview(monkeypatch, tmp_path):
 
     p, s = setup()
     p.set_duration_ticks(6)
-    install(s, script(b("switch_costume", costume_id=s.active_costume_id),
+    install(s, script(b("show"), b("switch_costume", costume_id=s.active_costume_id),
                       b("go_to", x=4, y=5), b("wait", ticks=2),
                       b("go_to", mode="change", x=-2, y=3)))
     expected = [bytes(p.composite(t).pixels) for t in range(6)]
@@ -195,13 +194,24 @@ def test_glide_fractional_pixels_competing_writes_and_exact_finish():
         assert (v.x, v.y) == (a.x + 2, a.y + 3)
 
 
+def test_repeated_stage_moves_reuse_offset_graft_and_preserve_glides():
+    p, s = setup()
+    install(s, script(b("glide", ticks=4, x=6, y=-6)))
+    before = [p.state_at(s, tick) for tick in range(5)]
+    for _ in range(70):
+        translate_path(s, 1, 1)
+    assert len(s.program.stacks) == 2
+    for tick, previous in enumerate(before):
+        current = p.state_at(s, tick)
+        assert (current.x, current.y) == (previous.x + 70, previous.y + 70)
+
+
 @pytest.mark.parametrize("curve", GLIDE_CURVES)
 @pytest.mark.parametrize("direction", EASING_DIRECTIONS)
 def test_glide_easing_seek_checkpoint_and_exact_completion(curve, direction):
     p, s = setup()
     p.set_duration_ticks(30)
-    s.set_position(-10, 8)
-    install(s, script(b("glide", x=80, y=-40, ticks=20, curve=curve, easing=direction),
+    install(s, script(b("go_to", x=-10, y=8), b("glide", x=80, y=-40, ticks=20, curve=curve, easing=direction),
                       b("change_y", value=1)))
     p.validate()
     evaluator = p.evaluator()
@@ -246,7 +256,7 @@ def test_invalid_glide_choices_are_rejected(field, invalid):
 
 def test_expression_paths_and_crop_are_rejected_atomically():
     p, s = setup()
-    install(s, script(b("switch_costume", costume_id=s.active_costume_id),
+    install(s, script(b("show"), b("switch_costume", costume_id=s.active_costume_id),
                       b("set_x", value=b("add", a=b("x_position"), b=10))))
     before = p._content()
     with pytest.raises(ValueError, match="expression-driven"):
@@ -380,10 +390,10 @@ def test_concurrent_timeline_stack_limit_is_deterministic(monkeypatch):
 def test_recursive_validation_and_costume_references():
     p, s = setup()
     root = b("repeat", count=1)
-    root.bodies["body"] = [b("switch_costume", costume_id=s.active_costume_id)]
+    root.bodies["body"] = [b("show"), b("switch_costume", costume_id=s.active_costume_id)]
     install(s, script(root))
     p.validate()
-    assert s.program.costume_references(s.active_costume_id) == [root.bodies["body"][0].id]
+    assert s.program.costume_references(s.active_costume_id) == [root.bodies["body"][-1].id]
     assert Program.from_payload(s.program.payload()).content() == s.program.content()
     root.bodies["body"] = [b("x_position")]
     with pytest.raises(ValueError, match="body"):
@@ -415,7 +425,7 @@ def test_glide_mp4_matches_preview_and_preserves_destination_on_failure(tmp_path
     from fivegraft.timeline_export import save_timeline_mp4
     p, s = setup()
     p.set_duration_ticks(6)
-    install(s, script(b("switch_costume", costume_id=s.active_costume_id),
+    install(s, script(b("show"), b("switch_costume", costume_id=s.active_costume_id),
                       b("glide", ticks=4, x=4, y=0, curve=curve, easing=direction)))
     path = tmp_path / "output.mp4"
     frames = []
@@ -435,7 +445,7 @@ def test_glide_mp4_matches_preview_and_preserves_destination_on_failure(tmp_path
 def test_selected_row_export_uses_timeline_tick(tmp_path):
     from fivegraft.media_io import save_mp4
     p, s = setup()
-    install(s, script(b("switch_costume", costume_id=s.active_costume_id), tick=3))
+    install(s, script(b("show"), b("switch_costume", costume_id=s.active_costume_id), tick=3))
     path = tmp_path / "row.mp4"
     save_mp4(path, s, project=p, duration_ticks=20)
     from fivegraft.media_io import load_mp4
@@ -524,7 +534,7 @@ def test_malformed_nested_payloads_rejected_before_png_decode(tmp_path, monkeypa
 def test_mp4_preencoding_frames_match_glide_preview(monkeypatch, tmp_path, curve, direction):
     from fivegraft.timeline_export import save_timeline_mp4
     p, s = setup()
-    install(s, script(b("switch_costume", costume_id=s.active_costume_id),
+    install(s, script(b("show"), b("switch_costume", costume_id=s.active_costume_id),
                       b("glide", ticks=10, x=10, y=0, curve=curve, easing=direction)))
     frames = []
     monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames", lambda path, w, h, fps, count, drawings, *args, **kwargs:
@@ -555,10 +565,9 @@ def test_every_registry_node_roundtrips(tmp_path):
 
 def test_empty_nested_loops_repeat_count_captured_once_and_text_equality():
     p, s = setup()
-    s.set_position(0, 2)
     loop = b("repeat", count=b("y_position"))
     loop.bodies["body"] = [b("set_y", value=100), b("repeat", count=2), b("change_x", value=1)]
-    install(s, script(loop, b("set_y", value=9)))
+    install(s, script(b("set_y", value=2), loop, b("set_y", value=9)))
     assert p.state_at(s, 2).x == 1
     assert p.state_at(s, 5).x == 2
     assert p.state_at(s, 6).y == 9
@@ -570,7 +579,7 @@ def test_wait_until_matches_selected_mp4_frames(monkeypatch, tmp_path):
     from fivegraft.media_io import save_mp4
     p, s = setup()
     install(s, script(b("wait_until", condition=b("equals", a=b("x_position"), b=1)),
-                      b("switch_costume", costume_id=s.active_costume_id)),
+                      b("show"), b("switch_costume", costume_id=s.active_costume_id)),
             script(b("set_x", value=1), tick=5))
     frames = []
     monkeypatch.setattr("fivegraft.media_io._save_mp4_frames", lambda path, w, h, fps, count, drawings, *args, **kwargs:

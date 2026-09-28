@@ -40,6 +40,7 @@ def example():
                     CostumeCommand(new_id(), blink.id), WaitCommand(new_id(), 10),
                     VisibilityCommand(new_id(), "hide"), WaitCommand(new_id(), 20),
                     VisibilityCommand(new_id(), "show"), WaitCommand(new_id(), 60)])
+    attach(sprite, [VisibilityCommand(new_id(), "show")])
     return project
 
 
@@ -182,7 +183,7 @@ def test_empty_detached_disabled_zero_audio_and_long_wait_ranges():
     assert project.duration_ticks == 600
     project.set_duration_ticks(MAX_PROJECT_TICK)
     assert len(sprite.program.schedule().actions) == 0
-    assert project.active_track.spans(project.duration_ticks) == [(0, MAX_PROJECT_TICK, None, True)]
+    assert project.active_track.spans(project.duration_ticks) == [(0, MAX_PROJECT_TICK, None, False)]
     stack.commands[0].ticks = 1
     audio.trim_ms = 0
     script_sound(project, AudioClip(new_id(), "audio/wav", b"x", 1), start=500)
@@ -252,7 +253,7 @@ def test_schema_roundtrip_keeps_every_identity_selection_and_derived_state(tmp_p
     assert loaded.duration_ticks == 120 and not loaded.dirty
     with zipfile.ZipFile(path) as archive:
         data = json.loads(archive.read("manifest.json"))
-    assert data["schema_version"] == 16
+    assert data["schema_version"] == 17
     assert "definitions" not in data
     for track in data["visual_tracks"]:
         assert "definitions" not in track["program"]
@@ -268,7 +269,7 @@ def test_long_import_and_resource_limits(tmp_path):
     large = Sprite(new_id(), "4096 images", 1, 1,
                    costumes=[Costume(new_id(), PixelDocument(1, 1), f"Garb {i}") for i in range(4096)])
     import_mp4_timing(large, 1, Fraction(4096, 120))
-    assert len(list(large.program.nodes())) == 5
+    assert len(list(large.program.nodes())) == 6
     project = Project.create(width=1, height=1)
     project.active_track.sprite = large
     project.execution_order = [large.id]

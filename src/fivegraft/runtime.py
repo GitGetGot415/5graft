@@ -109,8 +109,7 @@ class ProjectEvaluator:
                 self.hats.append((stack.event.tick, self.priority[sid, st], sid, st))
         self.hats.sort()
         self.initial = Execution(-1, {
-            sid: SpriteState(sprites[sid].x, sprites[sid].y,
-                             sprites[sid].initial_costume_id, sprites[sid].initial_visible)
+            sid: SpriteState(0, 0, None, False)
             for sid in self.order})
         self.state = deepcopy(self.initial)
         self.checkpoints = OrderedDict()
@@ -276,9 +275,9 @@ class ProjectEvaluator:
                 duration = self.sounds[task.sprite].get(sound_id, 0)
                 if duration:
                     if len(self.state.sounds) >= MAX_SOUND_EVENTS:
-                        raise ValueError("Project exceeds 4096 sound playback events")
+                        raise ValueError("Project exceeds 4096 gamut playback events")
                     if sum(s.end_tick > tick for s in self.state.sounds) >= 64:
-                        raise ValueError("Project exceeds 64 simultaneous sounds")
+                        raise ValueError("Project exceeds 64 simultaneous gamuts")
                     self.state.sounds.append(SoundEvent(len(self.state.sounds), task.sprite, sound_id,
                                                        tick, min(self.end, tick + duration)))
                     if kind == "play_sound_until_done":

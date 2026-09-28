@@ -49,7 +49,7 @@ def category(kind):
 
 
 def category_color(name, settings):
-    return QColor(settings.block_colors[name])
+    return QColor(settings.accent if name == "Animation" else settings.secondary)
 
 
 def block_font():
@@ -265,14 +265,14 @@ class ReferenceInput(CostumeInput):
         self.input_name = spec.name
         self.setFixedHeight(INPUT_HEIGHT)
         self.setAccessibleName(BLOCKS[node.kind].label + ": " +
-                               ("garb" if spec.type == "costume" else
+                               ("garb" if spec.type == "costume" else "gamut" if spec.type == "sound" else
                                 "type" if spec.name == "curve" else spec.name.replace("_id", "")))
         from .block_registry import INPUT_CHOICES
         options = ([(v, v) for v in INPUT_CHOICES[spec.type]] if spec.type in INPUT_CHOICES else
                    [(s.name, s.id) for s in editor.window.project.active_track.sprite.sounds] if spec.type == "sound" else
                    [(c.name, c.id) for c in editor.window.project.active_track.sprite.costumes])
         if spec.type == "sound":
-            options.insert(0, ("Choose sound", ""))
+            options.insert(0, ("Choose gamut", ""))
         elif spec.type == "costume":
             options[:0] = COSTUME_CHOICES
         for label, ref in options:

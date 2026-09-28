@@ -223,26 +223,11 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(dialog.secondary.text(), "#D47FFF")
         dialog.close()
 
-    def test_block_colors_can_be_chosen_cancelled_and_restored(self):
-        original = dict(self.window.settings.block_colors)
+    def test_settings_offer_only_primary_and_secondary_colors(self):
         dialog = SettingsDialog(self.window.settings, self.window)
-
-        def choose_color(picker):
-            picker.current = (18, 52, 86, 128)
-            return QDialog.DialogCode.Accepted
-
-        for category, button in dialog.block_color_buttons.items():
-            self.assertEqual(button.text(), original[category])
-            with patch.object(ColorPicker, "exec", choose_color):
-                button.click()
-            self.assertEqual(dialog.draft.block_colors[category], "#123456")
-            self.assertEqual(button.text(), "#123456")
-        self.assertEqual(self.window.settings.block_colors, original)
-        dialog.reject()
-        self.assertEqual(self.window.settings.block_colors, original)
-        dialog._restore_defaults()
-        self.assertEqual(dialog.draft.block_colors, original)
-        self.assertEqual({name: button.text() for name, button in dialog.block_color_buttons.items()}, original)
+        self.assertFalse(hasattr(dialog, "block_color_buttons"))
+        self.assertEqual(dialog.accent.text(), self.window.settings.accent)
+        self.assertEqual(dialog.secondary.text(), self.window.settings.secondary)
         dialog.close()
 
     def test_zoom_button_background_updates_when_appearance_changes(self):
@@ -1009,7 +994,7 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(self.window.document.pixel(4, 6), color)
         self.assertEqual(self.window.document.pixel(8, 10), (4, 3, 2, 1))
         self.assertEqual(self.window.project.composite(0).pixel(0, 0), color)
-        self.assertEqual((self.window.sprite_x.value(), self.window.sprite_y.value()), (-4, -6))
+        self.assertEqual((self.window.project.active_track.sprite.x, self.window.project.active_track.sprite.y), (-4, -6))
         self.window.undo()
         self.assertEqual((self.window.document.width, self.window.document.height), original_size)
         self.assertEqual(self.window.document.pixel(4, 6), color)

@@ -52,7 +52,7 @@ class CollapsibleUiTests(unittest.TestCase):
                            return_value=AppSettings(appearance=appearance)):
                     window = MainWindow(Project.create(initially_saved=True))
                 try:
-                    for key in ("initialization", "onion_skins", "timeline"):
+                    for key in ("onion_skins", "timeline"):
                         self.assertTrue(window.sections[key].header.isEnabled())
                     self.assertNotIn("audio", window.sections)
                     self.assertTrue(window.export_button.isEnabled())
@@ -60,21 +60,13 @@ class CollapsibleUiTests(unittest.TestCase):
                 finally:
                     window.close()
 
-    def test_initialization_section_stays_open_when_costumes_change(self):
-        project = Project.create(initially_saved=True)
-        with (patch("fivegraft.main_window.load_settings", return_value=AppSettings()),
-              patch("fivegraft.main_window.save_settings")):
-            window = MainWindow(project)
+    def test_initialization_section_is_removed(self):
+        with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
+            window = MainWindow(Project.create(initially_saved=True))
             try:
-                stage = window.sections["initialization"]
-                self.assertNotIn("sprites", window.sections)
-                stage.set_expanded(True)
-                window.add_costume()
-                self.assertTrue(stage.header.isEnabled())
-                self.assertTrue(stage.is_expanded())
-                self.assertEqual(len(window.project.active_track.sprite.costumes), 2)
+                self.assertNotIn("initialization", window.sections)
+                self.assertFalse(hasattr(window, "sprite_initial_visible"))
             finally:
-                project.mark_saved()
                 window.close()
 
     def test_closed_and_open_headers_have_hover_style(self):

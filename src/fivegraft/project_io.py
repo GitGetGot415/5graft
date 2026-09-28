@@ -1,4 +1,4 @@
-"""Validated, atomic schema 16 persistence for portable .5graft projects."""
+"""Validated, atomic schema 17 persistence for portable .5graft projects."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from .project import (SpriteTrack, MAX_PROJECT_AUDIO_BYTES,
                       utc_timestamp)
 
 FORMAT_ID = "5graft-project"
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 MANIFEST_NAME = "manifest.json"
 MAX_MANIFEST_BYTES = 16_000_000
 MAX_PNG_BYTES = 128 * 1024 * 1024
@@ -201,16 +201,11 @@ def load_project(path: str | Path) -> Project:
                 claim_id(track_id)
                 _required_name(row, "name")
                 _required_bool(row, "enabled")
-                _fields(row, ("id", "sprite_id", "name", "enabled", "width", "height", "x", "y", "program", "costumes", "active_costume_id", "sounds", "initial_costume_id", "initial_visible"))
-                _required_bool(row, "initial_visible")
-                if row["initial_costume_id"] is not None:
-                    _required_id(row, "initial_costume_id")
+                _fields(row, ("id", "sprite_id", "name", "enabled", "width", "height", "program", "costumes", "active_costume_id", "sounds"))
                 claim_id(_required_id(row, "sprite_id"))
                 _required_id(row, "active_costume_id")
                 row_width = _required_int(row, "width", 1, MAX_SIZE)
                 row_height = _required_int(row, "height", 1, MAX_SIZE)
-                _required_int(row, "x", MIN_POSITION, MAX_POSITION)
-                _required_int(row, "y", MIN_POSITION, MAX_POSITION)
                 program = Program.from_payload(row.get("program"))
                 code_size += program.byte_size()
                 if code_size > MAX_PROJECT_CODE_BYTES:
@@ -238,7 +233,7 @@ def load_project(path: str | Path) -> Project:
                     claim_path(member, f"tracks/{track_id}/costumes/{costume_id}.png")
                 sounds = row.get("sounds")
                 if not isinstance(sounds, list) or len(sounds) > MAX_SOUNDS:
-                    raise ProjectFormatError("A sprite can contain at most 64 sounds.")
+                    raise ProjectFormatError("A sprite can contain at most 64 gamuts.")
                 sound_specs[row["sprite_id"]] = sounds
                 for sound in sounds:
                     _fields(sound, ("id", "name", "media_type", "path", "byte_length", "duration_ms", "trim_ms", "volume"))
@@ -254,8 +249,6 @@ def load_project(path: str | Path) -> Project:
                         raise ProjectFormatError("Project embedded audio exceeds 64 MiB.")
                     claim_path(sound.get("path"), f"audio/{sound_id}.bin")
                 program.validate({c["id"] for c in costumes}, {s["id"] for s in sounds})
-                if row["initial_costume_id"] is not None and row["initial_costume_id"] not in {c["id"] for c in costumes}:
-                    raise ProjectFormatError("Initial garb is missing.")
                 costume_specs.append(row)
             if set(names) != members:
                 raise ProjectFormatError("The project archive contains unexpected files.")
@@ -276,10 +269,8 @@ def load_project(path: str | Path) -> Project:
                     sounds.append(AudioClip(sound["id"], sound["media_type"], data, sound["duration_ms"],
                                             sound["trim_ms"], sound["volume"], sound["name"]))
                 sprite = Sprite(row["sprite_id"], row["name"], row["width"], row["height"],
-                                             costumes, row["active_costume_id"], x=row["x"], y=row["y"],
-                                             program=programs[row["sprite_id"]], sounds=sounds,
-                                             initial_costume_id=row["initial_costume_id"],
-                                             initial_visible=row["initial_visible"])
+                                costumes, row["active_costume_id"],
+                                program=programs[row["sprite_id"]], sounds=sounds)
                 visual_tracks.append(SpriteTrack(row["id"], row["name"], sprite,
                                                     enabled=row["enabled"]))
             active_id = _required_id(manifest, "active_visual_track_id")
@@ -325,9 +316,6 @@ def _manifest(project: Project, modified_at: str, project_name: str) -> dict:
             {"id": track.id, "sprite_id": track.sprite.id, "name": track.name,
              "enabled": track.enabled, "active_costume_id": track.sprite.active_costume_id,
              "width": track.sprite.width, "height": track.sprite.height,
-             "x": track.sprite.x, "y": track.sprite.y,
-             "initial_costume_id": track.sprite.initial_costume_id,
-             "initial_visible": track.sprite.initial_visible,
              "program": track.sprite.program.payload(),
              "costumes": [{"id": costume.id, "path": f"tracks/{track.id}/costumes/{costume.id}.png",
                          "name": costume.name}

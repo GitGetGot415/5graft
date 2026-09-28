@@ -47,9 +47,9 @@ define("switch_costume", "Animation", "set garb", [N("costume_id", "costume", ""
 for kind in ("show", "hide"):
     define(kind, "Animation", kind)
 define("costume_name", "Reporters", "garb name", result="text")
-define("start_sound", "Sound", "start sound", [N("sound_id", "sound", "")])
-define("play_sound_until_done", "Sound", "play sound until done", [N("sound_id", "sound", "")])
-define("stop_sounds", "Sound", "stop this sprite's sounds")
+define("start_sound", "Gamut", "start gamut", [N("sound_id", "sound", "")])
+define("play_sound_until_done", "Gamut", "play gamut until done", [N("sound_id", "sound", "")])
+define("stop_sounds", "Gamut", "stop this sprite's gamuts")
 
 define("event", "Control", "when timeline tick", [N("tick")])
 define("wait", "Control", "wait", [N("ticks", default=30)],
@@ -75,7 +75,7 @@ MATH_CHOICES = (*MATH_FUNCTIONS, "mod", "random")
 INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide_easing": EASING_DIRECTIONS,
                  "coordinate_mode": ("set", "change")}
 define("math", "Reporters", "math", [N("function", "function", "abs"), N("value")], result="number")
-CATEGORIES = ("Animation", "Sound", "Control", "Booleans", "Reporters")
+CATEGORIES = ("Animation", "Gamut", "Control", "Booleans", "Reporters")
 REPORTERS = tuple(k for k, d in BLOCKS.items() if d.result)
 STATEMENTS = tuple(k for k, d in BLOCKS.items() if not d.result and k != "event")
 

@@ -210,44 +210,6 @@ class TimeLane(QWidget):
 class TimelineMixin:
     """Shared timeline and sprite editor controls."""
 
-    def _build_initialization(self, root):
-        section = self._add_section(root, "initialization", "Initializaion")
-        root.removeWidget(section)
-        root.insertWidget(1, section)
-        layout = section.content_layout
-        geometry_controls = QWidget()
-        geometry_controls.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        form = QFormLayout(geometry_controls)
-        form.setContentsMargins(0, 0, 0, 0)
-        form.setVerticalSpacing(5)
-        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.DontWrapRows)
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        for field, label, low, high, tooltip in (
-                ("x", "Start X", MIN_POSITION, MAX_POSITION, "Starting top-left X, increasing rightward. Edits only the start; stage dragging translates the whole motion path."),
-                ("y", "Start Y", MIN_POSITION, MAX_POSITION, "Starting top-left Y, increasing downward. Edits only the start; stage dragging translates the whole motion path.")):
-            control = QSpinBox()
-            control.setRange(low, high)
-            control.setKeyboardTracking(False)
-            control.setAccessibleName(f"Selected sprite {label}")
-            control.setToolTip(tooltip)
-            control.valueChanged.connect(lambda value, field=field: self._sprite_geometry_changed(field, value))
-            setattr(self, f"sprite_{field}", control)
-            form.addRow(label, control)
-        self.sprite_initial_visible = QCheckBox("Visible")
-        self.sprite_initial_visible.setAccessibleName("Initial sprite visibility")
-        self.sprite_initial_visible.setToolTip("Sprite visibility before its graft runs.")
-        self.sprite_initial_visible.toggled.connect(self._sprite_initialization_changed)
-        form.addRow("Start visibility", self.sprite_initial_visible)
-        self.sprite_initial_costume = QComboBox()
-        self.sprite_initial_costume.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.sprite_initial_costume.setMinimumContentsLength(12)
-        self.sprite_initial_costume.setAccessibleName("Initial sprite garb")
-        self.sprite_initial_costume.setToolTip("Garb before graft runs. None leaves the sprite blank until graft chooses a garb.")
-        self.sprite_initial_costume.currentIndexChanged.connect(self._sprite_initialization_changed)
-        form.addRow("Start garb", self.sprite_initial_costume)
-        layout.addWidget(geometry_controls)
-
     def _build_stage_timeline(self, outer):
         self.stage_timeline_panel = QWidget()
         self.stage_timeline_panel.setAccessibleName("Stage timeline controls")
@@ -462,22 +424,6 @@ class TimelineMixin:
             self.sounds_panel.refresh()
             self.costume_browser.refresh(self.project.active_track)
             self.sprite_browser.refresh(self.project)
-            for field in ("x", "y"):
-                control = getattr(self, f"sprite_{field}")
-                control.blockSignals(True)
-                control.setValue(getattr(sprite, field))
-                control.blockSignals(False)
-            self.sprite_initial_visible.blockSignals(True)
-            self.sprite_initial_visible.setChecked(sprite.initial_visible)
-            self.sprite_initial_visible.blockSignals(False)
-            self.sprite_initial_costume.blockSignals(True)
-            self.sprite_initial_costume.clear()
-            self.sprite_initial_costume.addItem("None", None)
-            for costume in sprite.costumes:
-                self.sprite_initial_costume.addItem(costume.name, costume.id)
-            self.sprite_initial_costume.setCurrentIndex(
-                self.sprite_initial_costume.findData(sprite.initial_costume_id))
-            self.sprite_initial_costume.blockSignals(False)
             self._tick_scale = min(self._zoom_requested,
                                    16_000_000 / max(1, self.project.duration_ticks + TICKS_PER_SECOND))
             length = max(600, self.track_scroll.viewport().width() - TRACK_HEADER_WIDTH,
@@ -489,7 +435,6 @@ class TimelineMixin:
                 tuple((t.id, t.name, t.enabled, t.sprite.width, t.sprite.height, t.sprite.program.is_static)
                       for t in self.project.visual_tracks),
                 dark, self.settings.accent, self.settings.secondary,
-                tuple(self.settings.block_colors.items()),
             )
             if signature == getattr(self, "_timeline_signature", None):
                 # Selection, painting, and seeking do not change the row layout.
@@ -621,9 +566,9 @@ class TimelineMixin:
                     x = round(sound.start_tick * self._tick_scale)
                     block.setGeometry(x, SPRITE_LANE_HEIGHT + slot * 20,
                                       max(1, round(sound.end_tick * self._tick_scale) - x), 18)
-                    block.setAccessibleName(f"{track.name}: sound {sound.name}, ticks {sound.start_tick} to {sound.end_tick}")
-                    block.setToolTip(f"{sound.name}; ticks {sound.start_tick} to {sound.end_tick}. Timing is controlled by Sound blocks.")
-                    block.setStyleSheet(f"background: {self.settings.block_colors['Sound']}; color: white; padding: 0;")
+                    block.setAccessibleName(f"{track.name}: gamut {sound.name}, ticks {sound.start_tick} to {sound.end_tick}")
+                    block.setToolTip(f"{sound.name}; ticks {sound.start_tick} to {sound.end_tick}. Timing is controlled by Gamut blocks.")
+                    block.setStyleSheet(f"background: {self.settings.secondary}; color: white; padding: 0;")
                     block.clicked.connect(lambda checked=False, tid=track.id, sid=sound.clip.id: self._show_sound(tid, sid))
                 self._mark_playhead(lane)
                 line.addWidget(self._make_scroll(lane), 1)
@@ -774,11 +719,6 @@ class TimelineMixin:
         drag["delta"] = (dx, dy)
         x, y = drag["display_origin"]
         drag["position"] = (x + dx, y + dy)
-        start_x, start_y = drag["origin"]
-        for control, value in zip((self.sprite_x, self.sprite_y), (start_x + dx, start_y + dy)):
-            control.blockSignals(True)
-            control.setValue(value)
-            control.blockSignals(False)
         self._refresh_stage_preview()
 
     def _finish_stage_move(self, commit):
@@ -1024,32 +964,6 @@ class TimelineMixin:
             return
         self._costume_list_changed()
 
-    def _sprite_initialization_changed(self, _value):
-        sprite = self.project.active_track.sprite
-        costume_id = self.sprite_initial_costume.currentData()
-        visible = self.sprite_initial_visible.isChecked()
-        if (sprite.initial_costume_id, sprite.initial_visible) == (costume_id, visible):
-            return
-        self.stop_playback()
-        self.canvas.commit_floating()
-        sprite.initial_costume_id, sprite.initial_visible = costume_id, visible
-        self._sprite_edited()
-
-    def _sprite_geometry_changed(self, field, value):
-        sprite = self.project.active_track.sprite
-        if getattr(sprite, field) == value:
-            return
-        self.stop_playback()
-        self.canvas.commit_floating()
-        try:
-            sprite.set_position(value if field == "x" else sprite.x,
-                                   value if field == "y" else sprite.y)
-        except ValueError as error:
-            QMessageBox.warning(self, "Sprite could not be changed", str(error))
-            self._refresh_sprite_ui()
-            return
-        self._sprite_edited()
-
     def _update_time_label(self):
         track = self.project.active_track
         costume = track.sprite.costume_index(track.sprite.active_costume_id) + 1
@@ -1230,13 +1144,13 @@ class TimelineMixin:
                              "audio/mp4": ".m4a", "audio/aac": ".aac"}[sound.clip.media_type]
                 path = None
                 try:
-                    descriptor, path = tempfile.mkstemp(prefix="5graft-sound-", suffix=extension)
+                    descriptor, path = tempfile.mkstemp(prefix="5graft-gamut-", suffix=extension)
                     with os.fdopen(descriptor, "wb") as stream:
                         stream.write(sound.clip.data)
                 except OSError as error:
                     if path is not None:
                         Path(path).unlink(missing_ok=True)
-                    self.statusBar().showMessage(f"Sound {sound.name}: {error}", 8000)
+                    self.statusBar().showMessage(f"Gamut {sound.name}: {error}", 8000)
                     continue
                 player, output = QMediaPlayer(self), QAudioOutput(self)
                 player.setAudioOutput(output)
@@ -1259,7 +1173,7 @@ class TimelineMixin:
         self._audio_failed.add(track_id)
         if track_id in self._audio_players:
             self._audio_players[track_id][0].stop()
-        self.statusBar().showMessage(f"Sound playback: {message}", 8000)
+        self.statusBar().showMessage(f"Gamut playback: {message}", 8000)
 
     def _show_sound(self, track_id, sound_id):
         self._select_sprite(track_id)

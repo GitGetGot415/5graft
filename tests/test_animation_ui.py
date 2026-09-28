@@ -214,7 +214,7 @@ class SpriteUiTests(unittest.TestCase):
             self.assertEqual(len(project.visual_tracks), 2)
             self.assertIs(window.document, project.active_document)
             self.assertIsNot(window.document, source.sprite.active_costume.drawing)
-            self.assertEqual((window.sprite_x.value(), window.sprite_y.value()), (-1, 5))
+            self.assertEqual((window.project.active_track.sprite.x, window.project.active_track.sprite.y), (-1, 5))
             self.assertEqual(len(window._sprite_undo), 1)
             window.undo()
             self.assertEqual(project.active_visual_track_id, source.id)
@@ -261,7 +261,7 @@ class SpriteUiTests(unittest.TestCase):
             QTest.mouseMove(preview, end)
             self.assertEqual((sprite.x, sprite.y), (0, 0))
             self.assertFalse(project.dirty)
-            self.assertEqual((window.sprite_x.value(), window.sprite_y.value()), (-3, 2))
+            self.assertEqual(window._stage_drag["position"], (-3, 2))
             self.assertEqual(len(window._sprite_undo), 0)
             QTest.mouseRelease(preview, Qt.MouseButton.LeftButton, pos=end)
             self.assertEqual((sprite.x, sprite.y), (-3, 2))
@@ -271,7 +271,7 @@ class SpriteUiTests(unittest.TestCase):
             self.assertEqual((project.active_track.sprite.x, project.active_track.sprite.y), (0, 0))
             self.assertFalse(project.dirty)
             window.redo()
-            self.assertEqual((window.sprite_x.value(), window.sprite_y.value()), (-3, 2))
+            self.assertEqual((window.project.active_track.sprite.x, window.project.active_track.sprite.y), (-3, 2))
         finally:
             self.close_window(window)
 
@@ -279,7 +279,8 @@ class SpriteUiTests(unittest.TestCase):
         project = Project.create(width=8, height=8)
         bottom = project.active_track
         bottom.sprite.active_costume.drawing.set_pixel(2, 2, (255, 0, 0, 255))
-        top = SpriteTrack(new_id(), "Top", Sprite(new_id(), "Top", 3, 3, x=1, y=1))
+        top = SpriteTrack(new_id(), "Top", Sprite(new_id(), "Top", 3, 3))
+        top.sprite.set_position(1, 1)
         project.add_visual_track(top, select=False)
         project.mark_saved()
         for row in project.visual_tracks:
@@ -297,11 +298,11 @@ class SpriteUiTests(unittest.TestCase):
             QTest.mousePress(preview, Qt.MouseButton.LeftButton, pos=start)
             self.assertEqual(project.active_visual_track_id, top.id)
             QTest.mouseMove(preview, end)
-            self.assertEqual((window.sprite_x.value(), window.sprite_y.value()), (3, 2))
+            self.assertEqual(window._stage_drag["position"], (3, 2))
             QTest.keyClick(preview, Qt.Key.Key_Escape)
             QTest.mouseRelease(preview, Qt.MouseButton.LeftButton, pos=end)
             self.assertEqual((top.sprite.x, top.sprite.y), (1, 1))
-            self.assertEqual((window.sprite_x.value(), window.sprite_y.value()), (1, 1))
+            self.assertEqual((window.project.active_track.sprite.x, window.project.active_track.sprite.y), (1, 1))
             self.assertFalse(project.dirty)
             self.assertEqual(len(window._sprite_undo), 0)
             # Even a fully transparent top sprite owns its entire canvas bounds.
@@ -325,7 +326,8 @@ class SpriteUiTests(unittest.TestCase):
     def test_sprite_geometry_controls_edit_selected_row_with_undo_redo(self):
         project = Project.create(width=4, height=3, initially_saved=True)
         original = project.active_track
-        sprite = Sprite(new_id(), "Small", 2, 2, x=1, y=-1)
+        sprite = Sprite(new_id(), "Small", 2, 2)
+        sprite.set_position(1, -1)
         sprite.active_costume.drawing.set_pixel(1, 1, (7, 8, 9, 10))
         sprite.add_costume(duplicate=True)
         project.add_visual_track(SpriteTrack(new_id(), "Small", sprite))
@@ -333,7 +335,7 @@ class SpriteUiTests(unittest.TestCase):
         window = self.window_for(project)
         try:
             self.assertEqual(window.dimensions.text(), "Canvas 2 x 2")
-            self.assertEqual([c.value() for c in (window.sprite_x, window.sprite_y)], [1, -1])
+            self.assertEqual([window.project.active_track.sprite.x, window.project.active_track.sprite.y], [1, -1])
 
             def resize(dialog):
                 self.assertEqual((dialog.width_input.value(), dialog.height_input.value()), (2, 2))
@@ -343,8 +345,10 @@ class SpriteUiTests(unittest.TestCase):
 
             with patch.object(CanvasResizeDialog, "exec", resize):
                 window.canvas_resize_button.click()
-            window.sprite_x.setValue(-5)
-            window.sprite_y.setValue(6)
+            sprite.set_position(-5, sprite.y)
+            window._sprite_edited()
+            sprite.set_position(sprite.x, 6)
+            window._sprite_edited()
             self.assertEqual(len(window._sprite_undo), 3)
             self.assertTrue(project.dirty)
             self.assertEqual((project.width, project.height), (4, 3))
@@ -360,11 +364,11 @@ class SpriteUiTests(unittest.TestCase):
             for _ in range(3):
                 window.redo()
             self.assertEqual(window.dimensions.text(), "Canvas 3 x 1")
-            self.assertEqual([c.value() for c in (window.sprite_x, window.sprite_y)], [-5, 6])
+            self.assertEqual([window.project.active_track.sprite.x, window.project.active_track.sprite.y], [-5, 6])
             history = len(window._sprite_undo)
             window._select_costume(original.id, original.sprite.active_costume_id, 0)
             self.assertEqual(window.dimensions.text(), "Canvas 4 x 3")
-            self.assertEqual((window.sprite_x.value(), window.sprite_y.value()), (0, 0))
+            self.assertEqual((window.project.active_track.sprite.x, window.project.active_track.sprite.y), (0, 0))
             self.assertEqual(len(window._sprite_undo), history)
         finally:
             self.close_window(window)

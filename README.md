@@ -1,6 +1,6 @@
 # 5graft
 
-5graft (GitGetGot's Grid Grafter) is an offline desktop pixel-art editor for sprites and graft-controlled animation. Portable `.5graft` projects store editable garbs, block graft, and sprite-owned sounds together, preserving exact 8-bit RGBA pixels.
+5graft (GitGetGot's Grid Grafter) is an offline desktop pixel-art editor for sprites and graft-controlled animation. Portable `.5graft` projects store editable garbs, block graft, and sprite-owned gamuts together, preserving exact 8-bit RGBA pixels.
 
 ## Set up and run
 
@@ -27,8 +27,8 @@ In VS Code, select **Run 5graft from source** and press **F5** after setup. This
 ## Getting started
 
 1. Create or open a project in the local project browser.
-2. Select a sprite beneath the Stage, then draw or import PNGs in **Garbs**. Use **Add row** for more sprites or MP4 imports; add audio in the sprite's **Sounds** tab and trigger it with **Sound** blocks.
-3. In **Graft > Control**, add **when timeline tick [0] occurs** and attach **set garb [garb]** to make the sprite appear. Use Animation, Sound, Control, Booleans, and Reporters blocks to animate sprites.
+2. Select a sprite beneath the Stage, then draw or import PNGs in **Garbs**. Use **Add row** for more sprites or MP4 imports; add audio in the sprite's **Gamuts** tab and trigger it with **Gamut** blocks.
+3. In **Graft > Control**, add **when timeline tick [0] occurs** and attach **set garb [garb]** and **show** to make the sprite appear. Use Animation, Gamut, Control, Booleans, and Reporters blocks to animate sprites.
 4. Preview with **Play/Pause** or scrub the ruler. Drag the timeline's **End** bar to set playback and export length; new projects start at five seconds.
 5. Save the project, export a garb as PNG from its context menu, or use **Export** for a selected sprite or the entire timeline as MP4.
 
@@ -62,6 +62,6 @@ Or run `sh scripts/build_macos.sh`. Launch `dist/5graft.app`. Build separately o
 
 ## Files and license
 
-`.5graft` files are self-contained ZIP archives of a JSON manifest, lossless garb PNGs, and embedded audio. The current format is schema 16; older schemas, including schema 15, are not supported. Preferences and the remembered project folder are stored locally.
+`.5graft` files are self-contained ZIP archives of a JSON manifest, lossless garb PNGs, and embedded audio. The current format is schema 17; older schemas, including schema 16, are not supported. Preferences and the remembered project folder are stored locally.
 
 5graft has no project license yet; all rights reserved. Packaged MP4 support includes a separately licensed FFmpeg binary. See [third-party notices](docs/THIRD_PARTY_NOTICES.md).

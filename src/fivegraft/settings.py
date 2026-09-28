@@ -20,14 +20,9 @@ SETTING_VERSION = 1
 RECENT_COLOR_LIMIT = 8
 DEFAULT_ROTATION_SNAP_RANGE = 3.0
 MAX_ROTATION_SNAP_RANGE = 22.5
-DEFAULT_BLOCK_COLORS = {
-    "Animation": "#9956CA", "Sound": "#CF63CF", "Control": "#AE7026",
-    "Booleans": "#4C69D1", "Reporters": "#397D44",
-}
 DEFAULT_SECTION_EXPANDED = {
     "image_align": False,
     "onion_skins": False,
-    "initialization": True,
     "timeline": True,
 }
 DEFAULT_TOOL_SHORTCUTS = {tool: info.symbol for tool, info in TOOL_INFO.items() if info.shortcut}
@@ -80,7 +75,6 @@ class AppSettings:
     appearance: str = "System"
     accent: str = "#AA7FFF"
     secondary: str = "#D47FFF"
-    block_colors: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_BLOCK_COLORS))
     grid_enabled: bool = True
     canvas_checker_dark: bool = False
     stage_checker_dark: bool = False
@@ -108,12 +102,6 @@ class AppSettings:
         secondary = data.get("secondary")
         if isinstance(secondary, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", secondary):
             settings.secondary = secondary.upper()
-        block_colors = data.get("block_colors")
-        if isinstance(block_colors, dict):
-            for category in DEFAULT_BLOCK_COLORS:
-                color = block_colors.get(category)
-                if isinstance(color, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", color):
-                    settings.block_colors[category] = color.upper()
         settings.grid_enabled = data.get("grid_enabled") if isinstance(data.get("grid_enabled"), bool) else True
         for key in ("canvas_checker_dark", "stage_checker_dark"):
             if isinstance(data.get(key), bool):

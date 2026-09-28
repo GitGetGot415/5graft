@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication, QMenu
 
 from fivegraft.animation import AudioClip, new_id
 from fivegraft.app import apply_app_font
-from fivegraft.code import CostumeCommand, WaitCommand, evaluate_position, MAX_POSITION, make_block
+from fivegraft.code import CostumeCommand, VisibilityCommand, WaitCommand, evaluate_position, MAX_POSITION, make_block
 from fivegraft.block_registry import BLOCKS, PALETTE_KINDS
 from fivegraft.code_ui import BLOCK_HEIGHT, HAT_HEIGHT, MIME_BLOCK, MathInput, category_color, category, input_palette
 from fivegraft.main_window import MainWindow
@@ -531,11 +531,11 @@ def test_numeric_edit_enter_escape_delete_and_single_history(window):
     control.setFocus()
     control.selectAll()
     QTest.keyClicks(control, "123")
-    assert editor.program.stacks[0].commands[0].value == 5
+    assert editor.program.stacks[0].commands[0].value == 10
     assert len(window._sprite_undo) == history
     QTest.keyClick(control, Qt.Key.Key_Escape)
     flush()
-    assert editor.program.stacks[0].commands[0].value == 5
+    assert editor.program.stacks[0].commands[0].value == 10
     control.setFocus()
     control.selectAll()
     QTest.keyClicks(control, "-32")
@@ -565,7 +565,7 @@ def test_number_field_fits_typing_cancel_and_undo(window):
     control.setFocus()
     control.selectAll()
     QTest.keyClicks(control, str(-MAX_POSITION))
-    assert command.value == 5
+    assert command.value == 10
     assert item.width > compact_width
     assert control.width() >= control.fontMetrics().horizontalAdvance(control.text()) + 12
     QTest.keyClick(control, Qt.Key.Key_Escape)
@@ -805,8 +805,8 @@ def test_row_switch_audio_selection_playback_refresh_and_saved_layout(window, tm
 @pytest.mark.parametrize("absolute", [False, True])
 def test_stage_drag_translates_path_preview_cancel_and_history(window, absolute, tmp_path):
     sprite = window.project.active_track.sprite
-    sprite.program = program(stack(5, ("set_x", 40) if absolute else ("change_x", 30), ("change_y", -5)))
-    sprite.program.stacks[0].commands += [CostumeCommand(new_id(), sprite.active_costume_id), WaitCommand(new_id(), 120)]
+    sprite.program = program(stack(0, ("set_x", 10), ("set_y", 20)), stack(5, ("set_x", 40) if absolute else ("change_x", 30), ("change_y", -5)))
+    sprite.program.stacks[1].commands += [VisibilityCommand(new_id(), "show"), CostumeCommand(new_id(), sprite.active_costume_id), WaitCommand(new_id(), 120)]
     window._sprite_checkpoint = window.project.snapshot()
     window.project.mark_saved()
     window.seek(10)
@@ -816,7 +816,7 @@ def test_stage_drag_translates_path_preview_cancel_and_history(window, absolute,
     history = len(window._sprite_undo)
     window._preview_stage_move(15, 10)
     assert window.project._content() == before
-    assert (window.sprite_x.value(), window.sprite_y.value()) == (25, 30)
+    assert window._stage_drag["position"] == (55, 25)
     assert window._stage_display().pixel(55, 25)[3] == 255
     assert len(window._sprite_undo) == history
     window._finish_stage_move(False)
@@ -827,7 +827,7 @@ def test_stage_drag_translates_path_preview_cancel_and_history(window, absolute,
     window._finish_stage_move(True)
     assert (sprite.x, sprite.y) == (25, 30)
     assert evaluate_position(sprite, 10) == (55, 25)
-    assert sprite.program.stacks[0].commands[0].value == (55 if absolute else 30)
+    assert sprite.program.stacks[2].commands[0].value == (55 if absolute else 30)
     assert len(window._sprite_undo) == history + 1
     window.undo()
     assert window.project._content() == before
@@ -874,7 +874,8 @@ def test_event_preserves_project_range_and_start_only_numeric_edit(window):
     assert "Outside" not in editor.items[event_id].toolTip()
     assert editor.items[event_id].input.accessibleName() == "Timeline tick"
     before = editor.program.content()
-    window._sprite_geometry_changed("x", 100)
+    assert not hasattr(window, "sprite_x")
+    assert not hasattr(window, "_sprite_geometry_changed")
     assert editor.program.content() == before
     window.seek(17)
     assert evaluate_position(window.project.active_track, 17)[0] == 37
@@ -953,5 +954,5 @@ def test_hover_previous_resize_preview_and_drag_resolve_to_playhead(window):
     window._preview_stage_move(-40, -20)
     assert window.preview.selection_bounds[:2] == (-3, -5)
     window._finish_stage_move(True)
-    assert window.project.active_track.sprite.x == -30
+    assert window.project.active_track.sprite.x == -25
     assert evaluate_position(window.project.active_track, 17) == (-3, -5)

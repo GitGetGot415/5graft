@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .model import PixelDocument
-from .code import ID_PATTERN, MIN_POSITION, MAX_POSITION, Program, new_id, node_inputs, sprite_evaluator
+from .code import ID_PATTERN, MIN_POSITION, MAX_POSITION, Program, CodeStack, EventHat, MotionCommand, new_id, node_inputs, sprite_evaluator
 
 MAX_COSTUMES = 4096
 MAX_AUDIO_BYTES = 64 * 1024 * 1024
@@ -44,12 +44,12 @@ class AudioClip:
     duration_ms: int
     trim_ms: int = 0
     volume: int = 100
-    name: str = "Sound"
+    name: str = "Gamut"
 
     def __post_init__(self) -> None:
         _id(self.id, "Audio clip")
         if not isinstance(self.name, str) or not self.name.strip() or len(self.name) > 255:
-            raise ValueError("Sound name must contain 1–255 characters")
+            raise ValueError("Gamut name must contain 1–255 characters")
         if self.media_type not in ("audio/wav", "audio/mpeg", "audio/mp4", "audio/aac"):
             raise ValueError("Unsupported audio media type")
         if type(self.data) is not bytes or not self.data or len(self.data) > MAX_AUDIO_BYTES:
@@ -67,12 +67,8 @@ class Sprite:
     height: int
     costumes: list[Costume] = field(default_factory=list)
     active_costume_id: str | None = None
-    x: int = 0
-    y: int = 0
     program: Program = field(default_factory=Program)
     sounds: list[AudioClip] = field(default_factory=list)
-    initial_costume_id: str | None = None
-    initial_visible: bool = True
 
     def __post_init__(self) -> None:
         _id(self.id, "Sprite")
@@ -91,17 +87,15 @@ class Sprite:
             raise ValueError("Sprite needs a graft program")
         self.program.validate({costume.id for costume in self.costumes}, {sound.id for sound in self.sounds})
         if len(self.sounds) > MAX_SOUNDS:
-            raise ValueError("A sprite can contain at most 64 sounds")
+            raise ValueError("A sprite can contain at most 64 gamuts")
         if len({s.id for s in self.sounds}) != len(self.sounds):
-            raise ValueError("Duplicate sound IDs")
+            raise ValueError("Duplicate gamut IDs")
         for sound in self.sounds:
             sound.__post_init__()
         _id(self.id, "Sprite")
         if not isinstance(self.name, str) or not self.name.strip() or len(self.name.strip()) > 255:
             raise ValueError("Sprite name must contain 1–255 characters")
         PixelDocument._validate_size(self.width, self.height)
-        _integer(self.x, "Sprite X", MIN_POSITION, MAX_POSITION)
-        _integer(self.y, "Sprite Y", MIN_POSITION, MAX_POSITION)
         if not 1 <= len(self.costumes) <= MAX_COSTUMES:
             raise ValueError(f"A sprite needs 1–{MAX_COSTUMES} garbs")
         if len(self.costumes) * self.width * self.height * 4 > MAX_SPRITE_RGBA_BYTES:
@@ -111,10 +105,6 @@ class Sprite:
             raise ValueError("Duplicate garb IDs")
         if self.active_costume_id not in ids:
             raise ValueError("Active garb is missing")
-        if self.initial_costume_id is not None and self.initial_costume_id not in ids:
-            raise ValueError("Initial garb is missing")
-        if type(self.initial_visible) is not bool:
-            raise ValueError("Initial visibility must be a boolean")
         for costume in self.costumes:
             costume.__post_init__()
             if not isinstance(costume.drawing, PixelDocument):
@@ -159,7 +149,7 @@ class Sprite:
 
     def delete_sound(self, sound_id: str) -> None:
         if any(node_inputs(n).get("sound_id") == sound_id for n in self.program.nodes()):
-            raise ValueError("Sound is used by graft. Retarget or remove its sound blocks first.")
+            raise ValueError("Gamut is used by graft. Retarget or remove its gamut blocks first.")
         self.sounds.remove(next(s for s in self.sounds if s.id == sound_id))
 
     def costume_at(self, index: int) -> Costume:
@@ -202,8 +192,6 @@ class Sprite:
     def delete_costume(self, costume_id: str) -> Costume:
         if self.costume_count == 1:
             raise ValueError("The final garb cannot be deleted")
-        if self.initial_costume_id == costume_id:
-            raise ValueError("Garb is used for initialization. Choose another initial garb in Graft first.")
         references = self.program.costume_references(costume_id)
         if references:
             raise ValueError("Garb is referenced by set garb blocks: " + ", ".join(references) + ". Retarget or remove these blocks first.")
@@ -221,12 +209,34 @@ class Sprite:
         self.costumes.insert(new, self.costumes.pop(old))
         return True
 
+    @property
+    def x(self):
+        return sprite_evaluator(self)(0).x
+
+    @property
+    def y(self):
+        return sprite_evaluator(self)(0).y
+
     def set_position(self, x: int, y: int) -> bool:
+        """Place the sprite with editable tick-zero graft instructions."""
         _integer(x, "Sprite X", MIN_POSITION, MAX_POSITION)
         _integer(y, "Sprite Y", MIN_POSITION, MAX_POSITION)
         if (x, y) == (self.x, self.y):
             return False
-        self.x, self.y = x, y
+        stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[
+            MotionCommand(new_id(), "set_x", x), MotionCommand(new_id(), "set_y", y)])
+        from copy import deepcopy
+        program = deepcopy(self.program)
+        last = next((s for s in program.stacks if s.id == program.execution_order[-1]), None) if program.execution_order else None
+        if (last is not None and last.event is not None and last.event.tick == 0 and
+                len(last.commands) == 2 and all(isinstance(c, MotionCommand) for c in last.commands) and
+                [c.kind for c in last.commands] == ["set_x", "set_y"]):
+            last.commands[0].value, last.commands[1].value = x, y
+        else:
+            program.stacks.append(stack)
+            program.execution_order.append(stack.id)
+        program.validate({c.id for c in self.costumes}, {s.id for s in self.sounds})
+        self.program = program
         return True
 
     def resize_canvas(self, width: int, height: int) -> bool:

@@ -59,7 +59,7 @@ class SpriteTests(unittest.TestCase):
             with zipfile.ZipFile(path) as archive:
                 manifest = json.loads(archive.read("manifest.json"))
                 members = {name: archive.read(name) for name in archive.namelist()}
-                self.assertEqual(manifest["schema_version"], 16)
+                self.assertEqual(manifest["schema_version"], 17)
             self.assertEqual(len(manifest["visual_tracks"][0]["costumes"]), 2)
             self.assertEqual(len([name for name in members if name.startswith("tracks/")]), 2)
             loaded = load_project(path)
@@ -75,7 +75,7 @@ class SpriteTests(unittest.TestCase):
                 load_project(path)
 
     def test_position_is_integral_and_independent_of_canvas_size(self):
-        sprite = Sprite(new_id(), "Offset", 2, 3, x=-10, y=5000)
+        sprite = Sprite(new_id(), "Offset", 2, 3)
         self.assertTrue(sprite.set_position(6000, -20))
         self.assertFalse(sprite.set_position(6000, -20))
         sprite.active_costume.drawing.set_pixel(1, 2, (3, 4, 5, 0))
@@ -90,7 +90,7 @@ class SpriteTests(unittest.TestCase):
                 sprite.set_position(value, 0)
             self.assertEqual((sprite.x, sprite.y), (6000, -20))
             with self.assertRaises(ValueError):
-                Sprite(new_id(), "Bad", 1, 1, y=value)
+                Sprite(new_id(), "Bad", 1, 1).set_position(0, value)
 
 
 if __name__ == "__main__":

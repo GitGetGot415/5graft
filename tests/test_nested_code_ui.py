@@ -374,8 +374,8 @@ def test_simplified_categories_and_control_timeline_hat(window):
     reset(window)
     e = window.code_panel
     assert [e.categories.item(i).text() for i in range(e.categories.count())] == [
-        "Animation", "Sound", "Control", "Booleans", "Reporters"]
-    assert set(window.settings.block_colors) == {"Animation", "Sound", "Control", "Booleans", "Reporters"}
+        "Animation", "Gamut", "Control", "Booleans", "Reporters"]
+    assert not hasattr(window.settings, "block_colors")
     assert all(definition.category == ("Booleans" if definition.result == "boolean" else "Reporters")
                for definition in BLOCKS.values() if definition.result)
     assert e.palette_blocks["less"].accessibleName() == "compare palette block"
@@ -392,7 +392,7 @@ def test_simplified_categories_and_control_timeline_hat(window):
     e.create_block("event", QPointF(40, 40))
     flush()
     hat = e.items[e.program.stacks[0].event.id]
-    assert hat.brush().color().name().upper() == window.settings.block_colors["Control"]
+    assert hat.brush().color().name().upper() == window.settings.secondary
     assert not e.grab().isNull()
 
 
@@ -459,13 +459,10 @@ def test_custom_block_colors_refresh_palette_workspace_and_nested_reporters(wind
     flush()
     items = dict(e.items)
     window.project.mark_saved()
-    for colors in (
-        {"Animation": "#654321", "Sound": "#CF63CF", "Control": "#789ABC", "Booleans": "#123456", "Reporters": "#AB3456"},
-        {"Animation": "#55CC66", "Sound": "#D65CD6", "Control": "#6655CC", "Booleans": "#CC4455", "Reporters": "#889922"},
-    ):
-        window.settings.block_colors = colors
-        window.settings.accent = "#FFFFFF"
-        window.settings.secondary = "#000000"
+    for primary, secondary in (("#654321", "#AB3456"), ("#55CC66", "#889922")):
+        window.settings.accent, window.settings.secondary = primary, secondary
+        colors = {name: primary if name == "Animation" else secondary
+                  for name in ("Animation", "Gamut", "Control", "Booleans", "Reporters")}
         window._apply_appearance()
         flush()
         for index, (category_name, kind) in enumerate(zip(colors, ("go_to", "start_sound", "repeat", "and", "add"))):
@@ -669,8 +666,9 @@ def test_go_to_mode_input_order_undo_and_save(window, tmp_path):
     e = window.code_panel
     motion = make_block("go_to", x=make_block("y_position"), y=-3)
     window.project.active_track.sprite.set_position(10, 20)
+    origin = deepcopy(e.program)
     stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[motion])
-    e.commit(Program([stack], [stack.id]))
+    e.commit(Program([stack, *origin.stacks], [*origin.execution_order, stack.id]))
     flush()
     header = e.items[motion.id].header
     controls = [header.layout().itemAt(i).widget() for i in range(header.layout().count())]
@@ -782,11 +780,12 @@ def test_position_dropdown_repeated_native_option_clicks(window, zoom, edge, cor
     reset(window)
     e = window.code_panel
     sprite = window.project.active_track.sprite
-    sprite.initial_costume_id = sprite.active_costume_id
     sprite.set_position(10, 20)
     node = make_block("go_to", x=40, y=10)
+    origin = deepcopy(e.program)
+    origin.stacks[0].commands += [make_block("show"), make_block("switch_costume", costume_id=sprite.active_costume_id)]
     stack = CodeStack(new_id(), 120, 120, EventHat(new_id()), [node])
-    e.commit(Program([stack], [stack.id]))
+    e.commit(Program([stack, *origin.stacks], [*origin.execution_order, stack.id]))
     flush()
     node_id = e.program.stacks[0].commands[0].id
     e.view.set_zoom(zoom)

@@ -27,7 +27,7 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(project.active_visual_track_id, duplicate.id)
         self.assertFalse(duplicate.enabled)
         self.assertEqual(duplicate.sprite.program.stacks[0].event.tick, 11)
-        self.assertEqual((copied.width, copied.height, copied.x, copied.y), (2, 1, -2, 5))
+        self.assertEqual((copied.width, copied.height, copied.x, copied.y), (2, 1, 0, 0))
         self.assertEqual([f.name for f in copied.costumes], [f.name for f in sprite.costumes])
         self.assertEqual(copied.active_costume_id, copied.costumes[1].id)
         original_ids = {source.id, sprite.id, *(f.id for f in sprite.costumes)}
@@ -129,7 +129,8 @@ class ProjectTests(unittest.TestCase):
         sprite.set_position(2, 1)
         sprite.active_costume.drawing.set_pixel(1, 1, (1, 2, 3, 255))
         sprite.add_costume().drawing.set_pixel(3, 3, (4, 5, 6, 128))
-        outside = Sprite(new_id(), "Outside", 1, 1, x=-10, y=100)
+        outside = Sprite(new_id(), "Outside", 1, 1)
+        outside.set_position(-10, 100)
         outside.active_costume.drawing.set_pixel(0, 0, (9, 8, 7, 255))
         project.add_visual_track(SpriteTrack(new_id(), "Outside", outside))
         script_costumes(sprite)
@@ -279,7 +280,7 @@ class ProjectTests(unittest.TestCase):
                                                     Sprite(new_id(), "A", 1, 1)))
         for index in range(64):
             project.add_sound(project.active_track.sprite, AudioClip(new_id(), "audio/wav", b"x", 1000))
-        with self.assertRaisesRegex(ValueError, "64 sounds"):
+        with self.assertRaisesRegex(ValueError, "64 gamuts"):
             project.add_sound(project.active_track.sprite, AudioClip(new_id(), "audio/wav", b"x", 1000))
         project.active_visual_track_id = "missing"
         with self.assertRaisesRegex(ValueError, "Active visual track"):

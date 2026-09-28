@@ -16,13 +16,11 @@ class SettingsTests(unittest.TestCase):
                                    rotation_snap_enabled=False, rotation_snap_range=10.5,
                                    project_folder=str(Path(folder)), onion_enabled=False,
                                    recent_colors=["#ABCDEF80"])
-            settings.block_colors.update(Booleans="#123456", Animation="#654321", Control="#ABCDEF", Reporters="#FEDCBA")
             save_settings(settings, path)
             loaded = load_settings(path)
             self.assertEqual(loaded.appearance, "Dark")
             self.assertEqual(loaded.accent, "#112233")
             self.assertEqual(loaded.secondary, "#DD8899")
-            self.assertEqual(loaded.block_colors, settings.block_colors)
             self.assertFalse(loaded.grid_enabled)
             self.assertTrue(loaded.canvas_checker_dark)
             self.assertFalse(loaded.stage_checker_dark)
@@ -51,14 +49,9 @@ class SettingsTests(unittest.TestCase):
         for value in (1, "dark", [], None):
             self.assertIsNone(AppSettings.from_json({"version": 1, "code_background_dark": value}).code_background_dark)
 
-    def test_block_color_defaults_and_validation(self):
-        defaults = {"Animation": "#9956CA", "Sound": "#CF63CF", "Control": "#AE7026", "Booleans": "#4C69D1", "Reporters": "#397D44"}
-        self.assertEqual(AppSettings().block_colors, defaults)
-        loaded = AppSettings.from_json({"version": 1, "block_colors": {
-            "Booleans": "#aabbcc", "Animation": "#12345678", "Control": None, "Unknown": "#123456"}})
-        self.assertEqual(loaded.block_colors, defaults | {"Booleans": "#AABBCC"})
-        loaded.block_colors["Animation"] = "#FFFFFF"
-        self.assertEqual(AppSettings().block_colors, defaults)
+    def test_block_colors_are_not_stored_in_preferences(self):
+        from dataclasses import asdict
+        self.assertNotIn("block_colors", asdict(AppSettings()))
 
     def test_secondary_color_defaults_for_existing_settings_and_rejects_invalid_values(self):
         self.assertEqual(AppSettings().accent, "#AA7FFF")

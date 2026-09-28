@@ -30,7 +30,7 @@ def wav_file(tmp_path):
 def test_sound_import_waveform_and_undo_are_sprite_local(window, tmp_path):
     path = wav_file(tmp_path)
     panel = window.sounds_panel
-    assert [window.editor_tabs.tabText(i) for i in range(window.editor_tabs.count())] == ["Graft", "Garbs", "Sounds"]
+    assert [window.editor_tabs.tabText(i) for i in range(window.editor_tabs.count())] == ["Graft", "Garbs", "Gamuts"]
     assert "Audio" not in [a.text() for a in window.add_row_button.menu().actions()]
     window.editor_tabs.setCurrentWidget(panel)
     with patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName", return_value=(str(path), "")):
@@ -80,7 +80,7 @@ def test_sound_dropdown_rename_refresh_timeline_locality_and_referenced_delete(w
     flush()
     selector = window.code_panel.items[start.id].header.findChild(ReferenceInput)
     assert selector.currentText() == "Bell"
-    cells = [b for b in window.track_scroll.findChildren(QPushButton) if ": sound Bell," in b.accessibleName()]
+    cells = [b for b in window.track_scroll.findChildren(QPushButton) if ": gamut Bell," in b.accessibleName()]
     assert len(cells) == 2
     assert cells[0].parentWidget() is cells[1].parentWidget()
     assert cells[0].y() != cells[1].y()

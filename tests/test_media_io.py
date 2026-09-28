@@ -34,8 +34,8 @@ class MediaIoTests(unittest.TestCase):
                 save_mp4(canceled, sprite, progress=lambda current, total: False)
             self.assertFalse(canceled.exists())
 
-            sound = Path(folder) / "sound.mp4"
-            output = Path(folder) / "sound-export.mp4"
+            sound = Path(folder) / "gamut.mp4"
+            output = Path(folder) / "gamut-export.mp4"
             generated = subprocess.run([
                 ffmpeg_executable(), "-hide_banner", "-loglevel", "error", "-y",
                 "-f", "lavfi", "-i", "color=c=red:s=4x4:r=2:d=1",
