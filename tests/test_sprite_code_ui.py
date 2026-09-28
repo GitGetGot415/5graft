@@ -253,7 +253,7 @@ def test_looks_wait_palette_selectors_names_and_undo(editor_window):
     assert selector.currentText() == "Blink renamed"
 
 
-def test_costume_field_fits_selected_name_and_undo(editor_window):
+def test_costume_field_caps_long_names_and_undo(editor_window):
     window = editor_window
     window.editor_tabs.setCurrentWidget(window.code_panel)
     sprite = window.project.active_track.sprite
@@ -264,6 +264,10 @@ def test_costume_field_fits_selected_name_and_undo(editor_window):
     command = editor.program.stacks[0].commands[0]
     item = editor.items[command.id]
     selector = item.input
+    original_index = selector.currentIndex()
+    selector.setCurrentIndex(selector.findText("Previous garb"))
+    maximum_width = selector.width()
+    selector.setCurrentIndex(original_index)
     compact_width = item.width
     assert selector.width() < 120
     index = selector.findData(sprite.costumes[1].id)
@@ -271,7 +275,9 @@ def test_costume_field_fits_selected_name_and_undo(editor_window):
     selector.activated.emit(index)
     flush()
     assert item.width > compact_width
-    assert selector.width() > selector.fontMetrics().horizontalAdvance(selector.currentText())
+    assert selector.width() == maximum_width
+    assert selector.currentText() == "A much longer garb name"
+    assert selector.width() < selector.fontMetrics().horizontalAdvance(selector.currentText())
     window.undo()
     flush()
     assert editor.items[command.id].width == compact_width

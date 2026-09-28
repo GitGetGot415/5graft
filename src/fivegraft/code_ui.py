@@ -147,6 +147,7 @@ class CostumeInput(QComboBox):
         super().__init__()
         self.editor, self.block_id, self.saved_value = editor, block_id, value
         self.block_category = category("switch_costume")
+        self.width_limit_label = "Previous garb"
         self.setFixedHeight(INPUT_HEIGHT)
         self.setAccessibleName("Set garb target")
         self.setModel(editor.costume_model)
@@ -185,9 +186,29 @@ class CostumeInput(QComboBox):
         width = max(text_width(label, self.font()) for label in labels) + (8 if len(labels) > 1 else 0)
         if not self.itemIcon(self.currentIndex()).isNull():
             width += self.iconSize().width() + 4
+        limit = getattr(self, "width_limit_label", None)
+        if limit is not None:
+            width = min(width, text_width(limit, self.font())) + 4
         size = self.style().sizeFromContents(QStyle.ContentsType.CT_ComboBox, option,
                                             QSize(width, INPUT_HEIGHT), self)
         self.setFixedWidth(max(40, size.width()))
+
+    def paintEvent(self, event):
+        if getattr(self, "width_limit_label", None) is None:
+            return super().paintEvent(event)
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        field = self.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, option,
+                                            QStyle.SubControl.SC_ComboBoxEditField, self)
+        width = field.width() - 4
+        if not option.currentIcon.isNull():
+            width -= option.iconSize.width() + 4
+        option.currentText = self.fontMetrics().elidedText(option.currentText, Qt.TextElideMode.ElideRight,
+                                                         max(0, width))
+        painter = QPainter(self)
+        self.style().drawComplexControl(QStyle.ComplexControl.CC_ComboBox, option, painter, self)
+        self.style().drawControl(QStyle.ControlElement.CE_ComboBoxLabel, option, painter, self)
+        painter.end()
 
     def showPopup(self):
         self._popup = self.view().window()
@@ -266,6 +287,7 @@ class ReferenceInput(CostumeInput):
         self.editor, self.block_id, self.saved_value = editor, node.id, value
         self.block_category = category(node.kind)
         self.input_name = spec.name
+        self.width_limit_label = {"costume": "Previous garb", "sound": "Choose gamut"}.get(spec.type)
         self.setFixedHeight(INPUT_HEIGHT)
         self.setAccessibleName(BLOCKS[node.kind].label + ": " +
                                ("garb" if spec.type == "costume" else "gamut" if spec.type == "sound" else
@@ -285,6 +307,10 @@ class ReferenceInput(CostumeInput):
         self._popup_z = self._popup = None
         self._pressed = False
         apply_input_palette(self)
+
+        if self.width_limit_label is not None:
+            self.fit_width()
+            self.currentTextChanged.connect(self.fit_width)
 
     def commit(self, _index):
         value = self.currentData()
