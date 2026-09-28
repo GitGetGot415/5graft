@@ -5,7 +5,7 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QEvent, QPointF, Qt
-from PySide6.QtGui import QTransform
+from PySide6.QtGui import QColor, QTransform
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QComboBox, QGraphicsDropShadowEffect
 import pytest
@@ -139,12 +139,14 @@ def test_costume_popup_is_painted_when_style_adds_a_shadow(editor_window):
     popup_proxy = popup.graphicsProxyWidget()
     choice_id = window.project.active_track.sprite.costumes[1].id
     index = selector.model().index(selector.findData(choice_id), 0)
+    selector.model().setData(index, QColor("blue"), Qt.ItemDataRole.ForegroundRole)
+    flush()
     row = selector.view().visualRect(index)
     row_origin = selector.view().viewport().mapTo(popup, row.topLeft())
     top_left = editor.view.mapFromScene(popup_proxy.mapToScene(QPointF(row_origin)))
     snapshot = viewport.grab().toImage()
     scale = snapshot.devicePixelRatio()
-    # The second costume's blue thumbnail must actually appear in the workspace.
+    # The second garb's blue name must actually appear in the workspace.
     assert any(snapshot.pixelColor(x, y).getRgb() == (0, 0, 255, 255)
                for y in range(round(top_left.y() * scale), round((top_left.y() + row.height()) * scale))
                for x in range(round(top_left.x() * scale), round((top_left.x() + row.width()) * scale)))

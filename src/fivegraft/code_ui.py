@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QApplication, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget,
     QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMenu, QFrame, QLayout,
     QMessageBox, QScrollArea, QSpinBox, QComboBox, QStyle, QStyleOptionComboBox,
-    QStyleOptionGraphicsItem, QToolButton, QVBoxLayout, QWidget,
+    QStyleOptionGraphicsItem, QStyledItemDelegate, QStyleOptionViewItem, QToolButton, QVBoxLayout, QWidget,
 )
 
 from .canvas import image_for
@@ -142,6 +142,16 @@ def apply_input_palette(control):
         control.view().setPalette(QApplication.palette())
 
 
+class GarbMenuDelegate(QStyledItemDelegate):
+    """Show garb names without a reserved thumbnail column."""
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        option.icon = QIcon()
+        option.features &= ~QStyleOptionViewItem.ViewItemFeature.HasDecoration
+        option.decorationSize = QSize()
+
+
 class CostumeInput(QComboBox):
     def __init__(self, editor, block_id, value):
         super().__init__()
@@ -151,6 +161,7 @@ class CostumeInput(QComboBox):
         self.setFixedHeight(INPUT_HEIGHT)
         self.setAccessibleName("Set garb target")
         self.setModel(editor.costume_model)
+        self.setItemDelegate(GarbMenuDelegate(self))
         self.setValue(value)
         self.activated.connect(self.commit)
         self._popup_z = None
@@ -184,7 +195,7 @@ class CostumeInput(QComboBox):
         labels = ([self.itemText(index) for index in range(self.count())]
                   if getattr(self, "input_name", None) == "function" else [self.currentText()])
         width = max(text_width(label, self.font()) for label in labels) + (8 if len(labels) > 1 else 0)
-        if not self.itemIcon(self.currentIndex()).isNull():
+        if not option.currentIcon.isNull():
             width += self.iconSize().width() + 4
         limit = getattr(self, "width_limit_label", None)
         if limit is not None:
@@ -192,6 +203,12 @@ class CostumeInput(QComboBox):
         size = self.style().sizeFromContents(QStyle.ContentsType.CT_ComboBox, option,
                                             QSize(width, INPUT_HEIGHT), self)
         self.setFixedWidth(max(40, size.width()))
+
+    def initStyleOption(self, option):
+        super().initStyleOption(option)
+        # Leave the compact field's full width for the garb name.
+        if getattr(self, "width_limit_label", None) == "Prev garb":
+            option.currentIcon = QIcon()
 
     def paintEvent(self, event):
         if getattr(self, "width_limit_label", None) is None:
@@ -288,6 +305,8 @@ class ReferenceInput(CostumeInput):
         self.block_category = category(node.kind)
         self.input_name = spec.name
         self.width_limit_label = {"costume": "Prev garb", "sound": "Choose sound"}.get(spec.type)
+        if spec.type == "costume":
+            self.setItemDelegate(GarbMenuDelegate(self))
         self.setFixedHeight(INPUT_HEIGHT)
         self.setAccessibleName(BLOCKS[node.kind].label + ": " +
                                ("garb" if spec.type == "costume" else "sound" if spec.type == "sound" else

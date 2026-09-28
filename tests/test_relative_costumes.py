@@ -2,6 +2,7 @@ from fractions import Fraction
 
 import pytest
 from PySide6.QtCore import QPointF
+from PySide6.QtWidgets import QStyle, QStyleOptionViewItem
 
 from fivegraft.code import (CodeStack, CostumeCommand, EventHat, Program, WaitCommand,
                             NEXT_COSTUME, PREVIOUS_COSTUME, MAX_PROJECT_TICK, make_block, new_id)
@@ -89,6 +90,22 @@ def test_relative_dropdown_choices_and_undo(window, rich):
         item = editor.items[node.id]
         return item.header.findChild(CostumeInput) if rich else item.input
     assert [selector().itemText(i) for i in range(2)] == ["Next garb", "Prev garb"]
+    control = selector()
+    control.showPopup()
+    flush()
+    view = control.view()
+    for row in range(control.count()):
+        index = control.model().index(row, 0)
+        option = QStyleOptionViewItem()
+        option.initFrom(view)
+        option.widget = view
+        option.rect = view.visualRect(index)
+        view.itemDelegate().initStyleOption(option, index)
+        text_rect = view.style().subElementRect(QStyle.SubElement.SE_ItemViewItemText, option, view)
+        assert text_rect.left() - option.rect.left() <= 4
+        assert option.fontMetrics.horizontalAdvance(control.itemText(row)) <= text_rect.width() - 6
+    control.hidePopup()
+    flush()
     for choice in (NEXT_COSTUME, PREVIOUS_COSTUME):
         control = selector()
         index = control.findData(choice)
