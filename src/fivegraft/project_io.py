@@ -1,4 +1,4 @@
-"""Validated, atomic schema 17 persistence for portable .5graft projects."""
+"""Validated, atomic schema 18 persistence for portable .5graft projects."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from .project import (SpriteTrack, MAX_PROJECT_AUDIO_BYTES,
                       utc_timestamp)
 
 FORMAT_ID = "5graft-project"
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 MANIFEST_NAME = "manifest.json"
 MAX_MANIFEST_BYTES = 16_000_000
 MAX_PNG_BYTES = 128 * 1024 * 1024
@@ -129,7 +129,7 @@ def _manifest_root(value: object) -> dict:
         raise ProjectFormatError(f"This project uses an unsupported {qualifier}schema version ({version}).")
     _fields(value, ("format", "schema_version", "name", "created_at", "modified_at", "stage",
                     "active_visual_track_id", "playhead_tick", "duration_ticks", "timeline_order", "visual_tracks",
-                    "execution_order", "random_seed"))
+                    "execution_order"))
     _required_int(value, "duration_ticks", 1, MAX_PROJECT_TICK)
     _required_name(value, "name")
     for key in ("created_at", "modified_at"):
@@ -166,7 +166,6 @@ def load_project(path: str | Path) -> Project:
                 raise ProjectFormatError("The project archive is missing manifest.json.")
             manifest = _manifest_root(json.loads(archive.read(MANIFEST_NAME).decode("utf-8"),
                                                  object_pairs_hook=_object_without_duplicate_keys))
-            random_seed = _required_int(manifest, "random_seed", 0, 2 ** 63 - 1)
             stage = manifest.get("stage")
             if not isinstance(stage, dict):
                 raise ProjectFormatError("Project stage is missing.")
@@ -286,7 +285,7 @@ def load_project(path: str | Path) -> Project:
                               manifest.get("created_at"), manifest.get("modified_at"),
                               initially_saved=True, timeline_order=timeline_order,
                               duration_ticks=manifest["duration_ticks"],
-                              execution_order=execution_order, random_seed=random_seed)
+                              execution_order=execution_order)
             return project
     except ProjectFormatError:
         raise
@@ -311,7 +310,6 @@ def _manifest(project: Project, modified_at: str, project_name: str) -> dict:
         "duration_ticks": project.duration_ticks,
         "timeline_order": project.timeline_order,
         "execution_order": project.execution_order,
-        "random_seed": project.random_seed,
         "visual_tracks": [
             {"id": track.id, "sprite_id": track.sprite.id, "name": track.name,
              "enabled": track.enabled, "active_costume_id": track.sprite.active_costume_id,

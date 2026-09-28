@@ -7,12 +7,11 @@ import math
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QApplication,
-    QGraphicsOpacityEffect, QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsScene, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+    QGraphicsOpacityEffect, QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsScene, QHBoxLayout, QLabel, QLineEdit,
     QMenu, QPushButton, QWidget)
 
 from .block_registry import (BLOCKS, REPORTERS, accepts, INPUT_CHOICES,
-                             OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label, CONDITIONALS,
-                             MATH_KINDS, MATH_CHOICES)
+                             OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label, CONDITIONALS)
 from .code import (Block, CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand,
     VisibilityCommand, MOTION_KINDS, new_id, make_block, node_inputs, set_input, walk_nodes, operand,
     locate_node, validate_socket, block_input_specs, block_body_names,
@@ -105,11 +104,10 @@ class BlockLabel(QLabel):
 
 class ReporterLabel(BlockLabel):
     def __init__(self, editor, node):
-        super().__init__("math" if node.kind in MATH_KINDS else
-                         OPERATOR_LABELS.get(node.kind, BLOCKS[node.kind].label))
+        super().__init__(OPERATOR_LABELS.get(node.kind, BLOCKS[node.kind].label))
         self.editor, self.node = editor, node
         self.setCursor(Qt.CursorShape.OpenHandCursor)
-        self.setAccessibleName(("math" if node.kind in MATH_KINDS else BLOCKS[node.kind].label) +
+        self.setAccessibleName(OPERATOR_LABELS.get(node.kind, BLOCKS[node.kind].label) +
                                " reporter; drag to detach")
 
     def mousePressEvent(self, event):
@@ -173,7 +171,7 @@ class InputRow(QWidget):
         definition = BLOCKS[node.kind]
         self.definition, self.reporter = definition, reporter
         self.paint_background = paint_background
-        self.setAccessibleName(("math" if node.kind in MATH_KINDS else definition.label) +
+        self.setAccessibleName(OPERATOR_LABELS.get(node.kind, definition.label) +
                                (" reporter" if reporter else " block inputs"))
         from .code_ui import block_font
         self.setFont(block_font())
@@ -185,7 +183,7 @@ class InputRow(QWidget):
         if label_text is not None:
             label.setText(label_text)
         row.addWidget(label)
-        if node.kind in MATH_KINDS:
+        if node.kind == "math":
             from .code_ui import MathInput
             row.addWidget(MathInput(editor, node))
         specs = definition.inputs if specs is None else specs
@@ -196,7 +194,7 @@ class InputRow(QWidget):
                 from .code_ui import OperatorInput
                 row.addWidget(OperatorInput(editor, node))
             elif (len(specs) > 1 and node.kind not in OPERATOR_CHOICES and
-                  node.kind not in MATH_KINDS and spec.name != "mode"):
+                  node.kind != "math" and spec.name != "mode"):
                 row.addWidget(QLabel("garb" if spec.type == "costume" else
                                      "type" if spec.name == "curve" else spec.name.replace("_id", "")))
             v = node.inputs.get(spec.name, spec.default)
@@ -317,12 +315,6 @@ class RichBlockItem(QGraphicsPathItem):
 
 class NestedEditorMixin:
     def build_execution_controls(self, layout):
-        row = QHBoxLayout()
-        seed = QPushButton("Random seed...")
-        seed.clicked.connect(self.edit_seed)
-        row.addWidget(seed)
-        row.addStretch()
-        layout.addLayout(row)
         self.diagnostic = QLabel()
         self.diagnostic.setWordWrap(True)
         self.diagnostic.setAccessibleName("Graft diagnostic")
@@ -336,36 +328,6 @@ class NestedEditorMixin:
             self.diagnostic.setText("")
         except ValueError as error:
             self.diagnostic.setText(str(error))
-
-    def edit_seed(self):
-        project = self.window.project
-        source, ok = QInputDialog.getText(self, "Random seed", "Saved seed (0 to 9223372036854775807)", text=str(project.random_seed))
-        if ok:
-            try:
-                seed = int(source)
-                if not 0 <= seed <= 2 ** 63 - 1:
-                    raise ValueError("Seed is outside its range")
-                self.commit_seed_change(lambda: setattr(project, "random_seed", seed))
-            except ValueError as error:
-                self.diagnostic.setText(str(error))
-
-    def commit_seed_change(self, edit):
-        self.window.stop_playback()
-        self.window.canvas.commit_floating()
-        snapshot = self.window._sprite_state()
-        try:
-            edit()
-            self.window.project.validate()
-        except ValueError as error:
-            self.window.project.restore(snapshot)
-            self.diagnostic.setText(str(error))
-            return False
-        self.window._sprite_checkpoint = snapshot
-        self.window._sprite_edited()
-        self._layout_signature = None
-        self._signature = None
-        self.sync()
-        return True
 
     def build_stacks(self, *, stacks=None, scene=None, items=None, reuse=False):
         for _ in self.iter_build_stacks(stacks=stacks, scene=scene, items=items, reuse=reuse):
@@ -661,23 +623,6 @@ class NestedEditorMixin:
         if found is None or kind not in OPERATOR_CHOICES.get(found[3].kind, ()):
             return
         found[3].kind = kind
-        self.commit(program)
-
-    def edit_math(self, node_id, function):
-        program = deepcopy(self.program)
-        found = locate_node(program, node_id)
-        if found is None or found[3].kind not in MATH_KINDS or function not in MATH_CHOICES:
-            return
-        node = found[3]
-        first = node.inputs["value" if node.kind == "math" else "a"]
-        if function in ("mod", "random"):
-            second = node.inputs.get("b", 1)
-            node.kind, node.inputs = function, {"a": first, "b": second}
-        else:
-            second = node.inputs.get("b")
-            if isinstance(second, Block):
-                self.detached(program, second, QPointF(40, 60 + len(program.stacks) * 45))
-            node.kind, node.inputs = "math", {"function": function, "value": first}
         self.commit(program)
 
     def edit_input(self, node_id, name, v):

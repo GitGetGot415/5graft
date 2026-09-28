@@ -29,7 +29,7 @@ def manifest(**updates):
         "created_at": "2026-01-01T00:00:00Z", "modified_at": "2026-01-01T00:00:00Z",
         "stage": {"width": 2, "height": 2}, "active_visual_track_id": "track_one",
         "timeline_order": ["track_one"], "playhead_tick": 0, "duration_ticks": 600,
-        "execution_order": ["sprite_one"], "random_seed": 0,
+        "execution_order": ["sprite_one"],
         "visual_tracks": [{"id": "track_one", "name": "One",
                            "enabled": True, "sprite_id": "sprite_one", "active_costume_id": "costume_one",
                            "width": 2, "height": 2,
@@ -62,7 +62,7 @@ class ProjectIoTests(unittest.TestCase):
             for name, payload in members.items():
                 archive.writestr(name, payload)
 
-    def test_schema_sixteen_round_trip_multiple_rows_and_audio(self):
+    def test_current_schema_round_trip_multiple_rows_and_audio(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "roundtrip.5graft"
             project = Project.create("Exact pixels", 2, 2)
@@ -81,7 +81,8 @@ class ProjectIoTests(unittest.TestCase):
             self.assertFalse(project.dirty)
             with zipfile.ZipFile(path) as archive:
                 saved = json.loads(archive.read("manifest.json"))
-                self.assertEqual(saved["schema_version"], 17)
+                self.assertEqual(saved["schema_version"], SCHEMA_VERSION)
+                self.assertNotIn("random_seed", saved)
                 self.assertEqual(len(saved["visual_tracks"]), 3)
                 for row in saved["visual_tracks"]:
                     self.assertNotIn("source_kind", row)

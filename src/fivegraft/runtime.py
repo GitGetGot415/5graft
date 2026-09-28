@@ -4,7 +4,6 @@ from collections import OrderedDict
 from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
-import hashlib
 import math
 import operator
 import pickle
@@ -59,7 +58,6 @@ class Invocation:
     frames: list
     due: int
     condition: str | None = None
-    draws: dict = field(default_factory=dict)
     waiting_sound: int | None = None
 
 
@@ -88,7 +86,7 @@ class ProjectEvaluator:
 
     def __init__(self, project, *, reference=False):
         self.progress = getattr(project, "evaluation_progress", None)
-        self.end, self.seed = project.duration_ticks, project.random_seed
+        self.end = project.duration_ticks
         self.order = list(project.execution_order)
         sprites = {t.sprite.id: t.sprite for t in project.visual_tracks}
         self.programs = {sid: deepcopy(sprites[sid].program) for sid in self.order}
@@ -124,7 +122,7 @@ class ProjectEvaluator:
     def for_sprite(cls, sprite, duration=MAX_PROJECT_TICK):
         from types import SimpleNamespace
         return cls(SimpleNamespace(duration_ticks=duration,
-                                   random_seed=0, execution_order=[sprite.id],
+                                   execution_order=[sprite.id],
                                    visual_tracks=[SimpleNamespace(sprite=sprite)]))
 
     def _spawn(self, sid, stack_id, tick):
@@ -151,10 +149,10 @@ class ProjectEvaluator:
         read = lambda k: self.expression(args[k], task)
         num = lambda k: number(read(k))
         state = self.state.sprites[task.sprite]
-        if kind in ("x_position", "y_position"):
-            result = getattr(state, kind[0])
-        elif kind == "costume_name":
-            result = self.costumes[task.sprite].get(state.costume_id, "")
+        if kind == "get":
+            property_name = args["property"]
+            result = (self.costumes[task.sprite].get(state.costume_id, "") if property_name == "garb name"
+                      else getattr(state, property_name[0]))
         elif kind in COMPARISONS:
             a, b = comparable(read("a"), read("b"))
             result = COMPARISONS[kind](a, b)
@@ -188,16 +186,6 @@ class ProjectEvaluator:
             elif kind == "mod":
                 # Floor remainder: sign follows divisor, including negative operands.
                 result = a % b
-            elif kind == "random":
-                lo, hi = min(a, b), max(a, b)
-                counter = task.draws.get(expr.id, 0)
-                task.draws[expr.id] = counter + 1
-                key = f"{self.seed}:{task.sprite}:{task.stack}:{task.id}:{expr.id}:{counter}".encode()
-                bits = int.from_bytes(hashlib.sha256(key).digest(), "big")
-                result = (int(lo) + bits % (int(hi) - int(lo) + 1) if lo == math.floor(lo) and hi == math.floor(hi)
-                          else lo + (hi - lo) * ((bits >> 203) / (1 << 53)))
-                if lo != hi and (lo != math.floor(lo) or hi != math.floor(hi)):
-                    result = min(result, math.nextafter(hi, lo))
             else:
                 raise ValueError("Unknown reporter")
         return value(result)

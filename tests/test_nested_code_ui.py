@@ -43,12 +43,12 @@ def test_nested_bodies_reporter_drops_replacement_and_atomic_undo(window):
     expression = node_inputs(locate_node(e.program, motion.id)[3])["value"]
     assert isinstance(expression, Block) and expression.kind == "add"
     assert len(window._sprite_undo) == history + 1
-    e.create_block("x_position", socket_point(e, expression.id, "a"))
+    e.create_block("get", socket_point(e, expression.id, "a"))
     flush()
     expr = node_inputs(locate_node(e.program, motion.id)[3])["value"]
-    assert expr.inputs["a"].kind == "x_position"
+    assert expr.inputs["a"].kind == "get"
     before = e.program.content()
-    e.create_block("y_position", socket_point(e, motion.id, "value"))
+    e.create_block("get", socket_point(e, motion.id, "value"))
     flush()
     assert any(s.event is None and s.commands[0].id == expr.id for s in e.program.stacks)
     window.undo()
@@ -360,11 +360,12 @@ def test_every_palette_block_is_accessible_and_creates_valid_code(window):
         assert e.palette_blocks[kind].accessibleName()
         window.project.validate()
     assert set(PALETTE_KINDS) == set(e.palette_blocks)
-    assert {"add", "less", "and", "go_to", "math"} <= set(e.palette_blocks)
+    assert {"add", "less", "and", "go_to", "math", "get"} <= set(e.palette_blocks)
     assert not {"subtract", "multiply", "divide", "power", "equals", "greater",
                 "greater_equal", "less_equal", "not_equals", "or",
                 "set_x", "set_y", "change_x", "change_y",
-                "repeat_until", "forever", "wait_until", "mod", "random"} & set(e.palette_blocks)
+                "repeat_until", "forever", "wait_until", "mod", "random",
+                "x_position", "y_position", "costume_name"} & set(e.palette_blocks)
     assert "if" in e.palette_blocks and "if_else" not in e.palette_blocks
 
 
@@ -432,6 +433,8 @@ def test_simplified_categories_and_control_timeline_hat(window):
                for definition in BLOCKS.values() if definition.result)
     assert e.palette_blocks["less"].accessibleName() == "compare palette block"
     assert e.palette_blocks["and"].accessibleName() == "logic palette block"
+    assert e.palette_blocks["add"].accessibleName() == "calculate palette block"
+    assert e.palette_blocks["get"].accessibleName() == "get palette block"
     assert e.palette_blocks["switch_costume"].accessibleName() == "set garb palette block"
     assert window.editor_tabs.tabText(window.editor_tabs.indexOf(e)) == "Graft"
     assert window.editor_tabs.tabText(window.editor_tabs.indexOf(window.editor_panel)) == "Garbs"
@@ -448,8 +451,8 @@ def test_simplified_categories_and_control_timeline_hat(window):
     assert not e.grab().isNull()
 
 
-@pytest.mark.parametrize("binary", ["mod", "random"])
-def test_math_switches_input_count_preserves_reporters_and_undo(window, tmp_path, binary):
+def test_math_always_keeps_one_input_preserves_reporter_and_undo(window, tmp_path):
+    from fivegraft.block_registry import MATH_FUNCTIONS
     from fivegraft.code_ui import MathInput
     from fivegraft.project_io import load_project, save_project
     reset(window)
@@ -468,25 +471,15 @@ def test_math_switches_input_count_preserves_reporters_and_undo(window, tmp_path
         control.activated.emit(index)
         flush()
 
-    history = len(window._sprite_undo)
-    choose(binary)
-    node = locate_node(e.program, node_id)[3]
-    assert node.kind == binary and node.inputs["a"].id == first.id and node.inputs["b"] == 1
-    assert [spec.name for owner, spec, _ in e.sockets if owner == node_id] == ["a", "b"]
-    assert len(window._sprite_undo) == history + 1
-    second = make_block("multiply", a=4, b=5)
-    e.edit_input(node_id, "b", second)
-    flush()
-    choose("random" if binary == "mod" else "mod")
-    node = locate_node(e.program, node_id)[3]
-    assert node.inputs["b"].id == second.id
-    before = e.program.content()
-    choose("ceiling")
-    node = locate_node(e.program, node_id)[3]
-    assert node.kind == "math" and node.inputs["function"] == "ceiling"
-    assert node.inputs["value"].id == first.id and "b" not in node.inputs
-    assert [spec.name for owner, spec, _ in e.sockets if owner == node_id] == ["value"]
-    assert any(stack.event is None and stack.commands[0].id == second.id for stack in e.program.stacks)
+    control = e.items[node_id].header.findChild(MathInput)
+    assert tuple(control.itemData(i) for i in range(control.count())) == MATH_FUNCTIONS
+    for function in MATH_FUNCTIONS:
+        before = e.program.content()
+        choose(function)
+        node = locate_node(e.program, node_id)[3]
+        assert node.kind == "math" and node.inputs["function"] == function
+        assert node.inputs["value"].id == first.id and set(node.inputs) == {"function", "value"}
+        assert [spec.name for owner, spec, _ in e.sockets if owner == node_id] == ["value"]
     after = e.program.content()
     window.undo()
     flush()
@@ -652,7 +645,7 @@ def test_if_minus_preserves_blocks_and_undoes_each_reduction(window, tmp_path, k
 
 
 @pytest.mark.parametrize("initial, choices, results", [
-    ("add", ("add", "subtract", "multiply", "divide", "power"), (15, 9, 36, 4, 1728)),
+    ("add", ("add", "subtract", "multiply", "divide", "power", "mod"), (15, 9, 36, 4, 1728, 0)),
     ("less", ("less", "equals", "greater", "greater_equal", "less_equal", "not_equals"),
      (False, False, True, True, False, True)),
     ("and", ("and", "or"), (False, True)),
@@ -716,7 +709,7 @@ def test_go_to_mode_input_order_undo_and_save(window, tmp_path):
 
     reset(window)
     e = window.code_panel
-    motion = make_block("go_to", x=make_block("y_position"), y=-3)
+    motion = make_block("go_to", x=make_block("get", property="y position"), y=-3)
     window.project.active_track.sprite.set_position(10, 20)
     origin = deepcopy(e.program)
     stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[motion])
@@ -758,8 +751,8 @@ def test_go_to_mode_input_order_undo_and_save(window, tmp_path):
 
 
 @pytest.mark.parametrize("kind, choice", [("go_to", "change"), ("glide", "sine"),
-                                         ("math", "floor"), ("math", "mod"),
-                                         ("math", "random"), ("and", "or")])
+                                         ("math", "floor"), ("math", "ceiling"),
+                                         ("add", "mod"), ("get", "garb name"), ("and", "or")])
 @pytest.mark.parametrize("zoom", [.25, 1, 2])
 def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom):
     from fivegraft.code import Program, CodeStack, new_id
@@ -769,7 +762,7 @@ def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom)
     e = window.code_panel
     selector_node = make_block(kind)
     # Exercise an extra QWidget parent for selectors inside reporter sockets.
-    node = (make_block("go_to", x=selector_node) if kind == "math" else
+    node = (make_block("go_to", x=selector_node) if kind in ("math", "add", "get") else
             make_block("if", condition=selector_node) if kind == "and" else selector_node)
     other_node = make_block("wait")
     stacks = [CodeStack(new_id(), 80, 80, commands=[node]),
@@ -815,8 +808,8 @@ def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom)
             QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=e.view.mapFromScene(scene_point))
             flush()
             saved = locate_node(e.program, selector_node.id)[3]
-            assert (saved.kind if kind == "and" or choice in ("mod", "random") else saved.inputs["mode" if kind == "go_to" else
-                    "curve" if kind == "glide" else "function"]) == choice
+            assert (saved.kind if kind in ("and", "add") else saved.inputs["mode" if kind == "go_to" else
+                    "curve" if kind == "glide" else "property" if kind == "get" else "function"]) == choice
             assert e.drag is None
             assert len(window._sprite_undo) == history + 1
 
@@ -894,21 +887,51 @@ def test_position_dropdown_repeated_native_option_clicks(window, zoom, edge, cor
         assert len(window._sprite_undo) == history + iteration
 
 
-def test_seed_dialog_undo_redo(window):
-    from unittest.mock import patch
+def test_get_dropdown_changes_property_undo_and_save(window, tmp_path):
+    from PySide6.QtWidgets import QLabel, QPushButton
+    from fivegraft.block_registry import GET_PROPERTIES
+    from fivegraft.code import Program, CodeStack, EventHat, new_id
+    from fivegraft.code_ui import ReferenceInput
+    from fivegraft.project_io import load_project, save_project
     reset(window)
     e = window.code_panel
-    with patch("fivegraft.nested_code_ui.QInputDialog.getText", return_value=("1234", True)):
-        e.edit_seed()
+    sprite = window.project.active_track.sprite
+    sprite.active_costume.name = "42"
+    reporter = make_block("get")
+    command = make_block("set_x", value=reporter)
+    stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[
+        make_block("go_to", x=10, y=20), make_block("switch_costume", costume_id=sprite.active_costume_id), command])
+    e.commit(Program([stack], [stack.id]))
     flush()
-    assert window.project.random_seed == 1234
-
-    window.undo()
-    flush()
-    assert window.project.random_seed == 0
-    window.redo()
-    flush()
-    assert window.project.random_seed == 1234
+    assert not hasattr(window.project, "random_seed")
+    assert not any("seed" in button.text().lower() for button in e.findChildren(QPushButton))
+    for property_name, expected in zip(GET_PROPERTIES, (10, 20, 42)):
+        header = e.items[command.id].header
+        selector = next(control for control in header.findChildren(ReferenceInput)
+                        if control.block_id == reporter.id)
+        assert tuple(selector.itemData(i) for i in range(selector.count())) == GET_PROPERTIES
+        assert any(label.text() == "get" for label in header.findChildren(QLabel))
+        before = e.program.content()
+        previous = selector.currentData()
+        selector.setCurrentIndex(selector.findData(property_name))
+        selector.activated.emit(selector.currentIndex())
+        flush()
+        saved = locate_node(e.program, reporter.id)[3]
+        assert saved.kind == "get" and saved.inputs == {"property": property_name}
+        assert window.project.state_at(sprite, 0).x == expected
+        if previous != property_name:
+            after = e.program.content()
+            window.undo()
+            flush()
+            assert e.program.content() == before
+            window.redo()
+            flush()
+            assert e.program.content() == after
+    path = tmp_path / "get.5graft"
+    save_project(path, window.project)
+    loaded = load_project(path)
+    assert loaded.active_track.sprite.program.content() == e.program.content()
+    assert loaded.state_at(loaded.active_track.sprite, 0).x == 42
 
 
 def test_glide_choices_input_order_undo_and_save(window, tmp_path):

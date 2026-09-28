@@ -15,7 +15,7 @@ from fivegraft.model import PixelDocument
 from fivegraft.media_io import import_mp4_timing, save_mp4
 from fivegraft.png_io import PngError, load_png
 from fivegraft.project import Project
-from fivegraft.project_io import ProjectFormatError, load_project, save_project
+from fivegraft.project_io import SCHEMA_VERSION, ProjectFormatError, load_project, save_project
 from fivegraft.timeline_export import save_timeline_mp4
 
 
@@ -253,7 +253,7 @@ def test_schema_roundtrip_keeps_every_identity_selection_and_derived_state(tmp_p
     assert loaded.duration_ticks == 120 and not loaded.dirty
     with zipfile.ZipFile(path) as archive:
         data = json.loads(archive.read("manifest.json"))
-    assert data["schema_version"] == 17
+    assert data["schema_version"] == SCHEMA_VERSION
     assert "definitions" not in data
     for track in data["visual_tracks"]:
         assert "definitions" not in track["program"]

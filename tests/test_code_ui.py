@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QApplication, QMenu
 from fivegraft.animation import AudioClip, new_id
 from fivegraft.app import apply_app_font
 from fivegraft.code import CostumeCommand, VisibilityCommand, WaitCommand, evaluate_position, MAX_POSITION, make_block
-from fivegraft.block_registry import BLOCKS, PALETTE_KINDS
+from fivegraft.block_registry import BLOCKS, PALETTE_KINDS, MATH_FUNCTIONS
 from fivegraft.code_ui import BLOCK_HEIGHT, HAT_HEIGHT, MIME_BLOCK, MathInput, category_color, category, input_palette
 from fivegraft.main_window import MainWindow
 from fivegraft.project_io import load_project, save_project
@@ -54,9 +54,8 @@ def test_math_dropdown_shows_long_operations(window):
     node = make_block("math")
     control = MathInput(window.code_panel, node)
     control.fit_width()
-    assert {control.itemText(index) for index in range(control.count())} >= {
-        "mod", "random", "ceiling"}
-    assert not {"round", "round up", "round down", "exp", "10^"} & {
+    assert tuple(control.itemText(index) for index in range(control.count())) == MATH_FUNCTIONS
+    assert not {"round", "round up", "round down", "exp", "10^", "mod", "random"} & {
         control.itemText(index) for index in range(control.count())}
     assert control.width() > control.fontMetrics().horizontalAdvance("ceiling") + 18
 

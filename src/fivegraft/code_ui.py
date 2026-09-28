@@ -23,7 +23,7 @@ from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeComma
                    operand, COMMAND_KINDS, MOTION_KINDS, MAX_POSITION,
                    MIN_POSITION, MAX_PROJECT_TICK, MAX_WORKSPACE_COORDINATE, new_id, Block, COSTUME_CHOICES)
 from .block_registry import (BLOCKS, REPORTERS, CATEGORIES, OPERATOR_CHOICES, OPERATOR_LABELS,
-                             PALETTE_KINDS, palette_label, MATH_CHOICES)
+                             PALETTE_KINDS, palette_label, MATH_FUNCTIONS)
 
 MIME_BLOCK = "application/x-fivegraft-block"
 BLOCK_HEIGHT = 26
@@ -292,17 +292,17 @@ class ReferenceInput(CostumeInput):
 
 
 class MathInput(CostumeInput):
-    """Choose unary or binary math operations in one reporter."""
+    """Choose a math function while keeping its single numeric input."""
 
     def __init__(self, editor, node):
         QComboBox.__init__(self)
         self.editor, self.block_id = editor, node.id
-        self.saved_value = node.inputs["function"] if node.kind == "math" else node.kind
+        self.saved_value = node.inputs["function"]
         self.block_category = category(node.kind)
         self.input_name = "function"
         self.setFixedHeight(INPUT_HEIGHT)
         self.setAccessibleName("Math operation")
-        for function in MATH_CHOICES:
+        for function in MATH_FUNCTIONS:
             self.addItem(function, function)
         self.setValue(self.saved_value)
         self.activated.connect(self.commit)
@@ -315,7 +315,7 @@ class MathInput(CostumeInput):
         function = self.currentData()
         if function != self.saved_value:
             self.saved_value = function
-            self.editor.edit_math(self.block_id, function)
+            self.editor.edit_input(self.block_id, "function", function)
 
 
 class OperatorInput(CostumeInput):
@@ -1098,8 +1098,7 @@ class _CodeEditorBase(QWidget):
         track = self.window.project.active_track
         return (id(self.window.project), track.id, self.program.content(), self.window.project.duration_ticks,
                 tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes),
-                tuple((s.id, s.name) for s in track.sprite.sounds),
-                self.window.project.random_seed)
+                tuple((s.id, s.name) for s in track.sprite.sounds))
 
     def sync(self):
         self.refresh_diagnostic()
@@ -1299,7 +1298,7 @@ class _CodeEditorBase(QWidget):
             tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes),
             tuple((s.id, s.name) for s in track.sprite.sounds))
         if not self.program.is_static:
-            layout_signature += (self.program.content(), self.window.project.random_seed)
+            layout_signature += (self.program.content(),)
         if self._layout_signature == layout_signature:
             # Operand edits, undo, timing changes, and stage dragging keep the
             # same controls alive so keyboard focus and selection survive.

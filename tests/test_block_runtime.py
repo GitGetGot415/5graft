@@ -34,7 +34,7 @@ def test_loops_waits_conditions_atomic_go_to_and_replay():
     p, s = setup()
     repeat = b("repeat", count=3)
     repeat.bodies["body"] = [b("change_x", value=2), b("wait", ticks=2)]
-    install(s, script(repeat, b("go_to", x=b("y_position"), y=b("x_position"))))
+    install(s, script(repeat, b("go_to", x=b("get", property="y position"), y=b("get", property="x position"))))
     evaluator = p.evaluator()
     expected = [(2, 0)] * 3 + [(4, 0)] * 3 + [(6, 0)] * 3 + [(0, 6)] * 11
     sequential = [evaluator.evaluate(t).sprites[s.id] for t in range(20)]
@@ -48,7 +48,7 @@ def test_loops_waits_conditions_atomic_go_to_and_replay():
 @pytest.mark.parametrize("mode, expected", [("set", (3, 2)), ("change", (5, 5))])
 def test_go_to_modes_read_both_inputs_before_writing_and_replay(mode, expected):
     p, s = setup()
-    install(s, script(b("go_to", x=2, y=3)), script(b("go_to", mode=mode, x=b("y_position"), y=b("x_position")), tick=2))
+    install(s, script(b("go_to", x=2, y=3)), script(b("go_to", mode=mode, x=b("get", property="y position"), y=b("get", property="x position")), tick=2))
     evaluator = p.evaluator()
     for tick in (0, 2, 19, 1, 2):
         state = evaluator.evaluate(tick).sprites[s.id]
@@ -95,7 +95,7 @@ def test_go_to_modes_export_matches_preview(monkeypatch, tmp_path):
     assert frames == expected
 
 
-@pytest.mark.parametrize("mode", [None, "add", 1, b("x_position")])
+@pytest.mark.parametrize("mode", [None, "add", 1, b("get", property="x position")])
 def test_invalid_go_to_mode_is_rejected(mode):
     p, s = setup()
     install(s, script(b("go_to", mode=mode)))
@@ -116,9 +116,9 @@ def test_boolean_choices_short_circuit(kind, left):
 
 def test_repeat_until_if_else_and_immediate_wait_until():
     p, s = setup()
-    loop = b("repeat_until", condition=b("greater", a=b("x_position"), b=2))
+    loop = b("repeat_until", condition=b("greater", a=b("get", property="x position"), b=2))
     loop.bodies["body"] = [b("change_x", value=1)]
-    branch = b("if_else", condition=b("equals", a=b("x_position"), b=3))
+    branch = b("if_else", condition=b("equals", a=b("get", property="x position"), b=3))
     branch.bodies["body"] = [b("set_y", value=7)]
     branch.bodies["else"] = [b("set_y", value=-7)]
     install(s, script(loop, b("wait_until", condition=True), branch))
@@ -244,7 +244,7 @@ def test_glide_without_explicit_curve_uses_linear_defaults():
     assert pixel_position(p.state_at(s, 2)) == (4, -2)
 
 
-@pytest.mark.parametrize("field, invalid", [("curve", "unknown"), ("easing", "sideways"), ("curve", b("x_position"))])
+@pytest.mark.parametrize("field, invalid", [("curve", "unknown"), ("easing", "sideways"), ("curve", b("get", property="x position"))])
 def test_invalid_glide_choices_are_rejected(field, invalid):
     p, s = setup()
     glide = b("glide")
@@ -257,7 +257,7 @@ def test_invalid_glide_choices_are_rejected(field, invalid):
 def test_expression_paths_and_crop_are_rejected_atomically():
     p, s = setup()
     install(s, script(b("show"), b("switch_costume", costume_id=s.active_costume_id),
-                      b("set_x", value=b("add", a=b("x_position"), b=10))))
+                      b("set_x", value=b("add", a=b("get", property="x position"), b=10))))
     before = p._content()
     with pytest.raises(ValueError, match="expression-driven"):
         translate_path(s, 1, 0)
@@ -268,34 +268,33 @@ def test_expression_paths_and_crop_are_rejected_atomically():
 
 def test_wait_until_observes_later_write_next_tick():
     p, s = setup()
-    install(s, script(b("wait_until", condition=b("equals", a=b("x_position"), b=1)), b("set_x", value=4)),
+    install(s, script(b("wait_until", condition=b("equals", a=b("get", property="x position"), b=1)), b("set_x", value=4)),
             script(b("set_x", value=1)))
     assert p.state_at(s, 0).x == 1
     assert p.state_at(s, 1).x == 4
 
 
-def test_random_replay_roundtrip_and_duplicate(tmp_path):
+def test_calculate_replay_roundtrip_and_duplicate(tmp_path):
     p, s = setup()
-    p.random_seed = 1234
     loop = b("repeat", count=10)
-    loop.bodies["body"] = [b("set_x", value=b("random", a=8, b=1)), b("change_y", value=1)]
+    loop.bodies["body"] = [b("set_x", value=b("mod", a=b("add", a=b("get", property="x position"), b=1), b=8)),
+                           b("change_y", value=1)]
     install(s, script(loop))
     p.validate()
     evaluator = p.evaluator()
     expected = [evaluator.evaluate(t) for t in range(20)]
-    assert all(1 <= state.sprites[s.id].x <= 8 for state in expected)
+    assert all(0 <= state.sprites[s.id].x < 8 for state in expected)
     assert expected[4].sprites[s.id].y == 5
     for tick in (19, 0, 7, 2, 19):
         assert evaluator.evaluate(tick) == expected[tick]
     path = tmp_path / "nested.5graft"
     save_project(path, p)
     loaded = load_project(path)
-    assert loaded.random_seed == 1234
     assert loaded.evaluator().evaluate(19) == expected[19]
     assert not loaded.dirty
     copy = loaded.duplicate_sprite(loaded.active_track.id).sprite
     assert set(copy.program.ids()).isdisjoint(s.program.ids())
-    assert copy.program.stacks[0].commands[0].bodies["body"][0].inputs["value"].kind == "random"
+    assert copy.program.stacks[0].commands[0].bodies["body"][0].inputs["value"].kind == "mod"
     loaded.validate()
 
 
@@ -395,7 +394,7 @@ def test_recursive_validation_and_costume_references():
     p.validate()
     assert s.program.costume_references(s.active_costume_id) == [root.bodies["body"][-1].id]
     assert Program.from_payload(s.program.payload()).content() == s.program.content()
-    root.bodies["body"] = [b("x_position")]
+    root.bodies["body"] = [b("get", property="x position")]
     with pytest.raises(ValueError, match="body"):
         p.validate()
     current = root
@@ -409,7 +408,7 @@ def test_recursive_validation_and_costume_references():
 
 @pytest.mark.parametrize("kind", ["variable", "set_variable", "change_variable", "list_add",
                                   "list_length", "broadcast", "broadcast_wait", "receive",
-                                  "stage_width", "stage_height"])
+                                  "stage_width", "stage_height", "random", "x_position", "y_position", "costume_name"])
 def test_removed_block_kinds_are_rejected(kind):
     p, s = setup()
     assert kind not in BLOCKS
@@ -418,6 +417,24 @@ def test_removed_block_kinds_are_rejected(kind):
         p.validate()
     with pytest.raises(ValueError, match="Unknown graft block"):
         Program.from_payload(s.program.payload())
+
+
+@pytest.mark.parametrize("property_name", ["width", "garb", "", 0, b("get")])
+def test_get_property_requires_a_known_literal_choice(property_name):
+    p, s = setup()
+    install(s, script(b("set_x", value=b("get", property=property_name))))
+    with pytest.raises(ValueError):
+        p.validate()
+    with pytest.raises(ValueError):
+        Program.from_payload(s.program.payload())
+
+
+@pytest.mark.parametrize("function", ["mod", "random"])
+def test_math_rejects_removed_binary_functions(function):
+    p, s = setup()
+    install(s, script(b("set_x", value=b("math", function=function))))
+    with pytest.raises(ValueError, match="Unknown function"):
+        p.validate()
 
 
 @pytest.mark.parametrize("curve, direction", [("linear", "in"), ("sine", "in out"), ("bounce", "out")])
@@ -454,11 +471,11 @@ def test_selected_row_export_uses_timeline_tick(tmp_path):
     assert all(abs(a - b) < 20 for a, b in zip(decoded.costumes[3].drawing.pixel(0, 0)[:3], (1, 2, 3)))
 
 
-def test_zero_repeat_zero_glide_zero_wait_and_costume_name():
+def test_zero_repeat_zero_glide_zero_wait_and_get_garb_name():
     p, s = setup()
     repeat = b("repeat", count=0)
     repeat.bodies["body"] = [b("set_x", value=999)]
-    branch = b("if", condition=b("equals", a=b("costume_name"), b=""))
+    branch = b("if", condition=b("equals", a=b("get", property="garb name"), b=""))
     branch.bodies["body"] = [b("set_y", value=9)]
     install(s, script(repeat, b("glide", ticks=0, x=3, y=4), b("wait", ticks=0), branch))
     assert pixel_position(p.state_at(s, 0)) == (3, 9)
@@ -482,7 +499,7 @@ def test_runtime_limits_and_invalid_dynamic_count(monkeypatch):
 
 def test_captured_revision_workspace_edits_and_returned_states_are_independent():
     p, s = setup()
-    install(s, script(b("set_x", value=b("random", a=0, b=100))))
+    install(s, script(b("set_x", value=b("mod", a=103, b=100))))
     evaluator = p.evaluator()
     original = evaluator.evaluate(0)
     x = original.sprites.pop(s.id).x
@@ -498,7 +515,7 @@ def test_malformed_nested_payloads_rejected_before_png_decode(tmp_path, monkeypa
     import zipfile
     import fivegraft.project_io as io
     p, s = setup()
-    expr = b("add", a=b("x_position"), b=2)
+    expr = b("add", a=b("get", property="x position"), b=2)
     install(s, script(b("set_x", value=expr)))
     path = tmp_path / "bad.5graft"
     save_project(path, p)
@@ -565,7 +582,7 @@ def test_every_registry_node_roundtrips(tmp_path):
 
 def test_empty_nested_loops_repeat_count_captured_once_and_text_equality():
     p, s = setup()
-    loop = b("repeat", count=b("y_position"))
+    loop = b("repeat", count=b("get", property="y position"))
     loop.bodies["body"] = [b("set_y", value=100), b("repeat", count=2), b("change_x", value=1)]
     install(s, script(b("set_y", value=2), loop, b("set_y", value=9)))
     assert p.state_at(s, 2).x == 1
@@ -578,7 +595,7 @@ def test_empty_nested_loops_repeat_count_captured_once_and_text_equality():
 def test_wait_until_matches_selected_mp4_frames(monkeypatch, tmp_path):
     from fivegraft.media_io import save_mp4
     p, s = setup()
-    install(s, script(b("wait_until", condition=b("equals", a=b("x_position"), b=1)),
+    install(s, script(b("wait_until", condition=b("equals", a=b("get", property="x position"), b=1)),
                       b("show"), b("switch_costume", costume_id=s.active_costume_id)),
             script(b("set_x", value=1), tick=5))
     frames = []

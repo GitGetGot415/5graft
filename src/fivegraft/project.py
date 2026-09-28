@@ -103,13 +103,12 @@ class Project:
                  created_at: str | None = None, modified_at: str | None = None,
                  *, initially_saved: bool = False, timeline_order: list[str] | None = None,
                  duration_ticks: int = 5 * TICKS_PER_SECOND,
-                 execution_order=None, random_seed: int = 0):
+                 execution_order=None):
         self.name = _name(name, "Project")
         PixelDocument._validate_size(width, height)
         self.width, self.height = width, height
         self.visual_tracks = list(visual_tracks)
         self.execution_order = ([t.sprite.id for t in self.visual_tracks] if execution_order is None else list(execution_order))
-        self.random_seed = random_seed
         self._evaluation_cache = None
         self._timeline_cache = None
         self.timeline_order = ([t.id for t in reversed(self.visual_tracks)]
@@ -159,8 +158,6 @@ class Project:
         return True
 
     def validate(self) -> None:
-        if type(self.random_seed) is not int or not 0 <= self.random_seed <= 2 ** 63 - 1:
-            raise ValueError("Random seed must be an integer from 0 to 2^63−1")
         sprite_ids = {t.sprite.id for t in self.visual_tracks}
         if (type(self.execution_order) is not list or len(self.execution_order) != len(sprite_ids)
                 or any(type(s) is not str for s in self.execution_order) or set(self.execution_order) != sprite_ids):
@@ -384,7 +381,7 @@ class Project:
         return [*boundaries, self.duration_ticks]
 
     def evaluation_key(self):
-        return (self.width, self.height, self.duration_ticks, self.random_seed, tuple(self.execution_order),
+        return (self.width, self.height, self.duration_ticks, tuple(self.execution_order),
                 tuple((t.sprite.id, t.sprite.program.evaluation_content(),
                        tuple((c.id, c.name) for c in t.sprite.costumes),
                        tuple((s.id, s.name, s.duration_ms, s.trim_ms, s.volume, id(s.data))
@@ -525,7 +522,7 @@ class Project:
                        tuple((s.id, s.name, s.media_type, s.data, s.duration_ms, s.trim_ms, s.volume)
                              for s in t.sprite.sounds))
                       for t in self.visual_tracks),
-                tuple(self.timeline_order), tuple(self.execution_order), self.random_seed)
+                tuple(self.timeline_order), tuple(self.execution_order))
 
     @property
     def dirty(self) -> bool:
@@ -540,11 +537,11 @@ class Project:
     def snapshot(self):
         return deepcopy((self.width, self.height, self.visual_tracks,
                          self.active_visual_track_id, self.playhead_tick, self.timeline_order,
-                         self._duration_ticks, self.execution_order, self.random_seed))
+                         self._duration_ticks, self.execution_order))
 
     def restore(self, snapshot) -> None:
         (self.width, self.height, self.visual_tracks,
          self.active_visual_track_id, self.playhead_tick, self.timeline_order,
-         self._duration_ticks, self.execution_order, self.random_seed) = deepcopy(snapshot)
+         self._duration_ticks, self.execution_order) = deepcopy(snapshot)
         self._evaluation_cache = None
         self.validate()
