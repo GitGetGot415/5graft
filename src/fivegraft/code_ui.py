@@ -157,6 +157,9 @@ class BlockMenuDelegate(QStyledItemDelegate):
         option.decorationSize = QSize()
         option.font = self.parent().font()
         option.palette = QApplication.palette()
+        foreground = index.data(Qt.ItemDataRole.ForegroundRole)
+        if foreground is not None:
+            option.palette.setBrush(QPalette.ColorRole.Text, foreground)
 
     def sizeHint(self, option, index):
         option = QStyleOptionViewItem(option)

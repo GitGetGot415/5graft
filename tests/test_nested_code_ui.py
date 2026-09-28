@@ -1338,3 +1338,61 @@ def test_nested_operator_mouse_drag_to_palette_deletes_and_undo_restores(window)
     window.redo()
     flush()
     assert e.program.stacks[0].commands[0].inputs["condition"] is False
+
+
+@pytest.mark.parametrize("appearance", ["Dark", "Light"])
+@pytest.mark.parametrize("accent", ["#111111", "#FFFF00"])
+@pytest.mark.parametrize("selected", [False, True])
+def test_block_menu_rows_render_compact_legible_text(window, appearance, accent, selected):
+    from PySide6.QtCore import QRect
+    from PySide6.QtGui import QColor, QImage, QPainter, QPalette
+    from PySide6.QtWidgets import QStyle, QStyleOptionViewItem
+    from fivegraft.code import Program, CodeStack, new_id
+    from fivegraft.code_ui import ReferenceInput
+
+    reset(window)
+    window.settings.appearance = appearance
+    window.settings.accent = accent
+    window._apply_appearance()
+    reporter = make_block("get")
+    node = make_block("set_x", value=reporter)
+    stack = CodeStack(new_id(), commands=[node])
+    editor = window.code_panel
+    editor.commit(Program([stack], [stack.id]))
+    flush()
+    selector = editor.items[node.id].header.findChild(ReferenceInput)
+    index = selector.model().index(selector.findData("brightness"), 0)
+    option = QStyleOptionViewItem()
+    option.initFrom(selector.view())
+    option.state |= QStyle.StateFlag.State_Enabled
+    if selected:
+        option.state |= QStyle.StateFlag.State_Selected
+    else:
+        option.state &= ~QStyle.StateFlag.State_Selected
+    # macOS's combo/menu style can supply black text regardless of the theme.
+    option.palette.setColor(QPalette.ColorRole.Text, QColor("black"))
+    delegate = selector.itemDelegate()
+    size = delegate.sizeHint(option, index)
+    assert size.height() <= max(selector.height(), selector.fontMetrics().height() + 8)
+    option.rect = QRect(0, 0, size.width(), size.height())
+    rendered = QImage(size, QImage.Format.Format_ARGB32)
+    rendered.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(rendered)
+    delegate.paint(painter, option, index)
+    painter.end()
+    foreground = (QColor("white" if accent == "#111111" else "black") if selected else
+                  QApplication.palette().text().color())
+    ink = [(x, y) for x in range(size.width()) for y in range(size.height())
+           if all(abs(a - b) < 20 for a, b in zip(rendered.pixelColor(x, y).getRgb()[:3],
+                                                foreground.getRgb()[:3]))]
+    assert ink
+    left, right = min(x for x, _ in ink), max(x for x, _ in ink)
+    assert 0 < left <= 10  # No native menu checkmark/thumbnail column.
+    assert right < size.width() - 2
+    assert right - left >= selector.fontMetrics().horizontalAdvance("brightness") - 6
+    selector.showPopup()
+    flush()
+    row = selector.view().visualRect(index)
+    assert row.width() >= size.width()
+    assert selector.view().viewport().rect().width() >= size.width()
+    selector.hidePopup()
