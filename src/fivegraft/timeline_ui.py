@@ -19,7 +19,8 @@ from .animation import (AudioClip, MAX_SPRITE_RGBA_BYTES, MAX_COSTUMES,
 from .canvas import image_for
 from .code import MAX_PROJECT_TICK, clamp_translation, translate_path
 from .runtime import pixel_position, RuntimeDiagnostic, EvaluationCancelled
-from .media_io import MediaError, load_mp4, probe_mp4, verify_audio
+from .media_io import MediaError, load_mp4, probe_mp4, verify_audio, render_gamut_audio
+from .audio_effects import needs_processing
 from .model import DEFAULT_SIZE, PixelDocument
 from .graphics import render_graphics
 from .loading_ui import run_loading
@@ -1152,6 +1153,17 @@ class TimelineMixin:
         if self._play_tick >= self.project.duration_ticks:
             self.seek(0)
         self.sounds_panel.stop_preview()
+        try:
+            # Prepare future voices before starting the clock; effect boundaries never decode on a timer tick.
+            schedule = self.project.sound_schedule()
+            self._prune_processed_audio(schedule)
+            pending = [s for s in schedule if s.enabled and s.end_tick > self._play_tick and needs_processing(s)
+                       and s.id not in self._processed_audio]
+            if pending:
+                run_loading(self, "Preparing gamut effects…", lambda: [self._render_processed_audio(s) for s in pending])
+        except (OSError, ValueError) as error:
+            self.statusBar().showMessage(str(error), 8000)
+            return
         self._play_base_tick = self._play_tick
         self._play_clock.start()
         self._seek_audio(play=True)
@@ -1190,10 +1202,43 @@ class TimelineMixin:
         player.setSource(QUrl())
         player.deleteLater()
         output.deleteLater()
+        if not any(entry[1] == path for entry in self._processed_audio.values()):
+            self._remove_audio_file(path)
+
+    @staticmethod
+    def _remove_audio_file(path, attempts=8):
         try:
-            path.unlink()
+            path.unlink(missing_ok=True)
         except OSError:
-            pass
+            # Qt releases the decoder asynchronously, so Windows may still hold the file.
+            if attempts:
+                QTimer.singleShot(250, lambda: TimelineMixin._remove_audio_file(path, attempts - 1))
+
+    @staticmethod
+    def _audio_signature(sound):
+        return (sound.clip.id, sound.clip.data, sound.clip.trim_ms, sound.clip.volume,
+                sound.start_tick, sound.end_tick, sound.source_offset, sound.changes)
+
+    def _prune_processed_audio(self, schedule):
+        wanted = {s.id: self._audio_signature(s) for s in schedule if s.enabled and needs_processing(s)}
+        for voice_id, (signature, path) in list(self._processed_audio.items()):
+            if wanted.get(voice_id) != signature:
+                if voice_id in self._audio_players:
+                    self._dispose_audio_player(voice_id)
+                self._remove_audio_file(path)
+                del self._processed_audio[voice_id]
+
+    def _render_processed_audio(self, sound):
+        descriptor, filename = tempfile.mkstemp(prefix="5graft-gamut-processed-", suffix=".wav")
+        os.close(descriptor)
+        path = Path(filename)
+        try:
+            render_gamut_audio(sound, path)
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
+        self._processed_audio[sound.id] = self._audio_signature(sound), path
+        return path
 
     def _sync_audio(self):
         self._seek_audio(play=self._play_timer.isActive())
@@ -1204,11 +1249,13 @@ class TimelineMixin:
         except ValueError as error:
             schedule = []
             self.statusBar().showMessage(str(error), 8000)
+        if not drift_only:
+            self._prune_processed_audio(schedule)
         wanted = {s.id: s for s in schedule if s.enabled and s.start_tick <= self._play_tick < s.end_tick
                   and self._play_tick < self.project.duration_ticks}
         for voice_id in list(self._audio_players):
             sound = wanted.get(voice_id)
-            if sound is None or self._audio_players[voice_id][3] != (sound.clip.id, sound.clip.data):
+            if sound is None or self._audio_players[voice_id][3] != self._audio_signature(sound):
                 self._dispose_audio_player(voice_id)
         for voice_id, sound in wanted.items():
             if voice_id not in self._audio_players:
@@ -1216,10 +1263,15 @@ class TimelineMixin:
                              "audio/mp4": ".m4a", "audio/aac": ".aac"}[sound.clip.media_type]
                 path = None
                 try:
-                    descriptor, path = tempfile.mkstemp(prefix="5graft-gamut-", suffix=extension)
-                    with os.fdopen(descriptor, "wb") as stream:
-                        stream.write(sound.clip.data)
-                except OSError as error:
+                    if needs_processing(sound):
+                        cached = self._processed_audio.get(voice_id)
+                        path = str(cached[1] if cached else run_loading(
+                            self, "Preparing gamut effects…", lambda: self._render_processed_audio(sound)))
+                    else:
+                        descriptor, path = tempfile.mkstemp(prefix="5graft-gamut-", suffix=extension)
+                        with os.fdopen(descriptor, "wb") as stream:
+                            stream.write(sound.clip.data)
+                except (OSError, ValueError) as error:
                     if path is not None:
                         Path(path).unlink(missing_ok=True)
                     self.statusBar().showMessage(f"Gamut {sound.name}: {error}", 8000)
@@ -1227,13 +1279,16 @@ class TimelineMixin:
                 player, output = QMediaPlayer(self), QAudioOutput(self)
                 player.setAudioOutput(output)
                 player.errorOccurred.connect(lambda error, message, vid=voice_id: self._audio_error(vid, message))
-                self._audio_players[voice_id] = (player, output, Path(path), (sound.clip.id, sound.clip.data))
+                self._audio_players[voice_id] = (player, output, Path(path), self._audio_signature(sound))
                 player.setSource(QUrl.fromLocalFile(path))
             player, output, path, signature = self._audio_players[voice_id]
             if voice_id in self._audio_failed:
                 continue
-            output.setVolume(sound.clip.volume / 100)
-            position = sound.clip.trim_ms + round(sound.source_offset * 1000) + (self._play_tick - sound.start_tick) * 1000 // TICKS_PER_SECOND
+            processed = needs_processing(sound)
+            output.setVolume(1 if processed else sound.clip.volume / 100)
+            position = (self._play_tick - sound.start_tick) * 1000 // TICKS_PER_SECOND
+            if not processed:
+                position += sound.clip.trim_ms + round(sound.source_offset * 1000)
             if not drift_only or abs(player.position() - position) > 100:
                 player.setPosition(position)
             if play and player.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
@@ -1421,6 +1476,7 @@ class TimelineMixin:
         self.stop_playback()
         for track_id in list(self._audio_players):
             self._dispose_audio_player(track_id)
+        self._prune_processed_audio([])
         self.project = project
         from .evaluation_ui import EvaluationProgress
         self.project.evaluation_progress = EvaluationProgress(self)
@@ -1442,6 +1498,7 @@ class TimelineMixin:
             self.sounds_panel.dispose()
             for track_id in list(self._audio_players):
                 self._dispose_audio_player(track_id)
+            self._prune_processed_audio([])
             if self.project_browser is not None:
                 self.project_browser.editor_closed()
         else:

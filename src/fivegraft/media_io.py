@@ -20,6 +20,7 @@ from .animation import (AudioClip, MAX_AUDIO_BYTES, MAX_COSTUMES, Sprite,
                         Costume, new_id)
 from .model import MAX_SIZE, PixelDocument
 from .project import ScheduledSound, TICKS_PER_SECOND
+from .audio_effects import audio_filter_graph
 from .code import (CodeStack, CostumeCommand, EventHat, Program, WaitCommand, VisibilityCommand,
                    NEXT_COSTUME, MAX_PROJECT_TICK, integer, make_block)
 
@@ -289,11 +290,36 @@ def save_mp4(path: str | Path, sprite: Sprite,
         evaluator.evaluate(duration - 1)
         clips = {s.id: s for s in sprite.sounds}
         sounds = [ScheduledSound(str(s.id), sprite.id, clips[s.sound_id].name, clips[s.sound_id],
-                                 s.start_tick, s.end_tick, source_offset=s.source_offset) for s in evaluator.state.sounds]
+                                 s.start_tick, s.end_tick, source_offset=s.source_offset,
+                                 changes=s.changes) for s in evaluator.state.sounds]
     return _save_mp4_frames(path, sprite.width, sprite.height, TICKS_PER_SECOND,
                             end - start, (project.render_sprite_ticks(sprite, range(start, end)) if project is not None else sprite.render_ticks(range(start, end))),
                             (end - start) / TICKS_PER_SECOND, background=background, enlarge=enlarge, progress=progress,
                             audio_tracks=sounds, start_tick=start)
+
+
+def render_gamut_audio(sound: ScheduledSound, path: str | Path):
+    """Render one complete automated voice for seeking and timeline preview."""
+    try:
+        with tempfile.TemporaryDirectory(prefix="5graft-gamut-effects-") as directory:
+            folder = Path(directory)
+            inputs, filters = audio_filter_graph([sound], folder, sound.start_tick, sound.end_tick)
+            command = [ffmpeg_executable(), "-hide_banner", "-loglevel", "error", "-y"]
+            if filters:
+                graph = folder / "mix.txt"
+                graph.write_text(";".join(filters), encoding="utf-8")
+                command += inputs + ["-filter_complex_script", str(graph), "-map", "[mix]"]
+            else:
+                command += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
+            command += ["-t", str(sound.duration_ticks / TICKS_PER_SECOND),
+                        "-c:a", "pcm_s16le", "-ar", "48000", str(path)]
+            with tempfile.TemporaryFile() as errors:
+                result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=errors,
+                                        timeout=120, creationflags=_flags())
+                if result.returncode:
+                    raise MediaError(f"Gamut effects could not be rendered: {_bounded_error(errors)}")
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise MediaError(f"Gamut effects could not be rendered: {error}") from error
 
 
 def _save_mp4_frames(path: str | Path, stage_width: int, stage_height: int, fps: int,
@@ -324,44 +350,13 @@ def _save_mp4_frames(path: str | Path, stage_width: int, stage_height: int, fps:
                         and track.end_tick > start_tick and track.start_tick < start_tick + frame_count]
         if audio_tracks:
             audio_folder = Path(resources.enter_context(tempfile.TemporaryDirectory(prefix="5graft-export-audio-")))
-            filters = []
-            sources = {}
-            source_labels = {}
-            source_offsets = {}
-            for index, track in enumerate(audio_tracks, 1):
-                sources.setdefault(track.clip.id, []).append((index, track))
-            for input_index, events in enumerate(sources.values(), 1):
-                source = audio_folder / f"{input_index}.audio"
-                source.write_bytes(events[0][1].clip.data)
-                # Seek before decoding so late starts in short clips reach the
-                # audio filter before FFmpeg finishes the video stream.
-                offset = min(track.clip.trim_ms / 1000 + track.source_offset +
-                             max(0, start_tick - track.start_tick) / TICKS_PER_SECOND
-                             for _, track in events)
-                command += ["-ss", str(offset), "-i", str(source)]
-                source_offsets.update((index, offset) for index, _ in events)
-                if len(events) == 1:
-                    source_labels[events[0][0]] = f"[{input_index}:a:0]"
-                else:
-                    for index, _ in events:
-                        source_labels[index] = f"[source{index}]"
-                    outputs = "".join(source_labels[index] for index, _ in events)
-                    filters.append(f"[{input_index}:a:0]asplit={len(events)}{outputs}")
-            for index, track in enumerate(audio_tracks, 1):
-                clip = track.clip
-                first = max(start_tick, track.start_tick)
-                end = min(start_tick + frame_count, track.end_tick)
-                source_start = max(0, clip.trim_ms / 1000 + track.source_offset +
-                                   (first - track.start_tick) / TICKS_PER_SECOND - source_offsets[index])
-                filters.append(
-                    f"{source_labels[index]}atrim=start={source_start}:duration={(end - first) / TICKS_PER_SECOND},"
-                    f"asetpts=PTS-STARTPTS,aresample=48000,volume={clip.volume / 100},"
-                    f"adelay={(first - start_tick) * (48000 // TICKS_PER_SECOND)}S:all=1[a{index}]")
-            inputs = "".join(f"[a{index}]" for index in range(1, len(audio_tracks) + 1))
-            filters.append(f"{inputs}amix=inputs={len(audio_tracks)}:normalize=0,apad[mix]")
-            filter_path = audio_folder / "mix.txt"
-            filter_path.write_text(";".join(filters), encoding="utf-8")
-            command += ["-filter_complex_script", str(filter_path), "-map", "[mix]", "-c:a", "aac"]
+            inputs, filters = audio_filter_graph(audio_tracks, audio_folder, start_tick, start_tick + frame_count,
+                                                input_start=1)
+            if filters:
+                command += inputs
+                filter_path = audio_folder / "mix.txt"
+                filter_path.write_text(";".join(filters), encoding="utf-8")
+                command += ["-filter_complex_script", str(filter_path), "-map", "[mix]", "-c:a", "aac"]
         command += ["-map", "0:v:0"]
         command += ["-vf", f"pad={output_size[0]}:{output_size[1]}:0:0:black",
                     "-c:v", "libx264", "-preset", "medium", "-crf", "18",

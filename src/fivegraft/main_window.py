@@ -423,6 +423,7 @@ class _BaseMainWindow(QMainWindow):
         self._play_clock = QElapsedTimer()
         self._play_base_tick = 0
         self._audio_players = {}
+        self._processed_audio = {}
         self._audio_failed = set()
         self._build_ui()
         self._bind_shortcuts()

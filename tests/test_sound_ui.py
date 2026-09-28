@@ -14,6 +14,7 @@ from fivegraft.code import make_block
 from fivegraft.code_ui import ReferenceInput
 from fivegraft.nested_code_ui import LiteralInput
 from fivegraft.project import SpriteTrack
+from fivegraft.media_io import render_gamut_audio
 from test_code_ui import window, flush, reset
 from test_sound_runtime import add_stack
 
@@ -210,3 +211,76 @@ def test_unified_gamut_inputs_edit_seconds_and_wait_mode_with_undo(window, tmp_p
     sprite = window.project.active_track.sprite
     assert window.project.sound_schedule()[0].source_offset == .1
     assert window.project.state_at(sprite, 0).x == 9
+
+
+def test_gamut_effect_controls_edit_filter_values_with_undo_and_default_target(window, tmp_path):
+    reset(window)
+    sprite = window.project.active_track.sprite
+    clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250, name="Chime")
+    window.project.add_sound(sprite, clip)
+    editor = window.code_panel
+    assert editor.palette_blocks["gamut_filter"].label == "gamut filter"
+    for kind in ("gamut_effect", "gamut_filter", "reset_gamut_effects"):
+        assert editor.default_block(kind).inputs["sound_id"] == clip.id
+    node = editor.default_block("gamut_filter")
+    add_stack(sprite, node, make_block("gamut", sound_id=clip.id), tick=10)
+    window._sprite_edited()
+    flush()
+    header = editor.items[node.id].header
+    field = next(w for w in header.findChildren(LiteralInput) if w.spec.name == "frequency")
+    assert "Hz" in field.accessibleName()
+    field.setText("1200")
+    field.editingFinished.emit()
+    flush()
+    header = editor.items[node.id].header
+    kind = next(w for w in header.findChildren(ReferenceInput) if w.input_name == "filter")
+    kind.setCurrentIndex(kind.findData("lowpass"))
+    kind.activated.emit(kind.currentIndex())
+    flush()
+    assert window.project.sound_schedule()[0].changes[0].effects.lowpass == 1200
+    window.undo()
+    flush()
+    assert window.project.sound_schedule()[0].changes[0].effects.highpass == 1200
+    window.undo()
+    flush()
+    assert window.project.sound_schedule()[0].changes[0].effects.highpass == 400
+
+
+def test_processed_timeline_audio_seeks_caches_prepares_future_voices_and_cleans_up(window, tmp_path):
+    reset(window)
+    sprite = window.project.active_track.sprite
+    clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250, trim_ms=25)
+    window.project.add_sound(sprite, clip)
+    add_stack(sprite, make_block("gamut_effect", sound_id=clip.id, value=150),
+              make_block("gamut_filter", sound_id=clip.id, frequency=400),
+              make_block("gamut", sound_id=clip.id, start_time=.05), tick=10)
+    add_stack(sprite, make_block("gamut", sound_id=clip.id), tick=40)
+    window.project.set_duration_ticks(80)
+    with patch("fivegraft.timeline_ui.QMediaPlayer") as players, patch("fivegraft.timeline_ui.QAudioOutput") as outputs:
+        players.PlaybackState = QMediaPlayer.PlaybackState
+        players.return_value.position.return_value = 0
+        window._sprite_edited()
+        window.seek(15)
+        players.return_value.setPosition.assert_called_with(5 * 1000 // 120)
+        outputs.return_value.setVolume.assert_called_with(1)
+        assert len(window._processed_audio) == 1
+        path = next(iter(window._processed_audio.values()))[1]
+        assert path.exists()
+        window.seek(31)
+        assert not window._audio_players
+        assert path.exists()  # Reuse across scrubs.
+        window.seek(15)
+        assert window._audio_players[next(iter(window._audio_players))][2] == path
+        window.seek(0)
+        with patch("fivegraft.timeline_ui.render_gamut_audio", wraps=render_gamut_audio) as render:
+            window.toggle_play()
+            window._play_timer.stop()
+            assert render.call_count == 1  # Future voice prepared before starting the clock.
+            window._play_tick = 45
+            window._seek_audio(play=True, drift_only=True)
+            assert render.call_count == 1
+        paths = [entry[1] for entry in window._processed_audio.values()]
+        window.stop_playback()
+        window._replace_project(window.project, None)
+        assert window._processed_audio == {}
+        assert all(not path.exists() for path in paths)

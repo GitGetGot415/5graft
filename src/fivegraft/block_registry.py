@@ -59,6 +59,20 @@ define("gamut", "Gamut", "gamut", [N("start_time"), N("mode", "gamut_mode", "sta
             "Start continues immediately; play until done waits for the remaining audio. "
             "Negative positions start at zero; positions at or past the end do nothing.")
 define("stop_sounds", "Gamut", "stop this sprite's gamuts")
+define("gamut_effect", "Gamut", "gamut effect", [N("mode", "coordinate_mode", "set"),
+       N("effect", "gamut_effect", "volume"), N("sound_id", "sound", ""), N("value", default=100)],
+       help="Set or change the selected gamut's volume (0–200%, multiplying its asset volume) or pitch "
+            "(-36 to 36 semitones). Pitch changes speed too: +12 doubles it. Applies to active and future "
+            "plays, including overlaps; play until done follows pitch changes. Values are clamped.")
+define("gamut_filter", "Gamut", "set", [N("filter", "gamut_filter", "highpass"),
+       N("sound_id", "sound", ""), N("frequency", default=400), N("peak", default=.707)],
+       help="Set a gamut's highpass or lowpass cutoff in Hz (0–20000; 0 turns that filter off). "
+            "Highpass removes low frequencies; lowpass removes high frequencies. Peak is resonance "
+            "(Q, 0.1–30); 0.707 is smooth and larger values emphasize the cutoff. Applies to active and "
+            "future plays. Both filters can be used together. Values are clamped.")
+define("reset_gamut_effects", "Gamut", "reset gamut effects", [N("sound_id", "sound", "")],
+       help="Restore the selected gamut's volume to 100%, pitch to 0, and disable both filters. "
+            "Applies to active and future plays without changing the stored asset.")
 
 define("event", "Control", "when timeline tick", [N("tick")])
 define("wait", "Control", "wait", [N("ticks", default=30)],
@@ -91,6 +105,7 @@ INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide
                  "coordinate_mode": ("set", "change"), "sprite_property": GET_PROPERTIES,
                  "graphics_mode": ("change", "set"), "graphics_effect": ("color", "opacity", "brightness"),
                  "gamut_mode": ("start", "play until done"),
+                 "gamut_effect": ("volume", "pitch"), "gamut_filter": ("highpass", "lowpass"),
                  "compare_operator": COMPARISON_OPERATORS, "logic_operator": LOGIC_OPERATORS,
                  "calculate_operator": CALCULATE_OPERATORS}
 define("math", "Reporters", "math", [N("function", "function", "abs"), N("value")], result="number")
@@ -110,6 +125,8 @@ PALETTE_KINDS = tuple(k for k in BLOCKS if k not in (
 
 
 def palette_label(kind):
+    if kind == "gamut_filter":
+        return "gamut filter"
     return OPERATOR_LABELS.get(kind, BLOCKS[kind].label)
 
 

@@ -85,6 +85,11 @@ class LiteralInput(QLineEdit):
             self.setAccessibleName("gamut: start time in seconds")
             self.setToolTip("Position in seconds after the gamut's trimmed beginning; 0 starts at the beginning. "
                             "Enter or leave the field to commit. Right-click to insert a reporter.")
+        elif node.kind in ("gamut_effect", "gamut_filter"):
+            unit = ("percent" if node.inputs.get("effect") == "volume" else "semitones") if spec.name == "value" else {
+                "frequency": "Hz", "peak": "resonance Q"}.get(spec.name, spec.type)
+            self.setAccessibleName(f"{BLOCKS[node.kind].label}: {spec.name} ({unit})")
+            self.setToolTip(BLOCKS[node.kind].help + " Enter or leave the field to commit. Right-click to insert a reporter.")
         self.setMinimumWidth(45)
         self.setMaximumWidth(180)
         self.setFixedHeight(INPUT_HEIGHT)
@@ -242,11 +247,16 @@ class InputRow(QWidget):
                 from .code_ui import OperatorInput
                 row.addWidget(OperatorInput(editor, node))
             elif (len(specs) > 1 and node.kind not in OPERATOR_CHOICES and
-                  node.kind not in (*CHAIN_KINDS, "math", "graphics", "gamut") and spec.name != "mode"):
+                  node.kind not in (*CHAIN_KINDS, "math", "graphics", "gamut", "gamut_effect", "gamut_filter") and spec.name != "mode"):
                 row.addWidget(QLabel("garb" if spec.type == "costume" else
                                      "type" if spec.name == "curve" else spec.name.replace("_id", "")))
             if node.kind == "graphics" and spec.name == "value":
                 row.addWidget(QLabel("effect to"))
+            if node.kind in ("gamut_effect", "gamut_filter"):
+                label = {"sound_id": "of gamut", "value": "to" if node.inputs.get("mode") == "set" else "by",
+                         "frequency": "to frequency", "peak": "Hz peak (Q)"}.get(spec.name)
+                if label:
+                    row.addWidget(QLabel(label))
             v = node.inputs.get(spec.name, spec.default)
             if isinstance(v, Block):
                 widget = InputRow(editor, v, reporter=True)
@@ -256,6 +266,8 @@ class InputRow(QWidget):
             else:
                 widget = LiteralInput(editor, node, spec, v)
             row.addWidget(widget)
+            if node.kind == "gamut_effect" and spec.name == "value":
+                row.addWidget(QLabel("%" if node.inputs["effect"] == "volume" else "semitones"))
             if spec.type in ("number", "boolean", "value", "text"):
                 editor.sockets.append((node.id, spec, widget))
         if main_header and node.kind in CHAIN_KINDS:
@@ -604,7 +616,7 @@ class NestedEditorMixin:
             return CostumeCommand(new_id(), self.window.project.active_track.sprite.active_costume_id)
         if kind in ("show", "hide"):
             return VisibilityCommand(new_id(), kind)
-        if kind == "gamut":
+        if kind in ("gamut", "gamut_effect", "gamut_filter", "reset_gamut_effects"):
             sounds = self.window.project.active_track.sprite.sounds
             return make_block(kind, sound_id=sounds[0].id if sounds else "")
         return make_block(kind)

@@ -13,6 +13,7 @@ from .code import (Block, SpriteState, MAX_PROJECT_TICK, integer, node_inputs,
 from .values import number, boolean, whole, rounded, comparable, value
 from .easing import eased_progress
 from .block_registry import CALCULATE_KINDS, CALCULATE_SYMBOLS
+from .audio_effects import SoundEffects, SoundChange, sound_changes, MAX_SOUND_CHANGES
 
 MAX_INSTRUCTIONS = 100_000
 MAX_INVOCATIONS = 2048
@@ -34,6 +35,7 @@ class SoundEvent:
     start_tick: int
     end_tick: int
     source_offset: float = 0  # Seconds after the gamut's trimmed beginning.
+    changes: tuple = ()
 
 
 class RuntimeDiagnostic(ValueError):
@@ -75,6 +77,8 @@ class Execution:
     serial: int = 0
     glides: dict = field(default_factory=dict)
     sounds: list = field(default_factory=list)
+    sound_effects: dict = field(default_factory=dict)
+    sound_change_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -223,6 +227,43 @@ class ProjectEvaluator:
             self.state.glides.pop((sid, axis), None)
         self.state.sprites[sid] = replace(self.state.sprites[sid], **axes)
 
+    @staticmethod
+    def _sound_duration(seconds, effects):
+        if seconds <= 0:
+            return 0
+        remaining = seconds * 120 / effects.speed
+        nearest = round(remaining)
+        if math.isclose(remaining, nearest, rel_tol=0, abs_tol=1e-9):
+            remaining = nearest
+        return max(1, math.ceil(remaining))
+
+    def _sound_effect(self, sid, sound_id, effects):
+        if not sound_id or sound_id not in self.sounds[sid]:
+            return
+        if self.state.sound_effects.get((sid, sound_id), SoundEffects()) == effects:
+            return
+        tick = self.state.tick
+        self.state.sound_effects[sid, sound_id] = effects
+        for index, sound in enumerate(self.state.sounds):
+            if sound.sprite_id != sid or sound.sound_id != sound_id or sound.end_tick <= tick:
+                continue
+            changes = sound_changes(sound)
+            last = changes[-1]
+            offset = last.source_offset + (tick - last.tick) / 120 * last.effects.speed
+            duration = self._sound_duration(self.sounds[sid][sound_id] / 1000 - offset, effects)
+            change = SoundChange(tick, offset, effects)
+            if last.tick == tick:
+                changes = changes[:-1] + (change,)
+            else:
+                self.state.sound_change_count += 1
+                if self.state.sound_change_count > MAX_SOUND_CHANGES:
+                    raise ValueError("Project exceeds 4096 active gamut effect changes")
+                changes += (change,)
+            self.state.sounds[index] = replace(sound, end_tick=min(self.end, tick + duration), changes=changes)
+            for waiting in self.state.tasks.values():
+                if waiting.waiting_sound == sound.id:
+                    waiting.due = tick + duration
+
     def _run(self, task):
         tick = self.state.tick
         task.waiting_sound = None
@@ -301,25 +342,38 @@ class ProjectEvaluator:
                 sound_id = args["sound_id"]
                 offset = max(0, num("start_time"))
                 length = self.sounds[task.sprite].get(sound_id, 0)
-                duration = 0
-                if offset < length / 1000:
-                    remaining_ticks = (length - offset * 1000) * 120 / 1000
-                    # Avoid an extra tick from floating-point noise at a tick boundary.
-                    nearest = round(remaining_ticks)
-                    if math.isclose(remaining_ticks, nearest, rel_tol=0, abs_tol=1e-9):
-                        remaining_ticks = nearest
-                    duration = max(1, math.ceil(remaining_ticks))
+                effects = self.state.sound_effects.get((task.sprite, sound_id), SoundEffects())
+                duration = self._sound_duration(length / 1000 - offset, effects)
                 if duration:
                     if len(self.state.sounds) >= MAX_SOUND_EVENTS:
                         raise ValueError("Project exceeds 4096 gamut playback events")
                     if sum(s.end_tick > tick for s in self.state.sounds) >= 64:
                         raise ValueError("Project exceeds 64 simultaneous gamuts")
                     self.state.sounds.append(SoundEvent(len(self.state.sounds), task.sprite, sound_id,
-                                                       tick, min(self.end, tick + duration), offset))
+                                                       tick, min(self.end, tick + duration), offset,
+                                                       (SoundChange(tick, offset, effects),)))
                     if args["mode"] == "play until done":
                         task.waiting_sound = self.state.sounds[-1].id
                         task.due = tick + duration
                         return
+            elif kind in ("gamut_effect", "gamut_filter", "reset_gamut_effects"):
+                sound_id = args["sound_id"]
+                effects = self.state.sound_effects.get((task.sprite, sound_id), SoundEffects())
+                if kind == "gamut_effect":
+                    effect = args["effect"]
+                    amount = num("value")
+                    if args["mode"] == "change":
+                        amount = number(getattr(effects, effect) + amount)
+                    low, high = (0, 200) if effect == "volume" else (-36, 36)
+                    effects = replace(effects, **{effect: max(low, min(high, amount))})
+                elif kind == "gamut_filter":
+                    kind_name = args["filter"]
+                    frequency, peak = num("frequency"), num("peak")
+                    effects = replace(effects, **{kind_name: max(0, min(20000, frequency)),
+                                                 kind_name + "_peak": max(.1, min(30, peak))})
+                else:
+                    effects = SoundEffects()
+                self._sound_effect(task.sprite, sound_id, effects)
             elif kind == "stop_sounds":
                 self.state.sounds = [replace(s, end_tick=tick) if s.sprite_id == task.sprite and s.end_tick > tick else s
                                      for s in self.state.sounds]
