@@ -694,11 +694,12 @@ class WorkspaceView(QGraphicsView):
         self.editor = editor
         self.setAcceptDrops(True)
         self.setAccessibleName("Sprite scripting workspace")
-        self.setToolTip("Drag blocks to connect them. Drag a block to move its suffix; Ctrl-drag extracts just that block. Middle-drag to pan. Delete removes the selected block; Escape cancels a drag.")
+        self.setToolTip("Drag blocks to connect them. Drag a block to move its suffix; Ctrl-drag extracts just that block. Left-drag empty space or middle-drag to pan. Delete removes the selected block; Escape cancels a drag.")
         self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.setMinimumWidth(180)
         self.pan = None
+        self.pan_button = None
         self.zoom = 1.0
 
     def set_zoom(self, zoom, anchor=None):
@@ -824,13 +825,16 @@ class WorkspaceView(QGraphicsView):
             super().keyPressEvent(event)
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.MiddleButton:
+        blank_left = (event.button() == Qt.MouseButton.LeftButton and
+                      self.itemAt(event.position().toPoint()) is None)
+        if event.button() == Qt.MouseButton.MiddleButton or blank_left:
+            if blank_left:
+                self.editor.select(None)
             self.pan = event.position()
+            self.pan_button = event.button()
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
             event.accept()
         else:
-            if event.button() == Qt.MouseButton.LeftButton and self.itemAt(event.position().toPoint()) is None:
-                self.editor.select(None)
             super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
@@ -844,8 +848,9 @@ class WorkspaceView(QGraphicsView):
             super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.MiddleButton:
+        if self.pan is not None and event.button() == self.pan_button:
             self.pan = None
+            self.pan_button = None
             self.unsetCursor()
             event.accept()
         else:
