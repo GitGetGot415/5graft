@@ -867,6 +867,8 @@ class _CodeEditorBase(QWidget):
         self._signature = None
         self._layout_signature = None
         self._rebuilding = False
+        self._commit_depth = 0
+        self._sync_deferred = False
         self._pending = False
         self._states = {}
         self._workspaces = OrderedDict()
@@ -1099,7 +1101,10 @@ class _CodeEditorBase(QWidget):
                 tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes),
                 tuple((s.id, s.name) for s in track.sprite.sounds))
 
-    def sync(self):
+    def sync(self, *, rebuild_now=False):
+        if self._commit_depth:
+            self._sync_deferred = True
+            return
         self.refresh_diagnostic()
         track = self.window.project.active_track
         self.name_label.setText(f"Graft: {track.name}")
@@ -1112,12 +1117,18 @@ class _CodeEditorBase(QWidget):
             self._cancel_build()
         if signature == self._signature:
             return
+        if rebuild_now:
+            self.rebuild()
+            return
         if not self._pending:
             self._pending = True
             QTimer.singleShot(0, self._rebuild_if_visible)
 
     def _rebuild_if_visible(self):
         self._pending = False
+        if self._commit_depth:
+            self._sync_deferred = True
+            return
         if self.isVisible():
             self.rebuild()
 
@@ -1265,6 +1276,9 @@ class _CodeEditorBase(QWidget):
         self._costume_thumbnails = thumbnails
 
     def rebuild(self):
+        if self._commit_depth:
+            self._sync_deferred = True
+            return
         self._pending = False
         self._cancel_build()
         track = self.window.project.active_track
@@ -1352,6 +1366,18 @@ class _CodeEditorBase(QWidget):
         return None, None
 
     def commit(self, program):
+        # Evaluating a changed program may pump Qt events. Keep queued
+        # refreshes from deleting a dropdown or field inside its own signal.
+        self._commit_depth += 1
+        try:
+            self._commit_program(program)
+        finally:
+            self._commit_depth -= 1
+            if not self._commit_depth and self._sync_deferred:
+                self._sync_deferred = False
+                QTimer.singleShot(0, lambda: self.sync(rebuild_now=True))
+
+    def _commit_program(self, program):
         if program.content() == self.program.content():
             self.sync()
             return

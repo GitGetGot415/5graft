@@ -68,6 +68,55 @@ def test_graphics_dropdowns_numeric_socket_reset_undo_and_save(window, tmp_path)
     assert loaded.state_at(loaded.active_track.sprite, 0).opacity_effect == 25
 
 
+@pytest.mark.parametrize("input_name", ["effect", "mode", "value"])
+@pytest.mark.parametrize("queued_rebuild", [False, True])
+def test_graphics_edit_keeps_active_controls_alive_during_nested_qt_events(window, input_name, queued_rebuild):
+    from unittest.mock import patch
+    from shiboken6 import isValid
+    from fivegraft.code import Program, CodeStack, EventHat, new_id
+    from fivegraft.code_ui import ReferenceInput
+    from PySide6.QtCore import QTimer
+
+    reset(window)
+    editor = window.code_panel
+    node = make_block("graphics")
+    stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[node])
+    editor.commit(Program([stack], [stack.id]))
+    flush()
+    header = editor.items[node.id].header
+    control = (header.findChild(LiteralInput) if input_name == "value" else
+               next(widget for widget in header.findChildren(ReferenceInput) if widget.input_name == input_name))
+    original_edited = window._sprite_edited
+    observations = []
+
+    def edit_with_events():
+        # Animation evaluation pumps Qt events when a graphics edit changes
+        # a long-running program. A queued refresh must not delete the
+        # dropdown whose activation signal is still being handled.
+        editor.sync()
+        flush()
+        observations.append(isValid(control))
+        original_edited()
+
+    changed = {"effect": "opacity", "mode": "change", "value": 64}[input_name]
+    if input_name == "value":
+        control.setText(str(changed))
+    else:
+        control.setCurrentIndex(control.findData(changed))
+    if queued_rebuild:
+        QTimer.singleShot(0, editor._rebuild_if_visible)
+    with patch.object(window, "_sprite_edited", side_effect=edit_with_events):
+        if input_name == "value":
+            control.editingFinished.emit()
+        else:
+            control.activated.emit(control.currentIndex())
+    assert observations == [True]
+    flush()
+    assert locate_node(editor.program, node.id)[3].inputs[input_name] == changed
+    assert not editor._rebuilding and editor.isEnabled()
+    assert editor._commit_depth == 0
+
+
 def socket_point(editor, node_id, name):
     widget = next(w for n, s, w in editor.sockets if n == node_id and s.name == name)
     parent = widget
@@ -953,9 +1002,10 @@ def test_go_to_mode_input_order_undo_and_save(window, tmp_path):
 
 @pytest.mark.parametrize("kind, choice", [("go_to", "change"), ("glide", "sine"),
                                          ("math", "floor"), ("math", "ceiling"),
-                                         ("add", "mod"), ("get", "garb name"), ("logic", "or")])
+                                         ("add", "mod"), ("get", "garb name"), ("logic", "or"),
+                                         ("graphics", "change"), ("graphics", "opacity"), ("graphics", "brightness")])
 @pytest.mark.parametrize("zoom", [.25, 1, 2])
-def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom):
+def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom, monkeypatch):
     from fivegraft.code import Program, CodeStack, new_id
     from fivegraft.code_ui import CostumeInput
 
@@ -974,7 +1024,18 @@ def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom)
     block, other = e.items[node.id], e.items[other_node.id]
     e.view.ensureVisible(block)
     flush()
-    selector = next(w for w in block.header.findChildren(CostumeInput) if w.block_id == selector_node.id)
+    selector = next(w for w in block.header.findChildren(CostumeInput)
+                    if w.block_id == selector_node.id and w.findData(choice) >= 0)
+    input_name = getattr(selector, "input_name", None)
+    if kind == "graphics":
+        original_edited = window._sprite_edited
+
+        def edit_with_events():
+            e.sync()
+            flush()
+            original_edited()
+
+        monkeypatch.setattr(window, "_sprite_edited", edit_with_events)
     original_z = block.zValue()
     before = e.program.content()
     history = len(window._sprite_undo)
@@ -1009,9 +1070,9 @@ def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom)
             QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=e.view.mapFromScene(scene_point))
             flush()
             saved = locate_node(e.program, selector_node.id)[3]
-            assert (saved.kind if kind == "add" else saved.inputs["operator_0" if kind == "logic" else "mode" if kind == "go_to" else
-                    "curve" if kind == "glide" else "property" if kind == "get" else "function"]) == choice
+            assert (saved.kind if kind == "add" else saved.inputs[input_name]) == choice
             assert e.drag is None
+            assert e.view.scene().mouseGrabberItem() is None
             assert len(window._sprite_undo) == history + 1
 
 
