@@ -82,8 +82,8 @@ class LiteralInput(QLineEdit):
         self.setAccessibleName(f"{BLOCKS[node.kind].label}: {spec.name} ({spec.type})")
         self.setToolTip("Enter or leave the field to commit. Escape cancels. Right-click to insert a reporter.")
         if node.kind == "gamut" and spec.name == "start_time":
-            self.setAccessibleName("gamut: start time in seconds")
-            self.setToolTip("Position in seconds after the gamut's trimmed beginning; 0 starts at the beginning. "
+            self.setAccessibleName("sound: start time in seconds")
+            self.setToolTip("Position in seconds after the sound's trimmed beginning; 0 starts at the beginning. "
                             "Enter or leave the field to commit. Right-click to insert a reporter.")
         elif node.kind in ("gamut_effect", "gamut_filter"):
             unit = ("percent" if node.inputs.get("effect") == "volume" else "semitones") if spec.name == "value" else {
@@ -253,7 +253,7 @@ class InputRow(QWidget):
             if node.kind == "graphics" and spec.name == "value":
                 row.addWidget(QLabel("effect to"))
             if node.kind in ("gamut_effect", "gamut_filter"):
-                label = {"sound_id": "of gamut", "value": "to" if node.inputs.get("mode") == "set" else "by",
+                label = {"sound_id": "of sound", "value": "to" if node.inputs.get("mode") == "set" else "by",
                          "frequency": "to frequency", "peak": "Hz peak (Q)"}.get(spec.name)
                 if label:
                     row.addWidget(QLabel(label))

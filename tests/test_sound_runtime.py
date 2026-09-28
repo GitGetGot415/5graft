@@ -80,14 +80,14 @@ def test_sound_ownership_duplicate_remap_delete_and_archive(tmp_path):
     assert copy.program.stacks[0].commands[0].inputs["sound_id"] == copy.sounds[0].id
     copy.sounds[0].volume = 25
     assert sound.volume == 100
-    path = tmp_path / "gamuts.5graft"
+    path = tmp_path / "sounds.5graft"
     save_project(path, project)
     loaded = load_project(path)
     assert [(s.name, s.data, s.volume) for t in loaded.visual_tracks for s in t.sprite.sounds] == [
         ("Chime", b"test audio", 100), ("Chime", b"test audio", 25)]
     assert [(s.start_tick, s.end_tick) for s in loaded.sound_schedule()] == [(0, 120), (0, 120)]
     copy.program.stacks[0].commands[0].inputs["sound_id"] = sound.id
-    with pytest.raises(ValueError, match="missing gamut"):
+    with pytest.raises(ValueError, match="missing sound"):
         project.validate()
 
 
@@ -153,7 +153,7 @@ def test_sound_event_limit_and_project_audio_limit_fail_cleanly():
     loop.bodies["body"] = [make_block("gamut", sound_id=sound.id)]
     add_stack(sprite, loop)
     with patch("fivegraft.runtime.MAX_SOUND_EVENTS", 3):
-        with pytest.raises(RuntimeDiagnostic, match="gamut playback events"):
+        with pytest.raises(RuntimeDiagnostic, match="sound playback events"):
             project.sound_schedule()
     count = len(sprite.sounds)
     with patch("fivegraft.project.MAX_PROJECT_AUDIO_BYTES", project.audio_bytes):

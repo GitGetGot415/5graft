@@ -1,4 +1,4 @@
-"""Sprite-owned gamut browser, asynchronous waveform, and local preview."""
+"""Sprite-owned sound browser, asynchronous waveform, and local preview."""
 
 from array import array
 from dataclasses import replace
@@ -22,10 +22,10 @@ class SoundWaveform(QWidget):
         super().__init__()
         self.panel = panel
         self.peaks = [0.0] * 1024
-        self.message = "Add a gamut to this sprite"
+        self.message = "Add a sound to this sprite"
         self.position = 0.0
         self.setMinimumSize(180, 160)
-        self.setAccessibleName("Selected gamut waveform; click or drag to seek")
+        self.setAccessibleName("Selected sound waveform; click or drag to seek")
         self.setToolTip("Click or drag to choose the preview position")
 
     def _seek_at(self, x):
@@ -92,16 +92,16 @@ class SoundsPanel(QWidget):
         self._pending = b""
         self._sample_index = 0
         self._sound_menu = None
-        self.setAccessibleName("Sprite gamuts editor")
+        self.setAccessibleName("Sprite sounds editor")
         outer = QHBoxLayout(self)
         sidebar = QVBoxLayout()
-        self.add_button = QPushButton("Add gamut")
-        self.add_button.setAccessibleName("Import gamut into this sprite")
+        self.add_button = QPushButton("Add sound")
+        self.add_button.setAccessibleName("Import sound into this sprite")
         self.add_button.clicked.connect(editor.import_audio)
         sidebar.addWidget(self.add_button)
         self.browser = QListWidget()
         self.browser.setFixedWidth(140)
-        self.browser.setAccessibleName("Gamuts in selected sprite")
+        self.browser.setAccessibleName("Sounds in selected sprite")
         self.browser.currentItemChanged.connect(self._selection_changed)
         self.browser.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.browser.customContextMenuRequested.connect(self._show_sound_menu)
@@ -109,7 +109,7 @@ class SoundsPanel(QWidget):
         outer.addLayout(sidebar)
         main = QVBoxLayout()
         self.name = QLineEdit()
-        self.name.setAccessibleName("Gamut name")
+        self.name.setAccessibleName("Sound name")
         self.name.setMaxLength(255)
         self.name.editingFinished.connect(self._rename_sound)
         main.addWidget(self.name)
@@ -118,13 +118,13 @@ class SoundsPanel(QWidget):
         main.addWidget(self.waveform, 1)
         playback = QHBoxLayout()
         self.play_button = QPushButton("Play")
-        self.play_button.setAccessibleName("Play or pause selected gamut")
+        self.play_button.setAccessibleName("Play or pause selected sound")
         self.play_button.clicked.connect(self._toggle_play)
         playback.addWidget(self.play_button)
         playback.addWidget(QLabel("Trim start"))
         self.trim = QSpinBox()
         self.trim.setSuffix(" ms")
-        self.trim.setAccessibleName("Gamut trim from source start in milliseconds")
+        self.trim.setAccessibleName("Sound trim from source start in milliseconds")
         self.trim.setKeyboardTracking(False)
         self.trim.valueChanged.connect(lambda value: self._property("trim_ms", value))
         playback.addWidget(self.trim)
@@ -132,7 +132,7 @@ class SoundsPanel(QWidget):
         self.volume = QSpinBox()
         self.volume.setRange(0, 200)
         self.volume.setSuffix("%")
-        self.volume.setAccessibleName("Gamut volume")
+        self.volume.setAccessibleName("Sound volume")
         self.volume.setKeyboardTracking(False)
         self.volume.valueChanged.connect(lambda value: self._property("volume", value))
         playback.addWidget(self.volume)
@@ -147,7 +147,7 @@ class SoundsPanel(QWidget):
         self.player.positionChanged.connect(self._position_changed)
         self.player.playbackStateChanged.connect(self._playback_state_changed)
         self.player.errorOccurred.connect(lambda error, message: self.editor.statusBar().showMessage(
-            f"Gamut preview: {message}", 8000))
+            f"Sound preview: {message}", 8000))
 
     @property
     def sprite(self):
@@ -210,13 +210,13 @@ class SoundsPanel(QWidget):
     def _load_source(self):
         clip = self._clip
         self.waveform.peaks = [0.0] * 1024
-        self.waveform.message = "Add a gamut to this sprite" if clip is None else "Loading waveform…"
+        self.waveform.message = "Add a sound to this sprite" if clip is None else "Loading waveform…"
         self.waveform.update()
         if clip is None:
             return
         self.loading_overlay.start()
         try:
-            self._folder = tempfile.TemporaryDirectory(prefix="5graft-gamut-preview-", ignore_cleanup_errors=True)
+            self._folder = tempfile.TemporaryDirectory(prefix="5graft-sound-preview-", ignore_cleanup_errors=True)
             suffix = {"audio/wav": ".wav", "audio/mpeg": ".mp3", "audio/mp4": ".m4a", "audio/aac": ".aac"}[clip.media_type]
             path = Path(self._folder.name) / ("sound" + suffix)
             path.write_bytes(clip.data)
@@ -309,7 +309,7 @@ class SoundsPanel(QWidget):
             try:
                 self.sprite.delete_sound(self._clip.id)
             except ValueError as error:
-                QMessageBox.warning(self, "Cannot delete gamut", str(error))
+                QMessageBox.warning(self, "Cannot delete sound", str(error))
                 return
             self.editor.stop_playback()
             self.editor._sprite_edited()
@@ -323,7 +323,7 @@ class SoundsPanel(QWidget):
         try:
             self.editor.project.add_sound(self.sprite, duplicate)
         except ValueError as error:
-            QMessageBox.warning(self, "Cannot duplicate gamut", str(error))
+            QMessageBox.warning(self, "Cannot duplicate sound", str(error))
             return
         self.sprite.sounds.insert(self.sprite.sounds.index(source) + 1, self.sprite.sounds.pop())
         self._selected[self.sprite.id] = duplicate.id
@@ -335,8 +335,8 @@ class SoundsPanel(QWidget):
             return
         self.browser.setCurrentItem(item)
         menu = QMenu(self)
-        duplicate = menu.addAction("Duplicate gamut")
-        delete = menu.addAction("Delete gamut")
+        duplicate = menu.addAction("Duplicate sound")
+        delete = menu.addAction("Delete sound")
         duplicate.triggered.connect(self._duplicate_sound)
         delete.triggered.connect(self._delete_sound)
         menu.aboutToHide.connect(menu.deleteLater)

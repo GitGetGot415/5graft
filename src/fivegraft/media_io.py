@@ -301,7 +301,7 @@ def save_mp4(path: str | Path, sprite: Sprite,
 def render_gamut_audio(sound: ScheduledSound, path: str | Path):
     """Render one complete automated voice for seeking and timeline preview."""
     try:
-        with tempfile.TemporaryDirectory(prefix="5graft-gamut-effects-") as directory:
+        with tempfile.TemporaryDirectory(prefix="5graft-sound-effects-") as directory:
             folder = Path(directory)
             inputs, filters = audio_filter_graph([sound], folder, sound.start_tick, sound.end_tick)
             command = [ffmpeg_executable(), "-hide_banner", "-loglevel", "error", "-y"]
@@ -317,9 +317,9 @@ def render_gamut_audio(sound: ScheduledSound, path: str | Path):
                 result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=errors,
                                         timeout=120, creationflags=_flags())
                 if result.returncode:
-                    raise MediaError(f"Gamut effects could not be rendered: {_bounded_error(errors)}")
+                    raise MediaError(f"Sound effects could not be rendered: {_bounded_error(errors)}")
     except (OSError, subprocess.TimeoutExpired) as error:
-        raise MediaError(f"Gamut effects could not be rendered: {error}") from error
+        raise MediaError(f"Sound effects could not be rendered: {error}") from error
 
 
 def _save_mp4_frames(path: str | Path, stage_width: int, stage_height: int, fps: int,

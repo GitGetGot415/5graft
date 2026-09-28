@@ -637,8 +637,8 @@ class TimelineMixin:
                     x = round(sound.start_tick * self._tick_scale)
                     block.setGeometry(x, SPRITE_LANE_HEIGHT + slot * 20,
                                       max(1, round(sound.end_tick * self._tick_scale) - x), 18)
-                    block.setAccessibleName(f"{track.name}: gamut {sound.name}, ticks {sound.start_tick} to {sound.end_tick}")
-                    block.setToolTip(f"{sound.name}; ticks {sound.start_tick} to {sound.end_tick}. Timing is controlled by Gamut blocks.")
+                    block.setAccessibleName(f"{track.name}: sound {sound.name}, ticks {sound.start_tick} to {sound.end_tick}")
+                    block.setToolTip(f"{sound.name}; ticks {sound.start_tick} to {sound.end_tick}. Timing is controlled by Sound blocks.")
                     block.setStyleSheet(f"background: {self.settings.secondary}; color: white; padding: 0;")
                     block.clicked.connect(lambda checked=False, tid=track.id, sid=sound.clip.id: self._show_sound(tid, sid))
                 self._mark_playhead(lane)
@@ -1160,7 +1160,7 @@ class TimelineMixin:
             pending = [s for s in schedule if s.enabled and s.end_tick > self._play_tick and needs_processing(s)
                        and s.id not in self._processed_audio]
             if pending:
-                run_loading(self, "Preparing gamut effects…", lambda: [self._render_processed_audio(s) for s in pending])
+                run_loading(self, "Preparing sound effects…", lambda: [self._render_processed_audio(s) for s in pending])
         except (OSError, ValueError) as error:
             self.statusBar().showMessage(str(error), 8000)
             return
@@ -1231,7 +1231,7 @@ class TimelineMixin:
                 del self._processed_audio[voice_id]
 
     def _render_processed_audio(self, sound):
-        descriptor, filename = tempfile.mkstemp(prefix="5graft-gamut-processed-", suffix=".wav")
+        descriptor, filename = tempfile.mkstemp(prefix="5graft-sound-processed-", suffix=".wav")
         os.close(descriptor)
         path = Path(filename)
         try:
@@ -1298,15 +1298,15 @@ class TimelineMixin:
                     if needs_processing(sound):
                         cached = self._processed_audio.get(voice_id)
                         path = str(cached[1] if cached else run_loading(
-                            self, "Preparing gamut effects…", lambda: self._render_processed_audio(sound)))
+                            self, "Preparing sound effects…", lambda: self._render_processed_audio(sound)))
                     else:
-                        descriptor, path = tempfile.mkstemp(prefix="5graft-gamut-", suffix=extension)
+                        descriptor, path = tempfile.mkstemp(prefix="5graft-sound-", suffix=extension)
                         with os.fdopen(descriptor, "wb") as stream:
                             stream.write(sound.clip.data)
                 except (OSError, ValueError) as error:
                     if path is not None:
                         Path(path).unlink(missing_ok=True)
-                    self.statusBar().showMessage(f"Gamut {sound.name}: {error}", 8000)
+                    self.statusBar().showMessage(f"Sound {sound.name}: {error}", 8000)
                     continue
                 player, output = QMediaPlayer(self), QAudioOutput(self)
                 player.setAudioOutput(output)
@@ -1334,7 +1334,7 @@ class TimelineMixin:
         self._audio_pending.pop(track_id, None)
         if track_id in self._audio_players:
             self._audio_players[track_id][0].stop()
-        self.statusBar().showMessage(f"Gamut playback: {message}", 8000)
+        self.statusBar().showMessage(f"Sound playback: {message}", 8000)
 
     def _show_sound(self, track_id, sound_id):
         self._select_sprite(track_id)
@@ -1359,7 +1359,7 @@ class TimelineMixin:
             def read_audio():
                 duration = verify_audio(source)
                 return AudioClip(new_id(), media_type, source.read_bytes(), duration, name=source.stem[:255])
-            clip = run_loading(self, "Importing gamut…", read_audio)
+            clip = run_loading(self, "Importing sound…", read_audio)
             self.project.add_sound(self.project.active_track.sprite, clip)
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, "Audio could not be imported", str(error))

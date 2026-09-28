@@ -34,7 +34,7 @@ def wav_file(tmp_path):
 def test_sound_import_waveform_and_undo_are_sprite_local(window, tmp_path):
     path = wav_file(tmp_path)
     panel = window.sounds_panel
-    assert [window.editor_tabs.tabText(i) for i in range(window.editor_tabs.count())] == ["Graft", "Garbs", "Gamut"]
+    assert [window.editor_tabs.tabText(i) for i in range(window.editor_tabs.count())] == ["Graft", "Garbs", "Sound"]
     assert "Audio" not in [a.text() for a in window.add_row_button.menu().actions()]
     window.editor_tabs.setCurrentWidget(panel)
     with patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName", return_value=(str(path), "")):
@@ -86,7 +86,7 @@ def test_sound_dropdown_rename_refresh_timeline_locality_and_referenced_delete(w
     selector = next(w for w in window.code_panel.items[start.id].header.findChildren(ReferenceInput)
                     if w.input_name == "sound_id")
     assert selector.currentText() == "Bell"
-    cells = [b for b in window.track_scroll.findChildren(QPushButton) if ": gamut Bell," in b.accessibleName()]
+    cells = [b for b in window.track_scroll.findChildren(QPushButton) if ": sound Bell," in b.accessibleName()]
     assert len(cells) == 2
     assert cells[0].parentWidget() is cells[1].parentWidget()
     assert cells[0].y() != cells[1].y()
@@ -221,7 +221,7 @@ def test_gamut_effect_controls_edit_filter_values_with_undo_and_default_target(w
     clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250, name="Chime")
     window.project.add_sound(sprite, clip)
     editor = window.code_panel
-    assert editor.palette_blocks["gamut_filter"].label == "gamut filter"
+    assert editor.palette_blocks["gamut_filter"].label == "sound filter"
     for kind in ("gamut_effect", "gamut_filter", "reset_gamut_effects"):
         assert editor.default_block(kind).inputs["sound_id"] == clip.id
     node = editor.default_block("gamut_filter")

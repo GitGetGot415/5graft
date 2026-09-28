@@ -34,7 +34,7 @@ class SoundEvent:
     sound_id: str
     start_tick: int
     end_tick: int
-    source_offset: float = 0  # Seconds after the gamut's trimmed beginning.
+    source_offset: float = 0  # Seconds after the sound's trimmed beginning.
     changes: tuple = ()
 
 
@@ -257,7 +257,7 @@ class ProjectEvaluator:
             else:
                 self.state.sound_change_count += 1
                 if self.state.sound_change_count > MAX_SOUND_CHANGES:
-                    raise ValueError("Project exceeds 4096 active gamut effect changes")
+                    raise ValueError("Project exceeds 4096 active sound effect changes")
                 changes += (change,)
             self.state.sounds[index] = replace(sound, end_tick=min(self.end, tick + duration), changes=changes)
             for waiting in self.state.tasks.values():
@@ -346,9 +346,9 @@ class ProjectEvaluator:
                 duration = self._sound_duration(length / 1000 - offset, effects)
                 if duration:
                     if len(self.state.sounds) >= MAX_SOUND_EVENTS:
-                        raise ValueError("Project exceeds 4096 gamut playback events")
+                        raise ValueError("Project exceeds 4096 sound playback events")
                     if sum(s.end_tick > tick for s in self.state.sounds) >= 64:
-                        raise ValueError("Project exceeds 64 simultaneous gamuts")
+                        raise ValueError("Project exceeds 64 simultaneous sounds")
                     self.state.sounds.append(SoundEvent(len(self.state.sounds), task.sprite, sound_id,
                                                        tick, min(self.end, tick + duration), offset,
                                                        (SoundChange(tick, offset, effects),)))

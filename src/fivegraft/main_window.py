@@ -839,14 +839,14 @@ class _BaseMainWindow(QMainWindow):
         self.editor_tabs = QTabWidget()
         self.editor_tabs.setObjectName("editorTabs")
         self.editor_tabs.setAccessibleName("Editor mode")
-        self.editor_tabs.tabBar().setAccessibleName("Graft, Garbs, and Gamut")
+        self.editor_tabs.tabBar().setAccessibleName("Graft, Garbs, and Sound")
         from .code_ui import CodeEditor
         self.code_panel = CodeEditor(self)
         self.editor_tabs.addTab(self.code_panel, "Graft")
         self.editor_tabs.addTab(self.editor_panel, "Garbs")
         from .sound_ui import SoundsPanel
         self.sounds_panel = SoundsPanel(self)
-        self.editor_tabs.addTab(self.sounds_panel, "Gamut")
+        self.editor_tabs.addTab(self.sounds_panel, "Sound")
         self.editor_tabs.currentChanged.connect(lambda: self.sounds_panel.stop_preview())
         self.editor_tabs.setCurrentWidget(self.editor_panel)
         self.editor_tabs.setStyleSheet("""

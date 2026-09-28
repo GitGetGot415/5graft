@@ -44,12 +44,12 @@ class AudioClip:
     duration_ms: int
     trim_ms: int = 0
     volume: int = 100
-    name: str = "Gamut"
+    name: str = "Sound"
 
     def __post_init__(self) -> None:
         _id(self.id, "Audio clip")
         if not isinstance(self.name, str) or not self.name.strip() or len(self.name) > 255:
-            raise ValueError("Gamut name must contain 1–255 characters")
+            raise ValueError("Sound name must contain 1–255 characters")
         if self.media_type not in ("audio/wav", "audio/mpeg", "audio/mp4", "audio/aac"):
             raise ValueError("Unsupported audio media type")
         if type(self.data) is not bytes or not self.data or len(self.data) > MAX_AUDIO_BYTES:
@@ -87,9 +87,9 @@ class Sprite:
             raise ValueError("Sprite needs a graft program")
         self.program.validate({costume.id for costume in self.costumes}, {sound.id for sound in self.sounds})
         if len(self.sounds) > MAX_SOUNDS:
-            raise ValueError("A sprite can contain at most 64 gamuts")
+            raise ValueError("A sprite can contain at most 64 sounds")
         if len({s.id for s in self.sounds}) != len(self.sounds):
-            raise ValueError("Duplicate gamut IDs")
+            raise ValueError("Duplicate sound IDs")
         for sound in self.sounds:
             sound.__post_init__()
         _id(self.id, "Sprite")
@@ -150,7 +150,7 @@ class Sprite:
 
     def delete_sound(self, sound_id: str) -> None:
         if any(node_inputs(n).get("sound_id") == sound_id for n in self.program.nodes()):
-            raise ValueError("Gamut is used by graft. Retarget or remove its gamut blocks first.")
+            raise ValueError("Sound is used by graft. Retarget or remove its sound blocks first.")
         self.sounds.remove(next(s for s in self.sounds if s.id == sound_id))
 
     def costume_at(self, index: int) -> Costume:

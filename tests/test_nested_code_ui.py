@@ -500,14 +500,14 @@ def test_palette_scrolls_through_all_categories_and_category_clicks_jump(window)
     flush()
     assert last_header.mapTo(e.palette_scroll.viewport(), QPoint()).y() == 0
     assert e.palette_end_space.height() > 0
-    scrollbar.setValue(e.palette_headers["Gamut"].y() + 10)
+    scrollbar.setValue(e.palette_headers["Sound"].y() + 10)
     flush()
     assert e.categories.currentRow() == 1
     # Clicking the already highlighted category must jump back to its heading.
     QTest.mouseClick(e.categories.viewport(), Qt.MouseButton.LeftButton,
                     pos=e.categories.visualItemRect(e.categories.item(1)).center())
     flush()
-    assert scrollbar.value() == e.palette_headers["Gamut"].y()
+    assert scrollbar.value() == e.palette_headers["Sound"].y()
     scrollbar.setValue(0)
     flush()
     assert e.categories.currentRow() == 0
@@ -518,7 +518,7 @@ def test_palette_scrolls_through_all_categories_and_category_clicks_jump(window)
                         Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False)
     QApplication.sendEvent(viewport, wheel)
     flush()
-    assert scrollbar.value() > e.palette_headers["Gamut"].y()
+    assert scrollbar.value() > e.palette_headers["Sound"].y()
     assert e.categories.currentRow() > 0
     assert window.project._content() == before
 
@@ -529,7 +529,7 @@ def test_simplified_categories_and_control_timeline_hat(window):
     reset(window)
     e = window.code_panel
     assert [e.categories.item(i).text() for i in range(e.categories.count())] == [
-        "Animation", "Gamut", "Control", "Booleans", "Reporters"]
+        "Animation", "Sound", "Control", "Booleans", "Reporters"]
     assert not hasattr(window.settings, "block_colors")
     assert all(definition.category == ("Booleans" if definition.result == "boolean" else "Reporters")
                for definition in BLOCKS.values() if definition.result)
@@ -609,8 +609,8 @@ def test_custom_block_colors_refresh_palette_workspace_and_nested_reporters(wind
     window.project.mark_saved()
     for primary, secondary in (("#654321", "#AB3456"), ("#55CC66", "#889922")):
         window.settings.accent, window.settings.secondary = primary, secondary
-        colors = {name: primary if name in ("Animation", "Gamut") else secondary
-                  for name in ("Animation", "Gamut", "Control", "Booleans", "Reporters")}
+        colors = {name: primary if name in ("Animation", "Sound") else secondary
+                  for name in ("Animation", "Sound", "Control", "Booleans", "Reporters")}
         window._apply_appearance()
         flush()
         for index, (category_name, kind) in enumerate(zip(colors, ("go_to", "gamut", "repeat", "logic", "add"))):

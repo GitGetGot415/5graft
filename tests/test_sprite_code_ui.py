@@ -219,7 +219,7 @@ def test_looks_wait_palette_selectors_names_and_undo(editor_window):
     window.editor_tabs.setCurrentWidget(editor)
     flush()
     sprite = window.project.active_track.sprite
-    assert [editor.categories.item(i).text() for i in range(editor.categories.count())] == ["Animation", "Gamut", "Control", "Booleans", "Reporters"]
+    assert [editor.categories.item(i).text() for i in range(editor.categories.count())] == ["Animation", "Sound", "Control", "Booleans", "Reporters"]
     editor.set_category(0)
     assert all(not editor.palette_blocks[k].isHidden() for k in ("switch_costume", "hide", "show"))
     editor.set_category(2)
@@ -227,7 +227,7 @@ def test_looks_wait_palette_selectors_names_and_undo(editor_window):
     stack = sprite.program.stacks[0]
     selector = editor.items[stack.commands[0].id].input
     assert isinstance(selector, QComboBox)
-    assert [selector.itemText(i) for i in range(4)] == ["Next garb", "Previous garb", "Idle", "Blink"]
+    assert [selector.itemText(i) for i in range(4)] == ["Next garb", "Prev garb", "Idle", "Blink"]
     assert all(not selector.itemIcon(selector.findData(c.id)).isNull() for c in sprite.costumes)
     assert editor.items[stack.commands[4].id].input is None  # hide has no operand
     assert editor.items[stack.commands[6].id].input is None
@@ -265,7 +265,7 @@ def test_costume_field_caps_long_names_and_undo(editor_window):
     item = editor.items[command.id]
     selector = item.input
     original_index = selector.currentIndex()
-    selector.setCurrentIndex(selector.findText("Previous garb"))
+    selector.setCurrentIndex(selector.findText("Prev garb"))
     maximum_width = selector.width()
     selector.setCurrentIndex(original_index)
     compact_width = item.width

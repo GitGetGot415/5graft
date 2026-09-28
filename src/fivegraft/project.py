@@ -91,7 +91,7 @@ class ScheduledSound:
     start_tick: int
     end_tick: int
     enabled: bool = True
-    source_offset: float = 0  # Seconds after the gamut's trimmed beginning.
+    source_offset: float = 0  # Seconds after the sound's trimmed beginning.
     changes: tuple = ()
 
     @property

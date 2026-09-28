@@ -52,7 +52,7 @@ def category(kind):
 
 
 def category_color(name, settings):
-    return QColor(settings.accent if name in ("Animation", "Gamut") else settings.secondary)
+    return QColor(settings.accent if name in ("Animation", "Sound") else settings.secondary)
 
 
 def block_font():
@@ -147,7 +147,7 @@ class CostumeInput(QComboBox):
         super().__init__()
         self.editor, self.block_id, self.saved_value = editor, block_id, value
         self.block_category = category("switch_costume")
-        self.width_limit_label = "Previous garb"
+        self.width_limit_label = "Prev garb"
         self.setFixedHeight(INPUT_HEIGHT)
         self.setAccessibleName("Set garb target")
         self.setModel(editor.costume_model)
@@ -287,17 +287,17 @@ class ReferenceInput(CostumeInput):
         self.editor, self.block_id, self.saved_value = editor, node.id, value
         self.block_category = category(node.kind)
         self.input_name = spec.name
-        self.width_limit_label = {"costume": "Previous garb", "sound": "Choose gamut"}.get(spec.type)
+        self.width_limit_label = {"costume": "Prev garb", "sound": "Choose sound"}.get(spec.type)
         self.setFixedHeight(INPUT_HEIGHT)
         self.setAccessibleName(BLOCKS[node.kind].label + ": " +
-                               ("garb" if spec.type == "costume" else "gamut" if spec.type == "sound" else
+                               ("garb" if spec.type == "costume" else "sound" if spec.type == "sound" else
                                 "type" if spec.name == "curve" else spec.name.replace("_id", "")))
         from .block_registry import INPUT_CHOICES
         options = ([(v, v) for v in INPUT_CHOICES[spec.type]] if spec.type in INPUT_CHOICES else
                    [(s.name, s.id) for s in editor.window.project.active_track.sprite.sounds] if spec.type == "sound" else
                    [(c.name, c.id) for c in editor.window.project.active_track.sprite.costumes])
         if spec.type == "sound":
-            options.insert(0, ("Choose gamut", ""))
+            options.insert(0, ("Choose sound", ""))
         elif spec.type == "costume":
             options[:0] = COSTUME_CHOICES
         for label, ref in options:

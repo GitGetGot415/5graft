@@ -232,7 +232,7 @@ def load_project(path: str | Path) -> Project:
                     claim_path(member, f"tracks/{track_id}/costumes/{costume_id}.png")
                 sounds = row.get("sounds")
                 if not isinstance(sounds, list) or len(sounds) > MAX_SOUNDS:
-                    raise ProjectFormatError("A sprite can contain at most 64 gamuts.")
+                    raise ProjectFormatError("A sprite can contain at most 64 sounds.")
                 sound_specs[row["sprite_id"]] = sounds
                 for sound in sounds:
                     _fields(sound, ("id", "name", "media_type", "path", "byte_length", "duration_ms", "trim_ms", "volume"))

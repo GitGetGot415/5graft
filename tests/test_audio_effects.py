@@ -88,7 +88,7 @@ def test_change_effect_and_automation_limit():
     add_stack(sprite, make_block("gamut_effect", sound_id=sound.id, mode="change", value=-25), tick=2)
     assert [c.effects.volume for c in project.sound_schedule()[0].changes] == [100, 75, 50]
     with patch("fivegraft.runtime.MAX_SOUND_CHANGES", 1):
-        with pytest.raises(RuntimeDiagnostic, match="gamut effect changes"):
+        with pytest.raises(RuntimeDiagnostic, match="sound effect changes"):
             ProjectEvaluator(project).evaluate(2)
 
 

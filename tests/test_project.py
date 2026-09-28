@@ -280,7 +280,7 @@ class ProjectTests(unittest.TestCase):
                                                     Sprite(new_id(), "A", 1, 1)))
         for index in range(64):
             project.add_sound(project.active_track.sprite, AudioClip(new_id(), "audio/wav", b"x", 1000))
-        with self.assertRaisesRegex(ValueError, "64 gamuts"):
+        with self.assertRaisesRegex(ValueError, "64 sounds"):
             project.add_sound(project.active_track.sprite, AudioClip(new_id(), "audio/wav", b"x", 1000))
         project.active_visual_track_id = "missing"
         with self.assertRaisesRegex(ValueError, "Active visual track"):

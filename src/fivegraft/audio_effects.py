@@ -1,4 +1,4 @@
-"""Qt-free gamut automation and shared FFmpeg processing for playback/export."""
+"""Qt-free sound automation and shared FFmpeg processing for playback/export."""
 
 from dataclasses import dataclass
 

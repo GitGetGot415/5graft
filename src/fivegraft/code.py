@@ -29,7 +29,7 @@ MOTION_KINDS = ("set_x", "set_y", "change_x", "change_y")
 LOOKS_KINDS = ("switch_costume", "hide", "show")
 NEXT_COSTUME = "@next"
 PREVIOUS_COSTUME = "@previous"
-COSTUME_CHOICES = (("Next garb", NEXT_COSTUME), ("Previous garb", PREVIOUS_COSTUME))
+COSTUME_CHOICES = (("Next garb", NEXT_COSTUME), ("Prev garb", PREVIOUS_COSTUME))
 RELATIVE_COSTUMES = (NEXT_COSTUME, PREVIOUS_COSTUME)
 COMMAND_KINDS = STATEMENTS
 MAX_DEPTH = 32
@@ -632,7 +632,7 @@ def translate_path(sprite, dx, dy):
 
 
 def validate_socket(v, socket):
-    socket_label = {"costume": "garb", "sound": "gamut"}.get(socket, socket)
+    socket_label = {"costume": "garb"}.get(socket, socket)
     if isinstance(v, Block):
         if v.kind not in REPORTERS or not accepts(socket, BLOCKS[v.kind].result):
             raise ValueError(f"Reporter does not fit {socket_label} socket")
@@ -671,7 +671,7 @@ def validate_block(node, costume_ids=None, sound_ids=None):
         if i.type == "costume" and costume_ids is not None and v not in costume_ids and v not in RELATIVE_COSTUMES:
             raise ValueError("Set garb references a missing garb in this sprite")
         if i.type == "sound" and v and sound_ids is not None and v not in sound_ids:
-            raise ValueError("Gamut block references a missing gamut in this sprite")
+            raise ValueError("Sound block references a missing sound in this sprite")
         if not isinstance(v, Block) and i.name in ("ticks", "count"):
             whole(v, i.name, 0, MAX_PROJECT_TICK)
     for body in node.bodies.values():
