@@ -544,15 +544,12 @@ class PaletteBlock(QWidget):
         self.hat = kind == "event"
         self.label_padding = 18 if definition.result else BLOCK_PADDING
         if kind == "event":
-            self.label = "when timeline tick [0] occurs"
-        elif kind not in (*MOTION_KINDS, "wait", "switch_costume", "hide", "show"):
+            self.label = "when timeline tick occurs"
+        elif kind not in MOTION_KINDS:
             self.label = palette_label(kind)
         else:
-            default = ("garb" if kind == "switch_costume" else 30 if kind == "wait"
-                       else 10 if kind.startswith("change") else 0)
-            self.label = LABELS[kind] if kind in ("hide", "show", "switch_costume") else f"{LABELS[kind]} [{default}]"
-            if kind == "wait":
-                self.label += " ticks"
+            default = 10 if kind.startswith("change") else 0
+            self.label = f"{LABELS[kind]} [{default}]"
         self.block_width = max(48 if definition.result else 0,
                                block_width(text_width(self.label, self.font()), self.hat)
                                + 2 * (self.label_padding - BLOCK_PADDING))
