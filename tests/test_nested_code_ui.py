@@ -368,6 +368,48 @@ def test_every_palette_block_is_accessible_and_creates_valid_code(window):
     assert "if" in e.palette_blocks and "if_else" not in e.palette_blocks
 
 
+def test_palette_scrolls_through_all_categories_and_category_clicks_jump(window):
+    from PySide6.QtGui import QWheelEvent
+    from fivegraft.block_registry import CATEGORIES
+
+    e = window.code_panel
+    scrollbar = e.palette_scroll.verticalScrollBar()
+    assert scrollbar.maximum() > 0
+    assert all(not block.isHidden() for block in e.palette_blocks.values())
+    before = window.project._content()
+    for index, name in enumerate(CATEGORIES):
+        item = e.categories.item(index)
+        point = e.categories.visualItemRect(item).center()
+        QTest.mouseClick(e.categories.viewport(), Qt.MouseButton.LeftButton, pos=point)
+        flush()
+        header = e.palette_headers[name]
+        top = header.mapTo(e.palette_scroll.viewport(), QPoint()).y()
+        assert 0 <= top < e.palette_scroll.viewport().height()
+        assert e.categories.currentRow() == index
+        assert all(not block.isHidden() for block in e.palette_blocks.values())
+    scrollbar.setValue(e.palette_headers["Gamut"].y() + 10)
+    flush()
+    assert e.categories.currentRow() == 1
+    # Clicking the already highlighted category must jump back to its heading.
+    QTest.mouseClick(e.categories.viewport(), Qt.MouseButton.LeftButton,
+                    pos=e.categories.visualItemRect(e.categories.item(1)).center())
+    flush()
+    assert scrollbar.value() == e.palette_headers["Gamut"].y()
+    scrollbar.setValue(0)
+    flush()
+    assert e.categories.currentRow() == 0
+    viewport = e.palette_scroll.viewport()
+    point = QPoint(60, 60)
+    wheel = QWheelEvent(QPointF(point), QPointF(viewport.mapToGlobal(point)),
+                        QPoint(), QPoint(0, -1200), Qt.MouseButton.NoButton,
+                        Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False)
+    QApplication.sendEvent(viewport, wheel)
+    flush()
+    assert scrollbar.value() > e.palette_headers["Gamut"].y()
+    assert e.categories.currentRow() > 0
+    assert window.project._content() == before
+
+
 def test_simplified_categories_and_control_timeline_hat(window):
     from PySide6.QtWidgets import QPushButton
     from fivegraft.code_ui import category
@@ -461,7 +503,7 @@ def test_custom_block_colors_refresh_palette_workspace_and_nested_reporters(wind
     window.project.mark_saved()
     for primary, secondary in (("#654321", "#AB3456"), ("#55CC66", "#889922")):
         window.settings.accent, window.settings.secondary = primary, secondary
-        colors = {name: primary if name == "Animation" else secondary
+        colors = {name: primary if name in ("Animation", "Gamut") else secondary
                   for name in ("Animation", "Gamut", "Control", "Booleans", "Reporters")}
         window._apply_appearance()
         flush()

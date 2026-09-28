@@ -49,7 +49,7 @@ def category(kind):
 
 
 def category_color(name, settings):
-    return QColor(settings.accent if name == "Animation" else settings.secondary)
+    return QColor(settings.accent if name in ("Animation", "Gamut") else settings.secondary)
 
 
 def block_font():
@@ -884,26 +884,40 @@ class _CodeEditorBase(QWidget):
         for index, name in enumerate(CATEGORIES):
             self.categories.item(index).setForeground(category_color(name, self.window.settings))
         columns.addWidget(self.categories)
+        palette_column = QVBoxLayout()
+        self.palette_title = QLabel(CATEGORIES[0])
+        palette_column.addWidget(self.palette_title)
         palette_scroll = QScrollArea()
         self.palette_scroll = palette_scroll
         palette_scroll.setWidgetResizable(True)
         palette_scroll.setFixedWidth(242)
+        palette_scroll.setAccessibleName("All graft blocks; scroll through categories")
         palette = QWidget()
         palette_layout = QVBoxLayout(palette)
         palette_layout.setContentsMargins(4, 4, 4, 4)
-        self.palette_title = QLabel(CATEGORIES[0])
-        palette_layout.addWidget(self.palette_title)
         self.palette_blocks = {kind: PaletteBlock(self, kind) for kind in PALETTE_KINDS}
-        for block in self.palette_blocks.values():
-            palette_layout.addWidget(block)
+        self.palette_headers = {}
+        for name in CATEGORIES:
+            heading = QLabel(name)
+            heading.setAccessibleName(name + " block section")
+            heading.setStyleSheet(f"color: {category_color(name, self.window.settings).name()}; font-weight: bold;")
+            self.palette_headers[name] = heading
+            palette_layout.addWidget(heading)
+            for kind, block in self.palette_blocks.items():
+                if category(kind) == name:
+                    palette_layout.addWidget(block)
         palette_layout.addStretch()
         palette_scroll.setWidget(palette)
-        columns.addWidget(palette_scroll)
+        palette_column.addWidget(palette_scroll, 1)
+        columns.addLayout(palette_column)
         self.view = WorkspaceView(self)
         self._build_view_controls()
         columns.addWidget(self.view, 1)
         layout.addLayout(columns, 1)
+        self._jumping_category = False
         self.categories.currentRowChanged.connect(self.set_category)
+        self.categories.itemClicked.connect(lambda item: self.set_category(self.categories.row(item)))
+        palette_scroll.verticalScrollBar().valueChanged.connect(self._palette_scrolled)
         self.categories.setCurrentRow(0)
         self.drag_overlay = BlockDragOverlay(self)
         self.build_execution_controls(layout)
@@ -983,6 +997,7 @@ class _CodeEditorBase(QWidget):
         self.setPalette(palette)
         for index, name in enumerate(CATEGORIES):
             self.categories.item(index).setForeground(category_color(name, self.window.settings))
+            self.palette_headers[name].setStyleSheet(f"color: {category_color(name, self.window.settings).name()}; font-weight: bold;")
         for block in self.palette_blocks.values():
             block.update()
         self.view.setPalette(palette)
@@ -1016,9 +1031,28 @@ class _CodeEditorBase(QWidget):
         return self.window.project.active_track.sprite.program
 
     def set_category(self, index):
+        if not 0 <= index < len(CATEGORIES):
+            return
         self.palette_title.setText(CATEGORIES[index])
-        for kind, block in self.palette_blocks.items():
-            block.setVisible(category(kind) == self.palette_title.text())
+        self.palette_scroll.widget().layout().activate()
+        self._jumping_category = True
+        try:
+            self.palette_scroll.verticalScrollBar().setValue(self.palette_headers[CATEGORIES[index]].y())
+        finally:
+            self._jumping_category = False
+
+    def _palette_scrolled(self, value):
+        if self._jumping_category:
+            return
+        scrollbar = self.palette_scroll.verticalScrollBar()
+        index = max((i for i, name in enumerate(CATEGORIES)
+                     if self.palette_headers[name].y() <= value + 4), default=0)
+        if scrollbar.maximum() > 0 and value == scrollbar.maximum():
+            index = len(CATEGORIES) - 1
+        self.categories.blockSignals(True)
+        self.categories.setCurrentRow(index)
+        self.categories.blockSignals(False)
+        self.palette_title.setText(CATEGORIES[index])
 
     def _workspace_signature(self):
         track = self.window.project.active_track

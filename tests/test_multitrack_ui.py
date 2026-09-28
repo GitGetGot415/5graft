@@ -78,7 +78,7 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertGreater(resized[1], original[1])
             self.assertGreater(window.canvas_panel.width(), canvas_width)
             self.assertEqual(window.costume_browser_panel.width(), 140)
-            self.assertEqual(window.controls_tray.width(), 210)
+            self.assertEqual(window.controls_tray.width(), 180)
             self.assertGreater(window.controls_tray.verticalScrollBar().maximum(), 0)
             self.assertFalse(window.project.dirty)
         finally:

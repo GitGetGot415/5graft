@@ -649,7 +649,7 @@ class _BaseMainWindow(QMainWindow):
         rail_scroll = QScrollArea()
         rail_scroll.setWidgetResizable(True)
         rail_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        rail_scroll.setFixedWidth(210)
+        rail_scroll.setFixedWidth(180)
         rail_scroll.setAccessibleName("Tools and sprite controls")
         rail_scroll.setWidget(rail_panel)
         self.controls_tray = rail_scroll
@@ -838,14 +838,14 @@ class _BaseMainWindow(QMainWindow):
         self.editor_tabs = QTabWidget()
         self.editor_tabs.setObjectName("editorTabs")
         self.editor_tabs.setAccessibleName("Editor mode")
-        self.editor_tabs.tabBar().setAccessibleName("Graft, Garbs, and Gamuts")
+        self.editor_tabs.tabBar().setAccessibleName("Graft, Garbs, and Gamut")
         from .code_ui import CodeEditor
         self.code_panel = CodeEditor(self)
         self.editor_tabs.addTab(self.code_panel, "Graft")
         self.editor_tabs.addTab(self.editor_panel, "Garbs")
         from .sound_ui import SoundsPanel
         self.sounds_panel = SoundsPanel(self)
-        self.editor_tabs.addTab(self.sounds_panel, "Gamuts")
+        self.editor_tabs.addTab(self.sounds_panel, "Gamut")
         self.editor_tabs.currentChanged.connect(lambda: self.sounds_panel.stop_preview())
         self.editor_tabs.setCurrentWidget(self.editor_panel)
         self.editor_tabs.setStyleSheet("""

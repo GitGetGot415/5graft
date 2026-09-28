@@ -27,7 +27,7 @@ In VS Code, select **Run 5graft from source** and press **F5** after setup. This
 ## Getting started
 
 1. Create or open a project in the local project browser.
-2. Select a sprite beneath the Stage, then draw or import PNGs in **Garbs**. Use **Add row** for more sprites or MP4 imports; add audio in the sprite's **Gamuts** tab and trigger it with **Gamut** blocks.
+2. Select a sprite beneath the Stage, then draw or import PNGs in **Garbs**. Use **Add row** for more sprites or MP4 imports; add audio in the sprite's **Gamut** tab and trigger it with **Gamut** blocks.
 3. In **Graft > Control**, add **when timeline tick [0] occurs** and attach **set garb [garb]** and **show** to make the sprite appear. Use Animation, Gamut, Control, Booleans, and Reporters blocks to animate sprites.
 4. Preview with **Play/Pause** or scrub the ruler. Drag the timeline's **End** bar to set playback and export length; new projects start at five seconds.
 5. Save the project, export a garb as PNG from its context menu, or use **Export** for a selected sprite or the entire timeline as MP4.
