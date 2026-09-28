@@ -370,11 +370,14 @@ def test_every_palette_block_is_accessible_and_creates_valid_code(window):
 
 def test_palette_scrolls_through_all_categories_and_category_clicks_jump(window):
     from PySide6.QtGui import QWheelEvent
+    from PySide6.QtWidgets import QFrame
     from fivegraft.block_registry import CATEGORIES
 
     e = window.code_panel
     scrollbar = e.palette_scroll.verticalScrollBar()
     assert scrollbar.maximum() > 0
+    assert len(e.palette_dividers) == len(CATEGORIES) - 1
+    assert all(divider.frameShape() == QFrame.Shape.HLine for divider in e.palette_dividers)
     assert all(not block.isHidden() for block in e.palette_blocks.values())
     before = window.project._content()
     for index, name in enumerate(CATEGORIES):
@@ -384,9 +387,16 @@ def test_palette_scrolls_through_all_categories_and_category_clicks_jump(window)
         flush()
         header = e.palette_headers[name]
         top = header.mapTo(e.palette_scroll.viewport(), QPoint()).y()
-        assert 0 <= top < e.palette_scroll.viewport().height()
+        assert top == 0
         assert e.categories.currentRow() == index
         assert all(not block.isHidden() for block in e.palette_blocks.values())
+    last_header = e.palette_headers[CATEGORIES[-1]]
+    window.resize(window.width(), window.height() + 250)
+    flush()
+    e.set_category(len(CATEGORIES) - 1)
+    flush()
+    assert last_header.mapTo(e.palette_scroll.viewport(), QPoint()).y() == 0
+    assert e.palette_end_space.height() > 0
     scrollbar.setValue(e.palette_headers["Gamut"].y() + 10)
     flush()
     assert e.categories.currentRow() == 1

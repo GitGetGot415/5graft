@@ -78,7 +78,7 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertGreater(resized[1], original[1])
             self.assertGreater(window.canvas_panel.width(), canvas_width)
             self.assertEqual(window.costume_browser_panel.width(), 140)
-            self.assertEqual(window.controls_tray.width(), 180)
+            self.assertEqual(window.controls_tray.width(), 160)
             self.assertGreater(window.controls_tray.verticalScrollBar().maximum(), 0)
             self.assertFalse(window.project.dirty)
         finally:
@@ -100,7 +100,10 @@ class MultitrackUiTests(unittest.TestCase):
             self.app.processEvents()
             window.editor_tabs.setCurrentWidget(window.editor_panel)
             self.app.processEvents()
-            controls = list(window.image_alignment_buttons.values())
+            controls = [*window.image_alignment_buttons.values(),
+                        window.copy_selection_button, window.paste_selection_button,
+                        window.delete_selection_button, window.flip_horizontal_button,
+                        window.flip_vertical_button, window.onion_enabled, window.onion_reset_button]
             for control in controls:
                 left = control.mapTo(viewport, QPoint(0, 0)).x()
                 self.assertGreaterEqual(left, 0)

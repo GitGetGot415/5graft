@@ -12,7 +12,7 @@ from PySide6.QtGui import QColor, QDrag, QFont, QFontMetricsF, QIcon, QPalette, 
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QApplication, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget,
-    QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMenu,
+    QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMenu, QFrame, QLayout,
     QMessageBox, QScrollArea, QSpinBox, QComboBox, QStyle, QStyleOptionComboBox,
     QStyleOptionGraphicsItem, QToolButton, QVBoxLayout, QWidget,
 )
@@ -846,6 +846,17 @@ class BlockDragOverlay(QWidget):
             painter.restore()
 
 
+class _PaletteScrollArea(QScrollArea):
+    def __init__(self, editor):
+        super().__init__()
+        self.editor = editor
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self.editor, "palette_end_space"):
+            self.editor._resize_palette_end_space()
+
+
 class _CodeEditorBase(QWidget):
     def __init__(self, window):
         super().__init__()
@@ -887,7 +898,7 @@ class _CodeEditorBase(QWidget):
         palette_column = QVBoxLayout()
         self.palette_title = QLabel(CATEGORIES[0])
         palette_column.addWidget(self.palette_title)
-        palette_scroll = QScrollArea()
+        palette_scroll = _PaletteScrollArea(self)
         self.palette_scroll = palette_scroll
         palette_scroll.setWidgetResizable(True)
         palette_scroll.setFixedWidth(242)
@@ -895,9 +906,18 @@ class _CodeEditorBase(QWidget):
         palette = QWidget()
         palette_layout = QVBoxLayout(palette)
         palette_layout.setContentsMargins(4, 4, 4, 4)
+        palette_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         self.palette_blocks = {kind: PaletteBlock(self, kind) for kind in PALETTE_KINDS}
         self.palette_headers = {}
+        self.palette_dividers = []
         for name in CATEGORIES:
+            if self.palette_headers:
+                divider = QFrame()
+                divider.setFrameShape(QFrame.Shape.HLine)
+                divider.setFrameShadow(QFrame.Shadow.Sunken)
+                divider.setAccessibleName("Divider before " + name + " blocks")
+                palette_layout.addWidget(divider)
+                self.palette_dividers.append(divider)
             heading = QLabel(name)
             heading.setAccessibleName(name + " block section")
             heading.setStyleSheet(f"color: {category_color(name, self.window.settings).name()}; font-weight: bold;")
@@ -906,6 +926,9 @@ class _CodeEditorBase(QWidget):
             for kind, block in self.palette_blocks.items():
                 if category(kind) == name:
                     palette_layout.addWidget(block)
+        self.palette_end_space = QWidget()
+        self.palette_end_space.setFixedHeight(0)
+        palette_layout.addWidget(self.palette_end_space)
         palette_layout.addStretch()
         palette_scroll.setWidget(palette)
         palette_column.addWidget(palette_scroll, 1)
@@ -1034,12 +1057,27 @@ class _CodeEditorBase(QWidget):
         if not 0 <= index < len(CATEGORIES):
             return
         self.palette_title.setText(CATEGORIES[index])
-        self.palette_scroll.widget().layout().activate()
+        self._resize_palette_end_space()
         self._jumping_category = True
         try:
             self.palette_scroll.verticalScrollBar().setValue(self.palette_headers[CATEGORIES[index]].y())
         finally:
             self._jumping_category = False
+
+    def _resize_palette_end_space(self):
+        palette = self.palette_scroll.widget()
+        if palette is None:
+            return
+        layout = palette.layout()
+        layout.activate()
+        last_header = self.palette_headers[CATEGORIES[-1]]
+        last_block = next(block for kind, block in reversed(self.palette_blocks.items())
+                          if category(kind) == CATEGORIES[-1])
+        section_height = last_block.y() + last_block.height() - last_header.y()
+        height = max(0, self.palette_scroll.viewport().height() - section_height)
+        if self.palette_end_space.height() != height:
+            self.palette_end_space.setFixedHeight(height)
+            layout.activate()
 
     def _palette_scrolled(self, value):
         if self._jumping_category:
