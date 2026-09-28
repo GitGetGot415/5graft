@@ -66,16 +66,20 @@ def input_palette(control):
     color = category_color(control.block_category, control.editor.window.settings)
     background = QColor(*(round(channel * .82 + 255 * .18)
                           for channel in (color.red(), color.green(), color.blue())))
-    channels = [v / 255 for v in (background.red(), background.green(), background.blue())]
-    linear = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in channels]
-    luminance = sum(v * w for v, w in zip(linear, (.2126, .7152, .0722)))
-    foreground = QColor("black" if luminance > .179 else "white")
+    foreground = contrast_text(background)
     for role in (QPalette.ColorRole.Base, QPalette.ColorRole.Button):
         palette.setColor(role, background)
     for role in (QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText):
         palette.setColor(role, foreground)
     palette.setColor(QPalette.ColorRole.Mid, color.darker(130))
     return palette
+
+
+def contrast_text(background):
+    channels = [v / 255 for v in (background.red(), background.green(), background.blue())]
+    linear = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in channels]
+    luminance = sum(v * w for v, w in zip(linear, (.2126, .7152, .0722)))
+    return QColor("black" if luminance > .179 else "white")
 
 
 def text_width(text, font):
@@ -137,19 +141,47 @@ def apply_input_palette(control):
         f"border-radius: 0px; padding: {padding}; }}"
         "QSpinBox QLineEdit { border: none; border-radius: 0px; background: transparent; }")
     control.setPalette(palette)
-    if isinstance(control, CostumeInput) and control._popup is not None:
-        control._popup.setPalette(QApplication.palette())
-        control.view().setPalette(QApplication.palette())
+    if isinstance(control, CostumeInput):
+        if not isinstance(control.itemDelegate(), BlockMenuDelegate):
+            control.setItemDelegate(BlockMenuDelegate(control))
+        control.apply_menu_palette()
 
 
-class GarbMenuDelegate(QStyledItemDelegate):
-    """Show garb names without a reserved thumbnail column."""
+class BlockMenuDelegate(QStyledItemDelegate):
+    """Compact text rows independent of native menu columns and text colors."""
 
     def initStyleOption(self, option, index):
         super().initStyleOption(option, index)
         option.icon = QIcon()
         option.features &= ~QStyleOptionViewItem.ViewItemFeature.HasDecoration
         option.decorationSize = QSize()
+        option.font = self.parent().font()
+        option.palette = QApplication.palette()
+
+    def sizeHint(self, option, index):
+        option = QStyleOptionViewItem(option)
+        self.initStyleOption(option, index)
+        return QSize(text_width(option.text, option.font) + 12,
+                     max(INPUT_HEIGHT, math.ceil(QFontMetricsF(option.font).height()) + 6))
+
+    def paint(self, painter, option, index):
+        option = QStyleOptionViewItem(option)
+        self.initStyleOption(option, index)
+        selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        enabled = bool(option.state & QStyle.StateFlag.State_Enabled)
+        palette = option.palette
+        background = palette.highlight().color() if selected else palette.base().color()
+        foreground = (contrast_text(background) if selected else
+                      palette.color(QPalette.ColorGroup.Active if enabled else QPalette.ColorGroup.Disabled,
+                                    QPalette.ColorRole.Text))
+        painter.save()
+        painter.setClipRect(option.rect)
+        painter.fillRect(option.rect, background)
+        painter.setFont(option.font)
+        painter.setPen(foreground)
+        painter.drawText(option.rect.adjusted(6, 0, -6, 0),
+                         Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, option.text)
+        painter.restore()
 
 
 class CostumeInput(QComboBox):
@@ -161,7 +193,7 @@ class CostumeInput(QComboBox):
         self.setFixedHeight(INPUT_HEIGHT)
         self.setAccessibleName("Set garb target")
         self.setModel(editor.costume_model)
-        self.setItemDelegate(GarbMenuDelegate(self))
+        self.setItemDelegate(BlockMenuDelegate(self))
         self.setValue(value)
         self.activated.connect(self.commit)
         self._popup_z = None
@@ -227,10 +259,29 @@ class CostumeInput(QComboBox):
         self.style().drawControl(QStyle.ControlElement.CE_ComboBoxLabel, option, painter, self)
         painter.end()
 
+    def apply_menu_palette(self):
+        palette = QApplication.palette()
+        view = self.view()
+        view.setPalette(palette)
+        view.viewport().setPalette(palette)
+        view.setFont(self.font())
+        view.setStyleSheet(
+            f"QAbstractItemView {{ background: {palette.base().color().name()}; "
+            f"color: {palette.text().color().name()}; padding: 0px; }}")
+        if self._popup is not None:
+            self._popup.setPalette(palette)
+        view.viewport().update()
+
     def showPopup(self):
         self._popup = self.view().window()
-        self._popup.setPalette(QApplication.palette())
-        self.view().setPalette(QApplication.palette())
+        self.apply_menu_palette()
+        option = QStyleOptionViewItem()
+        option.initFrom(self.view())
+        menu_width = max((self.itemDelegate().sizeHint(option, self.model().index(i, 0)).width()
+                          for i in range(self.count())), default=0)
+        menu_width += 2 * self.view().frameWidth() + self.view().verticalScrollBar().sizeHint().width()
+        bounds = self.editor.view.mapToScene(self.editor.view.viewport().rect()).boundingRect()
+        self.view().setMinimumWidth(min(menu_width, max(0, int(bounds.width()) - 4)))
         self._popup.installEventFilter(self)
         super().showPopup()
         popup_proxy = self._popup.graphicsProxyWidget()
@@ -306,7 +357,7 @@ class ReferenceInput(CostumeInput):
         self.input_name = spec.name
         self.width_limit_label = {"costume": "Prev garb", "sound": "Choose sound"}.get(spec.type)
         if spec.type == "costume":
-            self.setItemDelegate(GarbMenuDelegate(self))
+            self.setItemDelegate(BlockMenuDelegate(self))
         self.setFixedHeight(INPUT_HEIGHT)
         self.setAccessibleName(BLOCKS[node.kind].label + ": " +
                                ("garb" if spec.type == "costume" else "sound" if spec.type == "sound" else
