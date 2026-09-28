@@ -1165,14 +1165,15 @@ class TimelineMixin:
             self.statusBar().showMessage(str(error), 8000)
             return
         self._play_base_tick = self._play_tick
-        self._play_clock.start()
         self._seek_audio(play=True)
+        self._play_clock.start()
         self._play_timer.start(16)
         self.play_button.setText("Pause")
         self.stage_play_button.setText("Pause")
 
     def stop_playback(self):
         self._play_timer.stop()
+        self._audio_pending.clear()
         for player, output, path, signature in self._audio_players.values():
             player.stop()
         self.play_button.setText("Play")
@@ -1197,6 +1198,7 @@ class TimelineMixin:
 
     def _dispose_audio_player(self, track_id):
         player, output, path, signature = self._audio_players.pop(track_id)
+        self._audio_pending.pop(track_id, None)
         self._audio_failed.discard(track_id)
         player.stop()
         player.setSource(QUrl())
@@ -1243,6 +1245,35 @@ class TimelineMixin:
     def _sync_audio(self):
         self._seek_audio(play=self._play_timer.isActive())
 
+    def _position_audio_player(self, voice_id, position, *, play=False):
+        player = self._audio_players[voice_id][0]
+        if player.mediaStatus() in (QMediaPlayer.MediaStatus.NoMedia, QMediaPlayer.MediaStatus.LoadingMedia):
+            # Qt ignores seeks before loading finishes. Keep the latest explicit request.
+            self._audio_pending[voice_id] = position, self._play_tick, play
+            return
+        self._audio_pending.pop(voice_id, None)
+        player.setPosition(position)
+        if play and player.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
+            player.play()
+        elif not play and player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+            player.pause()
+
+    def _audio_media_status(self, voice_id, status):
+        if status != QMediaPlayer.MediaStatus.LoadedMedia:
+            return
+        # Leave Qt's loading state transition before seeking or starting the decoder.
+        if voice_id in self._audio_pending:
+            QTimer.singleShot(0, lambda: self._audio_ready(voice_id))
+
+    def _audio_ready(self, voice_id):
+        pending = self._audio_pending.pop(voice_id, None)
+        if pending is None or voice_id not in self._audio_players or voice_id in self._audio_failed:
+            return
+        position, tick, play = pending
+        if play:
+            position += max(0, self._play_tick - tick) * 1000 // TICKS_PER_SECOND
+        self._position_audio_player(voice_id, position, play=play)
+
     def _seek_audio(self, *, play=False, drift_only=False):
         try:
             schedule = self.project.sound_schedule()
@@ -1258,7 +1289,8 @@ class TimelineMixin:
             if sound is None or self._audio_players[voice_id][3] != self._audio_signature(sound):
                 self._dispose_audio_player(voice_id)
         for voice_id, sound in wanted.items():
-            if voice_id not in self._audio_players:
+            created = voice_id not in self._audio_players
+            if created:
                 extension = {"audio/wav": ".wav", "audio/mpeg": ".mp3",
                              "audio/mp4": ".m4a", "audio/aac": ".aac"}[sound.clip.media_type]
                 path = None
@@ -1279,6 +1311,7 @@ class TimelineMixin:
                 player, output = QMediaPlayer(self), QAudioOutput(self)
                 player.setAudioOutput(output)
                 player.errorOccurred.connect(lambda error, message, vid=voice_id: self._audio_error(vid, message))
+                player.mediaStatusChanged.connect(lambda status, vid=voice_id: self._audio_media_status(vid, status))
                 self._audio_players[voice_id] = (player, output, Path(path), self._audio_signature(sound))
                 player.setSource(QUrl.fromLocalFile(path))
             player, output, path, signature = self._audio_players[voice_id]
@@ -1289,15 +1322,16 @@ class TimelineMixin:
             position = (self._play_tick - sound.start_tick) * 1000 // TICKS_PER_SECOND
             if not processed:
                 position += sound.clip.trim_ms + round(sound.source_offset * 1000)
-            if not drift_only or abs(player.position() - position) > 100:
-                player.setPosition(position)
-            if play and player.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
-                player.play()
+            # Qt reports position periodically, behind the audio device's clock.
+            # Chasing those reports with seeks interrupts buffered audio on every update.
+            if created or not drift_only:
+                self._position_audio_player(voice_id, position, play=play)
             elif not play:
                 player.pause()
 
     def _audio_error(self, track_id, message):
         self._audio_failed.add(track_id)
+        self._audio_pending.pop(track_id, None)
         if track_id in self._audio_players:
             self._audio_players[track_id][0].stop()
         self.statusBar().showMessage(f"Gamut playback: {message}", 8000)

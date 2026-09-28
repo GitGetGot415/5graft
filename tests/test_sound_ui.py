@@ -4,6 +4,8 @@ import time
 import wave
 from unittest.mock import patch
 
+import pytest
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QPushButton
 from PySide6.QtMultimedia import QMediaPlayer
@@ -284,3 +286,150 @@ def test_processed_timeline_audio_seeks_caches_prepares_future_voices_and_cleans
         window._replace_project(window.project, None)
         assert window._processed_audio == {}
         assert all(not path.exists() for path in paths)
+
+
+@pytest.mark.parametrize("processed", [False, True])
+def test_running_timeline_does_not_seek_or_restart_for_delayed_player_position(window, tmp_path, processed):
+    reset(window)
+    sprite = window.project.active_track.sprite
+    clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250)
+    window.project.add_sound(sprite, clip)
+    if processed:
+        add_stack(sprite, make_block("gamut_effect", sound_id=clip.id, value=75))
+    add_stack(sprite, make_block("gamut", sound_id=clip.id))
+    window.project.set_duration_ticks(40)
+    with patch("fivegraft.timeline_ui.QMediaPlayer") as players, patch("fivegraft.timeline_ui.QAudioOutput"):
+        players.PlaybackState = QMediaPlayer.PlaybackState
+        player = players.return_value
+        player.position.return_value = 0
+        player.playbackState.return_value = QMediaPlayer.PlaybackState.StoppedState
+        window._sprite_edited()
+        window.toggle_play()
+        window._play_timer.stop()
+        player.setPosition.reset_mock()
+        player.play.reset_mock()
+        # Media positions update asynchronously. Even a stalled report must not
+        # make the timer repeatedly flush the audio buffer or replay the clip.
+        for tick in range(14, 30):
+            window._play_tick = tick
+            window._seek_audio(play=True, drift_only=True)
+        player.setPosition.assert_not_called()
+        player.play.assert_not_called()
+        assert len(window._audio_players) == 1
+        # Explicit scrubbing and resuming still position the voice precisely.
+        window.seek(18)
+        player.setPosition.assert_called_once_with(150)
+        player.setPosition.reset_mock()
+        window.toggle_play()
+        window._play_timer.stop()
+        player.setPosition.assert_called_once_with(150)
+        player.play.assert_called_once()
+        window._play_tick = 30
+        window._seek_audio(play=True, drift_only=True)
+        assert not window._audio_players
+
+
+@pytest.mark.parametrize("processed", [False, True])
+def test_new_voice_on_timer_is_positioned_once_even_with_small_source_offset(window, tmp_path, processed):
+    reset(window)
+    sprite = window.project.active_track.sprite
+    clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250, trim_ms=10)
+    window.project.add_sound(sprite, clip)
+    if processed:
+        add_stack(sprite, make_block("gamut_effect", sound_id=clip.id, value=75))
+    add_stack(sprite, make_block("gamut", sound_id=clip.id, start_time=.01), tick=10)
+    with patch("fivegraft.timeline_ui.QMediaPlayer") as players, patch("fivegraft.timeline_ui.QAudioOutput"):
+        players.PlaybackState = QMediaPlayer.PlaybackState
+        player = players.return_value
+        player.playbackState.return_value = QMediaPlayer.PlaybackState.StoppedState
+        window._sprite_edited()
+        window.toggle_play()
+        window._play_timer.stop()
+        window._play_tick = 12
+        window._seek_audio(play=True, drift_only=True)
+        player.setPosition.assert_called_once_with(16 if processed else 36)
+        player.play.assert_called_once()
+        for tick in range(13, 20):
+            window._play_tick = tick
+            window._seek_audio(play=True, drift_only=True)
+        assert player.setPosition.call_count == player.play.call_count == 1
+
+
+def test_timeline_clock_starts_after_initial_audio_setup(window):
+    calls = []
+    with patch.object(window, "_seek_audio", side_effect=lambda **kwargs: calls.append("audio")), \
+            patch.object(window, "_play_clock") as clock:
+        clock.start.side_effect = lambda: calls.append("clock")
+        window.toggle_play()
+        window._play_timer.stop()
+        assert calls == ["audio", "clock"]
+
+
+@pytest.mark.parametrize("processed", [False, True])
+def test_loading_audio_applies_latest_seek_once_when_ready(window, tmp_path, processed):
+    reset(window)
+    sprite = window.project.active_track.sprite
+    clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250)
+    window.project.add_sound(sprite, clip)
+    if processed:
+        add_stack(sprite, make_block("gamut_effect", sound_id=clip.id, value=75))
+    add_stack(sprite, make_block("gamut", sound_id=clip.id))
+    with patch("fivegraft.timeline_ui.QMediaPlayer") as players, patch("fivegraft.timeline_ui.QAudioOutput"):
+        players.PlaybackState = QMediaPlayer.PlaybackState
+        players.MediaStatus = QMediaPlayer.MediaStatus
+        player = players.return_value
+        player.mediaStatus.return_value = QMediaPlayer.MediaStatus.LoadingMedia
+        player.playbackState.return_value = QMediaPlayer.PlaybackState.StoppedState
+        window._sprite_edited()
+        window.seek(12)
+        window.toggle_play()
+        window._play_timer.stop()
+        player.setPosition.assert_not_called()
+        player.play.assert_not_called()
+        voice_id, = window._audio_players
+        assert window._audio_pending[voice_id] == (100, 12, True)
+        # Catch up once when the decoder is ready, then allow uninterrupted playback.
+        window._play_tick = 18
+        player.mediaStatus.return_value = QMediaPlayer.MediaStatus.LoadedMedia
+        callback = player.mediaStatusChanged.connect.call_args.args[0]
+        callback(QMediaPlayer.MediaStatus.LoadedMedia)
+        player.setPosition.assert_not_called()
+        flush()
+        player.setPosition.assert_called_once_with(150)
+        player.play.assert_called_once()
+        assert window._audio_pending == {}
+        callback(QMediaPlayer.MediaStatus.LoadedMedia)
+        window._play_tick = 25
+        window._seek_audio(play=True, drift_only=True)
+        assert player.setPosition.call_count == player.play.call_count == 1
+
+
+@pytest.mark.parametrize("action", ["stop", "dispose", "error"])
+def test_loading_audio_cannot_start_after_stop_disposal_or_error(window, tmp_path, action):
+    reset(window)
+    sprite = window.project.active_track.sprite
+    clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250)
+    window.project.add_sound(sprite, clip)
+    add_stack(sprite, make_block("gamut", sound_id=clip.id))
+    with patch("fivegraft.timeline_ui.QMediaPlayer") as players, patch("fivegraft.timeline_ui.QAudioOutput"):
+        players.PlaybackState = QMediaPlayer.PlaybackState
+        players.MediaStatus = QMediaPlayer.MediaStatus
+        player = players.return_value
+        player.mediaStatus.return_value = QMediaPlayer.MediaStatus.LoadingMedia
+        window._sprite_edited()
+        window.toggle_play()
+        window._play_timer.stop()
+        voice_id, = window._audio_players
+        assert window._audio_pending[voice_id][2]
+        if action == "stop":
+            window.stop_playback()
+        elif action == "dispose":
+            window._play_tick = 30
+            window._seek_audio(play=True, drift_only=True)
+        else:
+            window._audio_error(voice_id, "Decoder failed")
+        assert window._audio_pending == {}
+        player.mediaStatus.return_value = QMediaPlayer.MediaStatus.LoadedMedia
+        player.mediaStatusChanged.connect.call_args.args[0](QMediaPlayer.MediaStatus.LoadedMedia)
+        player.setPosition.assert_not_called()
+        player.play.assert_not_called()
