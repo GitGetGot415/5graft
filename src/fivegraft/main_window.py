@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QMessageBox, QPushButton, QDoubleSpinBox, QSpinBox, QToolButton, QVBoxLayout, QWidget,
     QInputDialog, QLineEdit, QSlider, QStyleFactory,
     QMenu, QScrollArea, QSplitter, QTabWidget,
-    QProgressDialog, QColorDialog, QSizePolicy,
+    QColorDialog, QSizePolicy,
 )
 
 from .canvas import CanvasWidget, StagePreviewWidget, GRID_ZOOM_THRESHOLD, image_for
@@ -24,6 +24,7 @@ from .appearance import apply_palette, apply_window_icon
 from .color_picker import ColorPicker, color_to_hex, parse_hex
 from .model import DEFAULT_SIZE, DEFAULT_STAGE_SIZE, MAX_SIZE, PixelDocument, RGBA
 from .menu_button import MenuButton
+from .loading_ui import LoadingDialog, loading_screen, run_loading
 from .png_io import PngError, load_png, save_png
 from .project import Project
 from .timeline_ui import TimelineMixin
@@ -1021,10 +1022,11 @@ class _BaseMainWindow(QMainWindow):
 
 
     def _progress_callback(self, title: str, maximum: int):
-        dialog = QProgressDialog(title, "Cancel", 0, maximum, self)
-        dialog.setWindowModality(Qt.WindowModality.WindowModal)
-        dialog.setMinimumDuration(0)
+        self.stop_playback()
+        self.sounds_panel.stop_preview()
+        dialog = LoadingDialog(self, title, maximum=maximum, cancellable=True)
         dialog.show()
+        dialog.repaint()
 
         def update(value: int, total: int) -> bool:
             dialog.setMaximum(maximum if maximum >= total else total)
@@ -1061,7 +1063,7 @@ class _BaseMainWindow(QMainWindow):
         if costume.drawing is self.document:
             self.canvas.commit_floating()
         try:
-            save_png(destination, costume.drawing)
+            run_loading(self, "Exporting garb…", lambda: save_png(destination, costume.drawing))
         except (PngError, OSError) as error:
             QMessageBox.warning(self, "Garb could not be exported", str(error))
             return False
@@ -1449,13 +1451,14 @@ class _BaseMainWindow(QMainWindow):
         if path is None:
             return
         try:
-            save_project(path, project)
+            run_loading(self, "Creating project…", lambda: save_project(path, project))
         except ProjectError as error:
             QMessageBox.warning(self, "Project could not be created", str(error))
             return
         self.active_color = QColor(self.settings.accent).getRgb()
         self.canvas.set_color(self.active_color)
-        self._replace_project(project, path)
+        with loading_screen(self, "Preparing project…"):
+            self._replace_project(project, path)
 
     def open_project_dialog(self) -> None:
         if not self._confirm_unsaved():
@@ -1464,12 +1467,15 @@ class _BaseMainWindow(QMainWindow):
             self, "Open Project", self.settings.project_folder, "5graft projects (*.5graft)")
         if not path:
             return
+        self.stop_playback()
+        self.sounds_panel.stop_preview()
         try:
-            project = load_project(path)
+            project = run_loading(self, "Opening project…", lambda: load_project(path))
         except ProjectError as error:
             QMessageBox.warning(self, "Project could not be opened", str(error))
             return
-        self._replace_project(project, Path(path))
+        with loading_screen(self, "Preparing project…"):
+            self._replace_project(project, Path(path))
 
 
     def _choose_project_save_path(self, suggestion: Path | None = None,
@@ -1493,11 +1499,13 @@ class _BaseMainWindow(QMainWindow):
         return destination
 
     def save_project(self) -> bool:
+        self.stop_playback()
+        self.sounds_panel.stop_preview()
         self.canvas.commit_floating()
         if self.project_path is None:
             return self.save_project_as()
         try:
-            save_project(self.project_path, self.project)
+            run_loading(self, "Saving project…", lambda: save_project(self.project_path, self.project))
         except ProjectError as error:
             QMessageBox.warning(self, "Project could not be saved", str(error))
             return False
@@ -1506,12 +1514,14 @@ class _BaseMainWindow(QMainWindow):
         return True
 
     def save_project_as(self) -> bool:
+        self.stop_playback()
+        self.sounds_panel.stop_preview()
         self.canvas.commit_floating()
         destination = self._choose_project_save_path()
         if destination is None:
             return False
         try:
-            save_project(destination, self.project)
+            run_loading(self, "Saving project…", lambda: save_project(destination, self.project))
         except ProjectError as error:
             QMessageBox.warning(self, "Project could not be saved", str(error))
             return False

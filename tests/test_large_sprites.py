@@ -439,12 +439,14 @@ def test_large_nested_workspace_yields_to_events_and_finishes_layout(code_window
     code_window._select_sprite(track.id)
     app.processEvents()
     assert editor._building is not None
+    assert editor.loading_overlay.isVisible()
     turns = []
     QTimer.singleShot(0, lambda: turns.append(len(editor.items)))
     finish_code_load(editor, app)
     assert turns and turns[0] < 242
     assert len(editor.items) == 242
     assert editor.isEnabled() and not editor._rebuilding
+    assert not editor.loading_overlay.isVisible()
     loop = track.sprite.program.stacks[0].commands[0]
     last = loop.bodies["body"][-1]
     parent, child = editor.items[loop.id], editor.items[last.id]
@@ -467,12 +469,14 @@ def test_large_load_can_be_canceled_by_switching_sprites_or_tabs(code_window, ap
     finish_code_load(editor, app)
     assert all(not isValid(item) for item in partial)
     assert editor._track_id == original.id and editor.isEnabled()
+    assert not editor.loading_overlay.isVisible()
     code_window._select_sprite(track.id)
     app.processEvents()
     assert editor._building is not None
     code_window.editor_tabs.setCurrentWidget(code_window.editor_panel)
     app.processEvents()
     assert editor._building is None and not editor.items
+    assert not editor.loading_overlay.isVisible()
     with patch.object(editor, "iter_build_stacks", wraps=editor.iter_build_stacks) as build:
         code_window._select_sprite(original.id)
         code_window._select_sprite(track.id)

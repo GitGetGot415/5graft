@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QListWidget, QLis
 
 from .animation import new_id
 from .media_io import ffmpeg_executable
+from .loading_ui import LoadingOverlay
 
 
 class SoundWaveform(QWidget):
@@ -113,6 +114,7 @@ class SoundsPanel(QWidget):
         self.name.editingFinished.connect(self._rename_sound)
         main.addWidget(self.name)
         self.waveform = SoundWaveform(self)
+        self.loading_overlay = LoadingOverlay(self.waveform, "Loading waveform…")
         main.addWidget(self.waveform, 1)
         playback = QHBoxLayout()
         self.play_button = QPushButton("Play")
@@ -212,6 +214,7 @@ class SoundsPanel(QWidget):
         self.waveform.update()
         if clip is None:
             return
+        self.loading_overlay.start()
         try:
             self._folder = tempfile.TemporaryDirectory(prefix="5graft-gamut-preview-", ignore_cleanup_errors=True)
             suffix = {"audio/wav": ".wav", "audio/mpeg": ".mp3", "audio/mp4": ".m4a", "audio/aac": ".aac"}[clip.media_type]
@@ -227,6 +230,7 @@ class SoundsPanel(QWidget):
             self._process.start(ffmpeg_executable(), ["-hide_banner", "-loglevel", "error", "-ss", str(clip.trim_ms / 1000),
                                 "-i", str(path), "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "pipe:1"])
         except (OSError, ValueError) as error:
+            self.loading_overlay.hide()
             self.waveform.message = f"Waveform unavailable: {error}"
             self.waveform.update()
 
@@ -248,11 +252,13 @@ class SoundsPanel(QWidget):
         self.waveform.update()
 
     def _waveform_finished(self, code, status):
+        self.loading_overlay.hide()
         self._read_samples()
         self.waveform.message = "" if code == 0 else "Waveform could not be decoded"
         self.waveform.update()
 
     def _waveform_error(self):
+        self.loading_overlay.hide()
         self.waveform.message = "Waveform could not be decoded"
         self.waveform.update()
 
@@ -338,6 +344,7 @@ class SoundsPanel(QWidget):
         menu.popup(self.browser.viewport().mapToGlobal(point))
 
     def dispose(self):
+        self.loading_overlay.hide()
         self.stop_preview()
         self.player.setSource(QUrl())
         if self._process is not None:

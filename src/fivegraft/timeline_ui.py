@@ -21,6 +21,7 @@ from .code import MAX_PROJECT_TICK, clamp_translation, translate_path
 from .runtime import pixel_position, RuntimeDiagnostic, EvaluationCancelled
 from .media_io import MediaError, load_mp4, probe_mp4, verify_audio
 from .model import DEFAULT_SIZE, PixelDocument
+from .loading_ui import run_loading
 from .png_io import PngError, load_png
 from .project import (SpriteTrack, TICKS_PER_SECOND, MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_RGBA_BYTES)
 
@@ -1195,8 +1196,10 @@ class TimelineMixin:
             remaining = MAX_PROJECT_AUDIO_BYTES - self.project.audio_bytes
             if source.stat().st_size > remaining:
                 raise ValueError("Project embedded audio would exceed 64 MiB")
-            duration = verify_audio(source)
-            clip = AudioClip(new_id(), media_type, source.read_bytes(), duration, name=source.stem[:255])
+            def read_audio():
+                duration = verify_audio(source)
+                return AudioClip(new_id(), media_type, source.read_bytes(), duration, name=source.stem[:255])
+            clip = run_loading(self, "Importing gamut…", read_audio)
             self.project.add_sound(self.project.active_track.sprite, clip)
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, "Audio could not be imported", str(error))
@@ -1233,7 +1236,7 @@ class TimelineMixin:
         if not path:
             return
         try:
-            info = probe_mp4(path)
+            info = run_loading(self, "Reading MP4…", lambda: probe_mp4(path))
         except (MediaError, RuntimeDiagnostic, EvaluationCancelled) as error:
             QMessageBox.warning(self, "MP4 could not be imported", str(error))
             return
@@ -1266,8 +1269,9 @@ class TimelineMixin:
             if count > MAX_COSTUMES or count * sprite.width * sprite.height * 4 > MAX_SPRITE_RGBA_BYTES:
                 raise ValueError("Selected PNGs exceed the sprite garb or 512 MiB limit")
             self._check_new_costumes(len(paths), sprite)
-            documents = [_fit_costume(load_png(path), sprite.width, sprite.height)
-                         for path in sorted(paths, key=str.lower)]
+            documents = run_loading(self, "Importing garbs…", lambda: [
+                _fit_costume(load_png(path), sprite.width, sprite.height)
+                for path in sorted(paths, key=str.lower)])
         except (PngError, ValueError) as error:
             QMessageBox.warning(self, "Cannot import PNG garbs", str(error))
             return

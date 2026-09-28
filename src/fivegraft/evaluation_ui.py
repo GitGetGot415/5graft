@@ -4,7 +4,9 @@ from contextlib import contextmanager
 from time import monotonic
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QProgressDialog
+from PySide6.QtWidgets import QApplication
+
+from .loading_ui import LoadingDialog
 
 
 class EvaluationProgress:
@@ -37,10 +39,8 @@ class EvaluationProgress:
             return False
         self.last_update = now
         if self.dialog is None:
-            self.dialog = QProgressDialog("Evaluating animation…", "Cancel", 0, 0, self.parent)
-            self.dialog.setWindowTitle("5graft")
+            self.dialog = LoadingDialog(self.parent, "Evaluating animation…", cancellable=True)
             self.dialog.setWindowModality(Qt.WindowModality.ApplicationModal)
-            self.dialog.setMinimumDuration(0)
             self.dialog.show()
         QApplication.processEvents()
         return self.dialog.wasCanceled()

@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from .canvas import image_for
+from .loading_ui import LoadingOverlay
 from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand, VisibilityCommand,
                    operand, COMMAND_KINDS, MOTION_KINDS, MAX_POSITION,
                    MIN_POSITION, MAX_PROJECT_TICK, MAX_WORKSPACE_COORDINATE, new_id, Block, COSTUME_CHOICES)
@@ -935,6 +936,7 @@ class _CodeEditorBase(QWidget):
         columns.addLayout(palette_column)
         self.view = WorkspaceView(self)
         self._build_view_controls()
+        self.loading_overlay = LoadingOverlay(self.view, "Rendering graft…")
         columns.addWidget(self.view, 1)
         layout.addLayout(columns, 1)
         self._jumping_category = False
@@ -1181,6 +1183,7 @@ class _CodeEditorBase(QWidget):
 
     def _cancel_build(self):
         self._build_timer.stop()
+        self.loading_overlay.hide()
         if self._building is None:
             return
         self._building[0].close()
@@ -1207,10 +1210,15 @@ class _CodeEditorBase(QWidget):
                 if perf_counter() >= deadline:
                     break
         except StopIteration:
+            try:
+                self._finish_layout(signature, layout_signature, state)
+            except Exception:
+                self._cancel_build()
+                raise
             self._building = None
-            self._finish_layout(signature, layout_signature, state)
             self._rebuilding = False
             self.setEnabled(True)
+            self.loading_overlay.hide()
             self.name_label.setText(f"Graft: {self.window.project.active_track.name}")
             return
         except Exception:
@@ -1311,7 +1319,10 @@ class _CodeEditorBase(QWidget):
             self.clear_palette_preview()
             self.hide_insertion()
             self.insertion = None
-            if not self.items and sum(1 for _ in self.program.nodes()) >= ASYNC_LAYOUT_BLOCKS:
+            large = sum(1 for _ in self.program.nodes()) >= ASYNC_LAYOUT_BLOCKS
+            if large:
+                self.loading_overlay.start("Rendering graft…")
+            if not self.items and large:
                 # No old controls are being reused, so this layout can be
                 # canceled safely if the user selects another sprite.
                 self._signature = self._layout_signature = None
@@ -1325,6 +1336,7 @@ class _CodeEditorBase(QWidget):
         finally:
             if self._building is None:
                 self._rebuilding = False
+                self.loading_overlay.hide()
 
     def select(self, block_id):
         self.selected_id = block_id

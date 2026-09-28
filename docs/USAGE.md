@@ -47,6 +47,8 @@ Scheduled gamuts appear below garb spans within their owning sprite's timeline r
 
 ## Graft and project length
 
+When saving, opening, importing, exporting, or evaluating a long animation, a translucent loading screen keeps the underlying window visible. Large grafts show the same feedback over their workspace while blocks render; selecting another sprite or editor tab cancels that rendering. Media processing and animation evaluation keep their Cancel buttons.
+
 **Garbs** is the initial editor tab. **Graft** belongs to the active sprite. Every sprite begins hidden at X=0, Y=0 with no garb selected. Use **set garb** and **show** in graft to make it appear, and **position** to place it. Choosing a garb for editing does not affect playback. Hide/show preserve the garb and position. Reordering preserves explicit garb targets; Next/Previous follow the new order.
 
 Scroll the block palette to browse every category, separated by horizontal dividers. Click a category name to align its section at the top; extra space below the last block lets the final category align there too. Scrolling also updates the highlighted category. The categories provide:

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from .appearance import apply_palette, apply_window_icon
+from .loading_ui import loading_screen, run_loading
 from .main_window import CanvasSizeDialog, MainWindow
 from .model import DEFAULT_SIZE, DEFAULT_STAGE_SIZE
 from .project import Project
@@ -138,7 +139,7 @@ class ProjectBrowser(QMainWindow):
     def refresh(self, select_path: Path | None = None) -> None:
         folder = Path(self.settings.project_folder)
         self.folder_label.setText(str(folder))
-        listings, folder_error = discover_projects(folder)
+        listings, folder_error = run_loading(self, "Reading projects…", lambda: discover_projects(folder))
         self.error_label.setText(folder_error or ("No projects found. Create one to get started." if not listings else ""))
         self.project_list.clear()
         for listing in listings:
@@ -241,7 +242,7 @@ class ProjectBrowser(QMainWindow):
         project = Project.create(name, dialog.width_input.value(), dialog.height_input.value(),
                                  sprite_width=DEFAULT_SIZE, sprite_height=DEFAULT_SIZE)
         try:
-            save_project(destination, project)
+            run_loading(self, "Creating project…", lambda: save_project(destination, project))
         except ProjectError as error:
             QMessageBox.warning(self, "Project could not be created", str(error))
             return
@@ -257,7 +258,7 @@ class ProjectBrowser(QMainWindow):
             return
         path = Path(item.data(PATH_ROLE))
         try:
-            project = load_project(path)
+            project = run_loading(self, "Opening project…", lambda: load_project(path))
         except ProjectError as load_error:
             QMessageBox.warning(self, "Project could not be opened", str(load_error))
             self.refresh()
@@ -265,7 +266,8 @@ class ProjectBrowser(QMainWindow):
         self.open_project(project, path)
 
     def open_project(self, project: Project, path: Path) -> None:
-        self.editor = MainWindow(project, path, project_browser=self)
+        with loading_screen(self, "Preparing project…"):
+            self.editor = MainWindow(project, path, project_browser=self)
         self.editor.show()
         self.hide()
 
