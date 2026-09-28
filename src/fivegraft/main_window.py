@@ -501,9 +501,7 @@ class _BaseMainWindow(QMainWindow):
         self.export_button = MenuButton("Export")
         self.export_button.setAccessibleName("Export menu")
         export_menu = QMenu(self.export_button)
-        for label, callback in (("Selected row MP4", self.export_mp4),
-                                ("Entire timeline MP4", self.export_timeline_mp4)):
-            export_menu.addAction(label).triggered.connect(callback)
+        export_menu.addAction("MP4").triggered.connect(self.export_timeline_mp4)
         self.export_button.setMenu(export_menu)
         top.addWidget(self.export_button)
         top.addSpacing(8)

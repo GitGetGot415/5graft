@@ -10,7 +10,7 @@ import tempfile
 from PySide6.QtCore import Qt, QEvent, QTimer, QUrl
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
                                QLabel, QMenu, QMessageBox, QPushButton, QScrollArea,
                                QSlider, QSpinBox, QSplitter, QSizePolicy, QVBoxLayout, QWidget)
 
@@ -31,6 +31,23 @@ TIMELINE_DISPLAY_MIN_WIDTH = 160
 FRAME_TOP = 3
 SPRITE_LANE_HEIGHT = 36
 FRAME_HEIGHT = SPRITE_LANE_HEIGHT - 2 * FRAME_TOP
+
+
+class SpriteMp4ExportDialog(QDialog):
+    def __init__(self, sprite_name, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(f"Export {sprite_name} as MP4")
+        layout = QFormLayout(self)
+        self.enlarge_spin = QSpinBox()
+        self.enlarge_spin.setRange(1, 8)
+        layout.addRow("Nearest-neighbor scale (1–8)", self.enlarge_spin)
+        self.trim_visible_check = QCheckBox("Trim to first and last visible ticks")
+        self.trim_visible_check.setToolTip("Keep all time between the sprite's first and last appearance, including hidden gaps.")
+        layout.addRow(self.trim_visible_check)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addRow(buttons)
 
 
 class TimelineColumnSplitter(QSplitter):
@@ -904,6 +921,7 @@ class TimelineMixin:
         delete = menu.addAction("Delete")
         delete.setEnabled(len(self.project.visual_tracks) > 1)
         delete.triggered.connect(lambda: self._remove_visual(track_id))
+        menu.addAction("Export MP4").triggered.connect(lambda: self.export_sprite_mp4(track_id))
         return menu
 
     def _rename_sprite(self, track_id):
@@ -1337,24 +1355,28 @@ class TimelineMixin:
         if track.id == self.project.active_visual_track_id:
             self._select_costume(track.id, sprite.active_costume_id)
 
-    def export_mp4(self):
+    def export_sprite_mp4(self, track_id):
         from .main_window import QColorDialog
         from .media_io import save_mp4
-        sprite = self.project.active_track.sprite
-        enlarge, accepted = QInputDialog.getInt(self, "Selected-row MP4 enlargement",
-                                                 "Nearest-neighbor scale (1–8)", 1, 1, 8)
-        if not accepted:
+        sprite = self._visual_track(track_id).sprite
+        options = SpriteMp4ExportDialog(sprite.name, self)
+        if options.exec() != QDialog.DialogCode.Accepted:
             return
+        enlarge = options.enlarge_spin.value()
+        trim_visible = options.trim_visible_check.isChecked()
         color = QColorDialog.getColor(QColor("#FFFFFF"), self, "Opaque video background")
         if not color.isValid():
             return
-        destination = self._choose_sprite_export("Export selected row MP4", ".mp4")
+        destination = self._choose_sprite_export("Export sprite MP4", ".mp4", name=sprite.name)
         if destination is None:
             return
-        progress, update = self._progress_callback("Encoding selected row MP4", self.project.duration_ticks)
+        self.stop_playback()
+        self.canvas.commit_floating()
+        progress, update = self._progress_callback("Exporting sprite MP4", self.project.duration_ticks)
         try:
             save_mp4(destination, sprite, project=self.project, duration_ticks=self.project.duration_ticks, background=(color.red(), color.green(), color.blue()),
-                     enlarge=enlarge, progress=update)
+                     enlarge=enlarge, trim_visible=trim_visible, progress=update)
+            self.last_folder = str(destination.parent)
         except (MediaError, RuntimeDiagnostic, EvaluationCancelled) as error:
             QMessageBox.warning(self, "MP4 could not be exported", str(error))
         finally:

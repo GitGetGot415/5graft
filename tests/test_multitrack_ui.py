@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtGui import QColor, QMouseEvent, QDropEvent
@@ -576,7 +576,7 @@ class MultitrackUiTests(unittest.TestCase):
             window.add_sprite_track()
             second_id = window.project.active_visual_track_id
             menu = window._sprite_menu(first_id)
-            self.assertEqual([action.text() for action in menu.actions()], ["Rename", "Duplicate", "Delete"])
+            self.assertEqual([action.text() for action in menu.actions()], ["Rename", "Duplicate", "Delete", "Export MP4"])
             with patch("fivegraft.timeline_ui.QInputDialog.getText", return_value=("Hero", True)):
                 menu.actions()[0].trigger()
             self.assertEqual(window.project.track(first_id).name, "Hero")
@@ -1006,8 +1006,7 @@ class MultitrackUiTests(unittest.TestCase):
         window = self.make_window(project)
         try:
             actions = window.export_button.menu().actions()
-            self.assertEqual([action.text() for action in actions], [
-                "Selected row MP4", "Entire timeline MP4"])
+            self.assertEqual([action.text() for action in actions], ["MP4"])
             top = window.centralWidget().layout().itemAt(0).layout()
             self.assertLess(top.indexOf(window.projects_button), top.indexOf(window.export_button))
             self.assertLess(top.indexOf(window.export_button), top.indexOf(window.history_controls))
@@ -1020,11 +1019,52 @@ class MultitrackUiTests(unittest.TestCase):
                   patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(2, True)),
                   patch("fivegraft.main_window.QColorDialog.getColor", return_value=QColor("#123456")),
                   patch("fivegraft.timeline_export.save_timeline_mp4") as export):
-                actions[1].trigger()
+                actions[0].trigger()
                 export.assert_called_once_with(destination, project,
                                                background=(18, 52, 86), enlarge=2, progress=update)
                 progress.close.assert_called_once()
             self.assertFalse(project.dirty)
+        finally:
+            self.close_window(window)
+
+    def test_sprite_context_export_targets_clicked_sprite_and_offers_time_trim(self):
+        window = self.make_window()
+        try:
+            source = window.project.active_track
+            window.add_sprite_track()
+            active_id = window.project.active_visual_track_id
+            window.project.mark_saved()
+            document = window.document
+            action = next(action for action in window._sprite_menu(source.id).actions()
+                          if action.text() == "Export MP4")
+            for trim in (False, True):
+                with self.subTest(trim=trim):
+                    def accept(options):
+                        self.assertFalse(options.trim_visible_check.isChecked())
+                        options.enlarge_spin.setValue(2)
+                        options.trim_visible_check.setChecked(trim)
+                        return QDialog.DialogCode.Accepted
+                    progress = Mock()
+                    update = lambda current, total: True
+                    destination = Path("sprite.mp4")
+                    with (patch("fivegraft.timeline_ui.SpriteMp4ExportDialog.exec", new=accept),
+                          patch.object(window, "_choose_sprite_export", return_value=destination) as choose,
+                          patch.object(window, "_progress_callback", return_value=(progress, update)),
+                          patch("fivegraft.main_window.QColorDialog.getColor", return_value=QColor("#123456")),
+                          patch("fivegraft.media_io.save_mp4") as export):
+                        action.trigger()
+                        export.assert_called_once_with(destination, source.sprite, project=window.project,
+                            duration_ticks=window.project.duration_ticks, background=(18, 52, 86),
+                            enlarge=2, trim_visible=trim, progress=update)
+                        self.assertEqual(choose.call_args.kwargs["name"], source.sprite.name)
+                        progress.close.assert_called_once()
+                    self.assertEqual(window.project.active_visual_track_id, active_id)
+                    self.assertIs(window.document, document)
+                    self.assertFalse(window.project.dirty)
+            with (patch("fivegraft.timeline_ui.SpriteMp4ExportDialog.exec", return_value=QDialog.DialogCode.Rejected),
+                  patch("fivegraft.media_io.save_mp4") as export):
+                action.trigger()
+                export.assert_not_called()
         finally:
             self.close_window(window)
 

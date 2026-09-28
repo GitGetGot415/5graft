@@ -8,8 +8,11 @@ import subprocess
 import tempfile
 import unittest
 import wave
+from unittest.mock import patch
 
 from fivegraft.animation import AudioClip, Sprite, new_id
+from fivegraft.code import make_block
+from test_sound_runtime import add_stack
 from fivegraft.media_io import MediaError, ffmpeg_executable, load_mp4, probe_mp4, save_mp4
 from fivegraft.model import PixelDocument
 from script_helpers import script_costumes
@@ -18,6 +21,41 @@ from fivegraft.timeline_export import save_timeline_mp4, timeline_mp4_frame_coun
 
 
 class TimelineExportTests(unittest.TestCase):
+    def test_sprite_time_trim_keeps_internal_hidden_gaps_and_single_visible_tick(self):
+        project = Project.create(width=2, height=2)
+        project.set_duration_ticks(20)
+        sprite = project.active_track.sprite
+        sprite.active_costume.drawing = PixelDocument(2, 2, bytes((255, 0, 0, 255)) * 4)
+        script_costumes(sprite, [2], start=3, hide=True)
+        add_stack(sprite, make_block("show"), tick=8)
+        add_stack(sprite, make_block("hide"), tick=9)
+        with patch("fivegraft.media_io._save_mp4_frames") as encode:
+            save_mp4("sprite.mp4", sprite, project=project, trim_visible=True)
+            args = encode.call_args.args
+            self.assertEqual(args[4], 6)
+            self.assertEqual(encode.call_args.kwargs["start_tick"], 3)
+            self.assertEqual([frame.pixel(0, 0)[3] for frame in args[5]], [255, 255, 0, 0, 0, 255])
+            save_mp4("sprite.mp4", sprite, project=project)
+            self.assertEqual(encode.call_args.args[4], 20)
+        script_costumes(sprite, [1], start=19, hide=True)
+        with patch("fivegraft.media_io._save_mp4_frames") as encode:
+            save_mp4("sprite.mp4", sprite, project=project, trim_visible=True)
+            self.assertEqual(encode.call_args.args[4], 1)
+            self.assertEqual(encode.call_args.kwargs["start_tick"], 19)
+
+    def test_sprite_time_trim_rejects_never_visible_and_preserves_output_on_cancel(self):
+        project = Project.create(width=2, height=2)
+        sprite = project.active_track.sprite
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sprite.mp4"
+            path.write_bytes(b"original")
+            with self.assertRaisesRegex(MediaError, "never visible"):
+                save_mp4(path, sprite, project=project, trim_visible=True)
+            script_costumes(sprite, [1], start=3, hide=True)
+            with self.assertRaisesRegex(MediaError, "canceled"):
+                save_mp4(path, sprite, project=project, trim_visible=True, progress=lambda current, total: False)
+            self.assertEqual(path.read_bytes(), b"original")
+
     def test_positioned_sprite_exports_own_size_and_timeline_exports_stage(self):
         project = Project.create(width=4, height=4)
         sprite = project.active_track.sprite

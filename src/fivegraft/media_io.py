@@ -248,13 +248,39 @@ def _check_encoder() -> None:
         raise MediaError("Bundled FFmpeg lacks H.264 or AAC encoding")
 
 
+def _sprite_visible_range(sprite, duration, project, progress):
+    """Find the outer visible interval while retaining hidden gaps inside it."""
+    from .runtime import ProjectEvaluator
+    evaluator = project.evaluator(fresh=True) if project is not None else ProjectEvaluator.for_sprite(sprite, duration)
+    evaluator.end = duration
+    first, end, visible = None, 0, False
+    scan_tick = 0
+    cancel = (lambda: not progress(scan_tick, duration)) if progress is not None else None
+    for tick in evaluator.change_ticks(cancel=cancel):
+        scan_tick = tick
+        if progress is not None and not progress(tick, duration):
+            raise MediaError("MP4 export was canceled")
+        if visible:
+            end = tick
+        state = evaluator.evaluate(tick, cancel=cancel).sprites[sprite.id]
+        visible = state.visible and state.costume_id is not None
+        if visible and first is None:
+            first = tick
+    if first is None:
+        raise MediaError("Sprite is never visible during the project interval")
+    return first, duration if visible else end
+
+
 def save_mp4(path: str | Path, sprite: Sprite,
              *, duration_ticks: int | None = None, project=None, background: tuple[int, int, int] = (255, 255, 255),
-             enlarge: int = 1,
+             enlarge: int = 1, trim_visible: bool = False,
              progress: Callable[[int, int], bool] | None = None) -> tuple[int, int]:
     if duration_ticks is None and project is None and not sprite.program.is_static:
         raise MediaError("Dynamic sprite export requires the project's End (duration_ticks)")
     duration = (project.duration_ticks if project is not None else max(1, sprite.program.schedule().end_tick)) if duration_ticks is None else duration_ticks
+    if type(duration) is not int or not 1 <= duration <= MAX_EXPORT_TICKS:
+        raise MediaError("MP4 export is limited to one hour (432000 ticks)")
+    start, end = _sprite_visible_range(sprite, duration, project, progress) if trim_visible else (0, duration)
     if project is not None:
         sounds = [replace(s, enabled=True) for s in project.sound_schedule() if s.sprite_id == sprite.id]
     else:
@@ -265,16 +291,16 @@ def save_mp4(path: str | Path, sprite: Sprite,
         sounds = [ScheduledSound(str(s.id), sprite.id, clips[s.sound_id].name, clips[s.sound_id],
                                  s.start_tick, s.end_tick) for s in evaluator.state.sounds]
     return _save_mp4_frames(path, sprite.width, sprite.height, TICKS_PER_SECOND,
-                            duration, (project.render_sprite_ticks(sprite, range(duration)) if project is not None else sprite.render_ticks(range(duration))),
-                            duration / TICKS_PER_SECOND, background=background, enlarge=enlarge, progress=progress,
-                            audio_tracks=sounds)
+                            end - start, (project.render_sprite_ticks(sprite, range(start, end)) if project is not None else sprite.render_ticks(range(start, end))),
+                            (end - start) / TICKS_PER_SECOND, background=background, enlarge=enlarge, progress=progress,
+                            audio_tracks=sounds, start_tick=start)
 
 
 def _save_mp4_frames(path: str | Path, stage_width: int, stage_height: int, fps: int,
                      frame_count: int, frames: Iterable[PixelDocument], duration: float,
                      *, background: tuple[int, int, int], enlarge: int,
                      progress: Callable[[int, int], bool] | None = None,
-                     audio_tracks: Iterable[ScheduledSound] = ()) -> tuple[int, int]:
+                     audio_tracks: Iterable[ScheduledSound] = (), start_tick: int = 0) -> tuple[int, int]:
     if not 1 <= frame_count <= MAX_EXPORT_TICKS:
         raise MediaError("MP4 export is limited to one hour (432000 ticks)")
     if type(enlarge) is not int or not 1 <= enlarge <= 8:
@@ -294,7 +320,8 @@ def _save_mp4_frames(path: str | Path, stage_width: int, stage_height: int, fps:
                    "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
                    "-r", str(fps), "-i", "pipe:0"]
         audio_tracks = [track for track in audio_tracks
-                        if track.enabled and track.duration_ticks > 0 and track.clip.volume > 0]
+                        if track.enabled and track.duration_ticks > 0 and track.clip.volume > 0
+                        and track.end_tick > start_tick and track.start_tick < start_tick + frame_count]
         if audio_tracks:
             audio_folder = Path(resources.enter_context(tempfile.TemporaryDirectory(prefix="5graft-export-audio-")))
             filters = []
@@ -315,10 +342,13 @@ def _save_mp4_frames(path: str | Path, stage_width: int, stage_height: int, fps:
                     filters.append(f"[{input_index}:a:0]asplit={len(events)}{outputs}")
             for index, track in enumerate(audio_tracks, 1):
                 clip = track.clip
+                first = max(start_tick, track.start_tick)
+                end = min(start_tick + frame_count, track.end_tick)
+                source_start = clip.trim_ms / 1000 + (first - track.start_tick) / TICKS_PER_SECOND
                 filters.append(
-                    f"{source_labels[index]}atrim=start={clip.trim_ms / 1000}:duration={track.duration_ticks / TICKS_PER_SECOND},"
+                    f"{source_labels[index]}atrim=start={source_start}:duration={(end - first) / TICKS_PER_SECOND},"
                     f"asetpts=PTS-STARTPTS,aresample=48000,volume={clip.volume / 100},"
-                    f"adelay={track.start_tick * (48000 // TICKS_PER_SECOND)}S:all=1[a{index}]")
+                    f"adelay={(first - start_tick) * (48000 // TICKS_PER_SECOND)}S:all=1[a{index}]")
             inputs = "".join(f"[a{index}]" for index in range(1, len(audio_tracks) + 1))
             filters.append(f"{inputs}amix=inputs={len(audio_tracks)}:normalize=0,apad[mix]")
             filter_path = audio_folder / "mix.txt"
