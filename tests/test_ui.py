@@ -429,6 +429,47 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(self.window.document.pixel(6, 3), TRANSPARENT)
         self.assertTrue(self.window.paste_selection_button.isEnabled())
 
+    def test_selection_action_buttons_work_when_clicked(self):
+        canvas = self.window.canvas
+        document = self.window.document
+        colors = [(255, 0, 0, 255), (0, 255, 0, 255),
+                  (0, 0, 255, 255), (255, 255, 0, 255)]
+        for (x, y), color in zip(((2, 2), (3, 2), (2, 3), (3, 3)), colors):
+            document.set_pixel(x, y, color)
+        document.mark_saved()
+        self.window._sprite_checkpoint = self.window._sprite_state()
+        self.window.select_tool("select")
+        rect = canvas._image_rect()
+        def point(x, y):
+            return QPoint(round(rect.x() + canvas.zoom * (x + .5)),
+                          round(rect.y() + canvas.zoom * (y + .5)))
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=point(2, 2))
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=point(3, 3))
+        self.assertEqual(canvas.selection, (2, 2, 3, 3))
+
+        def click(button):
+            canvas.setFocus()
+            self.app.processEvents()
+            self.assertTrue(button.isEnabled())
+            self.assertIs(self.window.childAt(button.mapTo(self.window, button.rect().center())), button)
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+            self.app.processEvents()
+
+        click(self.window.copy_selection_button)
+        self.assertIsNotNone(canvas._clipboard)
+        click(self.window.flip_horizontal_button)
+        self.assertEqual([document.pixel(x, y) for y in (2, 3) for x in (2, 3)],
+                         [colors[1], colors[0], colors[3], colors[2]])
+        click(self.window.flip_vertical_button)
+        self.assertEqual([document.pixel(x, y) for y in (2, 3) for x in (2, 3)], list(reversed(colors)))
+        click(self.window.delete_selection_button)
+        self.assertTrue(all(document.pixel(x, y) == TRANSPARENT for y in (2, 3) for x in (2, 3)))
+        click(self.window.paste_selection_button)
+        self.assertTrue(canvas.has_floating_selection)
+        self.assertEqual(canvas.selection, (0, 0, 1, 1))
+        QTest.keyClick(canvas, Qt.Key.Key_Return)
+        self.assertEqual([document.pixel(x, y) for y in (0, 1) for x in (0, 1)], colors)
+
     def test_selection_corner_handles_resize_both_axes_and_commit_once(self):
         cases = (("top_left", (0, 0), (0, 0, 2, 2)),
                  ("top_right", (3, 0), (1, 0, 3, 2)),
