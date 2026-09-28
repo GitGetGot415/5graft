@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 import re
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QLocale, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
@@ -32,6 +32,7 @@ class ProjectListing:
     path: Path
     name: str
     modified: datetime | None
+    size_bytes: int | None
     error: str | None = None
 
 
@@ -47,14 +48,18 @@ def discover_projects(folder: str | Path) -> tuple[list[ProjectListing], str | N
     for path in paths:
         try:
             project = load_project(path)
-            modified = datetime.fromtimestamp(path.stat().st_mtime)
-            listings.append(ProjectListing(path, project.name, modified))
+            info = path.stat()
+            modified = datetime.fromtimestamp(info.st_mtime)
+            listings.append(ProjectListing(path, project.name, modified, info.st_size))
         except (ProjectError, OSError) as error:
             try:
-                modified = datetime.fromtimestamp(path.stat().st_mtime)
+                info = path.stat()
+                modified = datetime.fromtimestamp(info.st_mtime)
+                size_bytes = info.st_size
             except OSError:
                 modified = None
-            listings.append(ProjectListing(path, path.stem, modified, str(error)))
+                size_bytes = None
+            listings.append(ProjectListing(path, path.stem, modified, size_bytes, str(error)))
     return listings, None
 
 
@@ -155,7 +160,9 @@ class ProjectBrowser(QMainWindow):
         self.project_list.clear()
         for listing in listings:
             date = listing.modified.strftime("%Y-%m-%d %H:%M") if listing.modified else "unknown date"
-            text = f"{listing.name}    {date}"
+            size = (QLocale().formattedDataSize(listing.size_bytes, 1)
+                    if listing.size_bytes is not None else "unknown size")
+            text = f"{listing.name}    {date}    {size}"
             if listing.error:
                 text += "    [Could not read]"
             item = QListWidgetItem(text)
