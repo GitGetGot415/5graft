@@ -9,7 +9,8 @@ from functools import lru_cache
 import json
 import re
 from uuid import uuid4
-from .block_registry import BLOCKS, REPORTERS, STATEMENTS, accepts, INPUT_CHOICES, CONDITIONALS, CHAIN_KINDS, Input
+from .block_registry import (BLOCKS, REPORTERS, STATEMENTS, accepts, INPUT_CHOICES, CONDITIONALS,
+                             CHAIN_KINDS, CALCULATE_KINDS, CALCULATE_SYMBOLS, Input)
 from .values import value, number, boolean, whole
 
 ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -75,8 +76,16 @@ def block_input_specs(node):
         return tuple(Input(condition, "boolean", False) for condition, _ in conditional_branches(node))
     if node.kind in CHAIN_KINDS:
         count = len(node.inputs)
-        if count < 3 or count % 2 == 0 or count > MAX_COMMANDS * 2 - 1:
-            raise ValueError("Invalid boolean chain inputs")
+        calculate = node.kind in CALCULATE_KINDS
+        minimum = 2 if calculate else 3
+        if count < minimum or count % 2 != minimum % 2 or chain_input_count(node) > MAX_COMMANDS:
+            raise ValueError("Invalid expandable reporter inputs")
+        if calculate:
+            specs = list(BLOCKS[node.kind].inputs)
+            for index in range(1, count // 2):
+                specs.extend((Input(f"operator_{index}", "calculate_operator", CALCULATE_SYMBOLS[node.kind]),
+                              Input(f"value_{index + 1}", "number", 1)))
+            return tuple(specs)
         socket, default = ("boolean", False) if node.kind == "logic" else ("value", 0)
         operation = "and" if node.kind == "logic" else "<"
         specs = [Input("value_0", socket, default)]
@@ -87,23 +96,29 @@ def block_input_specs(node):
     return BLOCKS[node.kind].inputs
 
 
+def chain_input_count(node):
+    return (len(node.inputs) + (2 if node.kind in CALCULATE_KINDS else 1)) // 2
+
+
 def add_chain_input(node):
     if node.kind not in CHAIN_KINDS:
-        raise ValueError("Only compare and logic can gain inputs")
-    if len(node.inputs) >= MAX_COMMANDS * 2 - 1:
-        raise ValueError("Too many boolean chain inputs")
-    index = (len(node.inputs) + 1) // 2
-    node.inputs[f"operator_{index - 1}"] = node.inputs[f"operator_{index - 2}"]
-    node.inputs[f"value_{index}"] = False if node.kind == "logic" else 0
+        raise ValueError("Only calculate, compare and logic can gain inputs")
+    index = chain_input_count(node)
+    if index >= MAX_COMMANDS:
+        raise ValueError("Too many reporter inputs")
+    operation = (CALCULATE_SYMBOLS[node.kind] if node.kind in CALCULATE_KINDS and index == 2 else
+                 node.inputs[f"operator_{index - 2}"])
+    node.inputs[f"operator_{index - 1}"] = operation
+    node.inputs[f"value_{index}"] = (1 if node.kind in CALCULATE_KINDS else False if node.kind == "logic" else 0)
 
 
 def remove_chain_input(node):
     """Remove the final operand and its operator, retaining at least two operands."""
     if node.kind not in CHAIN_KINDS:
-        raise ValueError("Only compare and logic can lose inputs")
-    if len(node.inputs) <= 3:
+        raise ValueError("Only calculate, compare and logic can lose inputs")
+    if chain_input_count(node) <= 2:
         return None
-    index = (len(node.inputs) - 1) // 2
+    index = chain_input_count(node) - 1
     node.inputs.pop(f"operator_{index - 1}")
     return node.inputs.pop(f"value_{index}")
 

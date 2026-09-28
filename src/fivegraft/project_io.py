@@ -1,4 +1,4 @@
-"""Validated, atomic schema 19 persistence for portable .5graft projects."""
+"""Validated, atomic schema 20 persistence for portable .5graft projects."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from .project import (SpriteTrack, MAX_PROJECT_AUDIO_BYTES,
                       utc_timestamp)
 
 FORMAT_ID = "5graft-project"
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 MANIFEST_NAME = "manifest.json"
 MAX_MANIFEST_BYTES = 16_000_000
 MAX_PNG_BYTES = 128 * 1024 * 1024

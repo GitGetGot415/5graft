@@ -28,6 +28,7 @@ from .block_registry import (BLOCKS, REPORTERS, CATEGORIES, OPERATOR_CHOICES, OP
 MIME_BLOCK = "application/x-fivegraft-block"
 BLOCK_HEIGHT = 26
 CONTROL_FOOTER_HEIGHT = 16
+PALETTE_CONTROL_FOOTER_HEIGHT = 12
 HAT_RISE = 16
 HAT_HEIGHT = BLOCK_HEIGHT + HAT_RISE
 INPUT_HEIGHT = 22
@@ -577,7 +578,7 @@ class PaletteBlock(QWidget):
                     self.branch_labels.append(("else", self.block_height))
                     self.block_height += 24
                 else:
-                    self.block_height += CONTROL_FOOTER_HEIGHT
+                    self.block_height += PALETTE_CONTROL_FOOTER_HEIGHT
             self.outline.addRect(0, 0, self.block_width, self.block_height)
             for opening in openings:
                 cutout = QPainterPath()

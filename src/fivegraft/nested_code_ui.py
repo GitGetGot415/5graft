@@ -15,7 +15,7 @@ from .block_registry import (BLOCKS, REPORTERS, accepts, INPUT_CHOICES,
 from .code import (Block, CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand,
     VisibilityCommand, MOTION_KINDS, new_id, make_block, node_inputs, set_input, walk_nodes, operand,
     locate_node, validate_socket, block_input_specs, block_body_names,
-    add_conditional_branch, remove_conditional_branch, add_chain_input, remove_chain_input, MAX_COMMANDS)
+    add_conditional_branch, remove_conditional_branch, add_chain_input, remove_chain_input, chain_input_count, MAX_COMMANDS)
 from .values import value, text
 
 BODY_INSET = 18
@@ -50,6 +50,15 @@ def adjustment_button(symbol, name, tip, enabled, callback):
     button.setEnabled(enabled)
     button.clicked.connect(callback)
     return button
+
+
+def adjustment_controls():
+    controls = QWidget()
+    controls.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    layout = QHBoxLayout(controls)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(2)
+    return controls, layout
 
 
 def parse_literal(source):
@@ -244,16 +253,18 @@ class InputRow(QWidget):
             if spec.type in ("number", "boolean", "value", "text"):
                 editor.sockets.append((node.id, spec, widget))
         if main_header and node.kind in CHAIN_KINDS:
+            self.input_controls, buttons = adjustment_controls()
             controls = (
                 ("+", "Add input", "Add an input and operator.",
-                 len(node.inputs) < MAX_COMMANDS * 2 - 1, editor.add_boolean_input, "add_input_button"),
+                 chain_input_count(node) < MAX_COMMANDS, editor.add_reporter_input, "add_input_button"),
                 ("-", "Remove input", "Remove the last input; its reporter detaches beside this block.",
-                 len(node.inputs) > 3, editor.remove_boolean_input, "remove_input_button"))
+                 chain_input_count(node) > 2, editor.remove_reporter_input, "remove_input_button"))
             for symbol, name, tip, enabled, handler, attribute in controls:
                 button = adjustment_button(symbol, name, tip, enabled,
                     lambda checked=False, node_id=node.id, change=handler: change(node_id))
-                row.addWidget(button)
+                buttons.addWidget(button)
                 setattr(self, attribute, button)
+            row.addWidget(self.input_controls)
         self.adjustSize()
 
     def drag_pixmap(self):
@@ -444,11 +455,7 @@ class NestedEditorMixin:
                     openings.append((top - y, bottom - y))
                     item.height = bottom - y + CONTROL_FOOTER_HEIGHT
                 if node.kind in CONDITIONALS:
-                    controls = QWidget()
-                    controls.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-                    layout = QHBoxLayout(controls)
-                    layout.setContentsMargins(0, 0, 0, 0)
-                    layout.setSpacing(2)
+                    controls, layout = adjustment_controls()
                     for symbol, name, tip, handler, attribute in (
                             ("+", "Add else branch", "Add else; further clicks insert else if before the final else.",
                              self.add_else_branch, "branch_button"),
@@ -638,7 +645,7 @@ class NestedEditorMixin:
         self.selected_id = node.id
         self.commit(program)
 
-    def add_boolean_input(self, node_id):
+    def add_reporter_input(self, node_id):
         program = deepcopy(self.program)
         found = locate_node(program, node_id)
         if found is None or found[3].kind not in CHAIN_KINDS:
@@ -647,10 +654,10 @@ class NestedEditorMixin:
         self.selected_id = node_id
         self.commit(program)
 
-    def remove_boolean_input(self, node_id):
+    def remove_reporter_input(self, node_id):
         program = deepcopy(self.program)
         found = locate_node(program, node_id)
-        if found is None or found[3].kind not in CHAIN_KINDS or len(found[3].inputs) <= 3:
+        if found is None or found[3].kind not in CHAIN_KINDS or chain_input_count(found[3]) <= 2:
             return
         removed = remove_chain_input(found[3])
         if isinstance(removed, Block):

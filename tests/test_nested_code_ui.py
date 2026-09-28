@@ -645,12 +645,12 @@ def test_if_minus_preserves_blocks_and_undoes_each_reduction(window, tmp_path, k
     assert load_project(path).active_track.sprite.program.content() == e.program.content()
 
 
-@pytest.mark.parametrize("kind", ["compare", "logic"])
+@pytest.mark.parametrize("kind", ["compare", "logic", "add"])
 @pytest.mark.parametrize("nesting", ["detached", "condition", "condition_1"])
-def test_boolean_chain_controls_sockets_detachment_undo_save(window, tmp_path, kind, nesting):
+def test_chain_controls_sockets_detachment_undo_save(window, tmp_path, kind, nesting):
     from fivegraft.code import Program, CodeStack, new_id, add_conditional_branch, block_input_specs
-    from fivegraft.code_ui import ReferenceInput
-    from fivegraft.block_registry import INPUT_CHOICES
+    from fivegraft.code_ui import ReferenceInput, OperatorInput
+    from fivegraft.block_registry import INPUT_CHOICES, CALCULATE_KINDS, CALCULATE_OPERATORS
     from fivegraft.nested_code_ui import ReporterLabel
     from fivegraft.project_io import save_project, load_project
     reset(window)
@@ -662,7 +662,7 @@ def test_boolean_chain_controls_sockets_detachment_undo_save(window, tmp_path, k
         if nesting == "condition_1":
             add_conditional_branch(owner)
             add_conditional_branch(owner)
-        owner.inputs[nesting] = chain
+        owner.inputs[nesting] = make_block("compare", value_0=chain) if kind == "add" else chain
     stack = CodeStack(new_id(), 40, 40, commands=[owner])
     e.commit(Program([stack], [stack.id]))
     flush()
@@ -699,25 +699,39 @@ def test_boolean_chain_controls_sockets_detachment_undo_save(window, tmp_path, k
 
     assert not row().remove_input_button.isEnabled()
     before = e.program.content()
-    e.remove_boolean_input(chain.id)
+    e.remove_reporter_input(chain.id)
     assert e.program.content() == before
     click("add_input_button")
     click("add_input_button")
-    controls = [row().layout().itemAt(i).widget() for i in range(row().layout().count())]
-    assert controls[-2:] == [row().add_input_button, row().remove_input_button]
-    assert [spec.name for node_id, spec, widget in e.sockets if node_id == chain.id] == [f"value_{i}" for i in range(4)]
-    choices = INPUT_CHOICES[kind + "_operator"]
-    for index, choice in enumerate(choices[-3:] if kind == "compare" else ("or", "and", "or")):
-        selector = next(c for c in row().findChildren(ReferenceInput)
-                        if c.block_id == chain.id and c.input_name == f"operator_{index}")
-        assert tuple(selector.itemData(i) for i in range(selector.count())) == choices
+    controls = row().input_controls.layout()
+    assert [controls.itemAt(i).widget() for i in range(controls.count())] == [row().add_input_button, row().remove_input_button]
+    assert controls.spacing() == 2
+    assert [spec.name for node_id, spec, widget in e.sockets if node_id == chain.id] == (
+        ["a", "b", "value_2", "value_3"] if kind == "add" else [f"value_{i}" for i in range(4)])
+    choices = INPUT_CHOICES["calculate_operator" if kind == "add" else kind + "_operator"]
+    selected = ("*", "+", "^") if kind == "add" else choices[-3:] if kind == "compare" else ("or", "and", "or")
+    for index, choice in enumerate(selected):
+        if kind == "add" and index == 0:
+            selector = next(c for c in row().findChildren(OperatorInput) if c.block_id == chain.id)
+            assert tuple(selector.itemData(i) for i in range(selector.count())) == CALCULATE_KINDS
+            choice = CALCULATE_KINDS[CALCULATE_OPERATORS.index(choice)]
+        else:
+            selector = next(c for c in row().findChildren(ReferenceInput)
+                            if c.block_id == chain.id and c.input_name == f"operator_{index}")
+            assert tuple(selector.itemData(i) for i in range(selector.count())) == choices
         selector.setCurrentIndex(selector.findData(choice))
         selector.activated.emit(selector.currentIndex())
         flush()
     saved = locate_node(e.program, chain.id)[3]
-    assert [saved.inputs[f"operator_{i}"] for i in range(3)] == (list(choices[-3:]) if kind == "compare" else ["or", "and", "or"])
-    assert [spec.name for spec in block_input_specs(saved)] == ["value_0", "operator_0", "value_1", "operator_1", "value_2", "operator_2", "value_3"]
-    removed = make_block("get") if kind == "compare" else make_block("not", value=False)
+    if kind == "add":
+        assert saved.kind == "multiply"
+        assert [saved.inputs[f"operator_{i}"] for i in (1, 2)] == ["+", "^"]
+    else:
+        assert [saved.inputs[f"operator_{i}"] for i in range(3)] == list(selected)
+    assert [spec.name for spec in block_input_specs(saved)] == (
+        ["a", "b", "operator_1", "value_2", "operator_2", "value_3"] if kind == "add" else
+        ["value_0", "operator_0", "value_1", "operator_1", "value_2", "operator_2", "value_3"])
+    removed = make_block("get") if kind != "logic" else make_block("not", value=False)
     e.edit_input(chain.id, "value_3", removed)
     flush()
     expanded_path = tmp_path / "expanded-chains.5graft"
@@ -730,7 +744,7 @@ def test_boolean_chain_controls_sockets_detachment_undo_save(window, tmp_path, k
     assert any(s.commands[0].id == removed.id and s.event is None for s in e.program.stacks)
     assert "value_3" not in locate_node(e.program, chain.id)[3].inputs
     click("remove_input_button")
-    assert set(locate_node(e.program, chain.id)[3].inputs) == {"value_0", "operator_0", "value_1"}
+    assert set(locate_node(e.program, chain.id)[3].inputs) == ({"a", "b"} if kind == "add" else {"value_0", "operator_0", "value_1"})
     assert not row().remove_input_button.isEnabled()
     path = tmp_path / "chains.5graft"
     save_project(path, window.project)
@@ -741,9 +755,9 @@ def test_boolean_chain_controls_sockets_detachment_undo_save(window, tmp_path, k
 
 @pytest.mark.parametrize("kind", ["if", "repeat"])
 @pytest.mark.parametrize("filled", [False, True])
-def test_control_footer_matches_preview_and_following_block_position(window, kind, filled):
+def test_control_footers_and_following_block_position(window, kind, filled):
     from fivegraft.code import Program, CodeStack, new_id
-    from fivegraft.code_ui import CONTROL_FOOTER_HEIGHT
+    from fivegraft.code_ui import CONTROL_FOOTER_HEIGHT, PALETTE_CONTROL_FOOTER_HEIGHT
     from fivegraft.nested_code_ui import BODY_INSET
     reset(window)
     e = window.code_panel
@@ -762,8 +776,9 @@ def test_control_footer_matches_preview_and_following_block_position(window, kin
     assert item.path().contains(QPointF(BODY_INSET + 1, item.height - CONTROL_FOOTER_HEIGHT + .5))
     assert not item.path().contains(QPointF(BODY_INSET + 1, item.height - CONTROL_FOOTER_HEIGHT - .5))
     preview = e.palette_blocks[kind]
-    assert preview.outline.contains(QPointF(BODY_INSET + 1, preview.block_height - CONTROL_FOOTER_HEIGHT + .5))
-    assert not preview.outline.contains(QPointF(BODY_INSET + 1, preview.block_height - CONTROL_FOOTER_HEIGHT - .5))
+    assert PALETTE_CONTROL_FOOTER_HEIGHT == 12
+    assert preview.outline.contains(QPointF(BODY_INSET + 1, preview.block_height - PALETTE_CONTROL_FOOTER_HEIGHT + .5))
+    assert not preview.outline.contains(QPointF(BODY_INSET + 1, preview.block_height - PALETTE_CONTROL_FOOTER_HEIGHT - .5))
     target = next(t for t in e.targets if t[0] == stack.id and t[1] == 1)
     assert target[2] == e.items[following.id].pos()
     if kind == "if":

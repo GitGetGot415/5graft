@@ -315,6 +315,85 @@ def test_reporter_values(expr, expected):
     assert p.state_at(s, 0).x == expected
 
 
+@pytest.mark.parametrize("kind, operands, operators, expected", [
+    ("add", (2, 3, 4), ("*",), 14),
+    ("multiply", (2, 3, 4), ("+",), 10),
+    ("power", (2, 3, 2), ("^",), 512),
+    ("subtract", (10, 2, 3), ("-",), 5),
+    ("divide", (20, 2, 5), ("*",), 50),
+    ("add", (1, 7, 4, 2), ("mod", "*"), 7),
+    ("multiply", (2, 3, 2, 1, 4), ("^", "-", "+"), 21),
+    ("add", ("2", True, 4), ("*",), 6),
+    ("mod", (-7, 3, 2), ("+",), 4),
+])
+def test_expanded_calculate_math_precedence_and_replay(kind, operands, operators, expected):
+    p, s = setup()
+    inputs = {"a": operands[0], "b": operands[1]}
+    inputs.update({f"value_{i}": n for i, n in enumerate(operands[2:], 2)})
+    inputs.update({f"operator_{i}": op for i, op in enumerate(operators, 1)})
+    install(s, script(b("set_x", value=b(kind, **inputs))))
+    p.validate()
+    evaluator = p.evaluator()
+    for tick in (0, 10, 3, 19, 0):
+        assert evaluator.evaluate(tick).sprites[s.id].x == expected
+
+
+@pytest.mark.parametrize("operation, operand", [("/", 0), ("mod", 0), ("^", -1),
+                                              ("/", b("math", value=0))])
+def test_expanded_calculate_errors_have_block_context(operation, operand):
+    p, s = setup()
+    expr = b("add", a=2, b=0, operator_1=operation, value_2=operand)
+    install(s, script(b("set_x", value=expr)))
+    with pytest.raises(RuntimeDiagnostic) as error:
+        p.state_at(s, 0)
+    assert error.value.block_id == expr.id
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda n: n.inputs.update(value_2=3),
+    lambda n: n.inputs.update(value_2=3, operator_2="+"),
+    lambda n: n.inputs.update(value_2=3, operator_1="unknown"),
+    lambda n: n.inputs.update(value_2=b("not"), operator_1="+"),
+])
+def test_malformed_calculate_chains_are_rejected(mutate):
+    p, s = setup()
+    expr = b("add")
+    mutate(expr)
+    install(s, script(b("set_x", value=expr)))
+    with pytest.raises(ValueError):
+        p.validate()
+    with pytest.raises(ValueError):
+        Program.from_payload(s.program.payload())
+
+
+def test_expanded_calculate_roundtrip_duplicate_and_export(tmp_path, monkeypatch):
+    from dataclasses import replace
+    from fivegraft.timeline_export import save_timeline_mp4
+    p, s = setup()
+    p.set_duration_ticks(4)
+    expr = b("add", a=2, b=b("math", value=-3), operator_1="*", value_2=4,
+             operator_2="-", value_3=b("get", property="y position"))
+    install(s, script(b("show"), b("switch_costume", costume_id=s.active_costume_id),
+                      b("set_x", value=expr), b("wait", ticks=1), b("change_x", value=1)))
+    states = [p.state_at(s, t) for t in range(4)]
+    assert [state.x for state in states] == [14, 15, 15, 15]
+    path = tmp_path / "calculate.5graft"
+    save_project(path, p)
+    loaded = load_project(path)
+    loaded_sprite = loaded.active_track.sprite
+    assert loaded_sprite.program.content() == s.program.content()
+    assert [loaded.state_at(loaded_sprite, t) for t in range(4)] == states
+    copy = loaded.duplicate_sprite(loaded.active_track.id).sprite
+    assert set(copy.program.ids()).isdisjoint(s.program.ids())
+    assert [loaded.state_at(copy, t) for t in range(4)] == [replace(state, costume_id=copy.active_costume_id) for state in states]
+    loaded.validate()
+    frames = []
+    monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames",
+        lambda path, w, h, fps, count, drawings, *args, **kwargs: frames.extend(bytes(d.pixels) for d in drawings))
+    save_timeline_mp4(tmp_path / "calculate.mp4", p)
+    assert frames == [bytes(p.composite(t).pixels) for t in range(4)]
+
+
 @pytest.mark.parametrize("kind, a, other, expected", [
     ("≥", 4, 4, True), ("≥", 5, 4, True),
     ("≥", 3, 4, False), ("≥", "4", 4, True),

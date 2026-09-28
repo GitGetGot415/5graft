@@ -12,6 +12,7 @@ from .code import (Block, SpriteState, MAX_PROJECT_TICK, integer, node_inputs,
                    sprite_evaluator, conditional_branches, resolve_costume)
 from .values import number, boolean, whole, rounded, comparable, value
 from .easing import eased_progress
+from .block_registry import CALCULATE_KINDS, CALCULATE_SYMBOLS
 
 MAX_INSTRUCTIONS = 100_000
 MAX_INVOCATIONS = 2048
@@ -20,6 +21,9 @@ MAX_CHECKPOINTS = 16
 MAX_SOUND_EVENTS = 4096
 COMPARISONS = {"<": operator.lt, "=": operator.eq, ">": operator.gt,
                "≥": operator.ge, "≤": operator.le, "!=": operator.ne}
+ARITHMETIC = {"+": operator.add, "-": operator.sub, "*": operator.mul,
+              "/": operator.truediv, "^": math.pow, "mod": operator.mod}
+ARITHMETIC_PRECEDENCE = {"+": 1, "-": 1, "*": 2, "/": 2, "mod": 2, "^": 3}
 
 
 @dataclass(frozen=True)
@@ -187,23 +191,29 @@ class ProjectEvaluator:
             if function == "tan" and abs(math.cos(math.radians(n))) < 1e-15:
                 raise ValueError("Tangent is undefined at this angle")
             result = funcs[function](n)
+        elif kind in CALCULATE_KINDS:
+            operands, operators = [num("a")], []
+
+            def reduce_operation():
+                right, left = operands.pop(), operands.pop()
+                self.context = task.sprite, expr.id
+                operands.append(number(ARITHMETIC[operators.pop()](left, right)))
+
+            for index in range(len(args) // 2):
+                if index:
+                    self._charge(expr, task)
+                operation = CALCULATE_SYMBOLS[kind] if index == 0 else args[f"operator_{index}"]
+                # Powers associate right to left; equal lower precedence associates left to right.
+                while operators and (ARITHMETIC_PRECEDENCE[operators[-1]] > ARITHMETIC_PRECEDENCE[operation] or
+                        ARITHMETIC_PRECEDENCE[operators[-1]] == ARITHMETIC_PRECEDENCE[operation] and operation != "^"):
+                    reduce_operation()
+                operators.append(operation)
+                operands.append(num("b" if index == 0 else f"value_{index + 1}"))
+            while operators:
+                reduce_operation()
+            result = operands[0]
         else:
-            a, b = num("a"), num("b")
-            if kind == "add":
-                result = a + b
-            elif kind == "subtract":
-                result = a - b
-            elif kind == "multiply":
-                result = a * b
-            elif kind == "divide":
-                result = a / b
-            elif kind == "power":
-                result = math.pow(a, b)
-            elif kind == "mod":
-                # Floor remainder: sign follows divisor, including negative operands.
-                result = a % b
-            else:
-                raise ValueError("Unknown reporter")
+            raise ValueError("Unknown reporter")
         return value(result)
 
     def _write_position(self, sid, **axes):

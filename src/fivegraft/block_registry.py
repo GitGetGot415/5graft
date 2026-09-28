@@ -59,10 +59,13 @@ define("if", "Control", "if", [N("condition", "boolean", False)], ["body"])
 define("if_else", "Control", "if / else", [N("condition", "boolean", False)], ["body", "else"])
 define("wait_until", "Control", "wait until", [N("condition", "boolean", False)])
 define("repeat_until", "Control", "repeat until", [N("condition", "boolean", False)], ["body"])
-for kind, label in (("add", "+"), ("subtract", "-"), ("multiply", "*"),
-                    ("divide", "/"), ("power", "^"), ("mod", "mod")):
-    define(kind, "Reporters", label, [N("a"), N("b", default=1)], result="number")
-CHAIN_KINDS = ("compare", "logic")
+CALCULATE_KINDS = ("add", "subtract", "multiply", "divide", "power", "mod")
+CALCULATE_OPERATORS = ("+", "-", "*", "/", "^", "mod")
+CALCULATE_SYMBOLS = dict(zip(CALCULATE_KINDS, CALCULATE_OPERATORS))
+for kind, label in CALCULATE_SYMBOLS.items():
+    define(kind, "Reporters", label, [N("a"), N("b", default=1)], result="number",
+           help="Calculate with normal math precedence. Use + and - to add or remove inputs; each gap has its own operator.")
+CHAIN_KINDS = ("compare", "logic", *CALCULATE_KINDS)
 COMPARISON_OPERATORS = ("<", "=", ">", "≥", "≤", "!=")
 LOGIC_OPERATORS = ("and", "or")
 for kind, socket, default, operation in (("compare", "value", 0, "<"),
@@ -76,14 +79,15 @@ define("not", "Booleans", "not", [N("value", "boolean", False)], result="boolean
 MATH_FUNCTIONS = ("abs", "floor", "ceiling", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log")
 INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide_easing": EASING_DIRECTIONS,
                  "coordinate_mode": ("set", "change"), "sprite_property": GET_PROPERTIES,
-                 "compare_operator": COMPARISON_OPERATORS, "logic_operator": LOGIC_OPERATORS}
+                 "compare_operator": COMPARISON_OPERATORS, "logic_operator": LOGIC_OPERATORS,
+                 "calculate_operator": CALCULATE_OPERATORS}
 define("math", "Reporters", "math", [N("function", "function", "abs"), N("value")], result="number")
 CATEGORIES = ("Animation", "Gamut", "Control", "Booleans", "Reporters")
 REPORTERS = tuple(k for k, d in BLOCKS.items() if d.result)
 STATEMENTS = tuple(k for k, d in BLOCKS.items() if not d.result and k != "event")
 
 # Shared UI families; the chosen operation remains the node's executable kind.
-OPERATOR_FAMILIES = (("calculate", ("add", "subtract", "multiply", "divide", "power", "mod")),)
+OPERATOR_FAMILIES = (("calculate", CALCULATE_KINDS),)
 OPERATOR_CHOICES = {kind: kinds for _, kinds in OPERATOR_FAMILIES for kind in kinds}
 OPERATOR_LABELS = {kind: label for label, kinds in OPERATOR_FAMILIES for kind in kinds}
 CONDITIONALS = ("if", "if_else")
