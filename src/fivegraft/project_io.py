@@ -214,22 +214,22 @@ def load_project(path: str | Path) -> Project:
                 program = Program.from_payload(row.get("program"))
                 code_size += program.byte_size()
                 if code_size > MAX_PROJECT_CODE_BYTES:
-                    raise ProjectFormatError("Project code exceeds the manifest code limit")
+                    raise ProjectFormatError("Project graft exceeds the manifest graft limit")
                 programs[row["sprite_id"]] = program
                 for code_id in program.ids():
                     claim_id(code_id)
                 costumes = row.get("costumes")
                 if not isinstance(costumes, list) or not 1 <= len(costumes) <= MAX_COSTUMES:
-                    raise ProjectFormatError("Visual track needs 1–4096 costumes.")
+                    raise ProjectFormatError("Visual track needs 1–4096 garbs.")
                 row_size = len(costumes) * row_width * row_height * 4
                 if row_size > MAX_SPRITE_RGBA_BYTES:
-                    raise ProjectFormatError("Sprite RGBA costumes exceed 512 MiB.")
+                    raise ProjectFormatError("Sprite RGBA garbs exceed 512 MiB.")
                 rgba_size += row_size
                 if rgba_size > MAX_PROJECT_RGBA_BYTES:
-                    raise ProjectFormatError("Project RGBA costumes exceed 512 MiB.")
+                    raise ProjectFormatError("Project RGBA garbs exceed 512 MiB.")
                 for costume in costumes:
                     if not isinstance(costume, dict):
-                        raise ProjectFormatError("Costume entry is invalid.")
+                        raise ProjectFormatError("Garb entry is invalid.")
                     costume_id = _required_id(costume, "id")
                     _fields(costume, ("id", "name", "path"))
                     _required_name(costume, "name")
@@ -255,7 +255,7 @@ def load_project(path: str | Path) -> Project:
                     claim_path(sound.get("path"), f"audio/{sound_id}.bin")
                 program.validate({c["id"] for c in costumes}, {s["id"] for s in sounds})
                 if row["initial_costume_id"] is not None and row["initial_costume_id"] not in {c["id"] for c in costumes}:
-                    raise ProjectFormatError("Initial costume is missing.")
+                    raise ProjectFormatError("Initial garb is missing.")
                 costume_specs.append(row)
             if set(names) != members:
                 raise ProjectFormatError("The project archive contains unexpected files.")
@@ -266,7 +266,7 @@ def load_project(path: str | Path) -> Project:
             visual_tracks = []
             for row in costume_specs:
                 costumes = [Costume(costume["id"], _decode_rgba_png(archive.read(costume["path"]), row["width"], row["height"],
-                                                               f"Costume {costume['id']}"), costume["name"])
+                                                               f"Garb {costume['id']}"), costume["name"])
                           for costume in row["costumes"]]
                 sounds = []
                 for sound in sound_specs[row["sprite_id"]]:
@@ -285,7 +285,7 @@ def load_project(path: str | Path) -> Project:
             active_id = _required_id(manifest, "active_visual_track_id")
             selected = next((track for track in visual_tracks if track.id == active_id), None)
             if selected is None:
-                raise ProjectFormatError("Active track or costume reference is invalid.")
+                raise ProjectFormatError("Active track or garb reference is invalid.")
             timeline_order = manifest.get("timeline_order")
             if "timeline_order" in manifest and not isinstance(timeline_order, list):
                 raise ProjectFormatError("Timeline order must be a list.")
@@ -367,7 +367,7 @@ def save_project(path: str | Path, project: Project) -> None:
                 for costume in track.sprite.costumes:
                     payload = _png_bytes(costume.drawing)
                     if len(payload) > MAX_PNG_BYTES:
-                        raise ProjectSaveError("Costume PNG exceeds the 128 MiB member limit")
+                        raise ProjectSaveError("Garb PNG exceeds the 128 MiB member limit")
                     total_size += len(payload)
                     archive.writestr(f"tracks/{track.id}/costumes/{costume.id}.png", payload)
                 for sound in track.sprite.sounds:

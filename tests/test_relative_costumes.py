@@ -89,7 +89,7 @@ def test_relative_dropdown_choices_and_undo(window, rich):
     def selector():
         item = editor.items[node.id]
         return item.header.findChild(CostumeInput) if rich else item.input
-    assert [selector().itemText(i) for i in range(2)] == ["Next costume", "Previous costume"]
+    assert [selector().itemText(i) for i in range(2)] == ["Next garb", "Previous garb"]
     for choice in (NEXT_COSTUME, PREVIOUS_COSTUME):
         control = selector()
         index = control.findData(choice)

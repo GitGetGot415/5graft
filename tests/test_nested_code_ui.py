@@ -361,7 +361,8 @@ def test_every_palette_block_is_accessible_and_creates_valid_code(window):
         window.project.validate()
     assert set(PALETTE_KINDS) == set(e.palette_blocks)
     assert {"add", "less", "and", "go_to", "math"} <= set(e.palette_blocks)
-    assert not {"subtract", "multiply", "divide", "equals", "greater", "or",
+    assert not {"subtract", "multiply", "divide", "power", "equals", "greater",
+                "greater_equal", "less_equal", "not_equals", "or",
                 "set_x", "set_y", "change_x", "change_y",
                 "repeat_until", "forever", "wait_until", "mod", "random"} & set(e.palette_blocks)
     assert "if" in e.palette_blocks and "if_else" not in e.palette_blocks
@@ -373,10 +374,15 @@ def test_simplified_categories_and_control_timeline_hat(window):
     reset(window)
     e = window.code_panel
     assert [e.categories.item(i).text() for i in range(e.categories.count())] == [
-        "Animation", "Sound", "Control", "Boolean", "Operators"]
-    assert set(window.settings.block_colors) == {"Animation", "Sound", "Control", "Boolean", "Operators"}
-    assert all(definition.category == ("Boolean" if definition.result == "boolean" else "Operators")
+        "Animation", "Sound", "Control", "Booleans", "Reporters"]
+    assert set(window.settings.block_colors) == {"Animation", "Sound", "Control", "Booleans", "Reporters"}
+    assert all(definition.category == ("Booleans" if definition.result == "boolean" else "Reporters")
                for definition in BLOCKS.values() if definition.result)
+    assert e.palette_blocks["less"].accessibleName() == "compare palette block"
+    assert e.palette_blocks["and"].accessibleName() == "logic palette block"
+    assert e.palette_blocks["switch_costume"].accessibleName() == "set garb palette block"
+    assert window.editor_tabs.tabText(window.editor_tabs.indexOf(e)) == "Graft"
+    assert window.editor_tabs.tabText(window.editor_tabs.indexOf(window.editor_panel)) == "Garbs"
     assert not {"variable", "list_add", "broadcast", "broadcast_wait", "receive"} & set(e.palette_blocks)
     assert not any("Variables" in button.text() for button in e.findChildren(QPushButton))
     assert not hasattr(e, "inspector")
@@ -454,8 +460,8 @@ def test_custom_block_colors_refresh_palette_workspace_and_nested_reporters(wind
     items = dict(e.items)
     window.project.mark_saved()
     for colors in (
-        {"Animation": "#654321", "Sound": "#CF63CF", "Control": "#789ABC", "Boolean": "#123456", "Operators": "#AB3456"},
-        {"Animation": "#55CC66", "Sound": "#D65CD6", "Control": "#6655CC", "Boolean": "#CC4455", "Operators": "#889922"},
+        {"Animation": "#654321", "Sound": "#CF63CF", "Control": "#789ABC", "Booleans": "#123456", "Reporters": "#AB3456"},
+        {"Animation": "#55CC66", "Sound": "#D65CD6", "Control": "#6655CC", "Booleans": "#CC4455", "Reporters": "#889922"},
     ):
         window.settings.block_colors = colors
         window.settings.accent = "#FFFFFF"
@@ -466,12 +472,12 @@ def test_custom_block_colors_refresh_palette_workspace_and_nested_reporters(wind
             expected = QColor(colors[category_name])
             assert e.categories.item(index).foreground().color() == expected
             block = e.palette_blocks[kind]
-            point = QPoint(12, 16) if category_name == "Boolean" else QPoint(8, 10)
+            point = QPoint(12, 16) if category_name == "Booleans" else QPoint(8, 10)
             assert block.grab().toImage().pixelColor(point) == expected
         e.view.viewport().grab()
         assert e.items[motion.id].brush().color() == QColor(colors["Animation"])
         row = e.items[motion.id].header.findChild(InputRow)
-        assert row.grab().toImage().pixelColor(3, row.height() // 2) == QColor(colors["Operators"])
+        assert row.grab().toImage().pixelColor(3, row.height() // 2) == QColor(colors["Reporters"])
         assert e.items == items
         assert not window.project.dirty
 
@@ -597,8 +603,9 @@ def test_if_minus_preserves_blocks_and_undoes_each_reduction(window, tmp_path, k
 
 
 @pytest.mark.parametrize("initial, choices, results", [
-    ("add", ("add", "subtract", "multiply", "divide"), (15, 9, 36, 4)),
-    ("less", ("less", "equals", "greater"), (False, False, True)),
+    ("add", ("add", "subtract", "multiply", "divide", "power"), (15, 9, 36, 4, 1728)),
+    ("less", ("less", "equals", "greater", "greater_equal", "less_equal", "not_equals"),
+     (False, False, True, True, False, True)),
     ("and", ("and", "or"), (False, True)),
 ])
 def test_operator_selector_preserves_nested_inputs_undo_and_save(window, tmp_path, initial, choices, results):

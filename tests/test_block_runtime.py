@@ -296,6 +296,8 @@ def test_random_replay_roundtrip_and_duplicate(tmp_path):
     (b("math", function="sqrt", value=9), 3),
     (b("math", function="sin", value=90), 1), (b("math", function="log", value=100), 2),
     (b("divide", a="6", b=2), 3),
+    (b("power", a="2", b=3), 8), (b("power", a=4, b=-1), 0.25),
+    (b("power", a=9, b=0.5), 3), (b("power", a=-2, b=3), -8),
 ])
 def test_reporter_values(expr, expected):
     p, s = setup()
@@ -303,9 +305,27 @@ def test_reporter_values(expr, expected):
     assert p.state_at(s, 0).x == expected
 
 
+@pytest.mark.parametrize("kind, a, other, expected", [
+    ("greater_equal", 4, 4, True), ("greater_equal", 5, 4, True),
+    ("greater_equal", 3, 4, False), ("greater_equal", "4", 4, True),
+    ("less_equal", 4, 4, True), ("less_equal", 3, 4, True),
+    ("less_equal", 5, 4, False), ("less_equal", "a", "b", True),
+    ("not_equals", 4, 4, False), ("not_equals", "4", 4, False),
+    ("not_equals", "A", "a", True), ("not_equals", True, 1, False),
+])
+def test_comparison_reporters(kind, a, other, expected):
+    p, s = setup()
+    branch = b("if_else", condition=b(kind, a=a, b=other))
+    branch.bodies["body"] = [b("set_x", value=1)]
+    branch.bodies["else"] = [b("set_x", value=0)]
+    install(s, script(branch))
+    assert p.state_at(s, 0).x == int(expected)
+
+
 @pytest.mark.parametrize("expr", [b("divide", a=1, b=0), b("mod", a=1, b=0),
     b("math", function="sqrt", value=-1), b("math", function="ln", value=0),
-    b("math", function="exp", value=10000), b("math", function="tan", value=90)])
+    b("power", a=10, b=10000), b("power", a=-1, b=0.5), b("power", a=0, b=-1),
+    b("math", function="tan", value=90)])
 def test_invalid_dynamic_arithmetic_has_context(expr):
     p, s = setup()
     expr = deepcopy(expr)
@@ -384,9 +404,9 @@ def test_removed_block_kinds_are_rejected(kind):
     p, s = setup()
     assert kind not in BLOCKS
     install(s, script(Block(new_id(), kind)))
-    with pytest.raises(ValueError, match="Unknown code block"):
+    with pytest.raises(ValueError, match="Unknown graft block"):
         p.validate()
-    with pytest.raises(ValueError, match="Unknown code block"):
+    with pytest.raises(ValueError, match="Unknown graft block"):
         Program.from_payload(s.program.payload())
 
 
@@ -476,7 +496,7 @@ def test_malformed_nested_payloads_rejected_before_png_decode(tmp_path, monkeypa
         members = {n: archive.read(n) for n in archive.namelist()}
     manifest = json.loads(members["manifest.json"])
     def decode(*args):
-        pytest.fail("Malformed code must fail before decoding PNGs")
+        pytest.fail("Malformed graft must fail before decoding PNGs")
     monkeypatch.setattr(io, "_decode_rgba_png", decode)
     def unknown(p):
         p["stacks"][0]["commands"][0]["kind"] = "unknown"

@@ -1,6 +1,6 @@
 # Agent guide for 5graft
 
-5graft means GitGetGot's Grid Grafter. This repository is a small, private PySide6 desktop pixel editor for code-controlled sprites and costumes stored in portable `.5graft` projects.
+5graft means GitGetGot's Grid Grafter. This repository is a small, private PySide6 desktop pixel editor for graft-controlled sprites and garbs stored in portable `.5graft` projects.
 
 Use the spelling "5graft" throughout this project. Correct misspellings immediately.
 
@@ -13,7 +13,7 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 - `src/fivegraft/model.py`: RGBA pixel storage, drawing operations, undo and redo. Keep drawing behavior here when it does not need Qt.
 - `src/fivegraft/canvas.py`: canvas painting, pointer handling, and drag previews.
 - `src/fivegraft/tools.py`: ordered tool IDs, labels, icons, and fallbacks.
-- `src/fivegraft/animation.py`: independent RGBA costumes, costume browser order, sprites, and sprite-owned sound assets. Each visual timeline row owns one editable sprite.
+- `src/fivegraft/animation.py`: independent RGBA garbs, garb browser order, sprites, and sprite-owned sound assets. Each visual timeline row owns one editable sprite.
 - `src/fivegraft/media_io.py`: MP4 import and export.
 - `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: multitrack project state, compositing, and the schema 16 PNG/audio archive.
 - `src/fivegraft/code.py`, `src/fivegraft/block_registry.py`, and `src/fivegraft/values.py`: nested program nodes, block definitions, and finite values.
@@ -35,7 +35,7 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 - Treat exact red (`#FF0000`) pixels in icon assets as accent markers. Recolor them to the current project accent wherever icons appear, including canvas controls such as `Rotate.png`. Preserve alpha and other colors, keep source assets unchanged, and refresh displayed icons when the accent changes.
 - A drag action should commit once on release; previews must not change document pixels. Keep rectangle endpoints inclusive and handle reverse drags, one-pixel shapes, and edges of the canvas.
 - Preserve exact 8-bit RGBA values in PNG import/export. The checkerboard, pixel grid, and shape preview are display-only.
-- Keep sprite costumes independent. PNG imports create unused assets; browser order never determines playback. Code controls costumes, visibility, and motion at 120 ticks per second. Project duration is manually set with the timeline End bar, independent of code and audio. Playback and exports share the endpoint and evaluator. Keep onion skins display-only, using adjacent costumes in browser order.
+- Keep sprite garbs independent. PNG imports create unused assets; browser order never determines playback. Graft controls garbs, visibility, and motion at 120 ticks per second. Project duration is manually set with the timeline End bar, independent of graft and audio. Playback and exports share the endpoint and evaluator. Keep onion skins display-only, using adjacent garbs in browser order.
 - Keep the app offline. Use native dialogs and keep the existing 1â€“4096 pixel canvas limit unless the user asks to change it.
 - This is currently a private repository. Do not add migrations and compatibility layers for old settings, however if there are any projects that currently exist in test_fivegraft, migrate those beforehand. This is because as of right now, those are the only projects that exist for 5graft. Adding compatibility laters is unessecary once all those have been converted.
 - Keep the README concise: update it when a change affects the overview, getting started, setup, or build instructions. Do not append a feature-by-feature changelog or enumerate every UI tweak, edge case, and implementation detail. Revise existing text instead of adding overlapping descriptions; put useful usage details in `docs/USAGE.md` only when needed.

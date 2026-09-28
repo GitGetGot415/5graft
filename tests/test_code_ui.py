@@ -56,7 +56,7 @@ def test_math_dropdown_shows_long_operations(window):
     control.fit_width()
     assert {control.itemText(index) for index in range(control.count())} >= {
         "mod", "random", "ceiling"}
-    assert not {"round", "round up", "round down"} & {
+    assert not {"round", "round up", "round down", "exp", "10^"} & {
         control.itemText(index) for index in range(control.count())}
     assert control.width() > control.fontMetrics().horizontalAdvance("ceiling") + 18
 
@@ -722,7 +722,7 @@ def test_copy_to_another_sprite_remaps_costumes_and_saves(window, tmp_path, matc
     destination = window.project.active_track.sprite
     matching_id = destination.active_costume_id
     if not matching_name:
-        destination.active_costume.name = "Different costume"
+        destination.active_costume.name = "Different garb"
     destination.add_costume()
     expected_costume = matching_id if matching_name else destination.active_costume_id
     reset(window)

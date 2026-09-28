@@ -236,16 +236,16 @@ class TimelineMixin:
             form.addRow(label, control)
         self.sprite_initial_visible = QCheckBox("Visible")
         self.sprite_initial_visible.setAccessibleName("Initial sprite visibility")
-        self.sprite_initial_visible.setToolTip("Sprite visibility before its code runs.")
+        self.sprite_initial_visible.setToolTip("Sprite visibility before its graft runs.")
         self.sprite_initial_visible.toggled.connect(self._sprite_initialization_changed)
         form.addRow("Start visibility", self.sprite_initial_visible)
         self.sprite_initial_costume = QComboBox()
         self.sprite_initial_costume.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.sprite_initial_costume.setMinimumContentsLength(12)
-        self.sprite_initial_costume.setAccessibleName("Initial sprite costume")
-        self.sprite_initial_costume.setToolTip("Costume before code runs. None leaves the sprite blank until code chooses a costume.")
+        self.sprite_initial_costume.setAccessibleName("Initial sprite garb")
+        self.sprite_initial_costume.setToolTip("Garb before graft runs. None leaves the sprite blank until graft chooses a garb.")
         self.sprite_initial_costume.currentIndexChanged.connect(self._sprite_initialization_changed)
-        form.addRow("Start costume", self.sprite_initial_costume)
+        form.addRow("Start garb", self.sprite_initial_costume)
         layout.addWidget(geometry_controls)
 
     def _build_stage_timeline(self, outer):
@@ -295,7 +295,7 @@ class TimelineMixin:
         self.timeline_zoom = QSlider(Qt.Orientation.Horizontal)
         self.timeline_zoom.setFixedWidth(56)
         self.timeline_zoom.setAccessibleName("Time zoom")
-        self.timeline_zoom.setToolTip("Zoom the timeline ruler and costumes")
+        self.timeline_zoom.setToolTip("Zoom the timeline ruler and garbs")
         self.timeline_zoom.setRange(1, 16)
         self.timeline_zoom.setValue(4)
         self.timeline_zoom.valueChanged.connect(self._timeline_zoom_changed)
@@ -580,12 +580,12 @@ class TimelineMixin:
                         row_ends[slot] = sound.end_tick
                     sound_rows.append((sound, slot))
                 lane = TimeLane(self, length, height=SPRITE_LANE_HEIGHT + 20 * len(row_ends))
-                lane.setAccessibleName(f"Code output for {track.name}")
+                lane.setAccessibleName(f"Graft output for {track.name}")
                 spans, evaluated_markers = timeline_data.get(track.sprite.id, ([], []))
                 for index, (start, end, costume_id, visible) in enumerate(spans):
                     costume = (track.sprite.costumes[track.sprite.costume_index(costume_id)]
                                if costume_id is not None else None)
-                    label = "Hidden" if not visible else costume.name if costume else "No costume selected"
+                    label = "Hidden" if not visible else costume.name if costume else "No garb selected"
                     x = round(start * self._tick_scale)
                     width = max(1, round(end * self._tick_scale) - x)
                     button = QPushButton(label if width >= 45 else "", lane)
@@ -615,7 +615,7 @@ class TimelineMixin:
                     marker = QWidget(lane)
                     marker.setGeometry(column, 0, 2, 6)
                     marker.setStyleSheet(f"background: {self.settings.accent}")
-                    marker.setToolTip(f"Code action at tick {tick}")
+                    marker.setToolTip(f"Graft action at tick {tick}")
                 for sound, slot in sound_rows:
                     block = QPushButton(sound.name, lane)
                     x = round(sound.start_tick * self._tick_scale)
@@ -839,7 +839,7 @@ class TimelineMixin:
         self._refresh()
         track = self.project.active_track
         self.statusBar().showMessage(
-            f"Editing {track.name} / costume {track.sprite.costume_index(track.sprite.active_costume_id) + 1}", 4000)
+            f"Editing {track.name} / garb {track.sprite.costume_index(track.sprite.active_costume_id) + 1}", 4000)
 
     def _show_costume_menu(self, cell, track_id, costume_id, tick, position):
         menu = self._costume_menu(track_id, costume_id, tick)
@@ -848,10 +848,10 @@ class TimelineMixin:
 
     def _costume_menu(self, track_id, costume_id, tick):
         menu = QMenu(self)
-        rename = menu.addAction("Rename costume")
+        rename = menu.addAction("Rename garb")
         rename.triggered.connect(lambda: self._rename_costume(track_id, costume_id))
-        duplicate = menu.addAction("Duplicate costume")
-        delete = menu.addAction("Delete costume")
+        duplicate = menu.addAction("Duplicate garb")
+        delete = menu.addAction("Delete garb")
         track = next(track for track in self.project.visual_tracks if track.id == track_id)
         delete.setEnabled(track.sprite.costume_count > 1)
         duplicate.triggered.connect(
@@ -865,13 +865,13 @@ class TimelineMixin:
     def _rename_costume(self, track_id, costume_id):
         sprite = self._visual_track(track_id).sprite
         costume = sprite.costumes[sprite.costume_index(costume_id)]
-        name, accepted = QInputDialog.getText(self, "Rename costume", "Name", text=costume.name)
+        name, accepted = QInputDialog.getText(self, "Rename garb", "Name", text=costume.name)
         if accepted:
             try:
                 if sprite.rename_costume(costume_id, name):
                     self._sprite_edited()
             except ValueError as error:
-                QMessageBox.warning(self, "Cannot rename costume", str(error))
+                QMessageBox.warning(self, "Cannot rename garb", str(error))
 
     def _apply_costume_menu_action(self, track_id, costume_id, tick, action):
         self._select_costume(track_id, costume_id, tick)
@@ -953,7 +953,7 @@ class TimelineMixin:
             return
         track = self._visual_track(track_id)
         if self.project.dirty and QMessageBox.question(
-                self, "Remove visual row?", f"Remove {track.name} and its costumes? Unsaved work in this row will be lost.",
+                self, "Remove visual row?", f"Remove {track.name} and its garbs? Unsaved work in this row will be lost.",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return
@@ -996,7 +996,7 @@ class TimelineMixin:
     def _check_new_costumes(self, count, sprite=None):
         sprite = sprite or self.project.active_track.sprite
         if self.project.rgba_bytes + count * sprite.width * sprite.height * 4 > MAX_PROJECT_RGBA_BYTES:
-            raise ValueError("Project RGBA costumes would exceed 512 MiB")
+            raise ValueError("Project RGBA garbs would exceed 512 MiB")
 
     def add_costume(self, *, track_id=None, at_end=False):
         self.stop_playback()
@@ -1006,7 +1006,7 @@ class TimelineMixin:
             self._check_new_costumes(1, track.sprite)
             track.sprite.add_costume(index=track.sprite.costume_count if at_end else None)
         except ValueError as error:
-            QMessageBox.information(self, "Cannot add costume", str(error))
+            QMessageBox.information(self, "Cannot add garb", str(error))
             return
         if track.id == self.project.active_visual_track_id:
             self._costume_list_changed()
@@ -1020,7 +1020,7 @@ class TimelineMixin:
             self._check_new_costumes(1)
             self.project.active_track.sprite.add_costume(duplicate=True)
         except ValueError as error:
-            QMessageBox.information(self, "Cannot duplicate costume", str(error))
+            QMessageBox.information(self, "Cannot duplicate garb", str(error))
             return
         self._costume_list_changed()
 
@@ -1055,7 +1055,7 @@ class TimelineMixin:
         costume = track.sprite.costume_index(track.sprite.active_costume_id) + 1
         end = (self.project.duration_ticks if self._duration_preview_tick is None
                else self._duration_preview_tick)
-        self.time_label.setText(f"{track.name} / costume {costume}/{track.sprite.costume_count} · "
+        self.time_label.setText(f"{track.name} / garb {costume}/{track.sprite.costume_count} · "
                                 f"tick {self._play_tick}/{end} · End {end / TICKS_PER_SECOND:.3f}s · "
                                 f"{TICKS_PER_SECOND} ticks/second")
 
@@ -1064,7 +1064,7 @@ class TimelineMixin:
         self.project.playhead_tick = self._play_tick
         track = self.project.active_track
         self.setWindowTitle(f"{'*' if self.project.dirty else ''}{self.project.name} · "
-                            f"{track.name} / costume {track.sprite.costume_index(track.sprite.active_costume_id) + 1} - 5graft")
+                            f"{track.name} / garb {track.sprite.costume_index(track.sprite.active_costume_id) + 1} - 5graft")
         self.dimensions.setText(f"Canvas {self.document.width} x {self.document.height}")
         self.dimensions.setToolTip(f"Selected sprite; project stage: {self.project.width} x {self.project.height}")
         self.undo_button.setEnabled(bool(self._sprite_undo))
@@ -1117,7 +1117,7 @@ class TimelineMixin:
         dialog = CanvasResizeDialog(
             sprite.width, sprite.height, self,
             canvas_document=sprite.active_costume.drawing,
-            explanation="Resize every costume of the selected sprite without scaling. "
+            explanation="Resize every garb of the selected sprite without scaling. "
                         "Growing adds transparency; shrinking crops the right or bottom edge.")
         if dialog.exec() != dialog.DialogCode.Accepted:
             return
@@ -1138,7 +1138,7 @@ class TimelineMixin:
         crop_bounds = self.project.visible_bounds()
         dialog = CanvasResizeDialog(self.project.width, self.project.height, self,
                                     crop_document=self._stage_display(), crop_bounds=crop_bounds,
-                                    explanation="Change the project output area without resizing sprite costumes. "
+                                    explanation="Change the project output area without resizing sprite garbs. "
                                     "Manual resizing keeps row positions. Cropping trims stage borders and shifts "
                                     "row positions together; sprite pixels are preserved.",
                                     preview_document=self._stage_display)
@@ -1343,19 +1343,19 @@ class TimelineMixin:
         from .main_window import _fit_costume
         track = self.project.active_track if track_id is None else self._visual_track(track_id)
         sprite = track.sprite
-        paths, _ = QFileDialog.getOpenFileNames(self, "Import PNG costumes", self.last_folder,
+        paths, _ = QFileDialog.getOpenFileNames(self, "Import PNG garbs", self.last_folder,
                                                  "PNG images (*.png)")
         if not paths:
             return
         try:
             count = sprite.costume_count + len(paths)
             if count > MAX_COSTUMES or count * sprite.width * sprite.height * 4 > MAX_SPRITE_RGBA_BYTES:
-                raise ValueError("Selected PNGs exceed the sprite costume or 512 MiB limit")
+                raise ValueError("Selected PNGs exceed the sprite garb or 512 MiB limit")
             self._check_new_costumes(len(paths), sprite)
             documents = [_fit_costume(load_png(path), sprite.width, sprite.height)
                          for path in sorted(paths, key=str.lower)]
         except (PngError, ValueError) as error:
-            QMessageBox.warning(self, "Cannot import PNG costumes", str(error))
+            QMessageBox.warning(self, "Cannot import PNG garbs", str(error))
             return
         self.stop_playback()
         self.canvas.commit_floating()

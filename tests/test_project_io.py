@@ -36,7 +36,7 @@ def manifest(**updates):
                            "initial_costume_id": None, "initial_visible": True,
                            "program": {"stacks": [], "execution_order": []},
                            "costumes": [{"id": "costume_one", "path": "tracks/track_one/costumes/costume_one.png",
-                                       "name": "Costume 1"}], "sounds": []}],
+                                       "name": "Garb 1"}], "sounds": []}],
     }
     value.update(updates)
     return value

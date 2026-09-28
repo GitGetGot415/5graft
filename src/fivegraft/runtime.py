@@ -6,6 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 import hashlib
 import math
+import operator
 import pickle
 
 from .code import (Block, SpriteState, MAX_PROJECT_TICK, integer, node_inputs,
@@ -18,6 +19,8 @@ MAX_INVOCATIONS = 2048
 MAX_CHECKPOINT_BYTES = 8 * 1024 * 1024
 MAX_CHECKPOINTS = 16
 MAX_SOUND_EVENTS = 4096
+COMPARISONS = {"less": operator.lt, "equals": operator.eq, "greater": operator.gt,
+               "greater_equal": operator.ge, "less_equal": operator.le, "not_equals": operator.ne}
 
 
 @dataclass(frozen=True)
@@ -77,7 +80,7 @@ class Evaluation:
 
 
 class ProjectEvaluator:
-    """Capture saved code, never raster pixels. Queries return independent values.
+    """Capture saved graft, never raster pixels. Queries return independent values.
 
     Ready invocations sort by saved sprite/stack priority then invocation serial.
     Checkpoints hold only interpreter state and are bounded in both count and bytes.
@@ -153,9 +156,9 @@ class ProjectEvaluator:
             result = getattr(state, kind[0])
         elif kind == "costume_name":
             result = self.costumes[task.sprite].get(state.costume_id, "")
-        elif kind in ("less", "equals", "greater"):
+        elif kind in COMPARISONS:
             a, b = comparable(read("a"), read("b"))
-            result = a < b if kind == "less" else a > b if kind == "greater" else a == b
+            result = COMPARISONS[kind](a, b)
         elif kind in ("and", "or"):
             a = boolean(read("a"))
             result = (a and boolean(read("b"))) if kind == "and" else (a or boolean(read("b")))
@@ -167,8 +170,7 @@ class ProjectEvaluator:
                      "sin": lambda n: math.sin(math.radians(n)), "cos": lambda n: math.cos(math.radians(n)),
                      "tan": lambda n: math.tan(math.radians(n)),
                      "asin": lambda n: math.degrees(math.asin(n)), "acos": lambda n: math.degrees(math.acos(n)),
-                     "atan": lambda n: math.degrees(math.atan(n)), "ln": math.log, "log": math.log10,
-                     "exp": math.exp, "10^": lambda n: 10.0 ** n}
+                     "atan": lambda n: math.degrees(math.atan(n)), "ln": math.log, "log": math.log10}
             if function == "tan" and abs(math.cos(math.radians(n))) < 1e-15:
                 raise ValueError("Tangent is undefined at this angle")
             result = funcs[function](n)
@@ -182,6 +184,8 @@ class ProjectEvaluator:
                 result = a * b
             elif kind == "divide":
                 result = a / b
+            elif kind == "power":
+                result = math.pow(a, b)
             elif kind == "mod":
                 # Floor remainder: sign follows divisor, including negative operands.
                 result = a % b

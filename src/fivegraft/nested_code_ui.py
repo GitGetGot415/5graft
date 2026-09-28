@@ -197,7 +197,8 @@ class InputRow(QWidget):
                 row.addWidget(OperatorInput(editor, node))
             elif (len(specs) > 1 and node.kind not in OPERATOR_CHOICES and
                   node.kind not in MATH_KINDS and spec.name != "mode"):
-                row.addWidget(QLabel("type" if spec.name == "curve" else spec.name.replace("_id", "")))
+                row.addWidget(QLabel("garb" if spec.type == "costume" else
+                                     "type" if spec.name == "curve" else spec.name.replace("_id", "")))
             v = node.inputs.get(spec.name, spec.default)
             if isinstance(v, Block):
                 widget = InputRow(editor, v, reporter=True)
@@ -324,7 +325,7 @@ class NestedEditorMixin:
         layout.addLayout(row)
         self.diagnostic = QLabel()
         self.diagnostic.setWordWrap(True)
-        self.diagnostic.setAccessibleName("Code diagnostic")
+        self.diagnostic.setAccessibleName("Graft diagnostic")
         self.diagnostic.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.diagnostic)
 

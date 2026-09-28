@@ -162,7 +162,7 @@ class MultitrackUiTests(unittest.TestCase):
             browser = window.costume_browser
             self.assertEqual(browser.count(), 2)
             self.assertEqual(browser.currentRow(), 1)
-            self.assertEqual(browser.item(1).text(), "Costume 2\n2 x 2")
+            self.assertEqual(browser.item(1).text(), "Garb 2\n2 x 2")
             self.assertFalse(browser.item(1).icon().isNull())
             browser.setCurrentRow(0)
             self.assertIs(window.document, sprite.costumes[0].drawing)
@@ -179,7 +179,7 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertEqual(browser.count(), 2)
             window.add_sprite_track()
             self.assertEqual(browser.count(), 1)
-            self.assertEqual(browser.item(0).text(), "Costume 1\n256 x 256")
+            self.assertEqual(browser.item(0).text(), "Garb 1\n256 x 256")
         finally:
             self.close_window(window)
 
@@ -433,7 +433,7 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertTrue(add_row.isVisible())
             self.assertFalse(any(button.text() == "Add row" for button in buttons))
             self.assertFalse(any(button.text() in ("+", "Add PNG") for button in buttons))
-            self.assertFalse(any(button.accessibleName().startswith("Move costume ") for button in buttons))
+            self.assertFalse(any(button.accessibleName().startswith("Move garb ") for button in buttons))
             toolbar_labels = [button.text() for button in buttons
                               if button.parentWidget() is window.timeline_panel]
             self.assertNotIn("Add row", toolbar_labels)
@@ -754,10 +754,10 @@ class MultitrackUiTests(unittest.TestCase):
             bar_labels = [button.text() for button in window.timeline_panel.findChildren(QPushButton)
                           if button.parentWidget() is window.timeline_panel]
             self.assertNotIn("Duplicate", bar_labels)
-            self.assertNotIn("Delete costume", bar_labels)
+            self.assertNotIn("Delete garb", bar_labels)
             menu = window._costume_menu(project.active_track.id, second.id, 10)
             self.assertEqual([action.text() for action in menu.actions()],
-                             ["Rename costume", "Duplicate costume", "Delete costume", "Export PNG"])
+                             ["Rename garb", "Duplicate garb", "Delete garb", "Export PNG"])
             menu.actions()[1].trigger()
             self.assertEqual(sprite.costume_count, 3)
             self.assertEqual(sprite.active_costume.drawing.pixel(0, 0), (0, 0, 255, 255))
@@ -785,7 +785,7 @@ class MultitrackUiTests(unittest.TestCase):
             menu = window._costume_menu(project.active_track.id, second.id, 0)
             export = next(action for action in menu.actions() if action.text() == "Export PNG")
             with tempfile.TemporaryDirectory() as folder:
-                output = Path(folder) / "costume.png"
+                output = Path(folder) / "garb.png"
                 with patch("fivegraft.main_window.QFileDialog.getSaveFileName",
                            return_value=(str(output), "")) as choose:
                     export.trigger()
@@ -795,7 +795,7 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertIs(window.document, first.drawing)
             self.assertFalse(project.dirty)
             labels = [button.text() for button in window.findChildren(QPushButton)]
-            for label in ("Import PNGs", "Export Costume PNG", "Export selected costume PNG"):
+            for label in ("Import PNGs", "Export Garb PNG", "Export selected garb PNG"):
                 self.assertNotIn(label, labels)
         finally:
             self.close_window(window)

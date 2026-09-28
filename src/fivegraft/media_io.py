@@ -204,7 +204,7 @@ def load_mp4(path: str | Path, *, sample_ticks: int = 1, start_tick: int = 0, wi
                 if len(payload) != frame_bytes:
                     raise MediaError("MP4 decoded an incomplete frame")
                 _check_decoded_limits(index + 1, width, height)
-                sprite.costumes.append(Costume(new_id(), PixelDocument(width, height, payload), f"Costume {index + 1}"))
+                sprite.costumes.append(Costume(new_id(), PixelDocument(width, height, payload), f"Garb {index + 1}"))
                 index += 1
                 if progress is not None and not progress(index, max(estimated, index)):
                     raise MediaError("MP4 import was canceled")

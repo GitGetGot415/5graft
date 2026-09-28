@@ -1,4 +1,4 @@
-"""Scrollable thumbnail cards for the selected sprite's costumes."""
+"""Scrollable thumbnail cards for the selected sprite's garbs."""
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QSignalBlocker, Signal
 from PySide6.QtGui import QDrag, QIcon, QPainter, QPen, QPixmap
@@ -40,7 +40,7 @@ class CostumeBrowser(QListWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setAccessibleName("Costumes in selected sprite")
+        self.setAccessibleName("Garbs in selected sprite")
         self.setMinimumWidth(140)
         self.setItemDelegate(CostumeCardDelegate(self))
         self.setUniformItemSizes(True)
@@ -113,7 +113,7 @@ class CostumeBrowser(QListWidget):
                 item = self.item(index)
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsDropEnabled)
                 item.setText(f"{costume.name}\n{sprite.width} x {sprite.height}")
-                item.setToolTip(f"{track.name} / {costume.name}; unused until selected by code")
+                item.setToolTip(f"{track.name} / {costume.name}; unused until selected by graft")
                 item.setData(Qt.ItemDataRole.UserRole, (track.id, costume.id, -1))
                 drawing = costume.drawing
                 cached = self._thumbnails.get(costume.id)

@@ -1,4 +1,4 @@
-"""Explicit code fixtures for tests that need visible sprites."""
+"""Explicit graft fixtures for tests that need visible sprites."""
 
 from fivegraft.code import CodeStack, CostumeCommand, EventHat, Program, WaitCommand, VisibilityCommand, new_id, make_block
 

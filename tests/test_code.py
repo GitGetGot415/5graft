@@ -177,7 +177,7 @@ def test_local_exports_do_not_include_stage_motion(tmp_path):
     from fivegraft.png_io import save_png
     project = moving_project()
     a = project.active_track.sprite
-    path = tmp_path / "costume.png"
+    path = tmp_path / "garb.png"
     save_png(path, a.active_costume.drawing)
     with Image.open(path) as image:
         assert image.size == (2, 2)
@@ -187,7 +187,7 @@ def test_local_exports_do_not_include_stage_motion(tmp_path):
 def test_roundtrip_dirty_and_saved_start(tmp_path):
     project = moving_project()
     project.playhead_tick = 17
-    path = tmp_path / "code.5graft"
+    path = tmp_path / "graft.5graft"
     save_project(path, project)
     loaded = load_project(path)
     assert loaded.active_track.sprite.program == project.active_track.sprite.program

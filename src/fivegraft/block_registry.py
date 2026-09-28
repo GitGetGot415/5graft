@@ -42,11 +42,11 @@ define("glide", "Animation", "glide", [N("x"), N("y"), N("ticks", default=120),
        help="Glide to X/Y over ticks using a curve and easing direction. Back and elastic can overshoot. "
             "Later coordinate writes cancel that axis. The stack resumes at completion.")
 for axis in ("x", "y"):
-    define(axis + "_position", "Operators", axis + " position", result="number")
-define("switch_costume", "Animation", "switch costume to", [N("costume_id", "costume", "")])
+    define(axis + "_position", "Reporters", axis + " position", result="number")
+define("switch_costume", "Animation", "set garb", [N("costume_id", "costume", "")])
 for kind in ("show", "hide"):
     define(kind, "Animation", kind)
-define("costume_name", "Operators", "costume name", result="text")
+define("costume_name", "Reporters", "garb name", result="text")
 define("start_sound", "Sound", "start sound", [N("sound_id", "sound", "")])
 define("play_sound_until_done", "Sound", "play sound until done", [N("sound_id", "sound", "")])
 define("stop_sounds", "Sound", "stop this sprite's sounds")
@@ -61,27 +61,28 @@ define("if_else", "Control", "if / else", [N("condition", "boolean", False)], ["
 define("wait_until", "Control", "wait until", [N("condition", "boolean", False)])
 define("repeat_until", "Control", "repeat until", [N("condition", "boolean", False)], ["body"])
 for kind, label in (("add", "+"), ("subtract", "-"), ("multiply", "*"),
-                    ("divide", "/"), ("mod", "mod"), ("random", "pick random")):
-    define(kind, "Operators", label, [N("a"), N("b", default=1)], result="number")
-for kind, label in (("less", "<"), ("equals", "="), ("greater", ">")):
-    define(kind, "Boolean", label, [N("a", "value", 0), N("b", "value", 0)], result="boolean")
+                    ("divide", "/"), ("power", "^"), ("mod", "mod"), ("random", "pick random")):
+    define(kind, "Reporters", label, [N("a"), N("b", default=1)], result="number")
+for kind, label in (("less", "<"), ("equals", "="), ("greater", ">"),
+                    ("greater_equal", "≥"), ("less_equal", "≤"), ("not_equals", "!=")):
+    define(kind, "Booleans", label, [N("a", "value", 0), N("b", "value", 0)], result="boolean")
 for kind in ("and", "or"):
-    define(kind, "Boolean", kind, [N("a", "boolean", False), N("b", "boolean", False)], result="boolean")
-define("not", "Boolean", "not", [N("value", "boolean", False)], result="boolean")
-MATH_FUNCTIONS = ("abs", "floor", "ceiling", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log", "exp", "10^")
+    define(kind, "Booleans", kind, [N("a", "boolean", False), N("b", "boolean", False)], result="boolean")
+define("not", "Booleans", "not", [N("value", "boolean", False)], result="boolean")
+MATH_FUNCTIONS = ("abs", "floor", "ceiling", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log")
 MATH_KINDS = ("math", "mod", "random")
 MATH_CHOICES = (*MATH_FUNCTIONS, "mod", "random")
 INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide_easing": EASING_DIRECTIONS,
                  "coordinate_mode": ("set", "change")}
-define("math", "Operators", "math", [N("function", "function", "abs"), N("value")], result="number")
-CATEGORIES = ("Animation", "Sound", "Control", "Boolean", "Operators")
+define("math", "Reporters", "math", [N("function", "function", "abs"), N("value")], result="number")
+CATEGORIES = ("Animation", "Sound", "Control", "Booleans", "Reporters")
 REPORTERS = tuple(k for k, d in BLOCKS.items() if d.result)
 STATEMENTS = tuple(k for k, d in BLOCKS.items() if not d.result and k != "event")
 
 # Shared UI families; the chosen operation remains the node's executable kind.
-OPERATOR_FAMILIES = (("calculate", ("add", "subtract", "multiply", "divide")),
-                     ("compare", ("less", "equals", "greater")),
-                     ("boolean", ("and", "or")))
+OPERATOR_FAMILIES = (("calculate", ("add", "subtract", "multiply", "divide", "power")),
+                     ("compare", ("less", "equals", "greater", "greater_equal", "less_equal", "not_equals")),
+                     ("logic", ("and", "or")))
 OPERATOR_CHOICES = {kind: kinds for _, kinds in OPERATOR_FAMILIES for kind in kinds}
 OPERATOR_LABELS = {kind: label for label, kinds in OPERATOR_FAMILIES for kind in kinds}
 CONDITIONALS = ("if", "if_else")
@@ -95,6 +96,8 @@ def palette_label(kind):
     if kind in MATH_KINDS:
         return "math"
     if kind in OPERATOR_CHOICES:
+        if OPERATOR_LABELS[kind] in ("compare", "logic"):
+            return OPERATOR_LABELS[kind]
         return OPERATOR_LABELS[kind] + " (" + " ".join(BLOCKS[k].label for k in OPERATOR_CHOICES[kind]) + ")"
     return BLOCKS[kind].label
 
