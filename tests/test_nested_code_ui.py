@@ -757,7 +757,7 @@ def test_control_footer_matches_preview_and_following_block_position(window, kin
     e.commit(Program([stack], [stack.id]))
     flush()
     item = e.items[control.id]
-    assert CONTROL_FOOTER_HEIGHT == 12
+    assert CONTROL_FOOTER_HEIGHT == 16
     assert e.items[following.id].pos() == item.pos() + QPointF(0, item.height)
     assert item.path().contains(QPointF(BODY_INSET + 1, item.height - CONTROL_FOOTER_HEIGHT + .5))
     assert not item.path().contains(QPointF(BODY_INSET + 1, item.height - CONTROL_FOOTER_HEIGHT - .5))
@@ -771,8 +771,8 @@ def test_control_footer_matches_preview_and_following_block_position(window, kin
         assert item.remove_branch_button.parentWidget() is controls
         assert controls is not item.header
         proxy = controls.graphicsProxyWidget()
-        assert proxy.pos() == QPointF(item.width - controls.width() - 2, item.height - 11)
-        assert controls.height() == 10
+        assert proxy.pos() == QPointF(item.width - controls.width() - 2, item.height - 15)
+        assert controls.height() == 14
 
 
 @pytest.mark.parametrize("initial, choices, results", [

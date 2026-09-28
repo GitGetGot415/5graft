@@ -26,17 +26,15 @@ class AdjustmentButton(QPushButton):
 
     def __init__(self, symbol):
         super().__init__(symbol)
-        self.setFixedSize(14, 10)
+        self.setFixedSize(14, 14)
 
     def paintEvent(self, event):
         painter = QPainter(self)
         active = self.isEnabled()
         highlighted = active and (self.underMouse() or self.hasFocus() or self.isDown())
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setBrush(QColor(0, 0, 0, 140 if highlighted else 85 if active else 25))
         painter.setPen(QPen(QColor(255, 255, 255, 180), 1) if self.hasFocus() else Qt.PenStyle.NoPen)
-        painter.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 2, 2)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        painter.drawRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5))
         painter.setPen(QPen(QColor(255, 255, 255, 255 if active else 80), 2))
         center = QPointF(self.width() / 2, self.height() / 2)
         painter.drawLine(center - QPointF(3, 0), center + QPointF(3, 0))
