@@ -126,13 +126,14 @@ class Sprite:
         return next(self.render_ticks([tick]))
 
     def render_ticks(self, ticks):
+        from .graphics import render_graphics
         evaluate = sprite_evaluator(self)
         costumes = {c.id: c.drawing for c in self.costumes}
         blank = None
         for tick in ticks:
             state = evaluate(tick)
             if state.visible and state.costume_id is not None:
-                yield costumes[state.costume_id]
+                yield render_graphics(costumes[state.costume_id], state)
             else:
                 if blank is None:
                     blank = PixelDocument(self.width, self.height)

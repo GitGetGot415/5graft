@@ -511,6 +511,9 @@ class SpriteState:
     y: int | float
     costume_id: str | None = None
     visible: bool = False
+    color_effect: int | float = 0
+    opacity_effect: int | float = 0
+    brightness_effect: int | float = 0
 
 
 @lru_cache(maxsize=128)

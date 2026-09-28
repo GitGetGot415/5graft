@@ -15,6 +15,59 @@ from fivegraft.nested_code_ui import LiteralInput
 from test_code_ui import window, flush, reset
 
 
+def test_graphics_dropdowns_numeric_socket_reset_undo_and_save(window, tmp_path):
+    from PySide6.QtWidgets import QLabel
+    from fivegraft.code import Program, CodeStack, EventHat, new_id
+    from fivegraft.code_ui import ReferenceInput
+    from fivegraft.project_io import load_project, save_project
+
+    reset(window)
+    editor = window.code_panel
+    sprite = window.project.active_track.sprite
+    sprite.active_costume.drawing.set_pixel(0, 0, (100, 120, 140, 255))
+    graphics = make_block("graphics", value=25)
+    clear = make_block("reset_graphics")
+    stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[
+        make_block("switch_costume", costume_id=sprite.active_costume_id), make_block("show"),
+        graphics, make_block("wait", ticks=1), clear])
+    editor.commit(Program([stack], [stack.id]))
+    flush()
+    header = editor.items[graphics.id].header
+    assert [w.text() for w in header.findChildren(QLabel)] == ["graphics", "effect to"]
+    assert BLOCKS["graphics"].category == BLOCKS["reset_graphics"].category == "Animation"
+    assert {"graphics", "reset_graphics"} <= set(editor.palette_blocks)
+    assert any(node == graphics.id and spec.name == "value" and spec.type == "number"
+               for node, spec, _ in editor.sockets)
+    for name, choices, selection in (("mode", ["change", "set"], "change"),
+                                      ("effect", ["color", "opacity", "brightness"], "opacity")):
+        combo = next(c for c in editor.items[graphics.id].header.findChildren(ReferenceInput)
+                     if c.input_name == name)
+        assert [combo.itemText(i) for i in range(combo.count())] == choices
+        before = len(window._sprite_undo)
+        combo.setCurrentIndex(combo.findData(selection))
+        combo.activated.emit(combo.currentIndex())
+        flush()
+        assert len(window._sprite_undo) == before + 1
+        assert locate_node(editor.program, graphics.id)[3].inputs[name] == selection
+        window.undo()
+        flush()
+        assert locate_node(editor.program, graphics.id)[3].inputs[name] != selection
+        window.redo()
+        flush()
+    sprite = window.project.active_track.sprite
+    assert window.project.state_at(sprite, 0).opacity_effect == 25
+    assert window.project.state_at(sprite, 1).opacity_effect == 0
+    window._hover_tick = 0
+    assert window._sprite_display().pixel(0, 0) == (100, 120, 140, 191)
+    window._hover_tick = None
+    assert window._sprite_display().pixel(0, 0) == (100, 120, 140, 255)
+    path = tmp_path / "graphics.5graft"
+    save_project(path, window.project)
+    loaded = load_project(path)
+    assert loaded.active_track.sprite.program.content() == editor.program.content()
+    assert loaded.state_at(loaded.active_track.sprite, 0).opacity_effect == 25
+
+
 def socket_point(editor, node_id, name):
     widget = next(w for n, s, w in editor.sockets if n == node_id and s.name == name)
     parent = widget

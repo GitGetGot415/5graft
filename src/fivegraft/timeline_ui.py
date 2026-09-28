@@ -21,6 +21,7 @@ from .code import MAX_PROJECT_TICK, clamp_translation, translate_path
 from .runtime import pixel_position, RuntimeDiagnostic, EvaluationCancelled
 from .media_io import MediaError, load_mp4, probe_mp4, verify_audio
 from .model import DEFAULT_SIZE, PixelDocument
+from .graphics import render_graphics
 from .loading_ui import run_loading
 from .png_io import PngError, load_png
 from .project import (SpriteTrack, TICKS_PER_SECOND, MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_RGBA_BYTES)
@@ -810,10 +811,11 @@ class TimelineMixin:
         track = self.project.active_track
         try:
             costume = track.costume_at_tick(tick, self.project)
+            state = self.project.state_at(track.sprite, tick)
         except (RuntimeDiagnostic, EvaluationCancelled) as error:
             self.statusBar().showMessage(str(error))
             return PixelDocument(track.sprite.width, track.sprite.height)
-        return costume.drawing if costume is not None else PixelDocument(track.sprite.width, track.sprite.height)
+        return render_graphics(costume.drawing, state) if costume is not None else PixelDocument(track.sprite.width, track.sprite.height)
 
     def _hover_costume(self, item):
         self._hover_tick = item.data(Qt.ItemDataRole.UserRole)

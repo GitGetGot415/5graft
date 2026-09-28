@@ -263,7 +263,7 @@ def _sprite_visible_range(sprite, duration, project, progress):
         if visible:
             end = tick
         state = evaluator.evaluate(tick, cancel=cancel).sprites[sprite.id]
-        visible = state.visible and state.costume_id is not None
+        visible = state.visible and state.costume_id is not None and state.opacity_effect < 100
         if visible and first is None:
             first = tick
     if first is None:

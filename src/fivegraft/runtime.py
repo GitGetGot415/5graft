@@ -279,6 +279,18 @@ class ProjectEvaluator:
                 self.state.sprites[task.sprite] = replace(state, costume_id=costume_id)
             elif kind in ("show", "hide"):
                 self.state.sprites[task.sprite] = replace(state, visible=kind == "show")
+            elif kind == "graphics":
+                effect = args["effect"] + "_effect"
+                amount = num("value")
+                if args["mode"] == "change":
+                    amount = number(getattr(state, effect) + amount)
+                if effect == "opacity_effect":
+                    amount = max(0, min(100, amount))
+                elif effect == "brightness_effect":
+                    amount = max(-100, min(100, amount))
+                self.state.sprites[task.sprite] = replace(state, **{effect: amount})
+            elif kind == "reset_graphics":
+                self.state.sprites[task.sprite] = replace(state, color_effect=0, opacity_effect=0, brightness_effect=0)
             elif kind == "wait":
                 duration = whole(read("ticks"), "Wait ticks", 0, MAX_PROJECT_TICK)
                 if duration:

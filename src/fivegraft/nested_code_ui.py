@@ -238,9 +238,11 @@ class InputRow(QWidget):
                 from .code_ui import OperatorInput
                 row.addWidget(OperatorInput(editor, node))
             elif (len(specs) > 1 and node.kind not in OPERATOR_CHOICES and
-                  node.kind not in (*CHAIN_KINDS, "math") and spec.name != "mode"):
+                  node.kind not in (*CHAIN_KINDS, "math", "graphics") and spec.name != "mode"):
                 row.addWidget(QLabel("garb" if spec.type == "costume" else
                                      "type" if spec.name == "curve" else spec.name.replace("_id", "")))
+            if node.kind == "graphics" and spec.name == "value":
+                row.addWidget(QLabel("effect to"))
             v = node.inputs.get(spec.name, spec.default)
             if isinstance(v, Block):
                 widget = InputRow(editor, v, reporter=True)

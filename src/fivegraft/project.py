@@ -12,6 +12,7 @@ from .model import DEFAULT_SIZE, DEFAULT_STAGE_SIZE, PixelDocument
 from .code import (TICKS_PER_SECOND, MAX_START_TICK, MAX_PROJECT_TICK, MAX_PROJECT_CODE_BYTES,
                    evaluate_sprite, clamp_translation, translate_path)
 from .runtime import ProjectEvaluator, pixel_position
+from .graphics import graphics_image, render_graphics
 
 MAX_NAME_LENGTH = 255
 MAX_VISUAL_TRACKS = 64
@@ -358,7 +359,7 @@ class Project:
                 bottom = min(self.height, y + sprite.height)
                 if left >= right or top >= bottom:
                     continue
-                image = Image.frombytes("RGBA", (sprite.width, sprite.height), bytes(costume.drawing.pixels))
+                image = graphics_image(costume.drawing, state)
                 alpha = image.getchannel("A").crop((left - x, top - y, right - x, bottom - y))
                 bound = alpha.getbbox()
                 if bound is not None:
@@ -407,7 +408,7 @@ class Project:
             for sid, state in states.items():
                 spans, markers = result[sid]
                 appearance = state.costume_id, state.visible
-                visual = (*pixel_position(state), *appearance)
+                visual = (*pixel_position(state), *appearance, state.color_effect, state.opacity_effect, state.brightness_effect)
                 if not spans or spans[-1][2:] != appearance:
                     if spans:
                         spans[-1] = (spans[-1][0], tick, *spans[-1][2:])
@@ -459,7 +460,7 @@ class Project:
         blank = PixelDocument(sprite.width, sprite.height)
         for tick in ticks:
             state = evaluator.evaluate(tick).sprites[sprite.id]
-            yield costumes[state.costume_id] if state.visible and state.costume_id else blank
+            yield render_graphics(costumes[state.costume_id], state) if state.visible and state.costume_id else blank
 
     def crop_to_content(self) -> bool:
         """Trim stage borders, translating rows without cropping their pixels."""
@@ -507,7 +508,7 @@ class Project:
             bottom = min(self.height, y + sprite.height)
             if left >= right or top >= bottom:
                 continue
-            source = Image.frombytes("RGBA", (sprite.width, sprite.height), bytes(costume.drawing.pixels))
+            source = graphics_image(costume.drawing, state)
             source = source.crop((left - x, top - y, right - x, bottom - y))
             output.alpha_composite(source, (left, top))
         return PixelDocument(self.width, self.height, output.tobytes())

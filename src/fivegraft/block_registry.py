@@ -46,6 +46,13 @@ define("get", "Reporters", "get", [N("property", "sprite_property", "x position"
 define("switch_costume", "Animation", "set garb", [N("costume_id", "costume", "")])
 for kind in ("show", "hide"):
     define(kind, "Animation", kind)
+define("graphics", "Animation", "graphics", [N("mode", "graphics_mode", "set"),
+       N("effect", "graphics_effect", "color"), N("value")],
+       help="Set or change a sprite effect. Color shifts hue on a 0–255 scale (256 is one full turn). "
+            "Opacity increases transparency from 0 (unchanged) to 100 (invisible). "
+            "Brightness runs from -100 (black) through 0 (unchanged) to 100 (white). Stored garb pixels stay unchanged.")
+define("reset_graphics", "Animation", "reset graphics",
+       help="Remove all graphics effects from this sprite without changing its garb pixels.")
 define("start_sound", "Gamut", "start gamut", [N("sound_id", "sound", "")])
 define("play_sound_until_done", "Gamut", "play gamut until done", [N("sound_id", "sound", "")])
 define("stop_sounds", "Gamut", "stop this sprite's gamuts")
@@ -79,6 +86,7 @@ define("not", "Booleans", "not", [N("value", "boolean", False)], result="boolean
 MATH_FUNCTIONS = ("abs", "floor", "ceiling", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log")
 INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide_easing": EASING_DIRECTIONS,
                  "coordinate_mode": ("set", "change"), "sprite_property": GET_PROPERTIES,
+                 "graphics_mode": ("change", "set"), "graphics_effect": ("color", "opacity", "brightness"),
                  "compare_operator": COMPARISON_OPERATORS, "logic_operator": LOGIC_OPERATORS,
                  "calculate_operator": CALCULATE_OPERATORS}
 define("math", "Reporters", "math", [N("function", "function", "abs"), N("value")], result="number")
