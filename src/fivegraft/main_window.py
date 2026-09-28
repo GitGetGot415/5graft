@@ -360,7 +360,7 @@ class SettingsDialog(QDialog):
             refresh()
 
     def _restore_defaults(self) -> None:
-        self.draft = AppSettings()
+        self.draft = AppSettings(section_expanded=dict(self.draft.section_expanded))
         self.appearance.setCurrentText(self.draft.appearance)
         self.grid.setChecked(self.draft.grid_enabled)
         self.rotation_snap_enabled.setChecked(self.draft.rotation_snap_enabled)

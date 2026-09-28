@@ -493,7 +493,7 @@ class TimelineMixin:
                 header.setFixedWidth(TRACK_HEADER_WIDTH)
                 self._timeline_headers[track.id] = header
                 h = QHBoxLayout(header)
-                h.setContentsMargins(2, 0, 2, 0)
+                h.setContentsMargins(8, 0, 2, 0)
                 h.setSpacing(4)
                 enabled = QCheckBox()
                 enabled.setChecked(track.enabled)

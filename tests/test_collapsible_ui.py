@@ -6,10 +6,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QPushButton
 
 from fivegraft.app import apply_app_font
-from fivegraft.main_window import MainWindow
+from fivegraft.main_window import MainWindow, SettingsDialog
 from fivegraft.project import Project
 from fivegraft.settings import AppSettings
 
@@ -105,6 +105,38 @@ class CollapsibleUiTests(unittest.TestCase):
                     self.assertEqual(splitter.sizes(), before)
             finally:
                 window.close()
+
+    def test_restoring_settings_defaults_preserves_panel_layout(self):
+        for expanded in (False, True):
+            with self.subTest(timeline_expanded=expanded):
+                settings = AppSettings(accent="#123456", grid_enabled=False)
+                settings.section_expanded.update(timeline=expanded, onion_skins=True)
+                layout = dict(settings.section_expanded)
+                with (patch("fivegraft.main_window.load_settings", return_value=settings),
+                      patch("fivegraft.main_window.save_settings") as save):
+                    window = MainWindow(Project.create(initially_saved=True))
+                    try:
+                        window.show()
+                        self.app.processEvents()
+                        sizes = window.workspace_splitter.sizes()
+
+                        def restore_and_save(dialog):
+                            next(button for button in dialog.findChildren(QPushButton)
+                                 if button.text() == "Restore Defaults").click()
+                            dialog._save()
+                            return dialog.result()
+
+                        with patch.object(SettingsDialog, "exec", restore_and_save):
+                            window.open_settings()
+                        self.app.processEvents()
+                        self.assertEqual(window.settings.accent, AppSettings().accent)
+                        self.assertTrue(window.settings.grid_enabled)
+                        self.assertEqual(window.settings.section_expanded, layout)
+                        self.assertEqual(window.sections["timeline"].is_expanded(), expanded)
+                        self.assertEqual(window.workspace_splitter.sizes(), sizes)
+                        self.assertEqual(save.call_args.args[0].section_expanded, layout)
+                    finally:
+                        window.close()
 
 
 if __name__ == "__main__":
