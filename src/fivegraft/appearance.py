@@ -23,6 +23,8 @@ def apply_palette(settings: AppSettings) -> bool:
     palette.setColor(QPalette.ColorRole.Text, QColor("#F5F5F7" if dark else "#202026"))
     palette.setColor(QPalette.ColorRole.Button, QColor("#35353C" if dark else "#E8E8EE"))
     palette.setColor(QPalette.ColorRole.ButtonText, QColor("#F5F5F7" if dark else "#202026"))
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText,
+                     QColor("#85858F" if dark else "#85858B"))
     palette.setColor(QPalette.ColorRole.Highlight, QColor(settings.accent))
     palette.setColor(QPalette.ColorRole.Accent, QColor(settings.secondary))
     palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#111111"))

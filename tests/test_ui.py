@@ -432,6 +432,18 @@ class EditorSmokeTests(unittest.TestCase):
     def test_selection_action_buttons_work_when_clicked(self):
         canvas = self.window.canvas
         document = self.window.document
+        selection_buttons = (self.window.copy_selection_button, self.window.delete_selection_button,
+                             self.window.flip_horizontal_button, self.window.flip_vertical_button)
+        for appearance in ("Light", "Dark"):
+            with self.subTest(appearance=appearance):
+                self.window.settings.appearance = appearance
+                self.window._apply_appearance()
+                for button in (*selection_buttons, self.window.paste_selection_button):
+                    self.assertFalse(button.isEnabled())
+                    palette = button.palette()
+                    self.assertNotEqual(
+                        palette.color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText),
+                        palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.ButtonText))
         colors = [(255, 0, 0, 255), (0, 255, 0, 255),
                   (0, 0, 255, 255), (255, 255, 0, 255)]
         for (x, y), color in zip(((2, 2), (3, 2), (2, 3), (3, 3)), colors):
@@ -446,6 +458,7 @@ class EditorSmokeTests(unittest.TestCase):
         QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=point(2, 2))
         QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=point(3, 3))
         self.assertEqual(canvas.selection, (2, 2, 3, 3))
+        self.assertTrue(all(button.isEnabled() for button in selection_buttons))
 
         def click(button):
             canvas.setFocus()
@@ -464,6 +477,7 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual([document.pixel(x, y) for y in (2, 3) for x in (2, 3)], list(reversed(colors)))
         click(self.window.delete_selection_button)
         self.assertTrue(all(document.pixel(x, y) == TRANSPARENT for y in (2, 3) for x in (2, 3)))
+        self.assertTrue(all(not button.isEnabled() for button in selection_buttons))
         click(self.window.paste_selection_button)
         self.assertTrue(canvas.has_floating_selection)
         self.assertEqual(canvas.selection, (0, 0, 1, 1))
