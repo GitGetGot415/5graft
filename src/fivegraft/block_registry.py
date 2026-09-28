@@ -41,8 +41,10 @@ define("glide", "Animation", "glide", [N("x"), N("y"), N("ticks", default=120),
        N("curve", "glide_curve", "linear", optional=True), N("easing", "glide_easing", "in out", optional=True)],
        help="Glide to X/Y over ticks using a curve and easing direction. Back and elastic can overshoot. "
             "Later coordinate writes cancel that axis. The stack resumes at completion.")
-GET_PROPERTIES = ("x position", "y position", "garb name")
-define("get", "Reporters", "get", [N("property", "sprite_property", "x position")], result="value")
+GET_PROPERTIES = ("x position", "y position", "garb name", "color", "brightness", "opacity", "tick")
+define("get", "Reporters", "get", [N("property", "sprite_property", "x position")], result="value",
+       help="Read this sprite's current position, garb name, or graphics effect amount. "
+            "Tick returns the current timeline tick (120 ticks per second), starting at 0.")
 define("switch_costume", "Animation", "set garb", [N("costume_id", "costume", "")])
 for kind in ("show", "hide"):
     define(kind, "Animation", kind)

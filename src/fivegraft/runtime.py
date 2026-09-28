@@ -160,8 +160,14 @@ class ProjectEvaluator:
         state = self.state.sprites[task.sprite]
         if kind == "get":
             property_name = args["property"]
-            result = (self.costumes[task.sprite].get(state.costume_id, "") if property_name == "garb name"
-                      else getattr(state, property_name[0]))
+            if property_name == "garb name":
+                result = self.costumes[task.sprite].get(state.costume_id, "")
+            elif property_name == "tick":
+                result = self.state.tick
+            elif property_name in ("x position", "y position"):
+                result = getattr(state, property_name[0])
+            else:
+                result = getattr(state, property_name + "_effect")
         elif kind == "compare":
             left = read("value_0")
             result = True

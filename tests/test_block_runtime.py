@@ -768,3 +768,49 @@ def test_wait_until_matches_selected_mp4_frames(monkeypatch, tmp_path):
                         frames.extend(bytes(d.pixels) for d in drawings))
     save_mp4(tmp_path / "out.mp4", s, project=p)
     assert frames == [b"\0\0\0\0"] * 6 + [bytes(s.active_costume.drawing.pixels)] * 14
+
+
+@pytest.mark.parametrize("effect, amount, changed, expected", [
+    ("color", 300.5, -20, 280.5), ("brightness", -150, 25.5, -74.5), ("opacity", 150, -20.5, 79.5),
+])
+def test_get_graphics_effects_follow_set_change_reset_and_sprite_ownership(effect, amount, changed, expected, tmp_path):
+    p, s = setup()
+    install(s, script(b("set_x", value=b("get", property=effect)),
+                      b("graphics", effect=effect, value=amount),
+                      b("graphics", mode="change", effect=effect, value=changed),
+                      b("wait", ticks=2), b("set_x", value=b("get", property=effect)),
+                      b("wait", ticks=2), b("reset_graphics"),
+                      b("set_y", value=b("get", property=effect))))
+    other = Sprite(new_id(), "Other", 1, 1)
+    install(other, script(b("set_x", value=b("get", property=effect)), tick=2))
+    p.add_visual_track(SpriteTrack(new_id(), "Other", other))
+    path = tmp_path / "get-effects.5graft"
+    save_project(path, p)
+    p = load_project(path)
+    for evaluator in (ProjectEvaluator(p), ProjectEvaluator(p, reference=True)):
+        for tick in (4, 0, 2, 3, 4, 19):
+            states = evaluator.evaluate(tick).sprites
+            assert states[s.id].x == (expected if tick >= 2 else 0)
+            assert states[s.id].y == 0
+            assert getattr(states[s.id], effect + "_effect") == (0 if tick >= 4 else expected)
+            assert states[other.id].x == 0
+
+
+def test_get_tick_uses_execution_time_through_waits_conditions_and_seeking(tmp_path):
+    p, s = setup()
+    install(s, script(b("set_x", value=b("get", property="tick")), b("wait", ticks=5),
+                      b("set_y", value=b("get", property="tick")),
+                      b("wait_until", condition=b("compare", value_0=b("get", property="tick"),
+                                                   operator_0="≥", value_1=12)),
+                      b("set_x", value=b("get", property="tick"))))
+    other = Sprite(new_id(), "Other", 1, 1)
+    install(other, script(b("set_x", value=b("get", property="tick")), tick=12))
+    p.add_visual_track(SpriteTrack(new_id(), "Other", other))
+    path = tmp_path / "get-tick.5graft"
+    save_project(path, p)
+    p = load_project(path)
+    for evaluator in (ProjectEvaluator(p), ProjectEvaluator(p, reference=True)):
+        for tick in (19, 0, 5, 11, 12, 4, 19):
+            states = evaluator.evaluate(tick).sprites
+            assert states[s.id].x == states[other.id].x == (12 if tick >= 12 else 0)
+            assert states[s.id].y == (5 if tick >= 5 else 0)

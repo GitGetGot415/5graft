@@ -1163,12 +1163,15 @@ def test_get_dropdown_changes_property_undo_and_save(window, tmp_path):
     reporter = make_block("get")
     command = make_block("set_x", value=reporter)
     stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[
-        make_block("go_to", x=10, y=20), make_block("switch_costume", costume_id=sprite.active_costume_id), command])
+        make_block("go_to", x=10, y=20), make_block("switch_costume", costume_id=sprite.active_costume_id),
+        make_block("graphics", effect="color", value=64),
+        make_block("graphics", effect="brightness", value=-25),
+        make_block("graphics", effect="opacity", value=30), command])
     e.commit(Program([stack], [stack.id]))
     flush()
     assert not hasattr(window.project, "random_seed")
     assert not any("seed" in button.text().lower() for button in e.findChildren(QPushButton))
-    for property_name, expected in zip(GET_PROPERTIES, (10, 20, 42)):
+    for property_name, expected in zip(GET_PROPERTIES, (10, 20, 42, 64, -25, 30, 0), strict=True):
         header = e.items[command.id].header
         selector = next(control for control in header.findChildren(ReferenceInput)
                         if control.block_id == reporter.id)
@@ -1194,7 +1197,7 @@ def test_get_dropdown_changes_property_undo_and_save(window, tmp_path):
     save_project(path, window.project)
     loaded = load_project(path)
     assert loaded.active_track.sprite.program.content() == e.program.content()
-    assert loaded.state_at(loaded.active_track.sprite, 0).x == 42
+    assert loaded.state_at(loaded.active_track.sprite, 0).x == 0
 
 
 def test_glide_choices_input_order_undo_and_save(window, tmp_path):
