@@ -14,7 +14,7 @@ from PySide6.QtTest import QTest
 from fivegraft.animation import AudioClip, Sprite, new_id
 from fivegraft.code import make_block, ALL_SOUNDS
 from fivegraft.code_ui import ReferenceInput
-from fivegraft.nested_code_ui import LiteralInput
+from fivegraft.nested_code_ui import LiteralInput, StatementLabel
 from fivegraft.project import SpriteTrack
 from fivegraft.media_io import render_gamut_audio
 from test_code_ui import window, flush, reset
@@ -29,6 +29,60 @@ def wav_file(tmp_path):
         output.setframerate(8000)
         output.writeframes(b"".join(struct.pack("<h", round(12000 * math.sin(i * 0.2))) for i in range(2000)))
     return path
+
+
+@pytest.mark.parametrize("kind", ["gamut", "gamut_effect", "gamut_filter"])
+def test_sound_icons_match_block_text_in_palette_workspace_and_drag_preview(window, kind):
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QColor
+    from fivegraft.code_ui import SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT, sound_block_pixmap
+    from fivegraft.resources import asset_path
+
+    reset(window)
+    editor = window.code_panel
+    source = asset_path("Sound.png").read_bytes()
+    expected = sound_block_pixmap("#ffffff").toImage()
+    assert (expected.width(), expected.height()) == (SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT)
+    pixels = [(x, y) for y in range(expected.height()) for x in range(expected.width())
+              if expected.pixelColor(x, y).alpha()]
+    assert len(pixels) == 128  # Each original pixel scales to a crisp 2x2 square.
+    assert all(expected.pixelColor(x, y) == QColor("white") for x, y in pixels)
+    editor.create_block(kind, QPointF(40, 40))
+    flush()
+    node = next(n for n in editor.program.nodes() if n.kind == kind)
+    label = editor.items[node.id].header.findChild(StatementLabel)
+    assert label.has_sound_icon
+    assert label.accessibleName().startswith("Sound:")
+    assert label.text() == {"gamut": "sound", "gamut_effect": "effect", "gamut_filter": "filter"}[kind]
+    for accent in ("#654321", "#55CC66"):
+        window.settings.accent = accent
+        window._apply_appearance()
+        flush()
+        image = label.grab().toImage()
+        top = (label.height() - SOUND_ICON_HEIGHT) // 2
+        assert all(image.pixelColor(x, top + y) == QColor("white") for x, y in pixels)
+        palette = editor.palette_blocks[kind]
+        image = palette.grab().toImage()
+        assert all(image.pixelColor(3 + palette.label_padding + x, 3 + 5 + y) == QColor("white") for x, y in pixels)
+        preview, offset = editor.palette_drag_pixmap(kind)
+        image = preview.toImage()
+        ratio = preview.devicePixelRatioF()
+        # Before the label text, the Sound.png shape is the only white ink.
+        left = round((8 - offset.x()) * ratio)
+        top = round((5 - offset.y()) * ratio)
+        white = [(x, y) for y in range(top, top + round(SOUND_ICON_HEIGHT * ratio))
+                 for x in range(left, left + round(SOUND_ICON_WIDTH * ratio))
+                 if image.pixelColor(x, y) == QColor("white")]
+        assert len(white) >= 100 * ratio * ratio
+    # The icon remains part of the label's drag handle, leaving graft intact on a click.
+    point = label.mapTo(editor.items[node.id].header, label.rect().topLeft()) + QPointF(8, label.height() / 2).toPoint()
+    scene_point = editor.items[node.id].header.graphicsProxyWidget().mapToScene(QPointF(point))
+    before = editor.program.content()
+    QTest.mouseClick(editor.view.viewport(), Qt.MouseButton.LeftButton, pos=editor.view.mapFromScene(scene_point))
+    flush()
+    assert editor.selected_id == node.id
+    assert editor.program.content() == before
+    assert asset_path("Sound.png").read_bytes() == source
 
 
 def test_sound_import_waveform_and_undo_are_sprite_local(window, tmp_path):
@@ -276,7 +330,7 @@ def test_sound_glide_controls_toggle_retain_values_and_support_undo_save(window,
         assert len(window._sprite_undo) == history + 1
         header = editor.items[node.id].header
         labels = [w.text() for w in header.findChildren(QLabel)]
-        assert labels[0] == ("sound effect" if kind == "gamut_effect" else "sound filter")
+        assert labels[0] == ("effect" if kind == "gamut_effect" else "filter")
         assert ("ticks" in labels) == (mode == "glide")
         assert ("type" in labels) == (mode == "glide")
         assert ("easing" in labels) == (mode == "glide")

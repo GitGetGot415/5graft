@@ -49,10 +49,13 @@ define("switch_costume", "Animation", "set garb", [N("costume_id", "costume", ""
 for kind in ("show", "hide"):
     define(kind, "Animation", kind)
 define("graphics", "Animation", "graphics", [N("mode", "graphics_mode", "set"),
-       N("effect", "graphics_effect", "color"), N("value")],
+       N("effect", "graphics_effect", "color"), N("value"), N("ticks", default=120, optional=True),
+       N("curve", "glide_curve", "linear", optional=True), N("easing", "glide_easing", "in out", optional=True)],
        help="Set or change a sprite effect. Color shifts hue on a 0–255 scale (256 is one full turn). "
             "Opacity increases transparency from 0 (unchanged) to 100 (invisible). "
-            "Brightness runs from -100 (black) through 0 (unchanged) to 100 (white). Stored garb pixels stay unchanged.")
+            "Brightness runs from -100 (black) through 0 (unchanged) to 100 (white). Stored garb pixels stay unchanged. "
+            "Glide reaches the target over ticks using type and easing, then resumes the stack. "
+            "Later writes replace that effect's glide; reset graphics cancels every graphics glide.")
 define("reset_graphics", "Animation", "reset graphics",
        help="Remove all graphics effects from this sprite without changing its garb pixels.")
 define("gamut", "Sound", "sound", [N("mode", "gamut_mode", "start"), N("start_time"),
@@ -64,7 +67,7 @@ define("gamut", "Sound", "sound", [N("mode", "gamut_mode", "start"), N("start_ti
             "Reset restores its volume to 100%, pitch to 0, and disables both filters. "
             "Stop and reset ignore start time and continue immediately. All sounds targets every sound in this sprite; "
             "play starts them together and waits for them all.")
-define("gamut_effect", "Sound", "sound effect", [N("mode", "sound_effect_mode", "set"),
+define("gamut_effect", "Sound", "effect", [N("mode", "sound_effect_mode", "set"),
        N("effect", "gamut_effect", "volume"), N("sound_id", "sound", ""), N("value", default=100),
        N("ticks", default=120, optional=True), N("curve", "glide_curve", "linear", optional=True),
        N("easing", "glide_easing", "in out", optional=True)],
@@ -74,7 +77,7 @@ define("gamut_effect", "Sound", "sound effect", [N("mode", "sound_effect_mode", 
             "All sounds applies the effect to every sound in this sprite. "
             "Glide reaches the target over ticks using type and easing, then resumes the stack. "
             "Later writes cancel the glide for that effect; reset cancels every sound glide.")
-define("gamut_filter", "Sound", "sound filter", [N("mode", "sound_effect_mode", "set"),
+define("gamut_filter", "Sound", "filter", [N("mode", "sound_effect_mode", "set"),
        N("filter", "gamut_filter", "highpass"), N("sound_id", "sound", ""),
        N("frequency", default=400), N("peak", default=.707), N("ticks", default=120, optional=True),
        N("curve", "glide_curve", "linear", optional=True), N("easing", "glide_easing", "in out", optional=True)],
@@ -117,7 +120,7 @@ INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide
                  "position_mode": ("set", "change", "glide"),
                  "sound_effect_mode": ("set", "change", "glide"),
                  "coordinate_mode": ("set", "change"), "sprite_property": GET_PROPERTIES,
-                 "graphics_mode": ("change", "set"), "graphics_effect": ("color", "opacity", "brightness"),
+                 "graphics_mode": ("change", "set", "glide"), "graphics_effect": ("color", "opacity", "brightness"),
                  "gamut_mode": ("start", "play until done", "stop", "reset"),
                  "gamut_effect": ("volume", "pitch"), "gamut_filter": ("highpass", "lowpass"),
                  "compare_operator": COMPARISON_OPERATORS, "logic_operator": LOGIC_OPERATORS,
@@ -139,8 +142,6 @@ PALETTE_KINDS = tuple(k for k in BLOCKS if k not in (
 
 
 def palette_label(kind):
-    if kind in ("gamut_effect", "gamut_filter"):
-        return "effect" if kind == "gamut_effect" else "filter"
     return OPERATOR_LABELS.get(kind, BLOCKS[kind].label)
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from collections import OrderedDict
+from functools import lru_cache
 import math
 from time import perf_counter
 
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from .canvas import image_for
+from .resources import asset_path, recolor_accent_pixels
 from .loading_ui import LoadingOverlay
 from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand, VisibilityCommand,
                    operand, COMMAND_KINDS, MOTION_KINDS, MAX_POSITION,
@@ -34,6 +36,9 @@ HAT_HEIGHT = BLOCK_HEIGHT + HAT_RISE
 INPUT_HEIGHT = 22
 BLOCK_PADDING = 10
 CONTENT_GAP = 8
+SOUND_ICON_WIDTH = 18
+SOUND_ICON_HEIGHT = 16
+SOUND_ICON_GAP = 5
 CODE_ZOOM_LEVELS = (.25, .5, .75, 1, 1.25, 1.5, 2, 3, 4)
 MAX_CACHED_WORKSPACES = 3
 MAX_CACHED_BLOCKS = 12000
@@ -59,6 +64,23 @@ def block_font():
     font = QFont(QApplication.font())
     font.setBold(True)
     return font
+
+
+@lru_cache(maxsize=4)
+def sound_block_pixmap(color):
+    pixmap = recolor_accent_pixels(QPixmap(str(asset_path("Sound.png"))), QColor(color))
+    return pixmap.scaled(SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT, Qt.AspectRatioMode.KeepAspectRatio,
+                         Qt.TransformationMode.FastTransformation) if not pixmap.isNull() else pixmap
+
+
+def paint_sound_icon(painter, rect, color):
+    pixmap = sound_block_pixmap(color.name())
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
+    if pixmap.isNull():
+        painter.setPen(color)
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "S")
+    else:
+        painter.drawPixmap(rect.topLeft(), pixmap)
 
 
 def input_palette(control):
@@ -644,6 +666,8 @@ class PaletteBlock(QWidget):
         definition = BLOCKS[kind]
         self.hat = kind == "event"
         self.label_padding = 18 if definition.result else BLOCK_PADDING
+        self.has_sound_icon = definition.category == "Sound"
+        self.icon_space = SOUND_ICON_WIDTH + SOUND_ICON_GAP if self.has_sound_icon else 0
         if kind == "event":
             self.label = "when timeline tick occurs"
         elif kind not in MOTION_KINDS:
@@ -652,7 +676,7 @@ class PaletteBlock(QWidget):
             default = 10 if kind.startswith("change") else 0
             self.label = f"{LABELS[kind]} [{default}]"
         self.block_width = max(48 if definition.result else 0,
-                               block_width(text_width(self.label, self.font()), self.hat)
+                               block_width(text_width(self.label, self.font()) + self.icon_space, self.hat)
                                + 2 * (self.label_padding - BLOCK_PADDING))
         self.block_height = HAT_HEIGHT if self.hat else BLOCK_HEIGHT
         self.outline = QPainterPath()
@@ -699,8 +723,11 @@ class PaletteBlock(QWidget):
         painter.setBrush(color)
         painter.drawPath(self.outline)
         painter.setPen(QColor("white"))
-        painter.drawText(QRectF(self.label_padding, HAT_RISE if self.hat else 0,
-                               self.block_width - 2 * self.label_padding, BLOCK_HEIGHT),
+        if self.has_sound_icon:
+            paint_sound_icon(painter, QRectF(self.label_padding, (BLOCK_HEIGHT - SOUND_ICON_HEIGHT) / 2,
+                                            SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT), painter.pen().color())
+        painter.drawText(QRectF(self.label_padding + self.icon_space, HAT_RISE if self.hat else 0,
+                               self.block_width - 2 * self.label_padding - self.icon_space, BLOCK_HEIGHT),
                          Qt.AlignmentFlag.AlignVCenter, "if" if self.kind == "if_else" else self.label)
         for label, top in self.branch_labels:
             painter.drawText(QRectF(24, top, self.block_width - 24, 24), Qt.AlignmentFlag.AlignVCenter, label)

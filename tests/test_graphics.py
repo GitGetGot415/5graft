@@ -7,6 +7,7 @@ from fivegraft.model import PixelDocument
 from fivegraft.project import Project, SpriteTrack
 from fivegraft.project_io import load_project, save_project
 from fivegraft.runtime import ProjectEvaluator, RuntimeDiagnostic
+from fivegraft.easing import eased_progress
 from fivegraft.timeline_export import save_timeline_mp4
 from script_helpers import script_costumes
 from test_sound_runtime import add_stack
@@ -175,3 +176,72 @@ def test_sprite_and_timeline_mp4_include_all_graphics_effects(tmp_path):
         decoded, _ = load_mp4(path, sample_ticks=12)
         assert all(abs(actual - expected) < 8 for actual, expected in
                    zip(decoded.costumes[0].drawing.pixel(0, 0)[:3], (127, 229, 127)))
+
+
+@pytest.mark.parametrize("effect, first, target", [("color", 32, 128), ("opacity", 10, 80), ("brightness", 20, -40)])
+@pytest.mark.parametrize("curve", ["linear", "quad", "elastic"])
+def test_graphics_glide_uses_current_value_easing_and_exact_completion(effect, first, target, curve):
+    project, sprite = graphics_project()
+    original = sprite.active_costume.drawing.pixel_bytes()
+    add_stack(sprite, make_block("graphics", effect=effect, value=first), make_block("wait", ticks=2),
+              make_block("graphics", mode="glide", effect=effect, value=target, ticks=8, curve=curve, easing="out"),
+              make_block("set_x", value=9))
+    evaluator = ProjectEvaluator(project)
+    for tick in (0, 2, 6, 10, 3, 9, 10):
+        state = evaluator.evaluate(tick).sprites[sprite.id]
+        expected = (first if tick <= 2 else target if tick >= 10 else
+                    first + (target - first) * eased_progress((tick - 2) / 8, curve, "out"))
+        if effect == "opacity":
+            expected = max(0, min(100, expected))
+        elif effect == "brightness":
+            expected = max(-100, min(100, expected))
+        assert getattr(state, effect + "_effect") == pytest.approx(expected)
+        assert state.x == (9 if tick >= 10 else 0)
+        assert state == ProjectEvaluator(project, reference=True).evaluate(tick).sprites[sprite.id]
+        assert sprite.active_costume.drawing.pixel_bytes() == original
+
+
+@pytest.mark.parametrize("reset", [False, True])
+def test_graphics_glides_are_independent_and_later_writes_cancel_interpolation(reset):
+    project, sprite = graphics_project()
+    for effect, amount in (("color", 128), ("brightness", 80), ("opacity", 80)):
+        add_stack(sprite, make_block("graphics", mode="glide", effect=effect, value=amount, ticks=8),
+                  make_block("change_x", value=1))
+    add_stack(sprite, make_block("go_to", mode="glide", x=8, y=8, ticks=8))
+    add_stack(sprite, make_block("reset_graphics") if reset else
+              make_block("graphics", mode="change", effect="opacity", value=10), tick=4)
+    state = project.state_at(sprite, 6)
+    assert (state.color_effect, state.brightness_effect, state.opacity_effect) == ((0, 0, 0) if reset else (96, 60, 50))
+    assert (state.x, state.y) == (6, 6)
+    state = project.state_at(sprite, 8)
+    assert (state.color_effect, state.brightness_effect, state.opacity_effect) == ((0, 0, 0) if reset else (128, 80, 50))
+    assert (state.x, state.y) == (11, 8)
+
+
+def test_zero_graphics_glide_is_instantaneous_and_hidden_duration_is_ignored():
+    project, sprite = graphics_project()
+    add_stack(sprite, make_block("graphics", mode="glide", effect="opacity", value=200, ticks=0),
+              make_block("graphics", mode="set", effect="brightness", value=200,
+                         ticks=make_block("divide", a=1, b=0)),
+              make_block("set_x", value=9))
+    state = project.state_at(sprite, 0)
+    assert (state.opacity_effect, state.brightness_effect, state.x) == (100, 100, 9)
+
+
+@pytest.mark.parametrize("effect", ["color", "opacity", "brightness"])
+def test_graphics_glide_preview_and_export_share_frames_and_save(tmp_path, monkeypatch, effect):
+    project, sprite = graphics_project()
+    project.set_duration_ticks(9)
+    add_stack(sprite, make_block("graphics", mode="glide", effect=effect, value=80, ticks=8))
+    expected = [project.composite(tick).pixel_bytes() for tick in range(9)]
+    assert expected[0] != expected[4] != expected[8]
+    frames = []
+    monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames",
+                        lambda path, w, h, fps, count, drawings, *args, **kwargs:
+                        frames.extend(d.pixel_bytes() for d in drawings))
+    save_timeline_mp4(tmp_path / "graphics.mp4", project)
+    assert frames == expected
+    path = tmp_path / "graphics-glide.5graft"
+    save_project(path, project)
+    loaded = load_project(path)
+    assert [loaded.composite(tick).pixel_bytes() for tick in range(9)] == expected

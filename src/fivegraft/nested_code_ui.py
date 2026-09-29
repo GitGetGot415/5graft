@@ -188,6 +188,19 @@ class StatementLabel(BlockLabel):
         super().__init__(BLOCKS[node.kind].label)
         self.editor, self.node = editor, node
         self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.has_sound_icon = BLOCKS[node.kind].category == "Sound"
+        if self.has_sound_icon:
+            from .code_ui import SOUND_ICON_WIDTH, SOUND_ICON_GAP
+            self.setContentsMargins(SOUND_ICON_WIDTH + SOUND_ICON_GAP, 0, 0, 0)
+            self.setAccessibleName("Sound: " + self.text() + " block")
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.has_sound_icon:
+            from .code_ui import SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT, paint_sound_icon
+            painter = QPainter(self)
+            paint_sound_icon(painter, QRectF(0, (self.height() - SOUND_ICON_HEIGHT) / 2,
+                                           SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT), QColor("white"))
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -242,7 +255,7 @@ class InputRow(QWidget):
             if node.kind in CONDITIONALS:
                 specs = specs[:1]
         for spec in specs:
-            if (node.kind in ("go_to", "gamut_effect", "gamut_filter") and
+            if (node.kind in ("go_to", "graphics", "gamut_effect", "gamut_filter") and
                     spec.name in ("ticks", "curve", "easing") and node.inputs["mode"] != "glide"):
                 continue
             if node.kind == "gamut" and spec.name == "start_time":
@@ -260,6 +273,8 @@ class InputRow(QWidget):
                                      "type" if spec.name == "curve" else spec.name.replace("_id", "")))
             if node.kind == "graphics" and spec.name == "value":
                 row.addWidget(QLabel("effect to"))
+            if node.kind == "graphics" and spec.name in ("ticks", "curve", "easing"):
+                row.addWidget(QLabel("type" if spec.name == "curve" else spec.name))
             if node.kind in ("gamut_effect", "gamut_filter"):
                 change = node.inputs["mode"] == "change"
                 label = {"sound_id": "of sound", "value": "by" if change else "to",

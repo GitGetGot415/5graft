@@ -238,6 +238,19 @@ class ProjectEvaluator:
         self.state.sprites[sid] = replace(self.state.sprites[sid], **axes)
 
     @staticmethod
+    def _graphics_amount(effect, amount):
+        amount = number(amount)
+        if effect == "opacity_effect":
+            return max(0, min(100, amount))
+        if effect == "brightness_effect":
+            return max(-100, min(100, amount))
+        return amount
+
+    def _write_graphics(self, sid, effect, amount):
+        self.state.glides.pop((sid, effect), None)
+        self.state.sprites[sid] = replace(self.state.sprites[sid], **{effect: self._graphics_amount(effect, amount)})
+
+    @staticmethod
     def _sound_duration(seconds, effects):
         if seconds <= 0:
             return 0
@@ -356,13 +369,19 @@ class ProjectEvaluator:
                 amount = num("value")
                 if args["mode"] == "change":
                     amount = number(getattr(state, effect) + amount)
-                if effect == "opacity_effect":
-                    amount = max(0, min(100, amount))
-                elif effect == "brightness_effect":
-                    amount = max(-100, min(100, amount))
-                self.state.sprites[task.sprite] = replace(state, **{effect: amount})
+                amount = self._graphics_amount(effect, amount)
+                duration = (whole(self.expression(args.get("ticks", 120), task), "Glide ticks", 0, MAX_PROJECT_TICK)
+                            if args["mode"] == "glide" else 0)
+                if duration:
+                    self.state.glides[task.sprite, effect] = (
+                        tick, tick + duration, getattr(state, effect), amount,
+                        node.id, args.get("curve", "linear"), args.get("easing", "in out"))
+                    task.due = tick + duration
+                    return
+                self._write_graphics(task.sprite, effect, amount)
             elif kind == "reset_graphics":
-                self.state.sprites[task.sprite] = replace(state, color_effect=0, opacity_effect=0, brightness_effect=0)
+                for effect in ("color_effect", "opacity_effect", "brightness_effect"):
+                    self._write_graphics(task.sprite, effect, 0)
             elif kind == "wait":
                 duration = whole(read("ticks"), "Wait ticks", 0, MAX_PROJECT_TICK)
                 if duration:
@@ -464,6 +483,8 @@ class ProjectEvaluator:
         for (sid, axis), (start, end, a, b, node_id, curve, easing) in list(self.state.glides.items()):
             self.context = sid, node_id
             v = b if tick >= end else a + (b - a) * eased_progress((tick - start) / (end - start), curve, easing)
+            if axis.endswith("_effect"):
+                v = self._graphics_amount(axis, v)
             self.state.sprites[sid] = replace(self.state.sprites[sid], **{axis: value(v)})
             if tick >= end:
                 del self.state.glides[sid, axis]

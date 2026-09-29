@@ -38,7 +38,7 @@ def test_graphics_dropdowns_numeric_socket_reset_undo_and_save(window, tmp_path)
     assert {"graphics", "reset_graphics"} <= set(editor.palette_blocks)
     assert any(node == graphics.id and spec.name == "value" and spec.type == "number"
                for node, spec, _ in editor.sockets)
-    for name, choices, selection in (("mode", ["change", "set"], "change"),
+    for name, choices, selection in (("mode", ["change", "set", "glide"], "change"),
                                       ("effect", ["color", "opacity", "brightness"], "opacity")):
         combo = next(c for c in editor.items[graphics.id].header.findChildren(ReferenceInput)
                      if c.input_name == name)
@@ -1451,3 +1451,44 @@ def test_block_menu_rows_render_compact_legible_text(window, appearance, accent,
     assert row.width() >= size.width()
     assert selector.view().viewport().rect().width() >= size.width()
     selector.hidePopup()
+
+
+def test_graphics_glide_controls_toggle_retain_values_and_undo_save(window, tmp_path):
+    from PySide6.QtWidgets import QLabel
+    from fivegraft.code import Program, CodeStack, EventHat, new_id
+    from fivegraft.code_ui import ReferenceInput
+    from fivegraft.project_io import load_project, save_project
+
+    reset(window)
+    editor = window.code_panel
+    node = make_block("graphics", effect="opacity", value=80, ticks=8, curve="quad", easing="in")
+    stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[node])
+    editor.commit(Program([stack], [stack.id]))
+    flush()
+    before = editor.program.content()
+    for mode in ("glide", "change", "set"):
+        control = next(w for w in editor.items[node.id].header.findChildren(ReferenceInput) if w.input_name == "mode")
+        history = len(window._sprite_undo)
+        control.setCurrentIndex(control.findData(mode))
+        control.activated.emit(control.currentIndex())
+        flush()
+        assert len(window._sprite_undo) == history + 1
+        header = editor.items[node.id].header
+        labels = [w.text() for w in header.findChildren(QLabel)]
+        assert labels == (["graphics", "effect to", "ticks", "type", "easing"] if mode == "glide"
+                          else ["graphics", "effect to"])
+        assert locate_node(editor.program, node.id)[3].inputs == {**node.inputs, "mode": mode}
+        if mode == "glide":
+            ticks = next(w for w in header.findChildren(LiteralInput) if w.spec.name == "ticks")
+            assert ticks.text() == "8"
+            assert window.project.state_at(window.project.active_track.sprite, 4).opacity_effect == 20
+    assert editor.program.content() == before
+    window.undo()
+    window.undo()
+    flush()
+    assert locate_node(editor.program, node.id)[3].inputs["mode"] == "glide"
+    path = tmp_path / "graphics-glide.5graft"
+    save_project(path, window.project)
+    loaded = load_project(path)
+    assert loaded.active_track.sprite.program.content() == editor.program.content()
+    assert loaded.state_at(loaded.active_track.sprite, 4).opacity_effect == 20
