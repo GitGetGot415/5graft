@@ -1,4 +1,4 @@
-"""Validated, atomic schema 20 persistence for portable .5graft projects."""
+"""Validated, atomic schema 21 persistence for portable .5graft projects."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from .project import (SpriteTrack, MAX_PROJECT_AUDIO_BYTES,
                       utc_timestamp)
 
 FORMAT_ID = "5graft-project"
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 MANIFEST_NAME = "manifest.json"
 MAX_MANIFEST_BYTES = 16_000_000
 MAX_PNG_BYTES = 128 * 1024 * 1024
@@ -129,8 +129,9 @@ def _manifest_root(value: object) -> dict:
         raise ProjectFormatError(f"This project uses an unsupported {qualifier}schema version ({version}).")
     _fields(value, ("format", "schema_version", "name", "created_at", "modified_at", "stage",
                     "active_visual_track_id", "playhead_tick", "duration_ticks", "timeline_order", "visual_tracks",
-                    "execution_order"))
+                    "execution_order", "random_seed"))
     _required_int(value, "duration_ticks", 1, MAX_PROJECT_TICK)
+    _required_int(value, "random_seed", -(2 ** 31), 2 ** 31 - 1)
     _required_name(value, "name")
     for key in ("created_at", "modified_at"):
         timestamp = value.get(key)
@@ -285,7 +286,7 @@ def load_project(path: str | Path) -> Project:
                               manifest.get("created_at"), manifest.get("modified_at"),
                               initially_saved=True, timeline_order=timeline_order,
                               duration_ticks=manifest["duration_ticks"],
-                              execution_order=execution_order)
+                              execution_order=execution_order, random_seed=manifest["random_seed"])
             return project
     except ProjectFormatError:
         raise
@@ -308,6 +309,7 @@ def _manifest(project: Project, modified_at: str, project_name: str) -> dict:
         "active_visual_track_id": project.active_visual_track_id,
         "playhead_tick": project.playhead_tick,
         "duration_ticks": project.duration_ticks,
+        "random_seed": project.random_seed,
         "timeline_order": project.timeline_order,
         "execution_order": project.execution_order,
         "visual_tracks": [

@@ -29,7 +29,7 @@ def manifest(**updates):
         "created_at": "2026-01-01T00:00:00Z", "modified_at": "2026-01-01T00:00:00Z",
         "stage": {"width": 2, "height": 2}, "active_visual_track_id": "track_one",
         "timeline_order": ["track_one"], "playhead_tick": 0, "duration_ticks": 600,
-        "execution_order": ["sprite_one"],
+        "execution_order": ["sprite_one"], "random_seed": 0,
         "visual_tracks": [{"id": "track_one", "name": "One",
                            "enabled": True, "sprite_id": "sprite_one", "active_costume_id": "costume_one",
                            "width": 2, "height": 2,
@@ -42,6 +42,19 @@ def manifest(**updates):
 
 
 class ProjectIoTests(unittest.TestCase):
+    def test_rejects_invalid_or_missing_random_seed_before_decoding(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "seed.5graft"
+            for seed in (True, 1.5, None, "120", -(2 ** 31) - 1, 2 ** 31):
+                self._write_archive(path, manifest(random_seed=seed), {})
+                with self.assertRaisesRegex(ProjectFormatError, "random_seed"):
+                    load_project(path)
+            data = manifest()
+            del data["random_seed"]
+            self._write_archive(path, data, {})
+            with self.assertRaisesRegex(ProjectFormatError, "random_seed"):
+                load_project(path)
+
     def test_rejects_invalid_or_missing_project_duration_before_decoding(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "duration.5graft"
@@ -82,7 +95,7 @@ class ProjectIoTests(unittest.TestCase):
             with zipfile.ZipFile(path) as archive:
                 saved = json.loads(archive.read("manifest.json"))
                 self.assertEqual(saved["schema_version"], SCHEMA_VERSION)
-                self.assertNotIn("random_seed", saved)
+                self.assertEqual(saved["random_seed"], project.random_seed)
                 self.assertEqual(len(saved["visual_tracks"]), 3)
                 for row in saved["visual_tracks"]:
                     self.assertNotIn("source_kind", row)

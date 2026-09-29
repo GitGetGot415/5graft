@@ -122,7 +122,7 @@ for kind, socket, default, operation in (("compare", "value", 0, "<"),
            help=("Compare adjacent values; every comparison must pass. Stops at the first failure."
                  if kind == "compare" else "Combine booleans with AND before OR, skipping inputs that cannot affect the result."))
 define("not", "Booleans", "not", [N("value", "boolean", False)], result="boolean")
-MATH_FUNCTIONS = ("abs", "floor", "ceiling", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log")
+MATH_FUNCTIONS = ("abs", "floor", "ceiling", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log", "random")
 INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide_easing": EASING_DIRECTIONS,
                  "position_mode": ("set", "change", "glide"),
                  "sound_effect_mode": ("set", "change", "glide"),
@@ -133,7 +133,10 @@ INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide
                  "gamut_effect": ("volume", "pitch"), "gamut_filter": ("highpass", "lowpass"),
                  "compare_operator": COMPARISON_OPERATORS, "logic_operator": LOGIC_OPERATORS,
                  "calculate_operator": CALCULATE_OPERATORS}
-define("math", "Reporters", "math", [N("function", "function", "abs"), N("value")], result="number")
+define("math", "Reporters", "math", [N("function", "function", "abs"), N("value")], result="number",
+       help="Random chooses between 0 and the input: inclusive whole numbers for integer bounds, "
+            "decimals for fractional bounds. Negative bounds work too. Set seed below the graft "
+            "workspace to reproduce the same sequence in playback, scrubbing, and export.")
 CATEGORIES = ("Animation", "Sound", "Control", "Booleans", "Reporters")
 REPORTERS = tuple(k for k, d in BLOCKS.items() if d.result)
 STATEMENTS = tuple(k for k, d in BLOCKS.items() if not d.result and k != "event")

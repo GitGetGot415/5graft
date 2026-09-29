@@ -49,15 +49,19 @@ def reset(window):
     window.code_panel.rebuild()
 
 
-def test_math_dropdown_shows_long_operations(window):
+def test_math_dropdown_fits_selected_operation(window):
     assert "round" not in PALETTE_KINDS
     node = make_block("math")
     control = MathInput(window.code_panel, node)
     control.fit_width()
     assert tuple(control.itemText(index) for index in range(control.count())) == MATH_FUNCTIONS
-    assert not {"round", "round up", "round down", "exp", "10^", "mod", "random"} & {
+    assert not {"round", "round up", "round down", "exp", "10^", "mod"} & {
         control.itemText(index) for index in range(control.count())}
-    assert control.width() > control.fontMetrics().horizontalAdvance("ceiling") + 18
+    compact = control.width()
+    for function in ("ceiling", "random", "abs"):
+        control.setCurrentIndex(control.findData(function))
+        assert control.width() >= control.fontMetrics().horizontalAdvance(function) + 18
+        assert (control.width() > compact) == (function != "abs")
 
 
 def test_code_zoom_controls_wheel_fit_and_shortcuts_leave_code_unchanged(window):
@@ -581,6 +585,49 @@ def test_number_field_fits_typing_cancel_and_undo(window):
     window.redo()
     flush()
     assert editor.items[command.id].width == expanded_width
+
+
+@pytest.mark.parametrize("kind, number", [("event", "0"), ("event", "1"),
+    ("event", "120"), ("event", "2147483527"), ("wait", "0"),
+    ("wait", "12"), ("wait", "120"), ("wait", "2147483647"), ("set_x", "-12345")])
+def test_numeric_inputs_leave_room_for_all_digits_and_cursor(window, kind, number):
+    from PySide6.QtGui import QFontMetricsF
+    from PySide6.QtWidgets import QStyle, QStyleOptionFrame
+
+    editor = window.code_panel
+    if kind == "event":
+        node = editor.program.stacks[0].event
+    else:
+        node = next(command for command in editor.program.stacks[0].commands if command.kind == kind)
+    control = editor.items[node.id].input
+    edit = control.lineEdit()
+
+    def assert_text_fits():
+        flush()
+        option = QStyleOptionFrame()
+        edit.initStyleOption(option)
+        contents = edit.style().subElementRect(QStyle.SubElement.SE_LineEditContents, option, edit)
+        margins = edit.textMargins()
+        # QLineEdit reserves two pixels on each side internally. The cursor
+        # needs additional space so focusing the field does not scroll digits.
+        available = contents.width() - margins.left() - margins.right() - 4
+        metrics = QFontMetricsF(edit.font(), edit)
+        ink_width = max(metrics.horizontalAdvance(number), metrics.boundingRect(number).width())
+        assert available >= ink_width + 2
+
+    editor.edit_value(node.id, int(number))
+    assert_text_fits()
+    control.setFocus()
+    control.selectAll()
+    QTest.keyClicks(control, number)
+    for position in (0, len(number)):
+        edit.setCursorPosition(position)
+        assert_text_fits()
+    # Insets can differ with native style, theme, or display scaling. Resizing
+    # must account for the inner text editor as well as the spin-box frame.
+    edit.setTextMargins(3, 0, 5, 0)
+    control.fit_width()
+    assert_text_fits()
 
 
 def test_delete_reconnects_neighbors_hat_and_detached_stack(window):

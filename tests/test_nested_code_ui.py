@@ -15,6 +15,69 @@ from fivegraft.nested_code_ui import LiteralInput
 from test_code_ui import window, flush, reset
 
 
+def test_block_selectors_and_literals_fit_their_contents(window):
+    from fivegraft.code import Program, CodeStack, EventHat, new_id
+    from fivegraft.code_ui import ReferenceInput, MathInput
+
+    reset(window)
+    editor = window.code_panel
+    node = make_block("go_to", mode="glide", x=make_block("math", value=1))
+    stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[node])
+    editor.commit(Program([stack], [stack.id]))
+    flush()
+    header = editor.items[node.id].header
+    for combo in header.findChildren(ReferenceInput) + header.findChildren(MathInput):
+        widths = {}
+        for index in range(combo.count()):
+            combo.setCurrentIndex(index)
+            widths[combo.currentText()] = combo.width()
+        shortest, longest = min(widths, key=len), max(widths, key=len)
+        if len(shortest) < len(longest):
+            assert widths[shortest] < widths[longest]
+    literal = next(w for w in header.findChildren(LiteralInput) if w.spec.name == "value")
+    assert literal.width() < 40
+    compact = literal.width()
+    literal.setText("1234567")
+    flush()
+    assert literal.width() > compact
+    assert literal.width() >= literal.fontMetrics().horizontalAdvance(literal.text()) + 12
+    literal.setText("1")
+    flush()
+    assert literal.width() == compact
+
+
+def test_seed_button_cancel_undo_redo_and_save(window, tmp_path):
+    from unittest.mock import patch
+    from fivegraft.project_io import load_project, save_project
+
+    reset(window)
+    editor = window.code_panel
+    window.project.mark_saved()
+    before = len(window._sprite_undo)
+    assert window.project.random_seed == 0
+    for result in ((99, False), (0, True)):
+        with patch("fivegraft.nested_code_ui.QInputDialog.getInt", return_value=result):
+            QTest.mouseClick(editor.seed_button, Qt.MouseButton.LeftButton)
+        assert window.project.random_seed == 0 and not window.project.dirty
+        assert len(window._sprite_undo) == before
+    with patch("fivegraft.nested_code_ui.QInputDialog.getInt", return_value=(-12345, True)):
+        QTest.mouseClick(editor.seed_button, Qt.MouseButton.LeftButton)
+    flush()
+    assert window.project.random_seed == -12345 and window.project.dirty
+    assert editor.seed_label.text() == "Seed: -12345"
+    assert len(window._sprite_undo) == before + 1
+    window.undo()
+    flush()
+    assert window.project.random_seed == 0 and not window.project.dirty
+    assert editor.seed_label.text() == "Seed: 0"
+    window.redo()
+    flush()
+    assert window.project.random_seed == -12345
+    path = tmp_path / "seed.5graft"
+    save_project(path, window.project)
+    assert load_project(path).random_seed == -12345
+
+
 def test_graphics_dropdowns_numeric_socket_reset_undo_and_save(window, tmp_path):
     from PySide6.QtWidgets import QLabel
     from fivegraft.code import Program, CodeStack, EventHat, new_id
@@ -1287,8 +1350,8 @@ def test_get_dropdown_changes_property_undo_and_save(window, tmp_path):
         make_block("graphics", effect="opacity", value=30), command])
     e.commit(Program([stack], [stack.id]))
     flush()
-    assert not hasattr(window.project, "random_seed")
-    assert not any("seed" in button.text().lower() for button in e.findChildren(QPushButton))
+    assert window.project.random_seed == 0
+    assert e.seed_button in e.findChildren(QPushButton)
     for property_name, expected in zip(GET_PROPERTIES, (10, 20, 42, 64, -25, 30, 0), strict=True):
         header = e.items[command.id].header
         selector = next(control for control in header.findChildren(ReferenceInput)
@@ -1389,7 +1452,13 @@ def test_position_glide_controls_toggle_and_retain_inputs(window, tmp_path):
         labels = [w.text() for w in header.findChildren(QLabel)]
         assert labels == (["position", "x", "y", "ticks", "type", "easing"] if mode == "glide"
                           else ["position", "x", "y"])
-        assert (e.items[motion.id].width > compact_width) == (mode == "glide")
+        if mode == "glide":
+            glide_width = e.items[motion.id].width
+            assert glide_width > compact_width
+        else:
+            assert e.items[motion.id].width < glide_width
+            if mode == "set":
+                assert e.items[motion.id].width == compact_width
         node = locate_node(e.program, motion.id)[3]
         assert node.inputs == {**motion.inputs, "mode": mode}
         if mode == "glide":

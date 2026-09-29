@@ -106,7 +106,7 @@ class Project:
                  created_at: str | None = None, modified_at: str | None = None,
                  *, initially_saved: bool = False, timeline_order: list[str] | None = None,
                  duration_ticks: int = 5 * TICKS_PER_SECOND,
-                 execution_order=None):
+                 execution_order=None, random_seed: int = 0):
         self.name = _name(name, "Project")
         PixelDocument._validate_size(width, height)
         self.width, self.height = width, height
@@ -119,6 +119,7 @@ class Project:
         self.active_visual_track_id = (self.visual_tracks[0].id if self.visual_tracks else None) if active_visual_track_id is None else active_visual_track_id
         self.playhead_tick = playhead_tick
         self._duration_ticks = duration_ticks
+        self.random_seed = random_seed
         self.created_at = created_at or utc_timestamp()
         self.modified_at = modified_at or self.created_at
         self._saved_content = None
@@ -161,6 +162,8 @@ class Project:
         return True
 
     def validate(self) -> None:
+        if type(self.random_seed) is not int or not -(2 ** 31) <= self.random_seed < 2 ** 31:
+            raise ValueError("Random seed must be an integer from -2147483648 to 2147483647")
         sprite_ids = {t.sprite.id for t in self.visual_tracks}
         if (type(self.execution_order) is not list or len(self.execution_order) != len(sprite_ids)
                 or any(type(s) is not str for s in self.execution_order) or set(self.execution_order) != sprite_ids):
@@ -384,7 +387,7 @@ class Project:
         return [*boundaries, self.duration_ticks]
 
     def evaluation_key(self):
-        return (self.width, self.height, self.duration_ticks, tuple(self.execution_order),
+        return (self.width, self.height, self.duration_ticks, self.random_seed, tuple(self.execution_order),
                 tuple((t.sprite.id, t.sprite.program.evaluation_content(),
                        tuple((c.id, c.name) for c in t.sprite.costumes),
                        tuple((s.id, s.name, s.duration_ms, s.trim_ms, s.volume, id(s.data))
@@ -517,7 +520,7 @@ class Project:
         return PixelDocument(self.width, self.height, output.tobytes())
 
     def _content(self):
-        return (self.name, self.width, self.height, self.duration_ticks,
+        return (self.name, self.width, self.height, self.duration_ticks, self.random_seed,
                 tuple((t.id, t.name, t.enabled,
                        t.sprite.id,
                        t.sprite.width, t.sprite.height,
@@ -541,11 +544,11 @@ class Project:
     def snapshot(self):
         return deepcopy((self.width, self.height, self.visual_tracks,
                          self.active_visual_track_id, self.playhead_tick, self.timeline_order,
-                         self._duration_ticks, self.execution_order))
+                         self._duration_ticks, self.execution_order, self.random_seed))
 
     def restore(self, snapshot) -> None:
         (self.width, self.height, self.visual_tracks,
          self.active_visual_track_id, self.playhead_tick, self.timeline_order,
-         self._duration_ticks, self.execution_order) = deepcopy(snapshot)
+         self._duration_ticks, self.execution_order, self.random_seed) = deepcopy(snapshot)
         self._evaluation_cache = None
         self.validate()

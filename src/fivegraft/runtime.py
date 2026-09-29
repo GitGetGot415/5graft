@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 import math
 import operator
 import pickle
+import random
 
 from .code import (Block, SpriteState, MAX_PROJECT_TICK, integer, node_inputs,
                    sprite_evaluator, conditional_branches, resolve_costume, ALL_SOUNDS)
@@ -83,6 +84,7 @@ class Execution:
     sound_effects: dict = field(default_factory=dict)
     sound_glides: dict = field(default_factory=dict)
     sound_change_count: int = 0
+    rng: random.Random = field(default_factory=lambda: random.Random(0))
 
 
 @dataclass(frozen=True)
@@ -121,7 +123,7 @@ class ProjectEvaluator:
         self.hats.sort()
         self.initial = Execution(-1, {
             sid: SpriteState(0, 0, None, False)
-            for sid in self.order})
+            for sid in self.order}, rng=random.Random(project.random_seed))
         self.state = deepcopy(self.initial)
         self.checkpoints = OrderedDict()
         self.checkpoint_bytes = 0
@@ -135,6 +137,7 @@ class ProjectEvaluator:
     def for_sprite(cls, sprite, duration=MAX_PROJECT_TICK):
         from types import SimpleNamespace
         return cls(SimpleNamespace(duration_ticks=duration,
+                                   random_seed=0,
                                    execution_order=[sprite.id],
                                    visual_tracks=[SimpleNamespace(sprite=sprite)]))
 
@@ -205,7 +208,12 @@ class ProjectEvaluator:
                      "atan": lambda n: math.degrees(math.atan(n)), "ln": math.log, "log": math.log10}
             if function == "tan" and abs(math.cos(math.radians(n))) < 1e-15:
                 raise ValueError("Tangent is undefined at this angle")
-            result = funcs[function](n)
+            if function == "random":
+                low, high = min(0, n), max(0, n)
+                result = (self.state.rng.randint(int(low), int(high)) if n == math.floor(n) else
+                          self.state.rng.uniform(low, high))
+            else:
+                result = funcs[function](n)
         elif kind in CALCULATE_KINDS:
             operands, operators = [num("a")], []
 

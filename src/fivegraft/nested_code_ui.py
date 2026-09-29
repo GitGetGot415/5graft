@@ -8,7 +8,7 @@ from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QApplication,
     QGraphicsOpacityEffect, QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsScene, QHBoxLayout, QLabel, QLineEdit,
-    QMenu, QPushButton, QWidget)
+    QInputDialog, QMenu, QPushButton, QWidget)
 
 from .block_registry import (BLOCKS, REPORTERS, accepts, INPUT_CHOICES,
                              OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label, CONDITIONALS, CHAIN_KINDS,
@@ -92,12 +92,14 @@ class LiteralInput(QLineEdit):
                 "frequency": "Hz", "peak": "resonance Q"}.get(spec.name, spec.type)
             self.setAccessibleName(f"{BLOCKS[node.kind].label}: {spec.name} ({unit})")
             self.setToolTip(BLOCKS[node.kind].help + " Enter or leave the field to commit. Right-click to insert a reporter.")
-        self.setMinimumWidth(45)
+        self.setMinimumWidth(24)
         self.setMaximumWidth(180)
         self.setFixedHeight(INPUT_HEIGHT)
-        self.setTextMargins(12, 0, 12, 0)
+        inset = 12 if spec.type == "boolean" else 6
+        self.setTextMargins(inset, 0, inset, 0)
         apply_input_palette(self)
-        self.textChanged.connect(lambda: self.setFixedWidth(min(180, max(45, self.fontMetrics().horizontalAdvance(self.text()) + 28))))
+        self.textChanged.connect(lambda: self.setFixedWidth(min(180, max(24,
+            self.fontMetrics().horizontalAdvance(self.text()) + 2 * inset + 4))))
         self.textChanged.emit(self.text())
         self.editingFinished.connect(self.commit)
 
@@ -422,14 +424,40 @@ class RichBlockItem(QGraphicsPathItem):
 
 class NestedEditorMixin:
     def build_execution_controls(self, layout):
+        footer = QHBoxLayout()
+        self.seed_button = QPushButton("Set seed")
+        self.seed_button.setAccessibleName("Set project random seed")
+        self.seed_button.clicked.connect(self.set_seed)
+        footer.addWidget(self.seed_button)
+        self.seed_label = QLabel()
+        self.seed_label.setAccessibleName("Project random seed")
+        footer.addWidget(self.seed_label)
+        footer.addStretch()
+        layout.addLayout(footer)
         self.diagnostic = QLabel()
         self.diagnostic.setWordWrap(True)
         self.diagnostic.setAccessibleName("Graft diagnostic")
         self.diagnostic.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.diagnostic)
 
+    def set_seed(self):
+        project = self.window.project
+        seed, accepted = QInputDialog.getInt(self, "Set random seed",
+            "Seed (the same seed reproduces the same random sequence):",
+            project.random_seed, -(2 ** 31), 2 ** 31 - 1)
+        if not accepted or seed == project.random_seed:
+            return
+        self.window.stop_playback()
+        self.window.canvas.commit_floating()
+        self.window._sprite_checkpoint = self.window._sprite_state()
+        project.random_seed = seed
+        self.window._sprite_edited()
+
     def refresh_diagnostic(self):
         project = self.window.project
+        self.seed_label.setText(f"Seed: {project.random_seed}")
+        self.seed_button.setToolTip("Set the saved project seed for random math. "
+                                   "Playback, scrubbing, and exports use the same sequence.")
         try:
             project.evaluator().evaluate(project.playhead_tick)
             self.diagnostic.setText("")

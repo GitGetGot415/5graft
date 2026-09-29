@@ -30,6 +30,70 @@ def setup():
     return p, p.active_track.sprite
 
 
+def test_random_seed_replays_through_checkpoints_save_and_export(monkeypatch, tmp_path):
+    from fivegraft.timeline_export import save_timeline_mp4
+
+    p, s = setup()
+    p.set_duration_ticks(300)
+    p.random_seed = 7123
+    loop = b("forever")
+    loop.bodies["body"] = [b("go_to", x=b("math", function="random", value=20),
+                            y=b("math", function="random", value=10))]
+    install(s, script(b("switch_costume", costume_id=s.active_costume_id),
+                      b("graphics", mode="show"), loop))
+    evaluator = p.evaluator()
+    states = [evaluator.evaluate(t).sprites[s.id] for t in range(300)]
+    assert evaluator.checkpoints
+    assert len({(state.x, state.y) for state in states}) > 100
+    assert all(type(state.x) is int and 0 <= state.x <= 20 and 0 <= state.y <= 10 for state in states)
+    for tick in (299, 140, 0, 255, 130, 3, 299):
+        assert evaluator.evaluate(tick).sprites[s.id] == states[tick]
+        assert p.evaluator(fresh=True).evaluate(tick).sprites[s.id] == states[tick]
+    expected = [bytes(p.composite(t).pixels) for t in range(300)]
+    frames = []
+    monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames",
+        lambda path, w, h, fps, count, drawings, *args, **kwargs:
+        frames.extend(bytes(d.pixels) for d in drawings))
+    save_timeline_mp4(tmp_path / "random.mp4", p)
+    assert frames == expected
+    path = tmp_path / "random.5graft"
+    save_project(path, p)
+    loaded = load_project(path)
+    assert loaded.random_seed == p.random_seed
+    for tick in (0, 129, 299):
+        assert loaded.state_at(loaded.active_track.sprite, tick) == states[tick]
+    p.random_seed += 1
+    assert p.evaluator() is not evaluator
+    assert p.dirty
+    assert [p.state_at(s, t) for t in range(20)] != states[:20]
+
+
+@pytest.mark.parametrize("bound", [0, 1, -1, 7.0, .25, -3.5])
+def test_random_bounds_and_input_reporter(bound):
+    p, s = setup()
+    p.set_duration_ticks(100)
+    loop = b("forever")
+    loop.bodies["body"] = [b("set_x", value=b("math", function="random",
+        value=b("add", a=bound, b=0)))]
+    install(s, script(loop))
+    results = [p.state_at(s, t).x for t in range(100)]
+    assert all(min(0, bound) <= result <= max(0, bound) for result in results)
+    if bound in (1, -1):
+        assert set(results) == {0, bound}
+    elif bound != int(bound):
+        assert any(result != int(result) for result in results)
+    else:
+        assert all(type(result) is int for result in results)
+
+
+@pytest.mark.parametrize("seed", [True, 1.5, "123", None, -(2 ** 31) - 1, 2 ** 31])
+def test_invalid_random_seed_is_rejected(seed):
+    p, _ = setup()
+    p.random_seed = seed
+    with pytest.raises(ValueError, match="Random seed"):
+        p.validate()
+
+
 def test_loops_waits_conditions_atomic_go_to_and_replay():
     p, s = setup()
     repeat = b("repeat", count=3)
@@ -602,7 +666,7 @@ def test_get_property_requires_a_known_literal_choice(property_name):
         Program.from_payload(s.program.payload())
 
 
-@pytest.mark.parametrize("function", ["mod", "random"])
+@pytest.mark.parametrize("function", ["mod", "exp"])
 def test_math_rejects_removed_binary_functions(function):
     p, s = setup()
     install(s, script(b("set_x", value=b("math", function=function))))

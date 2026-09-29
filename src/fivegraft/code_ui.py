@@ -15,7 +15,8 @@ from PySide6.QtWidgets import (
     QApplication, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget,
     QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMenu, QFrame, QLayout,
     QMessageBox, QScrollArea, QSpinBox, QComboBox, QStyle, QStyleOptionComboBox,
-    QStyleOptionGraphicsItem, QStyledItemDelegate, QStyleOptionViewItem, QToolButton, QVBoxLayout, QWidget,
+    QStyleOptionFrame, QStyleOptionGraphicsItem, QStyleOptionSpinBox, QStyledItemDelegate,
+    QStyleOptionViewItem, QToolButton, QVBoxLayout, QWidget,
 )
 
 from .canvas import image_for
@@ -153,7 +154,7 @@ def apply_input_palette(control):
     literal = isinstance(control, QLineEdit)
     selector = "QLineEdit" if literal else "QSpinBox" if isinstance(control, QSpinBox) else "QComboBox"
     numeric = isinstance(control, QSpinBox) or literal
-    padding = "0px" if literal else "1px 10px" if numeric else "1px 4px"
+    padding = "0px" if literal else "1px 6px" if numeric else "1px 4px"
     # Resolve colors from the application, not the embedded widget's cached
     # stylesheet palette, so existing controls follow every theme change.
     control.setStyleSheet(
@@ -167,6 +168,10 @@ def apply_input_palette(control):
         if not isinstance(control.itemDelegate(), BlockMenuDelegate):
             control.setItemDelegate(BlockMenuDelegate(control))
         control.apply_menu_palette()
+        control.fit_width()
+        if not getattr(control, "_width_connected", False):
+            control.currentTextChanged.connect(control.fit_width)
+            control._width_connected = True
 
 
 class BlockMenuDelegate(QStyledItemDelegate):
@@ -249,9 +254,7 @@ class CostumeInput(QComboBox):
     def fit_width(self):
         option = QStyleOptionComboBox()
         self.initStyleOption(option)
-        labels = ([self.itemText(index) for index in range(self.count())]
-                  if getattr(self, "input_name", None) == "function" else [self.currentText()])
-        width = max(text_width(label, self.font()) for label in labels) + (8 if len(labels) > 1 else 0)
+        width = text_width(self.currentText(), self.font())
         if not option.currentIcon.isNull():
             width += self.iconSize().width() + 4
         limit = getattr(self, "width_limit_label", None)
@@ -259,7 +262,7 @@ class CostumeInput(QComboBox):
             width = min(width, text_width(limit, self.font())) + 4
         size = self.style().sizeFromContents(QStyle.ContentsType.CT_ComboBox, option,
                                             QSize(width, INPUT_HEIGHT), self)
-        self.setFixedWidth(max(40, size.width()))
+        self.setFixedWidth(max(INPUT_HEIGHT, size.width()))
 
     def initStyleOption(self, option):
         super().initStyleOption(option)
@@ -305,7 +308,9 @@ class CostumeInput(QComboBox):
         option.initFrom(self.view())
         menu_width = max((self.itemDelegate().sizeHint(option, self.model().index(i, 0)).width()
                           for i in range(self.count())), default=0)
-        menu_width += 2 * self.view().frameWidth() + self.view().verticalScrollBar().sizeHint().width()
+        menu_width += 2 * self.view().frameWidth()
+        if self.count() > self.maxVisibleItems():
+            menu_width += self.view().verticalScrollBar().sizeHint().width()
         bounds = self.editor.view.mapToScene(self.editor.view.viewport().rect()).boundingRect()
         self.view().setMinimumWidth(min(menu_width, max(0, int(bounds.width()) - 4)))
         self._popup.installEventFilter(self)
@@ -405,10 +410,6 @@ class ReferenceInput(CostumeInput):
         self._popup_z = self._popup = None
         self._pressed = False
         apply_input_palette(self)
-
-        if self.width_limit_label is not None:
-            self.fit_width()
-            self.currentTextChanged.connect(self.fit_width)
 
     def commit(self, _index):
         value = self.currentData()
@@ -545,8 +546,24 @@ class OperandInput(QSpinBox):
         self.editingFinished.connect(self.commit)
 
     def fit_width(self):
-        # Include the frame, stylesheet padding, and room for the text cursor.
-        self.setFixedWidth(max(40, text_width(self.lineEdit().text(), self.font()) + 28))
+        edit = self.lineEdit()
+        edit.ensurePolished()
+        metrics = QFontMetricsF(edit.font(), edit)
+        width = math.ceil(max(metrics.horizontalAdvance(edit.text()),
+                              metrics.boundingRect(edit.text()).width()))
+        option = QStyleOptionSpinBox()
+        self.initStyleOption(option)
+        field = self.style().subControlRect(QStyle.ComplexControl.CC_SpinBox, option,
+                                            QStyle.SubControl.SC_SpinBoxEditField, self)
+        line_option = QStyleOptionFrame()
+        edit.initStyleOption(line_option)
+        line_option.rect = field.translated(-field.topLeft())
+        contents = edit.style().subElementRect(QStyle.SubElement.SE_LineEditContents, line_option, edit)
+        margins = edit.textMargins()
+        # Native styles can reserve space even with spin buttons hidden. Use
+        # the actual field and its contents, plus line-edit margins and cursor.
+        chrome = self.width() - contents.width()
+        self.setFixedWidth(max(24, width + chrome + margins.left() + margins.right() + 6))
 
     def paintEvent(self, event):
         paint_input_background(self)
