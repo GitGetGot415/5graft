@@ -6,8 +6,8 @@ from pathlib import Path
 import sys
 import tempfile
 
-from PySide6.QtCore import QProcess, QRectF, Qt, QUrl
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QProcess, QRectF, QSize, Qt, QUrl
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPalette, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMenu, QMessageBox, QPushButton, QSpinBox, QStyle, QVBoxLayout, QWidget)
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QListWidget, QLis
 from .animation import new_id
 from .media_io import ffmpeg_executable
 from .loading_ui import LoadingOverlay
+from .resources import asset_path, recolor_accent_pixels
 
 
 class SoundWaveform(QWidget):
@@ -101,6 +102,7 @@ class SoundsPanel(QWidget):
         sidebar.addWidget(self.add_button)
         self.browser = QListWidget()
         self.browser.setFixedWidth(140)
+        self.browser.setIconSize(QSize(18, 16))
         self.browser.setAccessibleName("Sounds in selected sprite")
         self.browser.currentItemChanged.connect(self._selection_changed)
         self.browser.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -155,7 +157,11 @@ class SoundsPanel(QWidget):
 
     def refresh(self):
         sounds = self.sprite.sounds
-        signature = (self.sprite.id, tuple((s.id, s.name, s.duration_ms, s.trim_ms, s.volume, id(s.data)) for s in sounds))
+        palette = self.browser.palette()
+        colors = (palette.color(QPalette.ColorRole.Text),
+                  palette.color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text))
+        signature = (self.sprite.id, tuple((s.id, s.name, s.duration_ms, s.trim_ms, s.volume, id(s.data)) for s in sounds),
+                     tuple(color.rgba() for color in colors))
         self.waveform.update()
         if signature == self._signature:
             return
@@ -163,8 +169,20 @@ class SoundsPanel(QWidget):
         selected = self._selected.get(self.sprite.id)
         self.browser.blockSignals(True)
         self.browser.clear()
+        source = QPixmap(str(asset_path("Sound.png")))
+        if source.isNull():
+            icon = self.style().standardIcon(QStyle.StandardPixmap.SP_MediaVolume)
+        else:
+            icon = QIcon()
+            # Selection keeps the normal text color rather than adopting the
+            # palette's highlighted-text color or Qt's generated icon tint.
+            for mode, color in ((QIcon.Mode.Normal, colors[0]), (QIcon.Mode.Active, colors[0]),
+                                (QIcon.Mode.Selected, colors[0]), (QIcon.Mode.Disabled, colors[1])):
+                pixmap = recolor_accent_pixels(source, color).scaled(self.browser.iconSize(),
+                    Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.FastTransformation)
+                icon.addPixmap(pixmap, mode)
         for sound in sounds:
-            item = QListWidgetItem(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaVolume),
+            item = QListWidgetItem(icon,
                                    f"{sound.name}\n{max(0, sound.duration_ms - sound.trim_ms) / 1000:.2f} s")
             item.setData(Qt.ItemDataRole.UserRole, sound.id)
             item.setToolTip(sound.name)
