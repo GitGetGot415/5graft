@@ -20,6 +20,9 @@ MAX_INVOCATIONS = 2048
 MAX_CHECKPOINT_BYTES = 8 * 1024 * 1024
 MAX_CHECKPOINTS = 16
 MAX_SOUND_EVENTS = 4096
+SOUND_EFFECT_LIMITS = {"volume": (0, 200), "pitch": (-36, 36),
+                       "highpass": (0, 20000), "lowpass": (0, 20000),
+                       "highpass_peak": (.1, 30), "lowpass_peak": (.1, 30)}
 COMPARISONS = {"<": operator.lt, "=": operator.eq, ">": operator.gt,
                "≥": operator.ge, "≤": operator.le, "!=": operator.ne}
 ARITHMETIC = {"+": operator.add, "-": operator.sub, "*": operator.mul,
@@ -78,6 +81,7 @@ class Execution:
     glides: dict = field(default_factory=dict)
     sounds: list = field(default_factory=list)
     sound_effects: dict = field(default_factory=dict)
+    sound_glides: dict = field(default_factory=dict)
     sound_change_count: int = 0
 
 
@@ -278,6 +282,17 @@ class ProjectEvaluator:
             self.state.sounds[index] = replace(sound, end_tick=min(self.end, tick + duration), changes=changes)
             self._refresh_sound_waits({sound.id})
 
+    @staticmethod
+    def _clamp_sound_effect(effect, amount):
+        low, high = SOUND_EFFECT_LIMITS[effect]
+        return max(low, min(high, number(amount)))
+
+    def _write_sound_effects(self, sid, sound_id, updates):
+        effects = self.state.sound_effects.get((sid, sound_id), SoundEffects())
+        for effect in updates:
+            self.state.sound_glides.pop((sid, sound_id, effect), None)
+        self._sound_effect(sid, sound_id, replace(effects, **updates))
+
     def _run(self, task):
         tick = self.state.tick
         task.waiting_sounds = ()
@@ -364,7 +379,7 @@ class ProjectEvaluator:
                     continue
                 if args["mode"] == "reset":
                     for sound_id in sound_ids:
-                        self._sound_effect(task.sprite, sound_id, SoundEffects())
+                        self._write_sound_effects(task.sprite, sound_id, vars(SoundEffects()))
                     continue
                 offset = max(0, num("start_time"))
                 started = []
@@ -388,22 +403,28 @@ class ProjectEvaluator:
                     return
             elif kind in ("gamut_effect", "gamut_filter"):
                 sound_ids = self._sound_targets(task.sprite, args["sound_id"])
+                mode = args["mode"]
+                duration = (whole(self.expression(args.get("ticks", 120), task), "Glide ticks", 0, MAX_PROJECT_TICK)
+                            if mode == "glide" else 0)
                 if kind == "gamut_effect":
-                    effect = args["effect"]
-                    amount = num("value")
+                    amounts = {args["effect"]: num("value")}
                 else:
                     kind_name = args["filter"]
-                    frequency, peak = num("frequency"), num("peak")
+                    amounts = {kind_name: num("frequency"), kind_name + "_peak": num("peak")}
                 for sound_id in sound_ids:
                     effects = self.state.sound_effects.get((task.sprite, sound_id), SoundEffects())
-                    if kind == "gamut_effect":
-                        adjusted = number(getattr(effects, effect) + amount) if args["mode"] == "change" else amount
-                        low, high = (0, 200) if effect == "volume" else (-36, 36)
-                        effects = replace(effects, **{effect: max(low, min(high, adjusted))})
+                    targets = {effect: self._clamp_sound_effect(effect, getattr(effects, effect) + amount
+                               if mode == "change" else amount) for effect, amount in amounts.items()}
+                    if duration:
+                        for effect, target in targets.items():
+                            self.state.sound_glides[task.sprite, sound_id, effect] = (
+                                tick, tick + duration, getattr(effects, effect), target,
+                                node.id, args.get("curve", "linear"), args.get("easing", "in out"))
                     else:
-                        effects = replace(effects, **{kind_name: max(0, min(20000, frequency)),
-                                                     kind_name + "_peak": max(.1, min(30, peak))})
-                    self._sound_effect(task.sprite, sound_id, effects)
+                        self._write_sound_effects(task.sprite, sound_id, targets)
+                if duration and sound_ids:
+                    task.due = tick + duration
+                    return
             elif kind in ("if", "if_else"):
                 body = "else"
                 for condition, candidate in conditional_branches(node):
@@ -429,6 +450,14 @@ class ProjectEvaluator:
         due = [t.due for t in self.state.tasks.values()]
         if self.state.starts < len(self.hats):
             due.append(self.hats[self.state.starts][0])
+        if self.state.sound_glides:
+            due.append(min(glide[1] for glide in self.state.sound_glides.values()))
+            # Audio automation needs every tick while a targeted voice is active.
+            # With no active voice, interpolate only at the next event or query.
+            targets = {(sid, sound_id) for sid, sound_id, _ in self.state.sound_glides}
+            if any(sound.end_tick > self.state.tick and (sound.sprite_id, sound.sound_id) in targets
+                   for sound in self.state.sounds):
+                due.append(self.state.tick + 1)
         return min(due, default=None)
 
     def _glides(self, tick):
@@ -438,6 +467,16 @@ class ProjectEvaluator:
             self.state.sprites[sid] = replace(self.state.sprites[sid], **{axis: value(v)})
             if tick >= end:
                 del self.state.glides[sid, axis]
+        updates = {}
+        for (sid, sound_id, effect), (start, end, a, b, node_id, curve, easing) in list(self.state.sound_glides.items()):
+            self.context = sid, node_id
+            amount = b if tick >= end else a + (b - a) * eased_progress((tick - start) / (end - start), curve, easing)
+            updates.setdefault((sid, sound_id), {})[effect] = self._clamp_sound_effect(effect, amount)
+            if tick >= end:
+                del self.state.sound_glides[sid, sound_id, effect]
+        for (sid, sound_id), fields in updates.items():
+            effects = self.state.sound_effects.get((sid, sound_id), SoundEffects())
+            self._sound_effect(sid, sound_id, replace(effects, **fields))
 
     def _checkpoint(self):
         if self.state.tick < 0 or self.state.tick in self.checkpoints:
@@ -483,8 +522,8 @@ class ProjectEvaluator:
                 self.steps += 1
                 if self.steps % 128 == 0:
                     self._checkpoint()
-            self._glides(tick)
             self.state.tick = tick
+            self._glides(tick)
         except EvaluationCancelled:
             self.state = deepcopy(self.initial)
             raise

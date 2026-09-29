@@ -249,6 +249,75 @@ def test_gamut_effect_controls_edit_filter_values_with_undo_and_default_target(w
     assert window.project.sound_schedule()[0].changes[0].effects.highpass == 400
 
 
+@pytest.mark.parametrize("kind", ["gamut_effect", "gamut_filter"])
+def test_sound_glide_controls_toggle_retain_values_and_support_undo_save(window, tmp_path, kind):
+    from fivegraft.code import locate_node
+    from fivegraft.project_io import load_project, save_project
+
+    reset(window)
+    sprite = window.project.active_track.sprite
+    clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250, name="Chime")
+    window.project.add_sound(sprite, clip)
+    node = make_block(kind, sound_id=clip.id, ticks=8, curve="quad", easing="in")
+    add_stack(sprite, node)
+    window._sprite_edited()
+    flush()
+    editor = window.code_panel
+    before = editor.program.content()
+    width = editor.items[node.id].width
+    for mode in ("glide", "change", "set"):
+        header = editor.items[node.id].header
+        selector = next(w for w in header.findChildren(ReferenceInput) if w.input_name == "mode")
+        assert [selector.itemText(i) for i in range(selector.count())] == ["set", "change", "glide"]
+        history = len(window._sprite_undo)
+        selector.setCurrentIndex(selector.findData(mode))
+        selector.activated.emit(selector.currentIndex())
+        flush()
+        assert len(window._sprite_undo) == history + 1
+        header = editor.items[node.id].header
+        labels = [w.text() for w in header.findChildren(QLabel)]
+        assert labels[0] == ("sound effect" if kind == "gamut_effect" else "sound filter")
+        assert ("ticks" in labels) == (mode == "glide")
+        assert ("type" in labels) == (mode == "glide")
+        assert ("easing" in labels) == (mode == "glide")
+        if mode == "glide":
+            expanded_width = editor.items[node.id].width
+            assert expanded_width > width
+        else:
+            assert editor.items[node.id].width < expanded_width
+        if kind == "gamut_effect":
+            assert ("by" if mode == "change" else "to") in labels
+        else:
+            assert ("by frequency" if mode == "change" else "to frequency") in labels
+        if mode == "glide":
+            duration = next(w for w in header.findChildren(LiteralInput) if w.spec.name == "ticks")
+            assert duration.text() == "8"
+            for name, choice in (("curve", "quad"), ("easing", "in")):
+                control = next(w for w in header.findChildren(ReferenceInput) if w.input_name == name)
+                assert control.currentData() == choice
+        assert locate_node(editor.program, node.id)[3].inputs == {**node.inputs, "mode": mode}
+    assert editor.program.content() == before
+    window.undo()
+    flush()
+    assert locate_node(editor.program, node.id)[3].inputs["mode"] == "change"
+    window.undo()
+    flush()
+    assert locate_node(editor.program, node.id)[3].inputs["mode"] == "glide"
+    after = editor.program.content()
+    window.redo()
+    window.redo()
+    flush()
+    assert editor.program.content() == before
+    editor.edit_input(node.id, "mode", "glide")
+    flush()
+    assert editor.program.content() == after
+    path = tmp_path / (kind + ".5graft")
+    save_project(path, window.project)
+    loaded = load_project(path)
+    assert loaded.active_track.sprite.program.content() == after
+    assert loaded.sound_schedule() == window.project.sound_schedule()
+
+
 def test_processed_timeline_audio_seeks_caches_prepares_future_voices_and_cleans_up(window, tmp_path):
     reset(window)
     sprite = window.project.active_track.sprite

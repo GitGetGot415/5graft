@@ -16,6 +16,7 @@ from fivegraft.media_io import render_gamut_audio, save_mp4, ffmpeg_executable
 from fivegraft.project import Project
 from fivegraft.project_io import load_project, save_project
 from fivegraft.runtime import ProjectEvaluator, RuntimeDiagnostic
+from fivegraft.easing import eased_progress
 from fivegraft.timeline_export import save_timeline_mp4
 from test_sound_runtime import add_stack, sound_project
 
@@ -238,3 +239,175 @@ def test_all_sound_effects_filters_and_reset_apply_per_asset_and_preserve_other_
     assert all(e.changes[0].effects == SoundEffects() for e in own[2:])
     assert all(e.changes == (e.changes[0],) and e.changes[0].effects == SoundEffects()
                for e in events if e.sprite_id == other.id)
+
+
+@pytest.mark.parametrize("curve", ["linear", "quad", "back", "elastic"])
+@pytest.mark.parametrize("easing", ["in", "out", "in out"])
+def test_sound_glide_easing_completion_and_seeking(curve, easing):
+    project, sprite, sound = sound_project()
+    add_stack(sprite, make_block("gamut", sound_id=sound.id),
+              make_block("gamut_effect", mode="glide", sound_id=sound.id, value=20,
+                         ticks=8, curve=curve, easing=easing), make_block("set_x", value=9))
+    evaluator = ProjectEvaluator(project)
+    for tick in (4, 8, 0, 7, 3, 8):
+        state = evaluator.evaluate(tick)
+        expected = 20 if tick == 8 else max(0, min(200, 100 - 80 * eased_progress(tick / 8, curve, easing)))
+        assert evaluator.state.sound_effects.get((sprite.id, sound.id), SoundEffects()).volume == pytest.approx(expected)
+        assert state.sprites[sprite.id].x == (9 if tick >= 8 else 0)
+        reference = ProjectEvaluator(project, reference=True)
+        assert reference.evaluate(tick) == state
+        assert reference.state.sounds == evaluator.state.sounds
+    event, = project.sound_schedule()
+    assert event.changes[-1].tick == 8
+    assert event.changes[-1].effects.volume == 20
+
+
+def test_pitch_glide_preserves_source_time_and_updates_play_wait():
+    project, sprite, sound = sound_project()
+    add_stack(sprite, make_block("gamut", mode="play until done", sound_id=sound.id),
+              make_block("set_x", value=9))
+    add_stack(sprite, make_block("gamut_effect", mode="glide", effect="pitch", sound_id=sound.id,
+                                value=12, ticks=4), make_block("set_y", value=7))
+    event, = project.sound_schedule()
+    assert [(c.tick, c.effects.pitch) for c in event.changes] == [(0, 0), (1, 3), (2, 6), (3, 9), (4, 12)]
+    offset = sum(SoundEffects(pitch=pitch).speed / 120 for pitch in (0, 3, 6, 9))
+    assert event.changes[-1].source_offset == pytest.approx(offset)
+    assert event.end_tick == 4 + math.ceil((1 - offset) * 60)
+    assert project.state_at(sprite, 3).y == 0
+    assert project.state_at(sprite, 4).y == 7
+    assert project.state_at(sprite, event.end_tick - 1).x == 0
+    assert project.state_at(sprite, event.end_tick).x == 9
+
+
+def test_filter_glide_changes_both_parameters_and_leaves_other_effects_independent(tmp_path):
+    project, sprite, sound = sound_project()
+    add_stack(sprite, make_block("gamut_filter", sound_id=sound.id, frequency=400, peak=1),
+              make_block("gamut", sound_id=sound.id),
+              make_block("gamut_filter", mode="glide", sound_id=sound.id, frequency=1200, peak=3, ticks=4),
+              make_block("set_x", value=9))
+    add_stack(sprite, make_block("gamut_effect", mode="glide", sound_id=sound.id, value=20, ticks=8))
+    add_stack(sprite, make_block("gamut_filter", sound_id=sound.id, filter="lowpass", frequency=5000), tick=2)
+    event, = project.sound_schedule()
+    assert [(c.tick, c.effects.highpass, c.effects.highpass_peak) for c in event.changes[:5]] == [
+        (0, 400, 1), (1, 600, 1.5), (2, 800, 2), (3, 1000, 2.5), (4, 1200, 3)]
+    assert event.changes[4].effects.volume == 60
+    assert event.changes[-1].effects.volume == 20
+    assert event.changes[-1].effects.lowpass == 5000
+    assert project.state_at(sprite, 3).x == 0
+    assert project.state_at(sprite, 4).x == 9
+    path = tmp_path / "sound-glides.5graft"
+    save_project(path, project)
+    assert load_project(path).sound_schedule() == project.sound_schedule()
+
+
+@pytest.mark.parametrize("reset", [False, True])
+def test_later_sound_writes_cancel_glides_but_original_stack_waits(reset):
+    project, sprite, sound = sound_project()
+    add_stack(sprite, make_block("gamut", sound_id=sound.id),
+              make_block("gamut_effect", mode="glide", sound_id=sound.id, value=0, ticks=8),
+              make_block("set_x", value=9))
+    add_stack(sprite, make_block("gamut_filter", mode="glide", sound_id=sound.id, frequency=1600, peak=2, ticks=8))
+    add_stack(sprite, (make_block("gamut", mode="reset", sound_id=sound.id) if reset else
+                       make_block("gamut_effect", mode="change", sound_id=sound.id, value=10)), tick=4)
+    evaluator = ProjectEvaluator(project)
+    for tick in (4, 7, 8, 0, 8):
+        state = evaluator.evaluate(tick)
+        if tick >= 4:
+            effects = evaluator.state.sound_effects[sprite.id, sound.id]
+            assert effects.volume == (100 if reset else 60)
+            assert effects.highpass == (0 if reset else min(tick, 8) * 200)
+        assert state.sprites[sprite.id].x == (9 if tick == 8 else 0)
+
+
+def test_all_sounds_glide_starts_from_each_asset_and_applies_to_future_voices():
+    project, sprite, sound = sound_project()
+    second = replace(sound, id=new_id())
+    project.add_sound(sprite, second)
+    add_stack(sprite, make_block("gamut_effect", sound_id=sound.id, value=40),
+              make_block("gamut_effect", sound_id=second.id, value=80),
+              make_block("gamut_effect", mode="glide", sound_id=ALL_SOUNDS, value=20, ticks=4))
+    add_stack(sprite, make_block("gamut", sound_id=ALL_SOUNDS), tick=2)
+    add_stack(sprite, make_block("gamut", sound_id=ALL_SOUNDS), tick=5)
+    events = project.sound_schedule()
+    assert [e.changes[0].effects.volume for e in events] == [30, 50, 20, 20]
+    assert all(e.changes[-1].effects.volume == 20 for e in events)
+    assert [e.changes[-1].tick for e in events] == [4, 4, 5, 5]
+
+
+def test_filter_change_clamps_zero_duration_glide_and_hidden_ticks_are_ignored():
+    project, sprite, sound = sound_project()
+    add_stack(sprite, make_block("gamut_filter", sound_id=sound.id, frequency=400, peak=2),
+              make_block("gamut_filter", mode="change", sound_id=sound.id, frequency=100, peak=-1,
+                         ticks=make_block("divide", a=1, b=0)),
+              make_block("gamut_effect", mode="glide", sound_id=sound.id, value=500, ticks=0),
+              make_block("gamut", sound_id=sound.id), make_block("set_x", value=9))
+    event, = project.sound_schedule()
+    assert (event.changes[0].effects.highpass, event.changes[0].effects.highpass_peak,
+            event.changes[0].effects.volume) == (500, 1, 200)
+    assert project.state_at(sprite, 0).x == 9
+
+
+@pytest.mark.parametrize("mode", ["preview", "sprite", "timeline"])
+def test_sound_volume_glide_is_audible_in_preview_and_exports(tmp_path, mode):
+    project, sprite, clip = tone_project()
+    add_stack(sprite, make_block("gamut", sound_id=clip.id),
+              make_block("gamut_effect", mode="glide", sound_id=clip.id, value=0, ticks=60))
+    path = tmp_path / (mode + (".wav" if mode == "preview" else ".mp4"))
+    if mode == "preview":
+        render_gamut_audio(project.sound_schedule()[0], path)
+    elif mode == "sprite":
+        save_mp4(path, sprite, project=project)
+    else:
+        save_timeline_mp4(path, project)
+    samples = decode(path)
+    assert rms(samples, .05, .1) > 2500
+    assert .15 < rms(samples, .4, .45) / rms(samples, .05, .1) < .22
+    assert rms(samples, .6, .7) < 10
+
+
+def test_filter_glide_is_audible_and_later_set_cancels_both_parameters(tmp_path):
+    project, sprite, clip = tone_project()
+    add_stack(sprite, make_block("gamut", sound_id=clip.id),
+              make_block("gamut_filter", mode="glide", sound_id=clip.id, frequency=2000, peak=.707, ticks=60))
+    path = tmp_path / "filter-glide.wav"
+    render_gamut_audio(project.sound_schedule()[0], path)
+    samples = decode(path)
+    assert rms(samples, .6, .7) < rms(samples, .02, .05) * .1
+    add_stack(sprite, make_block("gamut_filter", sound_id=clip.id, frequency=800, peak=2), tick=30)
+    event, = project.sound_schedule()
+    assert event.changes[-1].tick == 30
+    assert (event.changes[-1].effects.highpass, event.changes[-1].effects.highpass_peak) == (800, 2)
+
+
+def test_sound_glide_checkpoint_restore_and_silent_large_tick_jumps():
+    project, sprite, sound = sound_project()
+    sound.duration_ms = 4000
+    add_stack(sprite, make_block("gamut", sound_id=sound.id),
+              make_block("gamut_effect", mode="glide", sound_id=sound.id, value=20, ticks=300))
+    evaluator = ProjectEvaluator(project)
+    for tick in (299, 129, 300, 128, 270):
+        reference = ProjectEvaluator(project, reference=True)
+        assert evaluator.evaluate(tick) == reference.evaluate(tick)
+        assert evaluator.state.sounds == reference.state.sounds
+    assert evaluator.checkpoints
+    # A sound setting can glide while no voice plays, without scanning millions of ticks.
+    sprite.program.stacks[0].commands.pop(0)
+    sprite.program.stacks[0].commands[0].inputs["ticks"] = 1_000_000
+    project.set_duration_ticks(1_000_001)
+    evaluator = ProjectEvaluator(project)
+    evaluator.evaluate(500_000)
+    assert evaluator.state.sound_effects[sprite.id, sound.id].volume == 60
+    evaluator.evaluate(1_000_000)
+    assert evaluator.state.sound_effects[sprite.id, sound.id].volume == 20
+    assert evaluator.steps == 2
+
+
+def test_empty_sound_glide_does_not_wait_and_automation_limit_still_applies():
+    project, sprite, sound = sound_project()
+    add_stack(sprite, make_block("gamut_effect", mode="glide", ticks=4), make_block("set_x", value=9))
+    assert project.state_at(sprite, 0).x == 9
+    add_stack(sprite, make_block("gamut", sound_id=sound.id),
+              make_block("gamut_effect", mode="glide", sound_id=sound.id, value=0, ticks=4))
+    with patch("fivegraft.runtime.MAX_SOUND_CHANGES", 1):
+        with pytest.raises(RuntimeDiagnostic, match="sound effect changes"):
+            ProjectEvaluator(project).evaluate(4)

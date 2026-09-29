@@ -242,7 +242,8 @@ class InputRow(QWidget):
             if node.kind in CONDITIONALS:
                 specs = specs[:1]
         for spec in specs:
-            if node.kind == "go_to" and spec.name in ("ticks", "curve", "easing") and node.inputs["mode"] != "glide":
+            if (node.kind in ("go_to", "gamut_effect", "gamut_filter") and
+                    spec.name in ("ticks", "curve", "easing") and node.inputs["mode"] != "glide"):
                 continue
             if node.kind == "gamut" and spec.name == "start_time":
                 if node.inputs.get("mode") in ("stop", "reset"):
@@ -260,8 +261,10 @@ class InputRow(QWidget):
             if node.kind == "graphics" and spec.name == "value":
                 row.addWidget(QLabel("effect to"))
             if node.kind in ("gamut_effect", "gamut_filter"):
-                label = {"sound_id": "of sound", "value": "to" if node.inputs.get("mode") == "set" else "by",
-                         "frequency": "to frequency", "peak": "Hz peak (Q)"}.get(spec.name)
+                change = node.inputs["mode"] == "change"
+                label = {"sound_id": "of sound", "value": "by" if change else "to",
+                         "frequency": "by frequency" if change else "to frequency", "peak": "Hz peak (Q)",
+                         "ticks": "ticks", "curve": "type", "easing": "easing"}.get(spec.name)
                 if label:
                     row.addWidget(QLabel(label))
             v = node.inputs.get(spec.name, spec.default)

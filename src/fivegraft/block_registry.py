@@ -64,19 +64,27 @@ define("gamut", "Sound", "sound", [N("mode", "gamut_mode", "start"), N("start_ti
             "Reset restores its volume to 100%, pitch to 0, and disables both filters. "
             "Stop and reset ignore start time and continue immediately. All sounds targets every sound in this sprite; "
             "play starts them together and waits for them all.")
-define("gamut_effect", "Sound", "sound effect", [N("mode", "coordinate_mode", "set"),
-       N("effect", "gamut_effect", "volume"), N("sound_id", "sound", ""), N("value", default=100)],
+define("gamut_effect", "Sound", "sound effect", [N("mode", "sound_effect_mode", "set"),
+       N("effect", "gamut_effect", "volume"), N("sound_id", "sound", ""), N("value", default=100),
+       N("ticks", default=120, optional=True), N("curve", "glide_curve", "linear", optional=True),
+       N("easing", "glide_easing", "in out", optional=True)],
        help="Set or change the selected sound's volume (0–200%, multiplying its asset volume) or pitch "
             "(-36 to 36 semitones). Pitch changes speed too: +12 doubles it. Applies to active and future "
             "plays, including overlaps; play follows pitch changes. Values are clamped. "
-            "All sounds applies the effect to every sound in this sprite.")
-define("gamut_filter", "Sound", "set", [N("filter", "gamut_filter", "highpass"),
-       N("sound_id", "sound", ""), N("frequency", default=400), N("peak", default=.707)],
-       help="Set a sound's highpass or lowpass cutoff in Hz (0–20000; 0 turns that filter off). "
+            "All sounds applies the effect to every sound in this sprite. "
+            "Glide reaches the target over ticks using type and easing, then resumes the stack. "
+            "Later writes cancel the glide for that effect; reset cancels every sound glide.")
+define("gamut_filter", "Sound", "sound filter", [N("mode", "sound_effect_mode", "set"),
+       N("filter", "gamut_filter", "highpass"), N("sound_id", "sound", ""),
+       N("frequency", default=400), N("peak", default=.707), N("ticks", default=120, optional=True),
+       N("curve", "glide_curve", "linear", optional=True), N("easing", "glide_easing", "in out", optional=True)],
+       help="Set, change, or glide a sound's highpass or lowpass cutoff in Hz (0–20000; 0 turns that filter off). "
             "Highpass removes low frequencies; lowpass removes high frequencies. Peak is resonance "
             "(Q, 0.1–30); 0.707 is smooth and larger values emphasize the cutoff. Applies to active and "
             "future plays. Both filters can be used together. Values are clamped. "
-            "All sounds applies the filter to every sound in this sprite.")
+            "All sounds applies the filter to every sound in this sprite. "
+            "Change adds the frequency and peak amounts. Glide reaches both targets over ticks using "
+            "type and easing, then resumes the stack. Later filter writes cancel that filter's glide.")
 
 define("event", "Control", "when timeline tick", [N("tick")])
 define("wait", "Control", "wait", [N("ticks", default=30)],
@@ -107,6 +115,7 @@ define("not", "Booleans", "not", [N("value", "boolean", False)], result="boolean
 MATH_FUNCTIONS = ("abs", "floor", "ceiling", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log")
 INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide_easing": EASING_DIRECTIONS,
                  "position_mode": ("set", "change", "glide"),
+                 "sound_effect_mode": ("set", "change", "glide"),
                  "coordinate_mode": ("set", "change"), "sprite_property": GET_PROPERTIES,
                  "graphics_mode": ("change", "set"), "graphics_effect": ("color", "opacity", "brightness"),
                  "gamut_mode": ("start", "play until done", "stop", "reset"),
