@@ -470,7 +470,16 @@ class ProjectEvaluator:
         updates = {}
         for (sid, sound_id, effect), (start, end, a, b, node_id, curve, easing) in list(self.state.sound_glides.items()):
             self.context = sid, node_id
-            amount = b if tick >= end else a + (b - a) * eased_progress((tick - start) / (end - start), curve, easing)
+            if tick <= start or a == b:
+                amount = a
+            elif tick >= end:
+                amount = b
+            else:
+                # Zero disables a filter. Enter/leave lowpass bypass through
+                # the open cutoff, rather than nearly silencing it at 0 Hz.
+                first = SOUND_EFFECT_LIMITS[effect][1] if effect == "lowpass" and a == 0 else a
+                last = SOUND_EFFECT_LIMITS[effect][1] if effect == "lowpass" and b == 0 else b
+                amount = first + (last - first) * eased_progress((tick - start) / (end - start), curve, easing)
             updates.setdefault((sid, sound_id), {})[effect] = self._clamp_sound_effect(effect, amount)
             if tick >= end:
                 del self.state.sound_glides[sid, sound_id, effect]

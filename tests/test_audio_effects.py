@@ -300,6 +300,124 @@ def test_filter_glide_changes_both_parameters_and_leaves_other_effects_independe
     assert load_project(path).sound_schedule() == project.sound_schedule()
 
 
+@pytest.mark.parametrize("kind", ["highpass", "lowpass"])
+@pytest.mark.parametrize("playing", [False, True])
+def test_filter_glide_captures_prior_frequency_and_peak_on_every_transition(kind, playing):
+    project, sprite, sound = sound_project()
+    commands = [make_block("gamut_filter", filter=kind, sound_id=sound.id, frequency=2000, peak=2),
+                make_block("gamut_filter", filter="lowpass" if kind == "highpass" else "highpass",
+                           sound_id=sound.id, frequency=800, peak=5)]
+    if playing:
+        commands.append(make_block("gamut", sound_id=sound.id))
+    commands += [make_block("wait", ticks=4),
+                 make_block("gamut_filter", mode="glide", filter=kind, sound_id=sound.id,
+                            frequency=400, peak=4, ticks=4),
+                 make_block("gamut_filter", mode="glide", filter=kind, sound_id=sound.id,
+                            frequency=1200, peak=1, ticks=4)]
+    add_stack(sprite, *commands)
+    expected = {4: (2000, 2), 5: (1600, 2.5), 6: (1200, 3), 8: (400, 4),
+                9: (600, 3.25), 10: (800, 2.5), 12: (1200, 1)}
+    evaluator = ProjectEvaluator(project)
+    for tick in (4, 6, 8, 10, 12, 5, 9, 4):
+        evaluator.evaluate(tick)
+        effects = evaluator.state.sound_effects[sprite.id, sound.id]
+        assert (getattr(effects, kind), getattr(effects, kind + "_peak")) == expected[tick]
+        other = "lowpass" if kind == "highpass" else "highpass"
+        assert (getattr(effects, other), getattr(effects, other + "_peak")) == (800, 5)
+    if playing:
+        event, = project.sound_schedule()
+        for change in event.changes:
+            if change.tick in expected:
+                assert (getattr(change.effects, kind), getattr(change.effects, kind + "_peak")) == expected[change.tick]
+
+
+@pytest.mark.parametrize("kind", ["highpass", "lowpass"])
+def test_filter_glide_into_and_out_of_bypass_preserves_peak(kind):
+    project, sprite, sound = sound_project()
+    add_stack(sprite, make_block("gamut_filter", filter=kind, sound_id=sound.id, frequency=0, peak=2),
+              make_block("gamut", sound_id=sound.id),
+              make_block("gamut_filter", mode="glide", filter=kind, sound_id=sound.id,
+                         frequency=400, peak=4, ticks=4),
+              make_block("gamut_filter", mode="glide", filter=kind, sound_id=sound.id,
+                         frequency=0, peak=1, ticks=4))
+    opened = 20000 if kind == "lowpass" else 0
+    expected = {0: (0, 2), 2: ((opened + 400) / 2, 3), 4: (400, 4),
+                6: ((opened + 400) / 2, 2.5), 8: (0, 1)}
+    evaluator = ProjectEvaluator(project)
+    for tick in (0, 2, 4, 6, 8, 2, 6):
+        evaluator.evaluate(tick)
+        effects = evaluator.state.sound_effects[sprite.id, sound.id]
+        assert (getattr(effects, kind), getattr(effects, kind + "_peak")) == expected[tick]
+    event, = project.sound_schedule()
+    assert getattr(event.changes[0].effects, kind) == 0
+    assert getattr(event.changes[-1].effects, kind) == 0
+
+
+@pytest.mark.parametrize("kind", ["highpass", "lowpass"])
+def test_replacing_filter_glide_captures_current_frequency_and_peak(kind):
+    project, sprite, sound = sound_project()
+    add_stack(sprite, make_block("gamut_filter", filter=kind, sound_id=sound.id, frequency=2000, peak=2),
+              make_block("gamut_filter", mode="glide", filter=kind, sound_id=sound.id,
+                         frequency=400, peak=4, ticks=8))
+    add_stack(sprite, make_block("gamut_filter", mode="glide", filter=kind, sound_id=sound.id,
+                                frequency=2400, peak=1, ticks=4), tick=4)
+    evaluator = ProjectEvaluator(project)
+    for tick, expected in ((4, (1200, 3)), (6, (1800, 2)), (8, (2400, 1))):
+        evaluator.evaluate(tick)
+        effects = evaluator.state.sound_effects[sprite.id, sound.id]
+        assert (getattr(effects, kind), getattr(effects, kind + "_peak")) == expected
+
+
+@pytest.mark.parametrize("kind", ["highpass", "lowpass"])
+def test_filter_peak_glide_retains_previous_resonance_with_constant_cutoff(kind):
+    project, sprite, sound = sound_project()
+    add_stack(sprite, make_block("gamut_filter", filter=kind, sound_id=sound.id, frequency=440, peak=2),
+              make_block("gamut", sound_id=sound.id),
+              make_block("gamut_filter", mode="glide", filter=kind, sound_id=sound.id,
+                         frequency=440, peak=4, ticks=4))
+    event, = project.sound_schedule()
+    assert [getattr(c.effects, kind) for c in event.changes] == [440] * 5
+    assert [getattr(c.effects, kind + "_peak") for c in event.changes] == [2, 2.5, 3, 3.5, 4]
+
+
+def test_lowpass_peak_glide_keeps_disabled_filter_off():
+    project, sprite, sound = sound_project()
+    add_stack(sprite, make_block("gamut", sound_id=sound.id),
+              make_block("gamut_filter", mode="glide", filter="lowpass", sound_id=sound.id,
+                         frequency=0, peak=2, ticks=4))
+    event, = project.sound_schedule()
+    assert all(c.effects.lowpass == 0 for c in event.changes)
+    assert event.changes[-1].effects.lowpass_peak == 2
+
+
+def test_lowpass_glide_from_bypass_starts_audibly_open(tmp_path):
+    project, sprite, clip = tone_project()
+    add_stack(sprite, make_block("gamut", sound_id=clip.id),
+              make_block("gamut_filter", mode="glide", filter="lowpass", sound_id=clip.id,
+                         frequency=100, peak=.707, ticks=60))
+    event, = project.sound_schedule()
+    assert event.changes[0].effects.lowpass == 0
+    assert event.changes[1].effects.lowpass > 19000
+    path = tmp_path / "lowpass-from-bypass.wav"
+    render_gamut_audio(event, path)
+    samples = decode(path)
+    assert rms(samples, .05, .1) > 3000
+    assert rms(samples, .6, .7) < 250
+
+
+@pytest.mark.parametrize("kind", ["highpass", "lowpass"])
+def test_filter_peak_glide_is_audible_from_prior_resonance(tmp_path, kind):
+    project, sprite, clip = tone_project()
+    add_stack(sprite, make_block("gamut_filter", filter=kind, sound_id=clip.id, frequency=440, peak=2),
+              make_block("gamut", sound_id=clip.id), make_block("wait", ticks=30),
+              make_block("gamut_filter", mode="glide", filter=kind, sound_id=clip.id,
+                         frequency=440, peak=4, ticks=30))
+    path = tmp_path / (kind + "-peak-glide.wav")
+    render_gamut_audio(project.sound_schedule()[0], path)
+    samples = decode(path)
+    assert 1.8 < rms(samples, .6, .7) / rms(samples, .1, .2) < 2.2
+
+
 @pytest.mark.parametrize("reset", [False, True])
 def test_later_sound_writes_cancel_glides_but_original_stack_waits(reset):
     project, sprite, sound = sound_project()
