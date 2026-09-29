@@ -704,7 +704,7 @@ def test_palette_scrolls_through_all_categories_and_category_clicks_jump(window)
 
 def test_simplified_categories_and_control_timeline_hat(window):
     from PySide6.QtWidgets import QPushButton
-    from fivegraft.code_ui import category
+    from fivegraft.code_ui import LABELS, category
     reset(window)
     e = window.code_panel
     assert [e.categories.item(i).text() for i in range(e.categories.count())] == [
@@ -726,11 +726,91 @@ def test_simplified_categories_and_control_timeline_hat(window):
     e.categories.setCurrentRow(2)
     assert not e.palette_blocks["event"].isHidden()
     assert category("event") == "Control"
+    c_block, preview, wait = (e.palette_blocks[kind] for kind in ("if", "event", "wait"))
+    assert preview.label == "when"
+    assert preview.x() >= c_block.geometry().right()
+    assert wait.x() >= c_block.geometry().right()
+    assert preview.y() == c_block.y() and wait.y() > preview.y()
+    assert wait.y() > c_block.y() + c_block.height() / 2
     e.create_block("event", QPointF(40, 40))
     flush()
     hat = e.items[e.program.stacks[0].event.id]
+    assert LABELS["event"] == "when tick"
+    assert hat.input is not None and not hasattr(hat, "suffix")
     assert hat.brush().color().name().upper() == window.settings.secondary
     assert not e.grab().isNull()
+
+
+def test_wait_dropdown_changes_socket_and_saves_with_undo(window, tmp_path):
+    from fivegraft.code import CodeStack, EventHat, Program, WaitCommand, new_id
+    from fivegraft.code_ui import WaitModeInput
+    from fivegraft.project_io import load_project, save_project
+
+    reset(window)
+    e = window.code_panel
+    wait = WaitCommand(new_id(), 2)
+    stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[wait])
+    e.commit(Program([stack], [stack.id]))
+    flush()
+    item = e.items[wait.id]
+    assert item.mode_input.currentText() == "ticks"
+    assert item.input.graphicsProxyWidget().pos().x() < item.mode_input.graphicsProxyWidget().pos().x()
+    assert [spec.name for owner, spec, _ in e.sockets if owner == wait.id] == ["ticks"]
+
+    mode = item.mode_input
+    mode.setCurrentIndex(mode.findData("wait_until"))
+    mode.activated.emit(mode.currentIndex())
+    flush()
+    node = locate_node(e.program, wait.id)[3]
+    assert node.kind == "wait_until" and node.inputs == {"condition": False}
+    header = e.items[wait.id].header
+    mode = header.findChild(WaitModeInput)
+    boolean_input = next(w for w in header.findChildren(LiteralInput) if w.spec.name == "condition")
+    assert mode.currentText() == "until"
+    assert boolean_input.x() > mode.x()
+    assert [spec.name for owner, spec, _ in e.sockets if owner == wait.id] == ["condition"]
+    assert not any(w.spec.name == "ticks" for w in header.findChildren(LiteralInput))
+
+    path = tmp_path / "wait-mode.5graft"
+    save_project(path, window.project)
+    assert locate_node(load_project(path).active_track.sprite.program, wait.id)[3].kind == "wait_until"
+    window.undo()
+    flush()
+    assert locate_node(e.program, wait.id)[3].ticks == 2
+    window.redo()
+    flush()
+    assert locate_node(e.program, wait.id)[3].kind == "wait_until"
+
+    mode = e.items[wait.id].header.findChild(WaitModeInput)
+    mode.setCurrentIndex(mode.findData("wait"))
+    mode.activated.emit(mode.currentIndex())
+    flush()
+    assert locate_node(e.program, wait.id)[3].ticks == 30
+    assert e.items[wait.id].mode_input.currentText() == "ticks"
+
+
+def test_wait_with_nested_reporter_keeps_dropdown_and_detaches_reporter(window):
+    from fivegraft.code import CodeStack, EventHat, Program, WaitCommand, new_id
+    from fivegraft.code_ui import WaitModeInput
+    from fivegraft.nested_code_ui import InputRow
+
+    reset(window)
+    e = window.code_panel
+    reporter = make_block("math", value=3)
+    wait = WaitCommand(new_id(), reporter)
+    stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[wait])
+    e.commit(Program([stack], [stack.id]))
+    flush()
+    header = e.items[wait.id].header
+    mode = header.findChild(WaitModeInput)
+    assert mode.currentText() == "ticks"
+    assert next(row for row in header.findChildren(InputRow) if row.reporter).x() < mode.x()
+    mode.setCurrentIndex(mode.findData("wait_until"))
+    mode.activated.emit(mode.currentIndex())
+    flush()
+    assert locate_node(e.program, wait.id)[3].kind == "wait_until"
+    assert locate_node(e.program, reporter.id) is not None
+    assert len(e.program.stacks) == 2
 
 
 def test_math_always_keeps_one_input_preserves_reporter_and_undo(window, tmp_path):

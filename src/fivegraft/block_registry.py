@@ -88,9 +88,10 @@ define("gamut_filter", "Sound", "filter", [N("mode", "sound_effect_mode", "set")
             "Change adds the frequency and peak amounts. Glide reaches both targets over ticks using "
             "type and easing, then resumes the stack. Later filter writes cancel that filter's glide.")
 
-define("event", "Control", "when timeline tick", [N("tick")])
+define("event", "Control", "when tick", [N("tick")])
 define("wait", "Control", "wait", [N("ticks", default=30)],
        help="Wait in ticks (120 per second). Zero continues immediately. The End bar sets project length.")
+WAIT_MODES = (("ticks", "wait"), ("until", "wait_until"))
 C_BLOCK_CHOICES = (("if", "if"), ("loop", "repeat"), ("loop until", "repeat_until"), ("forever", "forever"))
 C_BLOCK_KINDS = tuple(kind for _, kind in C_BLOCK_CHOICES) + ("if_else",)
 C_BLOCK_HELP = ("Choose if, loop, loop until, or forever. If runs the first matching branch; "
@@ -103,7 +104,9 @@ define("repeat", "Control", "loop", [N("count", default=10)], ["body"], help=C_B
 define("forever", "Control", "forever", bodies=["body"], help=C_BLOCK_HELP)
 define("if", "Control", "if", [N("condition", "boolean", False)], ["body"], help=C_BLOCK_HELP)
 define("if_else", "Control", "if", [N("condition", "boolean", False)], ["body", "else"], help=C_BLOCK_HELP)
-define("wait_until", "Control", "wait until", [N("condition", "boolean", False)])
+define("wait_until", "Control", "wait", [N("condition", "boolean", False)],
+       help="Wait until the Boolean condition becomes true. Check it at this tick and again on each later tick. "
+            "Other stacks can change values it reads while this stack waits. The End bar still limits playback.")
 define("repeat_until", "Control", "loop until", [N("condition", "boolean", False)], ["body"], help=C_BLOCK_HELP)
 CALCULATE_KINDS = ("add", "subtract", "multiply", "divide", "power", "mod")
 CALCULATE_OPERATORS = ("+", "-", "*", "/", "^", "mod")

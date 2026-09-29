@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QApplication,
 
 from .block_registry import (BLOCKS, REPORTERS, accepts, INPUT_CHOICES,
                              OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label, CONDITIONALS, CHAIN_KINDS,
-                             C_BLOCK_KINDS, C_BLOCK_CHOICES)
+                             C_BLOCK_KINDS, C_BLOCK_CHOICES, WAIT_MODES)
 from .code import (Block, CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand,
     MOTION_KINDS, new_id, make_block, node_inputs, set_input, walk_nodes, operand,
     locate_node, validate_socket, block_input_specs, block_body_names,
@@ -257,6 +257,9 @@ class InputRow(QWidget):
         if node.kind == "math":
             from .code_ui import MathInput
             row.addWidget(MathInput(editor, node))
+        if main_header and node.kind == "wait_until":
+            from .code_ui import WaitModeInput
+            row.addWidget(WaitModeInput(editor, node))
         if main_header:
             specs = block_input_specs(node)
             if node.kind in CONDITIONALS:
@@ -317,6 +320,9 @@ class InputRow(QWidget):
                 buttons.addWidget(button)
                 setattr(self, attribute, button)
             row.addWidget(self.input_controls)
+        if main_header and node.kind == "wait":
+            from .code_ui import WaitModeInput
+            row.addWidget(WaitModeInput(editor, node))
         self.adjustSize()
 
     def drag_pixmap(self):
@@ -803,6 +809,25 @@ class NestedEditorMixin:
                 point += QPointF(0, max(60, 32 * len(body)))
         node.kind, node.inputs = replacement.kind, replacement.inputs
         node.bodies = {"body": node.bodies["body"]}
+        self.selected_id = node_id
+        self.commit(program)
+
+    def edit_wait_mode(self, node_id, kind):
+        program = deepcopy(self.program)
+        found = locate_node(program, node_id)
+        if found is None or found[3].kind not in ("wait", "wait_until") or kind not in dict(WAIT_MODES).values():
+            return
+        _, container, key, node = found
+        if kind == node.kind:
+            return
+        item = self.items[node_id]
+        point = item.pos() + QPointF(item.width + 40, 0)
+        old_input = node_inputs(node)["ticks" if kind == "wait_until" else "condition"]
+        if isinstance(old_input, Block):
+            self.detached(program, old_input, point)
+        replacement = WaitCommand(node.id, 30) if kind == "wait" else make_block("wait_until")
+        replacement.id = node.id
+        container[key] = replacement
         self.selected_id = node_id
         self.commit(program)
 

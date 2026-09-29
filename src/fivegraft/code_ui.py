@@ -26,7 +26,7 @@ from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeComma
                    operand, COMMAND_KINDS, MOTION_KINDS, MAX_POSITION,
                    MIN_POSITION, MAX_PROJECT_TICK, MAX_WORKSPACE_COORDINATE, new_id, Block, COSTUME_CHOICES, ALL_SOUNDS)
 from .block_registry import (BLOCKS, REPORTERS, CATEGORIES, OPERATOR_CHOICES, OPERATOR_LABELS,
-                             PALETTE_KINDS, palette_label, MATH_FUNCTIONS, C_BLOCK_CHOICES)
+                             PALETTE_KINDS, palette_label, MATH_FUNCTIONS, C_BLOCK_CHOICES, WAIT_MODES)
 
 MIME_BLOCK = "application/x-fivegraft-block"
 BLOCK_HEIGHT = 26
@@ -46,7 +46,7 @@ MAX_CACHED_BLOCKS = 12000
 ASYNC_LAYOUT_BLOCKS = 200
 LABELS = {"set_x": "set x to", "set_y": "set y to",
           "change_x": "change x by", "change_y": "change y by",
-          "event": "when timeline tick", "wait": "wait",
+          "event": "when tick", "wait": "wait",
           "switch_costume": "garb"}
 LABELS.update({k: d.label for k, d in BLOCKS.items()})
 TICK_HELP = ("Absolute, zero-based timeline tick: 120 ticks per second. "
@@ -472,6 +472,30 @@ class CBlockInput(CostumeInput):
             self.editor.edit_c_block(self.block_id, kind)
 
 
+class WaitModeInput(CostumeInput):
+    """Switch the wait block between a tick count and a Boolean condition."""
+
+    def __init__(self, editor, node):
+        QComboBox.__init__(self)
+        self.editor, self.block_id, self.saved_value = editor, node.id, node.kind
+        self.block_category = category("wait")
+        self.setFixedHeight(INPUT_HEIGHT)
+        self.setAccessibleName("Wait mode")
+        for label, kind in WAIT_MODES:
+            self.addItem(label, kind)
+        self.setValue(node.kind)
+        self.activated.connect(self.commit)
+        self._popup_z = self._popup = None
+        self._pressed = False
+        apply_input_palette(self)
+
+    def commit(self, _index):
+        kind = self.currentData()
+        if kind != self.saved_value:
+            self.saved_value = kind
+            self.editor.edit_wait_mode(self.block_id, kind)
+
+
 class OperatorInput(CostumeInput):
     """Choose an operation using the embedded selectors' native popup handling."""
 
@@ -625,6 +649,11 @@ class BlockItem(QGraphicsPathItem):
             changed = (self.input.currentTextChanged if isinstance(self.input, CostumeInput)
                        else self.input.lineEdit().textChanged)
             changed.connect(self.layout_contents)
+        self.mode_input = None
+        if kind == "wait":
+            self.mode_input = WaitModeInput(editor, block)
+            QGraphicsProxyWidget(self).setWidget(self.mode_input)
+            self.mode_input.currentTextChanged.connect(self.layout_contents)
         self.layout_contents()
         self.refresh_pen()
 
@@ -638,12 +667,10 @@ class BlockItem(QGraphicsPathItem):
             proxy = self.input.graphicsProxyWidget()
             proxy.setPos(right + CONTENT_GAP, text_y + (BLOCK_HEIGHT - INPUT_HEIGHT) / 2)
             right = proxy.pos().x() + self.input.width()
-        self.suffix = "occurs" if self.hat else "ticks" if kind == "wait" else ""
-        self.suffix_rect = QRectF()
-        if self.suffix:
-            self.suffix_rect = QRectF(right + CONTENT_GAP, text_y,
-                                      text_width(self.suffix, block_font()), BLOCK_HEIGHT)
-            right = self.suffix_rect.right()
+        if self.mode_input is not None:
+            proxy = self.mode_input.graphicsProxyWidget()
+            proxy.setPos(right + CONTENT_GAP, text_y + (BLOCK_HEIGHT - INPUT_HEIGHT) / 2)
+            right = proxy.pos().x() + self.mode_input.width()
         self.width = block_width(right - BLOCK_PADDING, self.hat)
         self.setPath(block_path(self.width, self.hat))
 
@@ -662,8 +689,6 @@ class BlockItem(QGraphicsPathItem):
         painter.setFont(block_font())
         painter.setPen(QColor("#FFFFFF"))
         painter.drawText(self.label_rect, Qt.AlignmentFlag.AlignVCenter, LABELS[self.kind])
-        if self.suffix:
-            painter.drawText(self.suffix_rect, Qt.AlignmentFlag.AlignVCenter, self.suffix)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -712,7 +737,7 @@ class PaletteBlock(QWidget):
         self.has_sound_icon = definition.category == "Sound"
         self.icon_space = SOUND_ICON_WIDTH + SOUND_ICON_GAP if self.has_sound_icon else 0
         if kind == "event":
-            self.label = "when timeline tick occurs"
+            self.label = "when"
         elif kind not in MOTION_KINDS:
             self.label = palette_label(kind)
         else:
@@ -1106,6 +1131,21 @@ class _CodeEditorBase(QWidget):
             heading.setStyleSheet(f"color: {category_color(name, self.window.settings).name()}; font-weight: bold;")
             self.palette_headers[name] = heading
             palette_layout.addWidget(heading)
+            if name == "Control":
+                controls = QHBoxLayout()
+                controls.setContentsMargins(0, 0, 0, 0)
+                controls.setSpacing(palette_layout.spacing())
+                controls.addWidget(self.palette_blocks["if"], 0, Qt.AlignmentFlag.AlignTop)
+                right = QVBoxLayout()
+                right.setContentsMargins(0, 0, 0, 0)
+                right.setSpacing(palette_layout.spacing())
+                right.addWidget(self.palette_blocks["event"], 0, Qt.AlignmentFlag.AlignRight)
+                right.addStretch()
+                right.addWidget(self.palette_blocks["wait"], 0, Qt.AlignmentFlag.AlignRight)
+                controls.addLayout(right)
+                controls.addStretch()
+                palette_layout.addLayout(controls)
+                continue
             row = QHBoxLayout() if name != "Control" else None
             if row is not None:
                 row.setContentsMargins(0, 0, 0, 0)
