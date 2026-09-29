@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from PySide6.QtCore import QEvent, QPoint, QThread, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
-    QDialog, QFrame, QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget,
+    QApplication, QDialog, QFrame, QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget,
 )
 
 
@@ -24,11 +24,6 @@ class LoadingOverlay(QWidget):
         self.panel = panel
         panel.setObjectName("loadingPanel")
         panel.setMaximumWidth(420)
-        background = self.palette().window().color()
-        panel.setStyleSheet(
-            f"QFrame#loadingPanel {{ background-color: rgba({background.red()}, {background.green()}, "
-            f"{background.blue()}, 235); border-radius: 6px; }}"
-        )
         contents = QVBoxLayout(panel)
         contents.setContentsMargins(20, 16, 20, 16)
         self.label = QLabel(message)
@@ -49,6 +44,27 @@ class LoadingOverlay(QWidget):
         parent.installEventFilter(self)
         self.setGeometry(parent.rect())
         self.hide()
+        QApplication.instance().paletteChanged.connect(self.refresh_appearance)
+        self.refresh_appearance()
+
+    def refresh_appearance(self):
+        # Embedded panels and parent stylesheets can retain an old palette.
+        # Resolve both background and text from the current application theme.
+        palette = QApplication.palette()
+        self.setPalette(palette)
+        background = palette.window().color()
+        self.panel.setStyleSheet(
+            f"QFrame#loadingPanel {{ background-color: rgba({background.red()}, {background.green()}, "
+            f"{background.blue()}, 235); border-radius: 6px; }}"
+        )
+        self.panel.setPalette(palette)
+        self.label.setStyleSheet(
+            f"QLabel {{ color: {palette.windowText().color().name()}; background: transparent; }}")
+        self.label.setPalette(palette)
+        self.progress.setPalette(palette)
+        if hasattr(self, "cancel_button"):
+            self.cancel_button.setPalette(palette)
+        self.update()
 
     def eventFilter(self, watched, event):
         if watched is self.parentWidget() and event.type() == QEvent.Type.Resize:
@@ -64,6 +80,7 @@ class LoadingOverlay(QWidget):
         super().resizeEvent(event)
 
     def start(self, message=None):
+        self.refresh_appearance()
         if message is not None:
             self.label.setText(message)
         self.setGeometry(self.parentWidget().rect())
