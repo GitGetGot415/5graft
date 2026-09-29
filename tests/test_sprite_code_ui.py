@@ -178,6 +178,10 @@ def test_costume_popup_stays_reachable_at_workspace_edges(editor_window, edge, m
     editor.view.horizontalScrollBar().setValue(80)
     editor.view.verticalScrollBar().setValue(50)
     bounds = editor.view.mapToScene(viewport.rect()).boundingRect()
+    # Keep other stacks out of the click path as the workspace width changes.
+    for item in editor.items.values():
+        if item is not block:
+            item.setPos(bounds.left() - item.width - 20, bounds.top())
     block.setPos(bounds.topLeft() + QPointF(20, 20))
     if edge == "bottom":
         block.setY(bounds.bottom() - block.height)

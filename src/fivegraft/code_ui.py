@@ -1106,13 +1106,22 @@ class _CodeEditorBase(QWidget):
             heading.setStyleSheet(f"color: {category_color(name, self.window.settings).name()}; font-weight: bold;")
             self.palette_headers[name] = heading
             palette_layout.addWidget(heading)
+            row = QHBoxLayout() if name != "Control" else None
+            if row is not None:
+                row.setContentsMargins(0, 0, 0, 0)
+                row.setSpacing(palette_layout.spacing())
             for kind, block in self.palette_blocks.items():
                 if category(kind) == name:
-                    palette_layout.addWidget(block)
+                    (row if row is not None else palette_layout).addWidget(block)
+            if row is not None:
+                row.addStretch()
+                palette_layout.addLayout(row)
         self.palette_end_space = QWidget()
         self.palette_end_space.setFixedHeight(0)
         palette_layout.addWidget(self.palette_end_space)
         palette_layout.addStretch()
+        palette_scroll.setFixedWidth(max(242, palette_layout.minimumSize().width()
+            + 2 * palette_scroll.frameWidth() + palette_scroll.verticalScrollBar().sizeHint().width()))
         palette_scroll.setWidget(palette)
         palette_column.addWidget(palette_scroll, 1)
         columns.addLayout(palette_column)
