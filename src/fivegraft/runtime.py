@@ -365,6 +365,10 @@ class ProjectEvaluator:
             elif kind in ("show", "hide"):
                 self.state.sprites[task.sprite] = replace(state, visible=kind == "show")
             elif kind == "graphics":
+                if args["mode"] == "reset":
+                    for effect in ("color_effect", "opacity_effect", "brightness_effect"):
+                        self._write_graphics(task.sprite, effect, 0)
+                    continue
                 effect = args["effect"] + "_effect"
                 amount = num("value")
                 if args["mode"] == "change":
@@ -379,9 +383,6 @@ class ProjectEvaluator:
                     task.due = tick + duration
                     return
                 self._write_graphics(task.sprite, effect, amount)
-            elif kind == "reset_graphics":
-                for effect in ("color_effect", "opacity_effect", "brightness_effect"):
-                    self._write_graphics(task.sprite, effect, 0)
             elif kind == "wait":
                 duration = whole(read("ticks"), "Wait ticks", 0, MAX_PROJECT_TICK)
                 if duration:

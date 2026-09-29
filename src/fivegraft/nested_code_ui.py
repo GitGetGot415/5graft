@@ -255,6 +255,8 @@ class InputRow(QWidget):
             if node.kind in CONDITIONALS:
                 specs = specs[:1]
         for spec in specs:
+            if node.kind == "graphics" and node.inputs["mode"] == "reset" and spec.name != "mode":
+                continue
             if (node.kind in ("go_to", "graphics", "gamut_effect", "gamut_filter") and
                     spec.name in ("ticks", "curve", "easing") and node.inputs["mode"] != "glide"):
                 continue
@@ -773,6 +775,8 @@ class NestedEditorMixin:
 
     def add_input_menu(self, menu, node_id):
         node = locate_node(self.program, node_id)[3]
+        if node.kind == "graphics" and node.inputs["mode"] == "reset":
+            return
         for spec in block_input_specs(node):
             if spec.type in ("number", "boolean", "text", "value"):
                 self.reporter_menu(menu, node_id, spec)

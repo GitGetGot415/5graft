@@ -787,7 +787,7 @@ def test_get_graphics_effects_follow_set_change_reset_and_sprite_ownership(effec
                       b("graphics", effect=effect, value=amount),
                       b("graphics", mode="change", effect=effect, value=changed),
                       b("wait", ticks=2), b("set_x", value=b("get", property=effect)),
-                      b("wait", ticks=2), b("reset_graphics"),
+                      b("wait", ticks=2), b("graphics", mode="reset"),
                       b("set_y", value=b("get", property=effect))))
     other = Sprite(new_id(), "Other", 1, 1)
     install(other, script(b("set_x", value=b("get", property=effect)), tick=2))

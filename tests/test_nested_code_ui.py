@@ -26,7 +26,7 @@ def test_graphics_dropdowns_numeric_socket_reset_undo_and_save(window, tmp_path)
     sprite = window.project.active_track.sprite
     sprite.active_costume.drawing.set_pixel(0, 0, (100, 120, 140, 255))
     graphics = make_block("graphics", value=25)
-    clear = make_block("reset_graphics")
+    clear = make_block("graphics", mode="reset")
     stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[
         make_block("switch_costume", costume_id=sprite.active_costume_id), make_block("show"),
         graphics, make_block("wait", ticks=1), clear])
@@ -34,11 +34,13 @@ def test_graphics_dropdowns_numeric_socket_reset_undo_and_save(window, tmp_path)
     flush()
     header = editor.items[graphics.id].header
     assert [w.text() for w in header.findChildren(QLabel)] == ["graphics", "effect to"]
-    assert BLOCKS["graphics"].category == BLOCKS["reset_graphics"].category == "Animation"
-    assert {"graphics", "reset_graphics"} <= set(editor.palette_blocks)
+    assert BLOCKS["graphics"].category == "Animation"
+    assert "reset_graphics" not in BLOCKS
+    assert "graphics" in editor.palette_blocks
+    assert "reset_graphics" not in editor.palette_blocks
     assert any(node == graphics.id and spec.name == "value" and spec.type == "number"
                for node, spec, _ in editor.sockets)
-    for name, choices, selection in (("mode", ["change", "set", "glide"], "change"),
+    for name, choices, selection in (("mode", ["change", "set", "glide", "reset"], "change"),
                                       ("effect", ["color", "opacity", "brightness"], "opacity")):
         combo = next(c for c in editor.items[graphics.id].header.findChildren(ReferenceInput)
                      if c.input_name == name)
@@ -1501,6 +1503,65 @@ def test_dropdown_does_not_select_block_and_one_outside_click_closes_it(window, 
     assert editor.view.pan is not None
     QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=outside)
     assert editor.view.pan is None
+
+
+@pytest.mark.parametrize("nested_value", [False, True])
+def test_graphics_reset_hides_inputs_and_restores_them_on_mode_change(window, tmp_path, nested_value):
+    from PySide6.QtWidgets import QLabel
+    from fivegraft.code import Program, CodeStack, EventHat, new_id
+    from fivegraft.code_ui import ReferenceInput
+    from fivegraft.project_io import load_project, save_project
+
+    reset(window)
+    editor = window.code_panel
+    value = make_block("add", a=30, b=50) if nested_value else 80
+    node = make_block("graphics", mode="glide", effect="opacity", value=value,
+                      ticks=8, curve="quad", easing="in")
+    stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[node])
+    editor.commit(Program([stack], [stack.id]))
+    flush()
+
+    def choose(mode):
+        control = next(w for w in editor.items[node.id].header.findChildren(ReferenceInput)
+                       if w.input_name == "mode")
+        control.setCurrentIndex(control.findData(mode))
+        control.activated.emit(control.currentIndex())
+        flush()
+
+    choose("reset")
+    header = editor.items[node.id].header
+    controls = {w.input_name: w for w in header.findChildren(ReferenceInput)}
+    assert set(controls) == {"mode"}
+    assert controls["mode"].isEnabled()
+    assert [w.text() for w in header.findChildren(QLabel)] == ["graphics"]
+    assert not header.findChildren(LiteralInput)
+    assert not any(n == node.id or (nested_value and n == value.id) for n, _, _ in editor.sockets)
+    menu = QMenu()
+    editor.add_input_menu(menu, node.id)
+    assert not menu.actions()
+    assert locate_node(editor.program, node.id)[3].inputs == {**node.inputs, "mode": "reset"}
+    path = tmp_path / "graphics-reset.5graft"
+    save_project(path, window.project)
+    loaded = load_project(path)
+    assert loaded.active_track.sprite.program.content() == editor.program.content()
+    assert loaded.state_at(loaded.active_track.sprite, 4).opacity_effect == 0
+
+    window.undo()
+    flush()
+    assert locate_node(editor.program, node.id)[3].inputs["mode"] == "glide"
+    window.redo()
+    flush()
+    assert locate_node(editor.program, node.id)[3].inputs["mode"] == "reset"
+    choose("glide")
+    assert locate_node(editor.program, node.id)[3].inputs == node.inputs
+    header = editor.items[node.id].header
+    assert [w.text() for w in header.findChildren(QLabel, options=Qt.FindChildOption.FindDirectChildrenOnly)] == [
+        "graphics", "effect to", "ticks", "type", "easing"]
+    assert {w.input_name for w in header.findChildren(ReferenceInput)} == {"mode", "effect", "curve", "easing"}
+    assert {s.name for n, s, _ in editor.sockets if n == node.id} == {"value", "ticks"}
+    if nested_value:
+        assert {s.name for n, s, _ in editor.sockets if n == value.id} == {"a", "b"}
+    assert window.project.state_at(window.project.active_track.sprite, 4).opacity_effect == 20
 
 
 def test_graphics_glide_controls_toggle_retain_values_and_undo_save(window, tmp_path):

@@ -54,7 +54,7 @@ def test_positive_opacity_changes_increase_transparency_and_reset_restores_alpha
     add_stack(sprite, make_block("graphics", mode="change", effect="opacity", value=25))
     add_stack(sprite, make_block("graphics", mode="change", effect="opacity", value=25), tick=1)
     add_stack(sprite, make_block("graphics", mode="change", effect="opacity", value=-10), tick=2)
-    add_stack(sprite, make_block("reset_graphics"), tick=3)
+    add_stack(sprite, make_block("graphics", mode="reset"), tick=3)
     assert [sprite.render_local(tick).pixel(0, 0)[3] for tick in range(4)] == [96, 64, 77, 128]
 
 
@@ -75,7 +75,7 @@ def test_graphics_set_change_reset_and_random_seek_preserve_pixels_and_sprite_st
               make_block("graphics", effect="opacity", value=50), tick=2)
     add_stack(sprite, make_block("graphics", mode="change", effect="brightness", value=-30.5),
               make_block("graphics", mode="change", effect="opacity", value=25), tick=4)
-    add_stack(sprite, make_block("reset_graphics"), tick=6)
+    add_stack(sprite, make_block("graphics", mode="reset"), tick=6)
     add_stack(sprite, make_block("graphics", effect="brightness", value=make_block("add", a=5, b=10)), tick=8)
     evaluator = ProjectEvaluator(project)
     for tick in (5, 0, 8, 2, 6, 4):
@@ -208,7 +208,7 @@ def test_graphics_glides_are_independent_and_later_writes_cancel_interpolation(r
         add_stack(sprite, make_block("graphics", mode="glide", effect=effect, value=amount, ticks=8),
                   make_block("change_x", value=1))
     add_stack(sprite, make_block("go_to", mode="glide", x=8, y=8, ticks=8))
-    add_stack(sprite, make_block("reset_graphics") if reset else
+    add_stack(sprite, make_block("graphics", mode="reset") if reset else
               make_block("graphics", mode="change", effect="opacity", value=10), tick=4)
     state = project.state_at(sprite, 6)
     assert (state.color_effect, state.brightness_effect, state.opacity_effect) == ((0, 0, 0) if reset else (96, 60, 50))
@@ -226,6 +226,19 @@ def test_zero_graphics_glide_is_instantaneous_and_hidden_duration_is_ignored():
               make_block("set_x", value=9))
     state = project.state_at(sprite, 0)
     assert (state.opacity_effect, state.brightness_effect, state.x) == (100, 100, 9)
+
+
+def test_graphics_reset_ignores_inactive_reporters_and_continues_immediately():
+    project, sprite = graphics_project()
+    add_stack(sprite, make_block("graphics", effect="color", value=64),
+              make_block("graphics", effect="opacity", value=80),
+              make_block("graphics", effect="brightness", value=20))
+    add_stack(sprite, make_block("graphics", mode="reset", effect="opacity",
+                                 value=make_block("divide", a=1, b=0),
+                                 ticks=make_block("divide", a=1, b=0)),
+              make_block("set_x", value=9), tick=2)
+    state = project.state_at(sprite, 2)
+    assert (state.color_effect, state.opacity_effect, state.brightness_effect, state.x) == (0, 0, 0, 9)
 
 
 @pytest.mark.parametrize("effect", ["color", "opacity", "brightness"])

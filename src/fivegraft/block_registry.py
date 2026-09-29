@@ -55,9 +55,8 @@ define("graphics", "Animation", "graphics", [N("mode", "graphics_mode", "set"),
             "Opacity increases transparency from 0 (unchanged) to 100 (invisible). "
             "Brightness runs from -100 (black) through 0 (unchanged) to 100 (white). Stored garb pixels stay unchanged. "
             "Glide reaches the target over ticks using type and easing, then resumes the stack. "
-            "Later writes replace that effect's glide; reset graphics cancels every graphics glide.")
-define("reset_graphics", "Animation", "reset graphics",
-       help="Remove all graphics effects from this sprite without changing its garb pixels.")
+            "Later writes replace that effect's glide. Reset cancels every graphics glide and restores all "
+            "three effects to zero, ignoring the other inputs and leaving stored garb pixels unchanged.")
 define("gamut", "Sound", "sound", [N("mode", "gamut_mode", "start"), N("start_time"),
        N("sound_id", "sound", "")],
        help="Play a sound from a position in seconds after its trimmed beginning. "
@@ -120,7 +119,7 @@ INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide
                  "position_mode": ("set", "change", "glide"),
                  "sound_effect_mode": ("set", "change", "glide"),
                  "coordinate_mode": ("set", "change"), "sprite_property": GET_PROPERTIES,
-                 "graphics_mode": ("change", "set", "glide"), "graphics_effect": ("color", "opacity", "brightness"),
+                 "graphics_mode": ("change", "set", "glide", "reset"), "graphics_effect": ("color", "opacity", "brightness"),
                  "gamut_mode": ("start", "play until done", "stop", "reset"),
                  "gamut_effect": ("volume", "pitch"), "gamut_filter": ("highpass", "lowpass"),
                  "compare_operator": COMPARISON_OPERATORS, "logic_operator": LOGIC_OPERATORS,
