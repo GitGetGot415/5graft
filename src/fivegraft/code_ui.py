@@ -229,7 +229,7 @@ class CostumeInput(QComboBox):
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self._pressed = True
-            self.editor.select(self.block_id)
+            self.editor.select(None)
             self.setFocus(Qt.FocusReason.MouseFocusReason)
             event.accept()
         else:
@@ -298,6 +298,7 @@ class CostumeInput(QComboBox):
         view.viewport().update()
 
     def showPopup(self):
+        self.editor.select(None)
         self._popup = self.view().window()
         self.apply_menu_palette()
         option = QStyleOptionViewItem()
@@ -908,6 +909,11 @@ class WorkspaceView(QGraphicsView):
             super().keyPressEvent(event)
 
     def mousePressEvent(self, event):
+        # Embedded dropdowns grab scene input while open. Let Qt receive the
+        # first outside press so it can close the popup before blank-space pan.
+        if self.scene().mouseGrabberItem() is not None:
+            super().mousePressEvent(event)
+            return
         blank_left = (event.button() == Qt.MouseButton.LeftButton and
                       self.itemAt(event.position().toPoint()) is None)
         if event.button() == Qt.MouseButton.MiddleButton or blank_left:

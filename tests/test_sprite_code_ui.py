@@ -63,7 +63,8 @@ def test_costume_dropdown_opens_from_workspace_click(editor_window, click_arrow,
     flush()
     assert selector.view().isVisible()
     assert editor.drag is None
-    assert editor.selected_id == block.block_id
+    assert editor.selected_id is None
+    assert not block.isSelected()
     history = len(window._sprite_undo)
     popup = selector.view().window()
     popup_proxy = popup.graphicsProxyWidget()

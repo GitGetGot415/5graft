@@ -1048,6 +1048,8 @@ def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom,
         QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=point)
         flush()
         assert selector.view().isVisible()
+        assert e.selected_id is None
+        assert not block.isSelected()
         assert e.drag is None
         popup_widget = selector.view().window()
         popup = popup_widget.graphicsProxyWidget()
@@ -1451,6 +1453,54 @@ def test_block_menu_rows_render_compact_legible_text(window, appearance, accent,
     assert row.width() >= size.width()
     assert selector.view().viewport().rect().width() >= size.width()
     selector.hidePopup()
+
+
+@pytest.mark.parametrize("kind", ["go_to", "math", "add", "switch_costume", "gamut_filter"])
+@pytest.mark.parametrize("zoom", [.5, 1, 2])
+def test_dropdown_does_not_select_block_and_one_outside_click_closes_it(window, kind, zoom):
+    from fivegraft.code import Program, CodeStack, new_id
+    from fivegraft.code_ui import CostumeInput
+    from fivegraft.nested_code_ui import widget_scene_point
+
+    reset(window)
+    editor = window.code_panel
+    node = editor.default_block(kind)
+    stack = CodeStack(new_id(), 120, 120, commands=[node])
+    editor.commit(Program([stack], [stack.id]))
+    flush()
+    editor.view.set_zoom(zoom)
+    item = editor.items[node.id]
+    selector = item.input if isinstance(item.input, CostumeInput) else item.header.findChild(CostumeInput)
+    editor.view.centerOn(widget_scene_point(selector, QPointF(selector.rect().center())))
+    flush()
+    editor.select(node.id)
+    assert item.isSelected()
+    before = editor.program.content()
+    history = len(window._sprite_undo)
+    viewport = editor.view.viewport()
+
+    def click(point):
+        QTest.mouseClick(window.windowHandle(), Qt.MouseButton.LeftButton, pos=viewport.mapTo(window, point))
+        flush()
+
+    click(editor.view.mapFromScene(widget_scene_point(selector, QPointF(selector.rect().center()))))
+    assert selector.view().isVisible()
+    assert editor.selected_id is None
+    assert not item.isSelected()
+    assert editor.drag is None
+    outside = next(QPoint(x, y) for y in (viewport.height() - 30, 30, viewport.height() // 2)
+                   for x in (30, viewport.width() // 2, viewport.width() - 30)
+                   if editor.view.itemAt(QPoint(x, y)) is None and viewport.childAt(x, y) is None)
+    click(outside)
+    assert not selector.view().isVisible()
+    assert editor.view.scene().mouseGrabberItem() is None
+    assert editor.program.content() == before
+    assert len(window._sprite_undo) == history
+    # A subsequent blank click can still start and finish normal workspace panning.
+    QTest.mousePress(viewport, Qt.MouseButton.LeftButton, pos=outside)
+    assert editor.view.pan is not None
+    QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=outside)
+    assert editor.view.pan is None
 
 
 def test_graphics_glide_controls_toggle_retain_values_and_undo_save(window, tmp_path):
