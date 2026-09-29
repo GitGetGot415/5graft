@@ -728,14 +728,16 @@ def test_simplified_categories_and_control_timeline_hat(window):
     assert category("event") == "Control"
     c_block, preview, wait = (e.palette_blocks[kind] for kind in ("if", "event", "wait"))
     assert preview.label == "when"
+    assert not preview.hat and preview.block_height == wait.block_height
     assert preview.x() >= c_block.geometry().right()
     assert wait.x() >= c_block.geometry().right()
     assert preview.y() == c_block.y() and wait.y() > preview.y()
-    assert wait.y() > c_block.y() + c_block.height() / 2
+    assert wait.geometry().bottom() == c_block.geometry().bottom()
     e.create_block("event", QPointF(40, 40))
     flush()
     hat = e.items[e.program.stacks[0].event.id]
     assert LABELS["event"] == "when tick"
+    assert hat.hat and hat.height > preview.block_height
     assert hat.input is not None and not hasattr(hat, "suffix")
     assert hat.brush().color().name().upper() == window.settings.secondary
     assert not e.grab().isNull()
@@ -754,7 +756,7 @@ def test_wait_dropdown_changes_socket_and_saves_with_undo(window, tmp_path):
     flush()
     item = e.items[wait.id]
     assert item.mode_input.currentText() == "ticks"
-    assert item.input.graphicsProxyWidget().pos().x() < item.mode_input.graphicsProxyWidget().pos().x()
+    assert item.mode_input.graphicsProxyWidget().pos().x() < item.input.graphicsProxyWidget().pos().x()
     assert [spec.name for owner, spec, _ in e.sockets if owner == wait.id] == ["ticks"]
 
     mode = item.mode_input
@@ -804,7 +806,7 @@ def test_wait_with_nested_reporter_keeps_dropdown_and_detaches_reporter(window):
     header = e.items[wait.id].header
     mode = header.findChild(WaitModeInput)
     assert mode.currentText() == "ticks"
-    assert next(row for row in header.findChildren(InputRow) if row.reporter).x() < mode.x()
+    assert mode.x() < next(row for row in header.findChildren(InputRow) if row.reporter).x()
     mode.setCurrentIndex(mode.findData("wait_until"))
     mode.activated.emit(mode.currentIndex())
     flush()

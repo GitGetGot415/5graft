@@ -257,7 +257,7 @@ class InputRow(QWidget):
         if node.kind == "math":
             from .code_ui import MathInput
             row.addWidget(MathInput(editor, node))
-        if main_header and node.kind == "wait_until":
+        if main_header and node.kind in ("wait", "wait_until"):
             from .code_ui import WaitModeInput
             row.addWidget(WaitModeInput(editor, node))
         if main_header:
@@ -320,9 +320,6 @@ class InputRow(QWidget):
                 buttons.addWidget(button)
                 setattr(self, attribute, button)
             row.addWidget(self.input_controls)
-        if main_header and node.kind == "wait":
-            from .code_ui import WaitModeInput
-            row.addWidget(WaitModeInput(editor, node))
         self.adjustSize()
 
     def drag_pixmap(self):

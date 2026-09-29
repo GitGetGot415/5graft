@@ -662,15 +662,15 @@ class BlockItem(QGraphicsPathItem):
         text_y = HAT_RISE if self.hat else 0
         self.label_rect = QRectF(BLOCK_PADDING, text_y, text_width(LABELS[kind], block_font()), BLOCK_HEIGHT)
         right = self.label_rect.right()
+        if self.mode_input is not None:
+            proxy = self.mode_input.graphicsProxyWidget()
+            proxy.setPos(right + CONTENT_GAP, text_y + (BLOCK_HEIGHT - INPUT_HEIGHT) / 2)
+            right = proxy.pos().x() + self.mode_input.width()
         if self.input is not None:
             self.input.fit_width()
             proxy = self.input.graphicsProxyWidget()
             proxy.setPos(right + CONTENT_GAP, text_y + (BLOCK_HEIGHT - INPUT_HEIGHT) / 2)
             right = proxy.pos().x() + self.input.width()
-        if self.mode_input is not None:
-            proxy = self.mode_input.graphicsProxyWidget()
-            proxy.setPos(right + CONTENT_GAP, text_y + (BLOCK_HEIGHT - INPUT_HEIGHT) / 2)
-            right = proxy.pos().x() + self.mode_input.width()
         self.width = block_width(right - BLOCK_PADDING, self.hat)
         self.setPath(block_path(self.width, self.hat))
 
@@ -732,7 +732,8 @@ class PaletteBlock(QWidget):
         self.setFont(block_font())
         self.editor, self.kind, self.press = editor, kind, None
         definition = BLOCKS[kind]
-        self.hat = kind == "event"
+        # Palette previews stay compact; a placed event still uses a hat.
+        self.hat = False
         self.label_padding = 18 if definition.result else BLOCK_PADDING
         self.has_sound_icon = definition.category == "Sound"
         self.icon_space = SOUND_ICON_WIDTH + SOUND_ICON_GAP if self.has_sound_icon else 0
@@ -1138,7 +1139,7 @@ class _CodeEditorBase(QWidget):
                 controls.addWidget(self.palette_blocks["if"], 0, Qt.AlignmentFlag.AlignTop)
                 right = QVBoxLayout()
                 right.setContentsMargins(0, 0, 0, 0)
-                right.setSpacing(palette_layout.spacing())
+                right.setSpacing(0)
                 right.addWidget(self.palette_blocks["event"], 0, Qt.AlignmentFlag.AlignRight)
                 right.addStretch()
                 right.addWidget(self.palette_blocks["wait"], 0, Qt.AlignmentFlag.AlignRight)
