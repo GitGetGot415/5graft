@@ -32,7 +32,7 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 ## Working rules
 
 - Keep tool IDs consistent across `TOOLS`, `TOOL_LABELS`, `TOOL_ICONS`, canvas handling, and shortcut settings where applicable. Tool icons should use nearest-neighbor scaling, have accessible names, and leave a letter fallback when an asset is missing or invalid.
-- Treat exact red (`#FF0000`) pixels in icon assets as accent markers. Recolor them to the current project accent wherever icons appear, including canvas controls such as `Rotate.png`. Preserve alpha and other colors, keep source assets unchanged, and refresh displayed icons when the accent changes.
+- Treat exact red (`#FF0000`) pixels in icon assets as accent markers. Recolor them to the current project accent wherever icons appear, including canvas controls. Preserve alpha and other colors, keep source assets unchanged, and refresh displayed icons when the accent changes.
 - A drag action should commit once on release; previews must not change document pixels. Keep rectangle endpoints inclusive and handle reverse drags, one-pixel shapes, and edges of the canvas.
 - Preserve exact 8-bit RGBA values in PNG import/export. The checkerboard, pixel grid, and shape preview are display-only.
 - Keep sprite garbs independent. PNG imports create unused assets; browser order never determines playback. Graft controls garbs, visibility, and motion at 120 ticks per second. Project duration is manually set with the timeline End bar, independent of graft and audio. Playback and exports share the endpoint and evaluator. Keep onion skins display-only, using adjacent garbs in browser order.
