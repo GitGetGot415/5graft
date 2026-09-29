@@ -73,6 +73,7 @@ def shortcut_conflict(shortcuts: dict[str, str]) -> tuple[str, str] | None:
 class AppSettings:
     version: int = SETTING_VERSION
     appearance: str = "System"
+    ui: str = "pixel"
     accent: str = "#AA7FFF"
     secondary: str = "#D47FFF"
     grid_enabled: bool = True
@@ -96,6 +97,8 @@ class AppSettings:
         appearance = data.get("appearance")
         if appearance in ("Light", "Dark", "System"):
             settings.appearance = appearance
+        if data.get("ui") in ("pixel", "qt"):
+            settings.ui = data["ui"]
         accent = data.get("accent")
         if isinstance(accent, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", accent):
             settings.accent = accent.upper()

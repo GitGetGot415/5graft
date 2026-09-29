@@ -3,7 +3,8 @@
 from pathlib import Path
 import sys
 
-from PySide6.QtGui import QColor, QImage, QPixmap
+from PySide6.QtGui import QColor, QIcon, QImage, QPixmap
+from PySide6.QtWidgets import QStyle, QWidget
 
 
 def resource_path(filename: str) -> Path:
@@ -13,6 +14,12 @@ def resource_path(filename: str) -> Path:
 
 def asset_path(filename: str) -> Path:
     return resource_path("assets") / filename
+
+
+def qt_standard_icon(widget: QWidget, symbol: QStyle.StandardPixmap, size: int = 16) -> QIcon:
+    """Return a usable icon from the current Qt style, or a null icon."""
+    icon = widget.style().standardIcon(symbol)
+    return icon if not icon.isNull() and not icon.pixmap(size, size).isNull() else QIcon()
 
 
 def recolor_accent_pixels(pixmap: QPixmap, accent: QColor) -> QPixmap:

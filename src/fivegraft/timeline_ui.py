@@ -12,7 +12,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
                                QLabel, QMenu, QMessageBox, QPushButton, QScrollArea,
-                               QSlider, QSpinBox, QSplitter, QSizePolicy, QVBoxLayout, QWidget)
+                               QSlider, QSpinBox, QSplitter, QSizePolicy, QStyle, QVBoxLayout, QWidget)
 
 from .animation import (AudioClip, MAX_SPRITE_RGBA_BYTES, MAX_COSTUMES,
                         MIN_POSITION, MAX_POSITION, Sprite, new_id)
@@ -26,6 +26,7 @@ from .graphics import render_graphics
 from .loading_ui import run_loading
 from .png_io import PngError, load_png
 from .project import (SpriteTrack, TICKS_PER_SECOND, MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_RGBA_BYTES)
+from .resources import qt_standard_icon
 
 
 TRACK_HEADER_WIDTH = 120
@@ -282,6 +283,7 @@ class TimelineMixin:
         commands.setSpacing(4)
         self.play_button = QPushButton("Play")
         self.play_button.setFixedWidth(64)
+        self.play_button.setAccessibleName("Timeline playback")
         self.play_button.clicked.connect(self.toggle_play)
         commands.addWidget(self.play_button)
         zoom_row = QWidget()
@@ -474,6 +476,12 @@ class TimelineMixin:
         for index, (label, action, callback) in enumerate(actions):
             button = self._button(label, callback, action)
             button.setFixedSize(24, button_height)
+            if self.settings.ui == "qt":
+                symbol = QStyle.StandardPixmap.SP_ArrowUp if index == 0 else QStyle.StandardPixmap.SP_ArrowDown
+                icon = qt_standard_icon(button, symbol)
+                if not icon.isNull():
+                    button.setIcon(icon)
+                    button.setText("")
             if index in (0, len(actions) - 1):
                 edge = "top" if index == 0 else "bottom"
                 button.setToolTip(f"{action}; Shift-click to move to {edge}")
@@ -501,7 +509,7 @@ class TimelineMixin:
                 id(self.project), self.project.evaluation_key(), length, self._tick_scale,
                 tuple((t.id, t.name, t.enabled, t.sprite.width, t.sprite.height, t.sprite.program.is_static)
                       for t in self.project.visual_tracks),
-                dark, self.settings.accent, self.settings.secondary,
+                dark, self.settings.accent, self.settings.secondary, self.settings.ui,
             )
             if signature == getattr(self, "_timeline_signature", None):
                 # Selection, painting, and seeking do not change the row layout.
@@ -1170,6 +1178,15 @@ class TimelineMixin:
         self._play_timer.start(16)
         self.play_button.setText("Pause")
         self.stage_play_button.setText("Pause")
+        self._refresh_play_icons()
+
+    def _refresh_play_icons(self):
+        playing = self._play_timer.isActive()
+        symbol = QStyle.StandardPixmap.SP_MediaPause if playing else QStyle.StandardPixmap.SP_MediaPlay
+        for button in (self.play_button, self.stage_play_button):
+            icon = qt_standard_icon(button, symbol) if self.settings.ui == "qt" else QIcon()
+            button.setIcon(icon)
+            button.setText(("Pause" if playing else "Play") if icon.isNull() else "")
 
     def stop_playback(self):
         self._play_timer.stop()
@@ -1178,6 +1195,7 @@ class TimelineMixin:
             player.stop()
         self.play_button.setText("Play")
         self.stage_play_button.setText("Play")
+        self._refresh_play_icons()
 
     def _play_step(self):
         tick = min(self.project.duration_ticks,

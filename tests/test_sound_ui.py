@@ -31,6 +31,34 @@ def wav_file(tmp_path):
     return path
 
 
+def test_ui_icon_setting_switches_sound_browser_symbol(window, tmp_path):
+    from PySide6.QtWidgets import QStyle
+
+    reset(window)
+    sprite = window.project.active_track.sprite
+    clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250)
+    window.project.add_sound(sprite, clip)
+    window._sprite_edited()
+    flush()
+    browser = window.sounds_panel.browser
+    pixel_image = browser.item(0).icon().pixmap(18, 16).toImage()
+    palette_block = window.code_panel.palette_blocks["gamut"]
+    pixel_block = palette_block.grab().toImage()
+    window.settings.ui = "qt"
+    window._apply_appearance()
+    flush()
+    qt_image = browser.item(0).icon().pixmap(18, 16).toImage()
+    expected = browser.style().standardIcon(QStyle.StandardPixmap.SP_MediaVolume).pixmap(18, 16).toImage()
+    assert qt_image == expected
+    assert qt_image != pixel_image
+    assert palette_block.grab().toImage() != pixel_block
+    window.settings.ui = "pixel"
+    window._apply_appearance()
+    flush()
+    assert browser.item(0).icon().pixmap(18, 16).toImage() == pixel_image
+    assert palette_block.grab().toImage() == pixel_block
+
+
 @pytest.mark.parametrize("kind", ["gamut", "gamut_effect", "gamut_filter"])
 def test_sound_icons_match_block_text_in_palette_workspace_and_drag_preview(window, kind):
     from PySide6.QtCore import QPointF

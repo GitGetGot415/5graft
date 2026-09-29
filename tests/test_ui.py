@@ -8,7 +8,7 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QColor, QFont, QMouseEvent, QPalette, QWheelEvent
+from PySide6.QtGui import QColor, QFont, QIcon, QMouseEvent, QPalette, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (QApplication, QDialog, QMenu, QMessageBox, QProxyStyle,
                                QPushButton, QStyle, QStyleOptionButton)
@@ -229,6 +229,50 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(dialog.accent.text(), self.window.settings.accent)
         self.assertEqual(dialog.secondary.text(), self.window.settings.secondary)
         dialog.close()
+
+    def test_ui_setting_switches_qt_symbols_and_restores_pixel_controls(self):
+        dialog = SettingsDialog(self.window.settings, self.window)
+        self.assertEqual([dialog.ui.itemText(i) for i in range(dialog.ui.count())], ["Pixel", "Qt"])
+        self.assertEqual(dialog.ui.currentData(), "pixel")
+        dialog.ui.setCurrentIndex(dialog.ui.findData("qt"))
+        with patch("fivegraft.main_window.save_settings"):
+            dialog._save()
+        self.assertEqual(dialog.draft.ui, "qt")
+        self.window.settings.ui = dialog.draft.ui
+        self.window._apply_appearance()
+        self.assertFalse(self.window.undo_button.icon().isNull())
+        self.assertEqual(self.window.undo_button.text(), "")
+        self.assertFalse(self.window.play_button.icon().isNull())
+        self.assertEqual(self.window.play_button.text(), "")
+        self.assertFalse(self.window.sounds_panel.play_button.icon().isNull())
+        qt_controls = self.window._row_order_controls(self.window.project.active_track)
+        qt_arrows = qt_controls.findChildren(QPushButton)
+        self.assertEqual(len(qt_arrows), 2)
+        self.assertTrue(all(not button.icon().isNull() and not button.text() for button in qt_arrows))
+        self.window.settings.ui = "pixel"
+        self.window._apply_appearance()
+        self.assertTrue(self.window.undo_button.icon().isNull())
+        self.assertEqual(self.window.undo_button.text(), "Undo")
+        self.assertTrue(self.window.play_button.icon().isNull())
+        self.assertEqual(self.window.play_button.text(), "Play")
+        pixel_controls = self.window._row_order_controls(self.window.project.active_track)
+        pixel_arrows = pixel_controls.findChildren(QPushButton)
+        self.assertEqual([button.text() for button in pixel_arrows], ["↑", "↓"])
+        dialog = SettingsDialog(self.window.settings, self.window)
+        dialog.ui.setCurrentIndex(dialog.ui.findData("qt"))
+        dialog._restore_defaults()
+        self.assertEqual(dialog.ui.currentData(), "pixel")
+        dialog.close()
+
+    def test_qt_icon_falls_back_to_text_when_style_has_no_symbol(self):
+        self.window.settings.ui = "qt"
+        with patch("fivegraft.main_window.qt_standard_icon", return_value=QIcon()), \
+             patch("fivegraft.timeline_ui.qt_standard_icon", return_value=QIcon()):
+            self.window._apply_appearance()
+        self.assertEqual(self.window.undo_button.text(), "Undo")
+        self.assertTrue(self.window.undo_button.icon().isNull())
+        self.assertEqual(self.window.play_button.text(), "Play")
+        self.assertTrue(self.window.play_button.icon().isNull())
 
     def test_zoom_button_background_updates_when_appearance_changes(self):
         self.window.settings.appearance = "Dark"

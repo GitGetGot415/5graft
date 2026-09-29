@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from .canvas import image_for
-from .resources import asset_path, recolor_accent_pixels
+from .resources import asset_path, qt_standard_icon, recolor_accent_pixels
 from .loading_ui import LoadingOverlay
 from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand,
                    operand, COMMAND_KINDS, MOTION_KINDS, MAX_POSITION,
@@ -73,8 +73,14 @@ def sound_block_pixmap(color):
                          Qt.TransformationMode.FastTransformation) if not pixmap.isNull() else pixmap
 
 
-def paint_sound_icon(painter, rect, color):
-    pixmap = sound_block_pixmap(color.name())
+def paint_sound_icon(painter, rect, color, widget=None, ui="pixel"):
+    pixmap = QPixmap()
+    if ui == "qt" and widget is not None:
+        icon = qt_standard_icon(widget, QStyle.StandardPixmap.SP_MediaVolume)
+        if not icon.isNull():
+            pixmap = icon.pixmap(SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT)
+    if pixmap.isNull():
+        pixmap = sound_block_pixmap(color.name())
     painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
     if pixmap.isNull():
         painter.setPen(color)
@@ -775,7 +781,8 @@ class PaletteBlock(QWidget):
         painter.setPen(QColor("white"))
         if self.has_sound_icon:
             paint_sound_icon(painter, QRectF(self.label_padding, (BLOCK_HEIGHT - SOUND_ICON_HEIGHT) / 2,
-                                            SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT), painter.pen().color())
+                                            SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT), painter.pen().color(),
+                             self, self.editor.window.settings.ui)
         painter.drawText(QRectF(self.label_padding + self.icon_space, HAT_RISE if self.hat else 0,
                                self.block_width - 2 * self.label_padding - self.icon_space, BLOCK_HEIGHT),
                          Qt.AlignmentFlag.AlignVCenter, "if" if self.kind == "if_else" else self.label)
@@ -1220,6 +1227,7 @@ class _CodeEditorBase(QWidget):
             self.palette_headers[name].setStyleSheet(f"color: {category_color(name, self.window.settings).name()}; font-weight: bold;")
         for block in self.palette_blocks.values():
             block.update()
+        self.view.viewport().update()
         self.view.setPalette(palette)
         self.view.viewport().setPalette(palette)
         self.view.scene().setPalette(palette)

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QListWidget, QLis
 from .animation import new_id
 from .media_io import ffmpeg_executable
 from .loading_ui import LoadingOverlay
-from .resources import asset_path, recolor_accent_pixels
+from .resources import asset_path, qt_standard_icon, recolor_accent_pixels
 
 
 class SoundWaveform(QWidget):
@@ -161,7 +161,7 @@ class SoundsPanel(QWidget):
         colors = (palette.color(QPalette.ColorRole.Text),
                   palette.color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text))
         signature = (self.sprite.id, tuple((s.id, s.name, s.duration_ms, s.trim_ms, s.volume, id(s.data)) for s in sounds),
-                     tuple(color.rgba() for color in colors))
+                     tuple(color.rgba() for color in colors), self.editor.settings.ui)
         self.waveform.update()
         if signature == self._signature:
             return
@@ -169,10 +169,10 @@ class SoundsPanel(QWidget):
         selected = self._selected.get(self.sprite.id)
         self.browser.blockSignals(True)
         self.browser.clear()
-        source = QPixmap(str(asset_path("Sound.png")))
-        if source.isNull():
-            icon = self.style().standardIcon(QStyle.StandardPixmap.SP_MediaVolume)
-        else:
+        icon = (qt_standard_icon(self.browser, QStyle.StandardPixmap.SP_MediaVolume)
+                if self.editor.settings.ui == "qt" else QIcon())
+        source = QPixmap(str(asset_path("Sound.png"))) if icon.isNull() else QPixmap()
+        if not source.isNull():
             icon = QIcon()
             # Selection keeps the normal text color rather than adopting the
             # palette's highlighted-text color or Qt's generated icon tint.
@@ -181,6 +181,8 @@ class SoundsPanel(QWidget):
                 pixmap = recolor_accent_pixels(source, color).scaled(self.browser.iconSize(),
                     Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.FastTransformation)
                 icon.addPixmap(pixmap, mode)
+        elif icon.isNull():
+            icon = qt_standard_icon(self.browser, QStyle.StandardPixmap.SP_MediaVolume)
         for sound in sounds:
             item = QListWidgetItem(icon,
                                    f"{sound.name}\n{max(0, sound.duration_ms - sound.trim_ms) / 1000:.2f} s")
@@ -291,7 +293,14 @@ class SoundsPanel(QWidget):
             self.player.play()
 
     def _playback_state_changed(self, state):
-        self.play_button.setText("Pause" if state == QMediaPlayer.PlaybackState.PlayingState else "Play")
+        self.refresh_play_icon()
+
+    def refresh_play_icon(self):
+        playing = self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+        symbol = QStyle.StandardPixmap.SP_MediaPause if playing else QStyle.StandardPixmap.SP_MediaPlay
+        icon = qt_standard_icon(self.play_button, symbol) if self.editor.settings.ui == "qt" else QIcon()
+        self.play_button.setIcon(icon)
+        self.play_button.setText(("Pause" if playing else "Play") if icon.isNull() else "")
 
     def _seek(self, value):
         if self._clip:

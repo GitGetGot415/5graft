@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
     QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QMainWindow,
     QMessageBox, QPushButton, QDoubleSpinBox, QSpinBox, QToolButton, QVBoxLayout, QWidget,
-    QInputDialog, QLineEdit, QSlider, QStyleFactory,
+    QInputDialog, QLineEdit, QSlider, QStyle, QStyleFactory,
     QMenu, QScrollArea, QSplitter, QTabWidget,
     QColorDialog, QSizePolicy,
 )
@@ -29,7 +29,7 @@ from .png_io import PngError, load_png, save_png
 from .project import Project
 from .timeline_ui import TimelineMixin
 from .project_io import ProjectError, load_project, save_project
-from .resources import asset_path, recolor_accent_pixels
+from .resources import asset_path, qt_standard_icon, recolor_accent_pixels
 from .settings import (ACTION_LABELS, DEFAULT_TOOL_SHORTCUTS, MAX_ROTATION_SNAP_RANGE, RECENT_COLOR_LIMIT,
                        AppSettings, default_shortcuts, load_settings, save_settings, shortcut_conflict)
 from .tools import TOOL_INFO, TOOLS
@@ -269,6 +269,12 @@ class SettingsDialog(QDialog):
         self.appearance.addItems(["System", "Light", "Dark"])
         self.appearance.setCurrentText(self.draft.appearance)
         form.addRow("Appearance", self.appearance)
+        self.ui = QComboBox()
+        self.ui.addItem("Pixel", "pixel")
+        self.ui.addItem("Qt", "qt")
+        self.ui.setCurrentIndex(self.ui.findData(self.draft.ui))
+        self.ui.setAccessibleName("UI icon style")
+        form.addRow("UI", self.ui)
 
         self.accent = QPushButton()
         self.accent.setAccessibleName("Choose primary interface color")
@@ -362,6 +368,7 @@ class SettingsDialog(QDialog):
     def _restore_defaults(self) -> None:
         self.draft = AppSettings(section_expanded=dict(self.draft.section_expanded))
         self.appearance.setCurrentText(self.draft.appearance)
+        self.ui.setCurrentIndex(self.ui.findData(self.draft.ui))
         self.grid.setChecked(self.draft.grid_enabled)
         self.rotation_snap_enabled.setChecked(self.draft.rotation_snap_enabled)
         self.rotation_snap_range.setValue(self.draft.rotation_snap_range)
@@ -374,6 +381,7 @@ class SettingsDialog(QDialog):
 
     def _save(self) -> None:
         self.draft.appearance = self.appearance.currentText()
+        self.draft.ui = self.ui.currentData()
         self.draft.grid_enabled = self.grid.isChecked()
         self.draft.rotation_snap_enabled = self.rotation_snap_enabled.isChecked()
         self.draft.rotation_snap_range = self.rotation_snap_range.value()
@@ -1237,6 +1245,8 @@ class _BaseMainWindow(QMainWindow):
         self._style_zoom_controls(dark)
         self._refresh_sprite_ui()
         self._refresh_asset_icons(dark)
+        self._refresh_play_icons()
+        self.sounds_panel.refresh_play_icon()
         self._style_tool_buttons()
         self._refresh_color_button()
         self.canvas.update()
@@ -1258,6 +1268,11 @@ class _BaseMainWindow(QMainWindow):
 
     def _refresh_asset_icons(self, dark: bool) -> None:
         accent = QColor(self.settings.accent)
+        for button, symbol, label in ((self.undo_button, QStyle.StandardPixmap.SP_ArrowBack, "Undo"),
+                                      (self.redo_button, QStyle.StandardPixmap.SP_ArrowForward, "Redo")):
+            icon = qt_standard_icon(button, symbol) if self.settings.ui == "qt" else QIcon()
+            button.setIcon(icon)
+            button.setText(label if icon.isNull() else "")
         for tool, button in self.tool_buttons.items():
             self._set_accent_button_icon(button, TOOL_INFO[tool].icon, accent, 16 if tool == "eyedropper" else 22)
         for name, button in (
