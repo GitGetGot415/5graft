@@ -31,7 +31,6 @@ from .block_registry import (BLOCKS, REPORTERS, CATEGORIES, OPERATOR_CHOICES, OP
 MIME_BLOCK = "application/x-fivegraft-block"
 BLOCK_HEIGHT = 26
 CONTROL_FOOTER_HEIGHT = 16
-PALETTE_CONTROL_FOOTER_HEIGHT = 12
 HAT_RISE = 16
 HAT_HEIGHT = BLOCK_HEIGHT + HAT_RISE
 INPUT_HEIGHT = 22
@@ -749,7 +748,6 @@ class PaletteBlock(QWidget):
                                + 2 * (self.label_padding - BLOCK_PADDING))
         self.block_height = HAT_HEIGHT if self.hat else BLOCK_HEIGHT
         self.outline = QPainterPath()
-        self.branch_labels = []
         if definition.result == "boolean":
             self.outline.moveTo(16, 0)
             for x, y in ((self.block_width - 16, 0), (self.block_width, BLOCK_HEIGHT / 2),
@@ -758,23 +756,6 @@ class PaletteBlock(QWidget):
             self.outline.closeSubpath()
         elif definition.result:
             self.outline.addRoundedRect(0, 0, self.block_width, BLOCK_HEIGHT, BLOCK_HEIGHT / 2, BLOCK_HEIGHT / 2)
-        elif definition.bodies:
-            self.block_width = max(96, self.block_width)
-            openings = []
-            for index, body in enumerate(definition.bodies):
-                top = self.block_height
-                openings.append(QRectF(18, top, self.block_width, 20))
-                self.block_height += 20
-                if index + 1 < len(definition.bodies):
-                    self.branch_labels.append(("else", self.block_height))
-                    self.block_height += 24
-                else:
-                    self.block_height += PALETTE_CONTROL_FOOTER_HEIGHT
-            self.outline.addRect(0, 0, self.block_width, self.block_height)
-            for opening in openings:
-                cutout = QPainterPath()
-                cutout.addRect(opening)
-                self.outline = self.outline.subtracted(cutout)
         else:
             self.outline = block_path(self.block_width, self.hat)
         self.setFixedSize(self.block_width + 6, self.block_height + 6)
@@ -798,8 +779,6 @@ class PaletteBlock(QWidget):
         painter.drawText(QRectF(self.label_padding + self.icon_space, HAT_RISE if self.hat else 0,
                                self.block_width - 2 * self.label_padding - self.icon_space, BLOCK_HEIGHT),
                          Qt.AlignmentFlag.AlignVCenter, "if" if self.kind == "if_else" else self.label)
-        for label, top in self.branch_labels:
-            painter.drawText(QRectF(24, top, self.block_width - 24, 24), Qt.AlignmentFlag.AlignVCenter, label)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -1132,31 +1111,15 @@ class _CodeEditorBase(QWidget):
             heading.setStyleSheet(f"color: {category_color(name, self.window.settings).name()}; font-weight: bold;")
             self.palette_headers[name] = heading
             palette_layout.addWidget(heading)
-            if name == "Control":
-                controls = QHBoxLayout()
-                controls.setContentsMargins(0, 0, 0, 0)
-                controls.setSpacing(palette_layout.spacing())
-                controls.addWidget(self.palette_blocks["if"], 0, Qt.AlignmentFlag.AlignTop)
-                right = QVBoxLayout()
-                right.setContentsMargins(0, 0, 0, 0)
-                right.setSpacing(0)
-                right.addWidget(self.palette_blocks["event"], 0, Qt.AlignmentFlag.AlignRight)
-                right.addStretch()
-                right.addWidget(self.palette_blocks["wait"], 0, Qt.AlignmentFlag.AlignRight)
-                controls.addLayout(right)
-                controls.addStretch()
-                palette_layout.addLayout(controls)
-                continue
-            row = QHBoxLayout() if name != "Control" else None
-            if row is not None:
-                row.setContentsMargins(0, 0, 0, 0)
-                row.setSpacing(palette_layout.spacing())
-            for kind, block in self.palette_blocks.items():
-                if category(kind) == name:
-                    (row if row is not None else palette_layout).addWidget(block)
-            if row is not None:
-                row.addStretch()
-                palette_layout.addLayout(row)
+            row = QHBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(palette_layout.spacing())
+            kinds = ("if", "event", "wait") if name == "Control" else (
+                kind for kind in self.palette_blocks if category(kind) == name)
+            for kind in kinds:
+                row.addWidget(self.palette_blocks[kind])
+            row.addStretch()
+            palette_layout.addLayout(row)
         self.palette_end_space = QWidget()
         self.palette_end_space.setFixedHeight(0)
         palette_layout.addWidget(self.palette_end_space)

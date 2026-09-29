@@ -704,7 +704,7 @@ def test_palette_scrolls_through_all_categories_and_category_clicks_jump(window)
 
 def test_simplified_categories_and_control_timeline_hat(window):
     from PySide6.QtWidgets import QPushButton
-    from fivegraft.code_ui import LABELS, category
+    from fivegraft.code_ui import BLOCK_HEIGHT, LABELS, category
     reset(window)
     e = window.code_panel
     assert [e.categories.item(i).text() for i in range(e.categories.count())] == [
@@ -727,12 +727,13 @@ def test_simplified_categories_and_control_timeline_hat(window):
     assert not e.palette_blocks["event"].isHidden()
     assert category("event") == "Control"
     c_block, preview, wait = (e.palette_blocks[kind] for kind in ("if", "event", "wait"))
+    assert c_block.label == "c-block"
+    assert c_block.block_height == BLOCK_HEIGHT
+    assert c_block.outline.contains(QPointF(c_block.block_width / 2, c_block.block_height / 2))
     assert preview.label == "when"
     assert not preview.hat and preview.block_height == wait.block_height
-    assert preview.x() >= c_block.geometry().right()
-    assert wait.x() >= c_block.geometry().right()
-    assert preview.y() == c_block.y() and wait.y() > preview.y()
-    assert wait.geometry().bottom() == c_block.geometry().bottom()
+    assert c_block.y() == preview.y() == wait.y()
+    assert c_block.geometry().right() < preview.x() < preview.geometry().right() < wait.x()
     e.create_block("event", QPointF(40, 40))
     flush()
     hat = e.items[e.program.stacks[0].event.id]
@@ -1120,7 +1121,7 @@ def test_chain_controls_sockets_detachment_undo_save(window, tmp_path, kind, nes
 @pytest.mark.parametrize("filled", [False, True])
 def test_control_footers_and_following_block_position(window, kind, filled):
     from fivegraft.code import Program, CodeStack, new_id
-    from fivegraft.code_ui import CONTROL_FOOTER_HEIGHT, PALETTE_CONTROL_FOOTER_HEIGHT
+    from fivegraft.code_ui import CONTROL_FOOTER_HEIGHT
     from fivegraft.nested_code_ui import BODY_INSET
     reset(window)
     e = window.code_panel
@@ -1138,10 +1139,6 @@ def test_control_footers_and_following_block_position(window, kind, filled):
     assert e.items[following.id].pos() == item.pos() + QPointF(0, item.height)
     assert item.path().contains(QPointF(BODY_INSET + 1, item.height - CONTROL_FOOTER_HEIGHT + .5))
     assert not item.path().contains(QPointF(BODY_INSET + 1, item.height - CONTROL_FOOTER_HEIGHT - .5))
-    preview = e.palette_blocks["if"]
-    assert PALETTE_CONTROL_FOOTER_HEIGHT == 12
-    assert preview.outline.contains(QPointF(BODY_INSET + 1, preview.block_height - PALETTE_CONTROL_FOOTER_HEIGHT + .5))
-    assert not preview.outline.contains(QPointF(BODY_INSET + 1, preview.block_height - PALETTE_CONTROL_FOOTER_HEIGHT - .5))
     target = next(t for t in e.targets if t[0] == stack.id and t[1] == 1)
     assert target[2] == e.items[following.id].pos()
     if kind == "if":
