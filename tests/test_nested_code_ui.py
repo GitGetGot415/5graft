@@ -129,6 +129,118 @@ def socket_point(editor, node_id, name):
     return parent.graphicsProxyWidget().mapToScene(QPointF(widget.mapTo(parent, point)))
 
 
+@pytest.mark.parametrize("mode", ["if", "repeat", "repeat_until", "forever"])
+def test_c_block_palette_modes_body_undo_and_execution(window, tmp_path, mode):
+    from fivegraft.code import Program, CodeStack, EventHat, new_id
+    from fivegraft.code_ui import CBlockInput
+    from fivegraft.project_io import load_project, save_project
+
+    reset(window)
+    editor = window.code_panel
+    assert editor.palette_blocks["if"].label == "c-block"
+    assert editor.palette_blocks["if"].accessibleName() == "c-block palette block"
+    assert not {"repeat", "repeat_until", "forever", "if_else"} & editor.palette_blocks.keys()
+    condition = make_block("compare", value_0=make_block("get", property="x position"),
+                           operator_0=">", value_1=2)
+    node = make_block("if", condition=condition)
+    child = make_block("change_x", value=1)
+    node.bodies["body"] = [child]
+    stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[node, make_block("set_y", value=9)])
+    editor.commit(Program([stack], [stack.id]))
+    flush()
+    before = editor.program.content()
+    control = editor.items[node.id].header.findChild(CBlockInput)
+    assert [control.itemText(i) for i in range(control.count())] == ["if", "loop", "loop until", "forever"]
+    assert control.currentData() == "if"
+    history = len(window._sprite_undo)
+    control.setCurrentIndex(control.findData(mode))
+    control.activated.emit(control.currentIndex())
+    flush()
+    assert len(window._sprite_undo) == history + (mode != "if")
+    if mode != "if":
+        after = editor.program.content()
+        window.undo()
+        flush()
+        assert editor.program.content() == before
+        window.redo()
+        flush()
+        assert editor.program.content() == after
+    if mode == "repeat":
+        editor.edit_input(node.id, "count", 3)
+        flush()
+    current = locate_node(editor.program, node.id)[3]
+    assert current.kind == mode
+    assert [command.id for command in current.bodies["body"]] == [child.id]
+    names = {spec.name for owner, spec, _ in editor.sockets if owner == node.id}
+    assert names == ({"condition"} if mode in ("if", "repeat_until") else {"count"} if mode == "repeat" else set())
+    assert hasattr(editor.items[node.id], "branch_button") == (mode == "if")
+    state = window.project.state_at(window.project.active_track.sprite, 5)
+    assert (state.x, state.y) == ((0, 9) if mode == "if" else (6, 0) if mode == "forever" else (3, 9))
+    path = tmp_path / "c-block.5graft"
+    save_project(path, window.project)
+    loaded = load_project(path)
+    assert loaded.active_track.sprite.program.content() == editor.program.content()
+    assert loaded.state_at(loaded.active_track.sprite, 5) == state
+
+
+def test_c_block_switch_detaches_extra_if_branches_and_preserves_shared_condition(window):
+    from fivegraft.code import Program, CodeStack, new_id, add_conditional_branch
+    from fivegraft.code_ui import CBlockInput
+
+    reset(window)
+    editor = window.code_panel
+    node = make_block("if", condition=make_block("not", value=False))
+    main = make_block("wait")
+    node.bodies["body"] = [main]
+    add_conditional_branch(node)
+    add_conditional_branch(node)
+    extra_condition = make_block("not", value=True)
+    node.inputs["condition_1"] = extra_condition
+    extra = [make_block("wait", ticks=2), make_block("wait", ticks=3)]
+    final = make_block("wait", ticks=4)
+    node.bodies["else_if_1"] = extra
+    node.bodies["else"] = [final]
+    stack = CodeStack(new_id(), commands=[node])
+    editor.commit(Program([stack], [stack.id]))
+    flush()
+    before = editor.program.content()
+    control = editor.items[node.id].header.findChild(CBlockInput)
+    control.setCurrentIndex(control.findData("repeat_until"))
+    control.activated.emit(control.currentIndex())
+    flush()
+    current = locate_node(editor.program, node.id)[3]
+    assert current.inputs == {"condition": node.inputs["condition"]}
+    assert current.bodies == {"body": [main]}
+    detached = editor.program.stacks[1:]
+    assert all(s.event is None for s in detached)
+    assert [s.commands for s in detached] == [[extra_condition], extra, [final]]
+    window.project.validate()
+    window.undo()
+    flush()
+    assert editor.program.content() == before
+
+
+def test_c_block_switch_to_forever_detaches_count_reporter(window):
+    from fivegraft.code import Program, CodeStack, new_id
+
+    reset(window)
+    editor = window.code_panel
+    count = make_block("add", a=2, b=3)
+    node = make_block("repeat", count=count)
+    child = make_block("wait")
+    node.bodies["body"] = [child]
+    stack = CodeStack(new_id(), commands=[node])
+    editor.commit(Program([stack], [stack.id]))
+    flush()
+    editor.edit_c_block(node.id, "forever")
+    flush()
+    current = locate_node(editor.program, node.id)[3]
+    assert current.inputs == {} and current.bodies == {"body": [child]}
+    assert editor.program.stacks[1].event is None
+    assert editor.program.stacks[1].commands == [count]
+    window.project.validate()
+
+
 def test_nested_bodies_reporter_drops_replacement_and_atomic_undo(window):
     reset(window)
     e = window.code_panel
@@ -391,7 +503,6 @@ def test_socket_snap_margin_stays_in_screen_pixels(window, zoom):
 
 
 def test_ctrl_drag_nested_control_keeps_children_but_leaves_following_siblings(window):
-    from fivegraft.nested_code_ui import StatementLabel
     reset(window)
     e = window.code_panel
     e.create_block("event", QPointF(40, 40))
@@ -411,12 +522,14 @@ def test_ctrl_drag_nested_control_keeps_children_but_leaves_following_siblings(w
     e.create_block("graphics", target)
     flush()
     sibling = locate_node(e.program, outer.id)[3].bodies["body"][1]
-    label = next(w for w in e.items[inner.id].header.findChildren(StatementLabel) if w.node.id == inner.id)
-    QTest.mousePress(label, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier)
+    item = e.items[inner.id]
+    viewport = e.view.viewport()
+    point = e.view.mapFromScene(item.mapToScene(QPointF(3, item.header_height / 2)))
+    QTest.mousePress(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, pos=point)
     assert e.drag["single"]
     assert set(e.drag["positions"]) == {inner.id, child.id}
     e.cancel_move()
-    QTest.mouseRelease(label, Qt.MouseButton.LeftButton)
+    QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=point)
     origin = e.items[inner.id].pos()
     e.begin_move(inner.id, origin, single=True)
     e.finish_move(origin + QPointF(400, 120))
@@ -616,7 +729,7 @@ def test_custom_block_colors_refresh_palette_workspace_and_nested_reporters(wind
                   for name in ("Animation", "Sound", "Control", "Booleans", "Reporters")}
         window._apply_appearance()
         flush()
-        for index, (category_name, kind) in enumerate(zip(colors, ("go_to", "gamut", "repeat", "logic", "add"))):
+        for index, (category_name, kind) in enumerate(zip(colors, ("go_to", "gamut", "if", "logic", "add"))):
             expected = QColor(colors[category_name])
             assert e.categories.item(index).foreground().color() == expected
             block = e.palette_blocks[kind]
@@ -880,7 +993,7 @@ def test_control_footers_and_following_block_position(window, kind, filled):
     assert e.items[following.id].pos() == item.pos() + QPointF(0, item.height)
     assert item.path().contains(QPointF(BODY_INSET + 1, item.height - CONTROL_FOOTER_HEIGHT + .5))
     assert not item.path().contains(QPointF(BODY_INSET + 1, item.height - CONTROL_FOOTER_HEIGHT - .5))
-    preview = e.palette_blocks[kind]
+    preview = e.palette_blocks["if"]
     assert PALETTE_CONTROL_FOOTER_HEIGHT == 12
     assert preview.outline.contains(QPointF(BODY_INSET + 1, preview.block_height - PALETTE_CONTROL_FOOTER_HEIGHT + .5))
     assert not preview.outline.contains(QPointF(BODY_INSET + 1, preview.block_height - PALETTE_CONTROL_FOOTER_HEIGHT - .5))
@@ -1319,18 +1432,18 @@ def test_reporter_self_drop_and_wrong_type_leave_code_unchanged(window):
     assert e.program.content() == before
 
 
-def test_rich_label_mouse_drag_moves_whole_subtree(window):
+def test_c_block_header_edge_mouse_drag_moves_whole_subtree(window):
     reset(window)
     e = window.code_panel
     e.create_block("repeat", QPointF(60, 60))
     flush()
     repeat = e.program.stacks[0].commands[0]
-    from fivegraft.nested_code_ui import StatementLabel
-    label = e.items[repeat.id].header.findChild(StatementLabel)
-    # Exercise the native proxy widget route used by actual mouse gestures.
-    QTest.mousePress(label, Qt.MouseButton.LeftButton, pos=QPoint(5, 5))
-    QTest.mouseMove(label, QPoint(100, 80))
-    QTest.mouseRelease(label, Qt.MouseButton.LeftButton, pos=QPoint(100, 80))
+    item = e.items[repeat.id]
+    viewport = e.view.viewport()
+    point = e.view.mapFromScene(item.mapToScene(QPointF(3, item.header_height / 2)))
+    QTest.mousePress(viewport, Qt.MouseButton.LeftButton, pos=point)
+    QTest.mouseMove(viewport, point + QPoint(100, 80))
+    QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=point + QPoint(100, 80))
     flush()
     assert e.program.stacks[0].x != 60 or e.program.stacks[0].y != 60
 
@@ -1458,7 +1571,7 @@ def test_block_menu_rows_render_compact_legible_text(window, appearance, accent,
     selector.hidePopup()
 
 
-@pytest.mark.parametrize("kind", ["go_to", "math", "add", "switch_costume", "gamut_filter"])
+@pytest.mark.parametrize("kind", ["go_to", "math", "add", "switch_costume", "gamut_filter", "if"])
 @pytest.mark.parametrize("zoom", [.5, 1, 2])
 def test_dropdown_does_not_select_block_and_one_outside_click_closes_it(window, kind, zoom):
     from fivegraft.code import Program, CodeStack, new_id

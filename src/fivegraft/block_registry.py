@@ -91,12 +91,20 @@ define("gamut_filter", "Sound", "filter", [N("mode", "sound_effect_mode", "set")
 define("event", "Control", "when timeline tick", [N("tick")])
 define("wait", "Control", "wait", [N("ticks", default=30)],
        help="Wait in ticks (120 per second). Zero continues immediately. The End bar sets project length.")
-define("repeat", "Control", "repeat", [N("count", default=10)], ["body"])
-define("forever", "Control", "forever", bodies=["body"])
-define("if", "Control", "if", [N("condition", "boolean", False)], ["body"])
-define("if_else", "Control", "if / else", [N("condition", "boolean", False)], ["body", "else"])
+C_BLOCK_CHOICES = (("if", "if"), ("loop", "repeat"), ("loop until", "repeat_until"), ("forever", "forever"))
+C_BLOCK_KINDS = tuple(kind for _, kind in C_BLOCK_CHOICES) + ("if_else",)
+C_BLOCK_HELP = ("Choose if, loop, loop until, or forever. If runs the first matching branch; "
+                "use + and - to add or remove else branches. Loop repeats the body a counted number of times. "
+                "Loop until checks its condition before each iteration and stops when it is true. "
+                "Forever repeats without finishing. Every loop iteration yields at least one tick; "
+                "the project End still limits playback and export. Changing modes keeps the main body; "
+                "unused reporters and additional branch statements detach beside the block.")
+define("repeat", "Control", "loop", [N("count", default=10)], ["body"], help=C_BLOCK_HELP)
+define("forever", "Control", "forever", bodies=["body"], help=C_BLOCK_HELP)
+define("if", "Control", "if", [N("condition", "boolean", False)], ["body"], help=C_BLOCK_HELP)
+define("if_else", "Control", "if", [N("condition", "boolean", False)], ["body", "else"], help=C_BLOCK_HELP)
 define("wait_until", "Control", "wait until", [N("condition", "boolean", False)])
-define("repeat_until", "Control", "repeat until", [N("condition", "boolean", False)], ["body"])
+define("repeat_until", "Control", "loop until", [N("condition", "boolean", False)], ["body"], help=C_BLOCK_HELP)
 CALCULATE_KINDS = ("add", "subtract", "multiply", "divide", "power", "mod")
 CALCULATE_OPERATORS = ("+", "-", "*", "/", "^", "mod")
 CALCULATE_SYMBOLS = dict(zip(CALCULATE_KINDS, CALCULATE_OPERATORS))
@@ -137,11 +145,13 @@ OPERATOR_LABELS = {kind: label for label, kinds in OPERATOR_FAMILIES for kind in
 CONDITIONALS = ("if", "if_else")
 PALETTE_KINDS = tuple(k for k in BLOCKS if k not in (
                       "if_else", "set_x", "set_y", "change_x", "change_y",
-                      "repeat_until", "forever", "wait_until") and
+                      "repeat", "repeat_until", "forever", "wait_until") and
                       (k not in OPERATOR_CHOICES or k == OPERATOR_CHOICES[k][0]))
 
 
 def palette_label(kind):
+    if kind in C_BLOCK_KINDS:
+        return "c-block"
     return OPERATOR_LABELS.get(kind, BLOCKS[kind].label)
 
 

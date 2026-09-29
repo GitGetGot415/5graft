@@ -25,7 +25,7 @@ from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeComma
                    operand, COMMAND_KINDS, MOTION_KINDS, MAX_POSITION,
                    MIN_POSITION, MAX_PROJECT_TICK, MAX_WORKSPACE_COORDINATE, new_id, Block, COSTUME_CHOICES, ALL_SOUNDS)
 from .block_registry import (BLOCKS, REPORTERS, CATEGORIES, OPERATOR_CHOICES, OPERATOR_LABELS,
-                             PALETTE_KINDS, palette_label, MATH_FUNCTIONS)
+                             PALETTE_KINDS, palette_label, MATH_FUNCTIONS, C_BLOCK_CHOICES)
 
 MIME_BLOCK = "application/x-fivegraft-block"
 BLOCK_HEIGHT = 26
@@ -442,6 +442,33 @@ class MathInput(CostumeInput):
         if function != self.saved_value:
             self.saved_value = function
             self.editor.edit_input(self.block_id, "function", function)
+
+
+class CBlockInput(CostumeInput):
+    """Choose a conditional or loop using the shared embedded popup behavior."""
+
+    def __init__(self, editor, node):
+        QComboBox.__init__(self)
+        self.editor, self.block_id = editor, node.id
+        self.saved_value = "if" if node.kind == "if_else" else node.kind
+        self.block_category = category(node.kind)
+        self.setFixedHeight(INPUT_HEIGHT)
+        self.setAccessibleName("c-block mode")
+        self.setToolTip(BLOCKS[node.kind].help)
+        for label, kind in C_BLOCK_CHOICES:
+            self.addItem(label, kind)
+        self.setValue(self.saved_value)
+        self.activated.connect(self.commit)
+        self._popup_z = self._popup = None
+        self._pressed = False
+        apply_input_palette(self)
+        self.fit_width()
+
+    def commit(self, _index):
+        kind = self.currentData()
+        if kind != self.saved_value:
+            self.saved_value = kind
+            self.editor.edit_c_block(self.block_id, kind)
 
 
 class OperatorInput(CostumeInput):

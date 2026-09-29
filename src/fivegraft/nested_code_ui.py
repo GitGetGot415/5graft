@@ -11,7 +11,8 @@ from PySide6.QtWidgets import (QApplication,
     QMenu, QPushButton, QWidget)
 
 from .block_registry import (BLOCKS, REPORTERS, accepts, INPUT_CHOICES,
-                             OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label, CONDITIONALS, CHAIN_KINDS)
+                             OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label, CONDITIONALS, CHAIN_KINDS,
+                             C_BLOCK_KINDS, C_BLOCK_CHOICES)
 from .code import (Block, CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand,
     MOTION_KINDS, new_id, make_block, node_inputs, set_input, walk_nodes, operand,
     locate_node, validate_socket, block_input_specs, block_body_names,
@@ -242,14 +243,18 @@ class InputRow(QWidget):
         row = QHBoxLayout(self)
         row.setContentsMargins(14 if reporter else 8, 2, 14 if reporter else 8, 2)
         row.setSpacing(5)
-        label = ReporterLabel(editor, node) if reporter else StatementLabel(editor, node)
-        if label_text is not None:
-            label.setText(label_text)
-        row.addWidget(label)
+        main_header = specs is None
+        if main_header and node.kind in C_BLOCK_KINDS:
+            from .code_ui import CBlockInput
+            row.addWidget(CBlockInput(editor, node))
+        else:
+            label = ReporterLabel(editor, node) if reporter else StatementLabel(editor, node)
+            if label_text is not None:
+                label.setText(label_text)
+            row.addWidget(label)
         if node.kind == "math":
             from .code_ui import MathInput
             row.addWidget(MathInput(editor, node))
-        main_header = specs is None
         if main_header:
             specs = block_input_specs(node)
             if node.kind in CONDITIONALS:
@@ -745,6 +750,32 @@ class NestedEditorMixin:
         if found is None or kind not in OPERATOR_CHOICES.get(found[3].kind, ()):
             return
         found[3].kind = kind
+        self.commit(program)
+
+    def edit_c_block(self, node_id, kind):
+        program = deepcopy(self.program)
+        found = locate_node(program, node_id)
+        if found is None or found[3].kind not in C_BLOCK_KINDS or kind not in dict(C_BLOCK_CHOICES).values():
+            return
+        node = found[3]
+        if kind == ("if" if node.kind == "if_else" else node.kind):
+            return
+        replacement = make_block(kind)
+        item = self.items[node_id]
+        point = item.pos() + QPointF(item.width + 40, 0)
+        for name, value in node.inputs.items():
+            if name in replacement.inputs:
+                replacement.inputs[name] = value
+            elif isinstance(value, Block):
+                self.detached(program, value, point)
+                point += QPointF(0, 60)
+        for name, body in node.bodies.items():
+            if name != "body" and body:
+                self.detached(program, body[0], point).commands = body
+                point += QPointF(0, max(60, 32 * len(body)))
+        node.kind, node.inputs = replacement.kind, replacement.inputs
+        node.bodies = {"body": node.bodies["body"]}
+        self.selected_id = node_id
         self.commit(program)
 
     def edit_input(self, node_id, name, v):
