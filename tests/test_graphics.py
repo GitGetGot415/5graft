@@ -125,9 +125,9 @@ def test_graphics_survive_garb_switches_and_hide_show():
     second = sprite.add_costume(PixelDocument(2, 2, bytes((50, 70, 90, 255)) * 4))
     add_stack(sprite, make_block("graphics", effect="brightness", value=10),
               make_block("graphics", effect="opacity", value=50))
-    add_stack(sprite, make_block("hide"),
+    add_stack(sprite, make_block("graphics", mode="hide"),
               make_block("switch_costume", costume_id=second.id), tick=2)
-    add_stack(sprite, make_block("show"), tick=3)
+    add_stack(sprite, make_block("graphics", mode="show"), tick=3)
     assert sprite.render_local(2).pixel(0, 0)[3] == 0
     assert sprite.render_local(3).pixel(0, 0) == (76, 96, 116, 128)
     assert sprite.costumes[0].drawing.pixel(0, 0) == (20, 100, 240, 128)
@@ -239,6 +239,25 @@ def test_graphics_reset_ignores_inactive_reporters_and_continues_immediately():
               make_block("set_x", value=9), tick=2)
     state = project.state_at(sprite, 2)
     assert (state.color_effect, state.opacity_effect, state.brightness_effect, state.x) == (0, 0, 0, 9)
+
+
+def test_graphics_show_hide_ignore_inactive_inputs_and_preserve_effect_glides():
+    project, sprite = graphics_project()
+    add_stack(sprite, make_block("graphics", mode="glide", effect="opacity", value=80, ticks=8))
+    for tick, mode in ((2, "hide"), (4, "show")):
+        add_stack(sprite, make_block("graphics", mode=mode, effect="brightness",
+                                     value=make_block("divide", a=1, b=0),
+                                     ticks=make_block("divide", a=1, b=0)),
+                  make_block("set_x", value=tick), tick=tick)
+    evaluator = ProjectEvaluator(project)
+    for tick in (0, 2, 4, 8, 3, 5):
+        state = evaluator.evaluate(tick).sprites[sprite.id]
+        assert state == ProjectEvaluator(project, reference=True).evaluate(tick).sprites[sprite.id]
+        assert state.visible == (tick < 2 or tick >= 4)
+        assert state.opacity_effect == tick * 10
+        assert (state.x, state.y) == (0 if tick < 2 else 2 if tick < 4 else 4, 0)
+        assert state.costume_id == sprite.active_costume_id
+        assert (state.color_effect, state.brightness_effect) == (0, 0)
 
 
 @pytest.mark.parametrize("effect", ["color", "opacity", "brightness"])

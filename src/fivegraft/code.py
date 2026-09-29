@@ -26,7 +26,7 @@ MAX_WORKSPACE_COORDINATE = 100_000
 MAX_PROGRAM_BYTES = 2_000_000
 MAX_PROJECT_CODE_BYTES = 8_000_000
 MOTION_KINDS = ("set_x", "set_y", "change_x", "change_y")
-LOOKS_KINDS = ("switch_costume", "hide", "show")
+LOOKS_KINDS = ("switch_costume", "graphics")
 NEXT_COSTUME = "@next"
 PREVIOUS_COSTUME = "@previous"
 COSTUME_CHOICES = (("Next garb", NEXT_COSTUME), ("Prev garb", PREVIOUS_COSTUME))
@@ -240,13 +240,7 @@ class CostumeCommand:
     kind: str = field(default="switch_costume", init=False)
 
 
-@dataclass
-class VisibilityCommand:
-    id: str
-    kind: str
-
-
-Command = MotionCommand | WaitCommand | CostumeCommand | VisibilityCommand | Block
+Command = MotionCommand | WaitCommand | CostumeCommand | Block
 
 
 def operand(command):
@@ -256,6 +250,8 @@ def operand(command):
         return command.ticks
     if isinstance(command, CostumeCommand):
         return command.costume_id
+    if isinstance(command, Block) and command.kind == "graphics" and command.inputs["mode"] in ("show", "hide"):
+        return command.inputs["mode"]
     return None
 
 
@@ -301,7 +297,8 @@ class Program:
 
     @property
     def is_static(self):
-        return all(not isinstance(n, Block) for n in self.nodes())
+        return all(not isinstance(n, Block) or
+                   n.kind == "graphics" and n.inputs.get("mode") in ("show", "hide") for n in self.nodes())
 
     def ids(self):
         for stack in self.stacks:
@@ -350,8 +347,8 @@ class Program:
                             or command.costume_id not in RELATIVE_COSTUMES and (
                                 not ID_PATTERN.fullmatch(command.costume_id)
                                 or costume_ids is not None and command.costume_id not in costume_ids)):
-                        raise ValueError("Set garb references a missing garb in this sprite")
-                elif not isinstance(command, VisibilityCommand) or command.kind not in ("hide", "show"):
+                        raise ValueError("Garb references a missing garb in this sprite")
+                else:
                     raise ValueError("Unknown graft block")
                 integer(scheduled_tick, "Cumulative scheduled tick", 0,
                         MAX_PROJECT_TICK if isinstance(command, WaitCommand) else MAX_PROJECT_TICK - 1)
@@ -438,9 +435,6 @@ class Program:
                 elif kind == "switch_costume":
                     fields(command, ("id", "kind", "costume_id"))
                     commands.append(CostumeCommand(command["id"], command["costume_id"]))
-                elif kind in ("hide", "show"):
-                    fields(command, ("id", "kind"))
-                    commands.append(VisibilityCommand(**command))
                 else:
                     raise ValueError("Unknown saved graft block")
             stacks.append(CodeStack(value["id"], value["x"], value["y"], event, commands))
@@ -532,10 +526,8 @@ def _states(schedule, costume_order):
             y += value
         elif kind == "switch_costume":
             costume_id = resolve_costume(value, costume_id, costume_order)
-        elif kind == "hide":
-            visible = False
-        elif kind == "show":
-            visible = True
+        elif kind == "graphics":
+            visible = value == "show"
         ticks.append(tick)
         states.append(SpriteState(x, y, costume_id, visible))
     return ticks, states
@@ -670,7 +662,7 @@ def validate_block(node, costume_ids=None, sound_ids=None):
         v = node.inputs.get(i.name, i.default)
         validate_socket(v, i.type)
         if i.type == "costume" and costume_ids is not None and v not in costume_ids and v not in RELATIVE_COSTUMES:
-            raise ValueError("Set garb references a missing garb in this sprite")
+            raise ValueError("Garb references a missing garb in this sprite")
         if i.type == "sound" and v not in ("", ALL_SOUNDS) and sound_ids is not None and v not in sound_ids:
             raise ValueError("Sound block references a missing sound in this sprite")
         if not isinstance(v, Block) and i.name in ("ticks", "count"):
@@ -718,8 +710,6 @@ def node_from_payload(data, depth=0):
         elif kind == "switch_costume":
             fields.add("costume_id")
             result = CostumeCommand(data.get("id"), data.get("costume_id"))
-        elif kind in ("hide", "show"):
-            result = VisibilityCommand(data.get("id"), kind)
         else:
             raise ValueError("Unknown saved graft block")
         if set(data) != fields:

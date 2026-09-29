@@ -141,7 +141,7 @@ def test_gamut_reporter_start_time_and_playback_mode_survive_archive(tmp_path):
 
 def test_disabled_sprite_mutes_sound_but_hide_does_not():
     project, sprite, sound = sound_project()
-    add_stack(sprite, make_block("hide"), make_block("gamut", sound_id=sound.id))
+    add_stack(sprite, make_block("graphics", mode="hide"), make_block("gamut", sound_id=sound.id))
     assert project.sound_schedule()[0].enabled
     project.active_track.enabled = False
     assert not project.sound_schedule()[0].enabled

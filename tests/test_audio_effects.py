@@ -170,8 +170,8 @@ def test_trimmed_export_seeks_correct_source_after_midplay_pitch_change(tmp_path
     clip.data = bytes(data)
     add_stack(sprite, make_block("gamut", sound_id=clip.id, start_time=.1))
     add_stack(sprite, make_block("gamut_effect", effect="pitch", sound_id=clip.id, value=12), tick=30)
-    add_stack(sprite, make_block("switch_costume", costume_id=sprite.active_costume_id), make_block("show"), tick=45)
-    add_stack(sprite, make_block("hide"), tick=75)
+    add_stack(sprite, make_block("switch_costume", costume_id=sprite.active_costume_id), make_block("graphics", mode="show"), tick=45)
+    add_stack(sprite, make_block("graphics", mode="hide"), tick=75)
     path = tmp_path / "trimmed-effects.mp4"
     save_mp4(path, sprite, project=project, trim_visible=True)
     samples = decode(path)

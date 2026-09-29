@@ -9,7 +9,7 @@ import pytest
 
 from fivegraft.animation import AudioClip, Costume, Sprite
 from fivegraft.code import (CodeStack, CostumeCommand, EventHat, MotionCommand, Program,
-                            SpriteState, VisibilityCommand, WaitCommand, evaluate_sprite,
+                            SpriteState, Block, WaitCommand, evaluate_sprite,
                             MAX_COMMANDS, MAX_PROJECT_TICK, TICKS_PER_SECOND, new_id)
 from fivegraft.model import PixelDocument
 from fivegraft.media_io import import_mp4_timing, save_mp4
@@ -38,9 +38,10 @@ def example():
     blink.drawing.set_pixel(0, 0, (0, 0, 255, 255))
     attach(sprite, [CostumeCommand(new_id(), idle.id), WaitCommand(new_id(), 30),
                     CostumeCommand(new_id(), blink.id), WaitCommand(new_id(), 10),
-                    VisibilityCommand(new_id(), "hide"), WaitCommand(new_id(), 20),
-                    VisibilityCommand(new_id(), "show"), WaitCommand(new_id(), 60)])
-    attach(sprite, [VisibilityCommand(new_id(), "show")])
+                    Block(new_id(), "graphics", {"mode": "hide", "effect": "color", "value": 0}), WaitCommand(new_id(), 20),
+                    Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0}), WaitCommand(new_id(), 60)])
+    appearance = attach(sprite, [Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0})])
+    appearance.x = 350
     return project
 
 
@@ -125,7 +126,7 @@ def test_final_wait_and_instantaneous_action_boundaries(wait, following, expecte
     sprite = project.active_track.sprite
     commands = [CostumeCommand(new_id(), sprite.active_costume_id), WaitCommand(new_id(), wait)]
     if following:
-        commands.append(VisibilityCommand(new_id(), "hide"))
+        commands.append(Block(new_id(), "graphics", {"mode": "hide", "effect": "color", "value": 0}))
     attach(sprite, commands)
     project.validate()
     assert project.active_track.duration_ticks == expected
@@ -139,8 +140,8 @@ def test_waits_only_delay_their_stack_and_saved_order_resolves_resumed_actions()
     a = attach(sprite, [CostumeCommand(new_id(), first.id), WaitCommand(new_id(), 30),
                         CostumeCommand(new_id(), first.id), MotionCommand(new_id(), "set_x", 5)])
     b = attach(sprite, [CostumeCommand(new_id(), second.id), MotionCommand(new_id(), "set_x", 9)], tick=30)
-    attach(sprite, [VisibilityCommand(new_id(), "hide"), WaitCommand(new_id(), 5),
-                    VisibilityCommand(new_id(), "show")], tick=10)
+    attach(sprite, [Block(new_id(), "graphics", {"mode": "hide", "effect": "color", "value": 0}), WaitCommand(new_id(), 5),
+                    Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0})], tick=10)
     assert evaluate_sprite(sprite, 12) == SpriteState(0, 0, first.id, False)
     assert evaluate_sprite(sprite, 15).visible
     assert evaluate_sprite(sprite, 30) == SpriteState(9, 0, second.id, True)
@@ -155,10 +156,10 @@ def test_show_before_selection_and_switch_while_hidden_preserve_other_properties
     project = Project.create(width=1, height=1)
     sprite = project.active_track.sprite
     sprite.active_costume.drawing.set_pixel(0, 0, (1, 2, 3, 255))
-    attach(sprite, [VisibilityCommand(new_id(), "show"), WaitCommand(new_id(), 2),
-                    VisibilityCommand(new_id(), "hide"), CostumeCommand(new_id(), sprite.active_costume_id),
+    attach(sprite, [Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0}), WaitCommand(new_id(), 2),
+                    Block(new_id(), "graphics", {"mode": "hide", "effect": "color", "value": 0}), CostumeCommand(new_id(), sprite.active_costume_id),
                     MotionCommand(new_id(), "change_y", 7), WaitCommand(new_id(), 0),
-                    WaitCommand(new_id(), 3), VisibilityCommand(new_id(), "show")])
+                    WaitCommand(new_id(), 3), Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0})])
     assert project.active_track.costume_at_tick(0) is None
     assert evaluate_sprite(sprite, 2) == SpriteState(0, 7, sprite.active_costume_id, False)
     assert project.active_track.costume_at_tick(4) is None
@@ -202,7 +203,7 @@ def test_wait_operand_validation(value):
 
 
 @pytest.mark.parametrize("commands,tick", [([WaitCommand("w", 2)], MAX_PROJECT_TICK - 1),
-                                           ([WaitCommand("w", MAX_PROJECT_TICK), VisibilityCommand("h", "hide")], 0)])
+                                           ([WaitCommand("w", MAX_PROJECT_TICK), Block("h", "graphics", {"mode": "hide", "effect": "color", "value": 0})], 0)])
 def test_cumulative_tick_overflow(commands, tick):
     sprite = Sprite(new_id(), "Test", 1, 1)
     attach(sprite, commands, tick)
@@ -278,7 +279,7 @@ def test_long_import_and_resource_limits(tmp_path):
     assert evaluate_sprite(loaded.active_track.sprite, 4095).costume_id == large.costumes[-1].id
     assert not evaluate_sprite(loaded.active_track.sprite, 4096).visible
     assert loaded.duration_ticks == 600
-    large.program.stacks[0].commands = [VisibilityCommand(new_id(), "show") for _ in range(MAX_COMMANDS + 1)]
+    large.program.stacks[0].commands = [Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0}) for _ in range(MAX_COMMANDS + 1)]
     with pytest.raises(ValueError, match="8193"):
         large.validate()
 

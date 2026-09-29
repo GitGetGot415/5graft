@@ -99,8 +99,8 @@ def test_trimmed_sprite_export_crops_audio_source_and_keeps_gaps_overlaps_and_st
     sprite = project.active_track.sprite
     sprite.active_costume.drawing = PixelDocument(2, 2, bytes((255, 0, 0, 255)) * 4)
     script_costumes(sprite, [30], start=61, hide=True)
-    add_stack(sprite, make_block("show"), tick=121)
-    add_stack(sprite, make_block("hide"), tick=181)
+    add_stack(sprite, make_block("graphics", mode="show"), tick=121)
+    add_stack(sprite, make_block("graphics", mode="hide"), tick=181)
     data = BytesIO()
     tone = b"".join(struct.pack("<h", round(8000 * math.sin(2 * math.pi * 440 * i / 48000)))
                     for i in range(48000))

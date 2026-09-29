@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication,
 from .block_registry import (BLOCKS, REPORTERS, accepts, INPUT_CHOICES,
                              OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label, CONDITIONALS, CHAIN_KINDS)
 from .code import (Block, CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand,
-    VisibilityCommand, MOTION_KINDS, new_id, make_block, node_inputs, set_input, walk_nodes, operand,
+    MOTION_KINDS, new_id, make_block, node_inputs, set_input, walk_nodes, operand,
     locate_node, validate_socket, block_input_specs, block_body_names,
     add_conditional_branch, remove_conditional_branch, add_chain_input, remove_chain_input, chain_input_count, MAX_COMMANDS)
 from .values import value, text
@@ -255,7 +255,7 @@ class InputRow(QWidget):
             if node.kind in CONDITIONALS:
                 specs = specs[:1]
         for spec in specs:
-            if node.kind == "graphics" and node.inputs["mode"] == "reset" and spec.name != "mode":
+            if node.kind == "graphics" and node.inputs["mode"] in ("reset", "show", "hide") and spec.name != "mode":
                 continue
             if (node.kind in ("go_to", "graphics", "gamut_effect", "gamut_filter") and
                     spec.name in ("ticks", "curve", "easing") and node.inputs["mode"] != "glide"):
@@ -641,8 +641,6 @@ class NestedEditorMixin:
             return WaitCommand(new_id(), 30)
         if kind == "switch_costume":
             return CostumeCommand(new_id(), self.window.project.active_track.sprite.active_costume_id)
-        if kind in ("show", "hide"):
-            return VisibilityCommand(new_id(), kind)
         if kind in ("gamut", "gamut_effect", "gamut_filter"):
             sounds = self.window.project.active_track.sprite.sounds
             return make_block(kind, sound_id=sounds[0].id if sounds else "")
@@ -775,7 +773,7 @@ class NestedEditorMixin:
 
     def add_input_menu(self, menu, node_id):
         node = locate_node(self.program, node_id)[3]
-        if node.kind == "graphics" and node.inputs["mode"] == "reset":
+        if node.kind == "graphics" and node.inputs["mode"] in ("reset", "show", "hide"):
             return
         for spec in block_input_specs(node):
             if spec.type in ("number", "boolean", "text", "value"):

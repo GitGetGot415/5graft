@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication, QMenu
 
 from fivegraft.animation import AudioClip, new_id
 from fivegraft.app import apply_app_font
-from fivegraft.code import CostumeCommand, VisibilityCommand, WaitCommand, evaluate_position, MAX_POSITION, make_block
+from fivegraft.code import CostumeCommand, Block, WaitCommand, evaluate_position, MAX_POSITION, make_block
 from fivegraft.block_registry import BLOCKS, PALETTE_KINDS, MATH_FUNCTIONS
 from fivegraft.code_ui import BLOCK_HEIGHT, HAT_HEIGHT, MIME_BLOCK, MathInput, category_color, category, input_palette
 from fivegraft.main_window import MainWindow
@@ -679,7 +679,7 @@ def test_copy_suffix_paste_between_blocks_and_repeat(window):
     editor = window.code_panel
     editor.create_block("event", QPointF(40, 40))
     flush()
-    for index, kind in enumerate(("set_x", "wait", "hide")):
+    for index, kind in enumerate(("set_x", "wait", "graphics")):
         editor.create_block(kind, QPointF(40, 40 + HAT_HEIGHT + index * BLOCK_HEIGHT))
         flush()
     source = editor.program.stacks[0]
@@ -689,19 +689,19 @@ def test_copy_suffix_paste_between_blocks_and_repeat(window):
     editor.duplicate_selected()
     flush()
     assert editor.program.stacks[-1].event is None
-    assert [c.kind for c in editor.program.stacks[-1].commands] == ["set_x", "wait", "hide"]
+    assert [c.kind for c in editor.program.stacks[-1].commands] == ["set_x", "wait", "graphics"]
     # Duplicate leaves the copied suffix available. Pasting at a connection
     # inserts the whole suffix and preserves both neighboring blocks.
     point = QPointF(40, 40 + HAT_HEIGHT + BLOCK_HEIGHT)
     history = len(window._sprite_undo)
     context_action(editor, point + QPointF(10, -5), "Paste")
-    assert [c.kind for c in editor.program.stacks[0].commands] == ["set_x", "wait", "hide", "wait", "hide"]
+    assert [c.kind for c in editor.program.stacks[0].commands] == ["set_x", "wait", "graphics", "wait", "graphics"]
     assert len(window._sprite_undo) == history + 1
     editor.paste_blocks(QPointF(500, 400))
     flush()
     pasted = editor.program.stacks[-1]
     assert pasted.event is None
-    assert [c.kind for c in pasted.commands] == ["wait", "hide"]
+    assert [c.kind for c in pasted.commands] == ["wait", "graphics"]
     assert len(set(editor.program.ids())) == len(list(editor.program.ids()))
     window.project.validate()
 
@@ -805,7 +805,7 @@ def test_row_switch_audio_selection_playback_refresh_and_saved_layout(window, tm
 def test_stage_drag_translates_path_preview_cancel_and_history(window, absolute, tmp_path):
     sprite = window.project.active_track.sprite
     sprite.program = program(stack(0, ("set_x", 10), ("set_y", 20)), stack(5, ("set_x", 40) if absolute else ("change_x", 30), ("change_y", -5)))
-    sprite.program.stacks[1].commands += [VisibilityCommand(new_id(), "show"), CostumeCommand(new_id(), sprite.active_costume_id), WaitCommand(new_id(), 120)]
+    sprite.program.stacks[1].commands += [Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0}), CostumeCommand(new_id(), sprite.active_costume_id), WaitCommand(new_id(), 120)]
     window._sprite_checkpoint = window.project.snapshot()
     window.project.mark_saved()
     window.seek(10)

@@ -15,11 +15,11 @@ def test_fixed_start_state_precedes_graft_in_both_evaluators(dynamic):
     sprite = project.active_track.sprite
     first = sprite.active_costume_id
     sprite.add_costume()
-    commands = [make_block("show"), make_block("switch_costume", costume_id=first),
+    commands = [make_block("graphics", mode="show"), make_block("switch_costume", costume_id=first),
                 make_block("go_to", x=4, y=-2)]
     if not dynamic:
-        from fivegraft.code import CostumeCommand, MotionCommand, VisibilityCommand
-        commands = [VisibilityCommand(new_id(), "show"), CostumeCommand(new_id(), first),
+        from fivegraft.code import CostumeCommand, MotionCommand, Block
+        commands = [Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0}), CostumeCommand(new_id(), first),
                     MotionCommand(new_id(), "set_x", 4), MotionCommand(new_id(), "set_y", -2)]
     stack = CodeStack(new_id(), event=EventHat(new_id(), 5), commands=commands)
     sprite.program = Program([stack], [stack.id])
@@ -50,7 +50,8 @@ def test_fixed_start_survives_save_and_duplication(tmp_path):
 def test_visibility_and_garb_require_separate_graft_blocks(operation):
     project = Project.create(width=1, height=1)
     sprite = project.active_track.sprite
-    block = make_block(operation, **({"costume_id": sprite.active_costume_id} if operation == "switch_costume" else {}))
+    block = (make_block("switch_costume", costume_id=sprite.active_costume_id) if operation == "switch_costume"
+             else make_block("graphics", mode="show"))
     stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[block])
     sprite.program = Program([stack], [stack.id])
     state = project.state_at(sprite, 0)

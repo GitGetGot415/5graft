@@ -1098,7 +1098,9 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertEqual(movie.program.execution_order, [stack.id])
             self.assertEqual(stack.event.tick, 7)
             self.assertEqual([command.kind for command in stack.commands],
-                             ["gamut", "show", "switch_costume", "repeat", "hide"])
+                             ["gamut", "graphics", "switch_costume", "repeat", "graphics"])
+            self.assertEqual(stack.commands[1].inputs["mode"], "show")
+            self.assertEqual(stack.commands[-1].inputs["mode"], "hide")
             self.assertEqual(stack.commands[0].inputs["sound_id"], clip.id)
             self.assertEqual(window.project.state_at(movie, 7).costume_id, movie.costumes[0].id)
             self.assertEqual(window.project.state_at(movie, 19).costume_id, movie.costumes[1].id)

@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 from .canvas import image_for
 from .resources import asset_path, recolor_accent_pixels
 from .loading_ui import LoadingOverlay
-from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand, VisibilityCommand,
+from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand,
                    operand, COMMAND_KINDS, MOTION_KINDS, MAX_POSITION,
                    MIN_POSITION, MAX_PROJECT_TICK, MAX_WORKSPACE_COORDINATE, new_id, Block, COSTUME_CHOICES, ALL_SOUNDS)
 from .block_registry import (BLOCKS, REPORTERS, CATEGORIES, OPERATOR_CHOICES, OPERATOR_LABELS,
@@ -46,7 +46,7 @@ ASYNC_LAYOUT_BLOCKS = 200
 LABELS = {"set_x": "set x to", "set_y": "set y to",
           "change_x": "change x by", "change_y": "change y by",
           "event": "when timeline tick", "wait": "wait",
-          "switch_costume": "set garb", "hide": "hide", "show": "show"}
+          "switch_costume": "garb"}
 LABELS.update({k: d.label for k, d in BLOCKS.items()})
 TICK_HELP = ("Absolute, zero-based timeline tick: 120 ticks per second. "
              "The End bar sets project length. Waits delay only their own stack.")
@@ -216,7 +216,7 @@ class CostumeInput(QComboBox):
         self.block_category = category("switch_costume")
         self.width_limit_label = "Prev garb"
         self.setFixedHeight(INPUT_HEIGHT)
-        self.setAccessibleName("Set garb target")
+        self.setAccessibleName("Garb target")
         self.setModel(editor.costume_model)
         self.setItemDelegate(BlockMenuDelegate(self))
         self.setValue(value)
@@ -488,13 +488,11 @@ def tooltip(kind):
         return TICK_HELP
     if kind == "wait":
         return BLOCKS[kind].help
-    if kind not in (*MOTION_KINDS, * ("switch_costume", "show", "hide")):
+    if kind not in (*MOTION_KINDS, "switch_costume"):
         return BLOCKS[kind].help or ("Read an evaluated value at this point in execution." if kind in REPORTERS else
                                    "Nested bodies run in order. Each loop iteration yields at least one tick. The End bar sets project length.")
     if kind == "switch_costume":
         return "Select a named garb, or Next/Previous in browser order with wraparound. Switching does not show a hidden sprite."
-    if kind in ("hide", "show"):
-        return "Change visibility without resetting the garb or motion."
     direction = "rightward" if kind.endswith("x") else "downward"
     action = ("Assign an absolute stage coordinate." if kind.startswith("set") else
               "Add this signed amount to the currently evaluated coordinate.")
@@ -575,7 +573,7 @@ class BlockItem(QGraphicsPathItem):
         self.input = None
         if kind == "switch_costume":
             self.input = CostumeInput(editor, block.id, block.costume_id)
-        elif kind not in ("hide", "show"):
+        else:
             self.input = OperandInput(editor, block.id, kind, block.tick if self.hat else operand(block))
         if self.input is not None:
             proxy = QGraphicsProxyWidget(self)

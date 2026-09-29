@@ -10,7 +10,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QComboBox, QGraphicsDropShadowEffect
 import pytest
 
-from fivegraft.code import (CostumeCommand, VisibilityCommand, WaitCommand, evaluate_sprite,
+from fivegraft.code import (CostumeCommand, Block, WaitCommand, evaluate_sprite,
                             new_id)
 from fivegraft.main_window import MainWindow
 from fivegraft.animation import AudioClip
@@ -224,7 +224,8 @@ def test_looks_wait_palette_selectors_names_and_undo(editor_window):
     sprite = window.project.active_track.sprite
     assert [editor.categories.item(i).text() for i in range(editor.categories.count())] == ["Animation", "Sound", "Control", "Booleans", "Reporters"]
     editor.set_category(0)
-    assert all(not editor.palette_blocks[k].isHidden() for k in ("switch_costume", "hide", "show"))
+    assert all(not editor.palette_blocks[k].isHidden() for k in ("switch_costume", "graphics"))
+    assert "show" not in editor.palette_blocks and "hide" not in editor.palette_blocks
     editor.set_category(2)
     assert not editor.palette_blocks["wait"].isHidden()
     stack = sprite.program.stacks[0]
@@ -232,8 +233,9 @@ def test_looks_wait_palette_selectors_names_and_undo(editor_window):
     assert isinstance(selector, QComboBox)
     assert [selector.itemText(i) for i in range(4)] == ["Next garb", "Prev garb", "Idle", "Blink"]
     assert all(not selector.itemIcon(selector.findData(c.id)).isNull() for c in sprite.costumes)
-    assert editor.items[stack.commands[4].id].input is None  # hide has no operand
-    assert editor.items[stack.commands[6].id].input is None
+    for command in (stack.commands[4], stack.commands[6]):
+        controls = editor.items[command.id].header.findChildren(QComboBox)
+        assert len(controls) == 1 and controls[0].currentData() == command.inputs["mode"]
     history = len(window._sprite_undo)
     index = selector.findData(sprite.costumes[1].id)
     selector.setCurrentIndex(index)
@@ -291,8 +293,7 @@ def test_new_block_variants_snap_detach_cancel_and_do_not_extend_when_detached(e
     editor = window.code_panel
     window.editor_tabs.setCurrentWidget(editor)
     flush()
-    for kind, cls in (("wait", WaitCommand), ("hide", VisibilityCommand),
-                      ("show", VisibilityCommand), ("switch_costume", CostumeCommand)):
+    for kind, cls in (("wait", WaitCommand), ("graphics", Block), ("switch_costume", CostumeCommand)):
         duration = window.project.duration_ticks
         editor.create_block(kind, QPointF(650, 600))
         flush()

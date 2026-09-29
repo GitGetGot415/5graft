@@ -27,8 +27,8 @@ class TimelineExportTests(unittest.TestCase):
         sprite = project.active_track.sprite
         sprite.active_costume.drawing = PixelDocument(2, 2, bytes((255, 0, 0, 255)) * 4)
         script_costumes(sprite, [2], start=3, hide=True)
-        add_stack(sprite, make_block("show"), tick=8)
-        add_stack(sprite, make_block("hide"), tick=9)
+        add_stack(sprite, make_block("graphics", mode="show"), tick=8)
+        add_stack(sprite, make_block("graphics", mode="hide"), tick=9)
         with patch("fivegraft.media_io._save_mp4_frames") as encode:
             save_mp4("sprite.mp4", sprite, project=project, trim_visible=True)
             args = encode.call_args.args

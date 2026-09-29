@@ -137,7 +137,7 @@ def test_compact_mp4_code_matches_original_timing(sample_ticks, frames, tail):
     final = round(end * 120) + 7
     project.set_duration_ticks(final + 2)
     commands = sprite.program.stacks[0].commands
-    assert commands[0].kind == "show"
+    assert commands[0].kind == "graphics" and commands[0].inputs["mode"] == "show"
     assert commands[2].kind == "repeat"
     assert commands[2].bodies["body"][0].costume_id == NEXT_COSTUME
     assert commands[2].bodies["body"][1].ticks == sample_ticks - 1

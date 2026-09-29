@@ -21,7 +21,7 @@ from .animation import (AudioClip, MAX_AUDIO_BYTES, MAX_COSTUMES, Sprite,
 from .model import MAX_SIZE, PixelDocument
 from .project import ScheduledSound, TICKS_PER_SECOND
 from .audio_effects import audio_filter_graph
-from .code import (CodeStack, CostumeCommand, EventHat, Program, WaitCommand, VisibilityCommand,
+from .code import (CodeStack, CostumeCommand, EventHat, Program, WaitCommand,
                    NEXT_COSTUME, MAX_PROJECT_TICK, integer, make_block)
 
 MAX_VIDEO_FILE_BYTES = 256 * 1024 * 1024
@@ -137,7 +137,7 @@ def import_mp4_timing(sprite, sample_ticks, end, *, start_tick=0):
     integer(sample_ticks, "Sampling interval", 1, TICKS_PER_SECOND)
     final_tick = min(round(Fraction(end) * TICKS_PER_SECOND), sprite.costume_count * sample_ticks)
     integer(start_tick + final_tick, "Final hide tick", start_tick, MAX_PROJECT_TICK - 1)
-    commands = [VisibilityCommand(new_id(), "show")]
+    commands = [make_block("graphics", mode="show")]
     if final_tick:
         # The first Next selects frame one immediately at the event tick.
         commands.append(CostumeCommand(new_id(), sprite.costumes[-1].id))
@@ -151,7 +151,7 @@ def import_mp4_timing(sprite, sample_ticks, end, *, start_tick=0):
             commands.append(loop)
         if tail:
             commands.extend([CostumeCommand(new_id(), NEXT_COSTUME), WaitCommand(new_id(), tail)])
-    commands.append(VisibilityCommand(new_id(), "hide"))
+    commands.append(make_block("graphics", mode="hide"))
     stack = CodeStack(new_id(), event=EventHat(new_id(), start_tick), commands=commands)
     sprite.program = Program([stack], [stack.id])
     sprite.validate()

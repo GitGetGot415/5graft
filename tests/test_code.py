@@ -5,7 +5,7 @@ import zipfile
 import pytest
 
 from fivegraft.animation import Sprite, new_id
-from fivegraft.code import (CodeStack, EventHat, MotionCommand, CostumeCommand, WaitCommand, VisibilityCommand, Program, evaluate_position,
+from fivegraft.code import (CodeStack, EventHat, MotionCommand, CostumeCommand, WaitCommand, Block, Program, evaluate_position,
                             translate_path, clamp_translation, MAX_POSITION, MIN_POSITION,
                             MAX_PROJECT_TICK, MAX_COMMANDS, MAX_STACKS)
 from fivegraft.project import SpriteTrack, Project
@@ -29,7 +29,7 @@ def moving_project():
     sprite.program = program(stack(0, ("change_x", 5)), stack(13, ("set_x", 40)),
                                 stack(17, ("change_x", -3), ("change_y", -5)))
     sprite.program.stacks[0].commands.insert(0, MotionCommand(new_id(), "set_x", 10))
-    sprite.program.stacks[0].commands += [MotionCommand(new_id(), "set_y", 20), VisibilityCommand(new_id(), "show"), CostumeCommand(new_id(), sprite.active_costume_id), WaitCommand(new_id(), 120)]
+    sprite.program.stacks[0].commands += [MotionCommand(new_id(), "set_y", 20), Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0}), CostumeCommand(new_id(), sprite.active_costume_id), WaitCommand(new_id(), 120)]
     return project
 
 
@@ -60,7 +60,7 @@ def test_visibility_composite_and_large_derived_positions():
     commands = track.sprite.program.stacks[0].commands
     commands.insert(3, WaitCommand(new_id(), 20))
     commands[-1].ticks = 100
-    commands.append(VisibilityCommand(new_id(), "hide"))
+    commands.append(Block(new_id(), "graphics", {"mode": "hide", "effect": "color", "value": 0}))
     assert project.composite(19).visible_bounds() is None
     assert project.composite(20).pixel(37, 15) == (255, 0, 0, 255)
     assert project.composite(140).visible_bounds() is None
@@ -156,8 +156,8 @@ def test_delayed_costume_and_end_events():
     a.add_costume(duplicate=True)
     a.program = program(stack(3, ("set_x", 25)), stack(27, ("change_x", 4)),
                         stack(28, ("change_x", 6)), stack(45, ("set_y", 50)))
-    a.program.stacks[0].commands += [MotionCommand(new_id(), "set_y", 20), VisibilityCommand(new_id(), "show"), WaitCommand(new_id(), 7), CostumeCommand(new_id(), a.active_costume_id)]
-    a.program.stacks[-1].commands.append(VisibilityCommand(new_id(), "hide"))
+    a.program.stacks[0].commands += [MotionCommand(new_id(), "set_y", 20), Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0}), WaitCommand(new_id(), 7), CostumeCommand(new_id(), a.active_costume_id)]
+    a.program.stacks[-1].commands.append(Block(new_id(), "graphics", {"mode": "hide", "effect": "color", "value": 0}))
     assert track.duration_ticks == 46
     project.set_duration_ticks(46)
     assert project.visual_boundaries() == [0, 3, 10, 27, 28, 45, 46]

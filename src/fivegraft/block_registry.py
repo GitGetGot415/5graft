@@ -45,9 +45,7 @@ GET_PROPERTIES = ("x position", "y position", "garb name", "color", "brightness"
 define("get", "Reporters", "get", [N("property", "sprite_property", "x position")], result="value",
        help="Read this sprite's current position, garb name, or graphics effect amount. "
             "Tick returns the current timeline tick (120 ticks per second), starting at 0.")
-define("switch_costume", "Animation", "set garb", [N("costume_id", "costume", "")])
-for kind in ("show", "hide"):
-    define(kind, "Animation", kind)
+define("switch_costume", "Animation", "garb", [N("costume_id", "costume", "")])
 define("graphics", "Animation", "graphics", [N("mode", "graphics_mode", "set"),
        N("effect", "graphics_effect", "color"), N("value"), N("ticks", default=120, optional=True),
        N("curve", "glide_curve", "linear", optional=True), N("easing", "glide_easing", "in out", optional=True)],
@@ -56,7 +54,9 @@ define("graphics", "Animation", "graphics", [N("mode", "graphics_mode", "set"),
             "Brightness runs from -100 (black) through 0 (unchanged) to 100 (white). Stored garb pixels stay unchanged. "
             "Glide reaches the target over ticks using type and easing, then resumes the stack. "
             "Later writes replace that effect's glide. Reset cancels every graphics glide and restores all "
-            "three effects to zero, ignoring the other inputs and leaving stored garb pixels unchanged.")
+            "three effects to zero, ignoring the other inputs and leaving stored garb pixels unchanged. "
+            "Show and hide change visibility immediately, ignoring the other inputs and preserving the garb, "
+            "position, and effects, including active glides.")
 define("gamut", "Sound", "sound", [N("mode", "gamut_mode", "start"), N("start_time"),
        N("sound_id", "sound", "")],
        help="Play a sound from a position in seconds after its trimmed beginning. "
@@ -119,7 +119,8 @@ INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide
                  "position_mode": ("set", "change", "glide"),
                  "sound_effect_mode": ("set", "change", "glide"),
                  "coordinate_mode": ("set", "change"), "sprite_property": GET_PROPERTIES,
-                 "graphics_mode": ("change", "set", "glide", "reset"), "graphics_effect": ("color", "opacity", "brightness"),
+                 "graphics_mode": ("change", "set", "glide", "reset", "show", "hide"),
+                 "graphics_effect": ("color", "opacity", "brightness"),
                  "gamut_mode": ("start", "play until done", "stop", "reset"),
                  "gamut_effect": ("volume", "pitch"), "gamut_filter": ("highpass", "lowpass"),
                  "compare_operator": COMPARISON_OPERATORS, "logic_operator": LOGIC_OPERATORS,

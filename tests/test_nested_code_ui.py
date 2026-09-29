@@ -28,7 +28,7 @@ def test_graphics_dropdowns_numeric_socket_reset_undo_and_save(window, tmp_path)
     graphics = make_block("graphics", value=25)
     clear = make_block("graphics", mode="reset")
     stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[
-        make_block("switch_costume", costume_id=sprite.active_costume_id), make_block("show"),
+        make_block("switch_costume", costume_id=sprite.active_costume_id), make_block("graphics", mode="show"),
         graphics, make_block("wait", ticks=1), clear])
     editor.commit(Program([stack], [stack.id]))
     flush()
@@ -36,11 +36,12 @@ def test_graphics_dropdowns_numeric_socket_reset_undo_and_save(window, tmp_path)
     assert [w.text() for w in header.findChildren(QLabel)] == ["graphics", "effect to"]
     assert BLOCKS["graphics"].category == "Animation"
     assert "reset_graphics" not in BLOCKS
+    assert "show" not in BLOCKS and "hide" not in BLOCKS
     assert "graphics" in editor.palette_blocks
     assert "reset_graphics" not in editor.palette_blocks
     assert any(node == graphics.id and spec.name == "value" and spec.type == "number"
                for node, spec, _ in editor.sockets)
-    for name, choices, selection in (("mode", ["change", "set", "glide", "reset"], "change"),
+    for name, choices, selection in (("mode", ["change", "set", "glide", "reset", "show", "hide"], "change"),
                                       ("effect", ["color", "opacity", "brightness"], "opacity")):
         combo = next(c for c in editor.items[graphics.id].header.findChildren(ReferenceInput)
                      if c.input_name == name)
@@ -172,7 +173,7 @@ def test_nested_drag_cancel_detach_and_no_self_nesting(window):
     flush()
     branch = e.program.stacks[0].commands[0]
     target = next(t[2] for t in e.targets if t[0] == (branch.id, "else") and t[1] == 0)
-    e.create_block("show", target)
+    e.create_block("graphics", target)
     flush()
     branch = e.program.stacks[0].commands[0]
     child = branch.bodies["else"][0]
@@ -403,11 +404,11 @@ def test_ctrl_drag_nested_control_keeps_children_but_leaves_following_siblings(w
     flush()
     inner = locate_node(e.program, outer.id)[3].bodies["body"][0]
     target = next(t[2] for t in e.targets if t[:2] == ((inner.id, "body"), 0))
-    e.create_block("show", target)
+    e.create_block("graphics", target)
     flush()
     child = locate_node(e.program, inner.id)[3].bodies["body"][0]
     target = next(t[2] for t in e.targets if t[:2] == ((outer.id, "body"), 1))
-    e.create_block("hide", target)
+    e.create_block("graphics", target)
     flush()
     sibling = locate_node(e.program, outer.id)[3].bodies["body"][1]
     label = next(w for w in e.items[inner.id].header.findChildren(StatementLabel) if w.node.id == inner.id)
@@ -537,10 +538,10 @@ def test_simplified_categories_and_control_timeline_hat(window):
                for definition in BLOCKS.values() if definition.result)
     assert e.palette_blocks["compare"].accessibleName() == "compare palette block"
     assert e.palette_blocks["logic"].accessibleName() == "logic palette block"
-    assert e.palette_blocks["switch_costume"].label == "set garb"
+    assert e.palette_blocks["switch_costume"].label == "garb"
     assert e.palette_blocks["add"].accessibleName() == "calculate palette block"
     assert e.palette_blocks["get"].accessibleName() == "get palette block"
-    assert e.palette_blocks["switch_costume"].accessibleName() == "set garb palette block"
+    assert e.palette_blocks["switch_costume"].accessibleName() == "garb palette block"
     assert window.editor_tabs.tabText(window.editor_tabs.indexOf(e)) == "Graft"
     assert window.editor_tabs.tabText(window.editor_tabs.indexOf(window.editor_panel)) == "Garbs"
     assert not {"variable", "list_add", "broadcast", "broadcast_wait", "receive"} & set(e.palette_blocks)
@@ -661,7 +662,7 @@ def test_if_plus_adds_ordered_branches_and_preserves_code_undo_save(window, tmp_
     assert block_body_names(node) == ("body", "else")
     # The existing final else retains its commands as more branches are added.
     target = next(t[2] for t in e.targets if t[0] == (node_id, "else") and t[1] == 0)
-    e.create_block("hide", target)
+    e.create_block("graphics", target)
     flush()
     final_else = deepcopy(locate_node(e.program, node_id)[3].bodies["else"])
     add_branch()
@@ -698,8 +699,8 @@ def test_if_minus_preserves_blocks_and_undoes_each_reduction(window, tmp_path, k
     loop = make_block("repeat", count=2)
     loop.bodies["body"] = [make_block("change_x", value=5)]
     branch.bodies["else_if_2"] = [loop, make_block("wait", ticks=3)]
-    branch.bodies["else_if_1"] = [make_block("show")]
-    branch.bodies["else"] = [make_block("hide")]
+    branch.bodies["else_if_1"] = [make_block("graphics", mode="show")]
+    branch.bodies["else"] = [make_block("graphics", mode="hide")]
     stack = CodeStack(new_id(), 40, 40, commands=[branch])
     e.commit(Program([stack], [stack.id]))
     flush()
@@ -869,8 +870,8 @@ def test_control_footers_and_following_block_position(window, kind, filled):
     if filled:
         loop = make_block("repeat")
         loop.bodies["body"] = [make_block("wait", ticks=2)]
-        control.bodies["body"] = [loop, make_block("show")]
-    following = make_block("hide")
+        control.bodies["body"] = [loop, make_block("graphics", mode="show")]
+    following = make_block("graphics", mode="hide")
     stack = CodeStack(new_id(), 40, 40, commands=[control, following])
     e.commit(Program([stack], [stack.id]))
     flush()
@@ -1095,7 +1096,7 @@ def test_position_dropdown_repeated_native_option_clicks(window, zoom, edge, cor
     sprite.set_position(10, 20)
     node = make_block("go_to", x=40, y=10)
     origin = deepcopy(e.program)
-    origin.stacks[0].commands += [make_block("show"), make_block("switch_costume", costume_id=sprite.active_costume_id)]
+    origin.stacks[0].commands += [make_block("graphics", mode="show"), make_block("switch_costume", costume_id=sprite.active_costume_id)]
     stack = CodeStack(new_id(), 120, 120, EventHat(new_id()), [node])
     e.commit(Program([stack, *origin.stacks], [*origin.execution_order, stack.id]))
     flush()
@@ -1506,7 +1507,8 @@ def test_dropdown_does_not_select_block_and_one_outside_click_closes_it(window, 
 
 
 @pytest.mark.parametrize("nested_value", [False, True])
-def test_graphics_reset_hides_inputs_and_restores_them_on_mode_change(window, tmp_path, nested_value):
+@pytest.mark.parametrize("mode", ["reset", "show", "hide"])
+def test_graphics_actions_hide_inputs_and_restore_them_on_mode_change(window, tmp_path, nested_value, mode):
     from PySide6.QtWidgets import QLabel
     from fivegraft.code import Program, CodeStack, EventHat, new_id
     from fivegraft.code_ui import ReferenceInput
@@ -1528,7 +1530,7 @@ def test_graphics_reset_hides_inputs_and_restores_them_on_mode_change(window, tm
         control.activated.emit(control.currentIndex())
         flush()
 
-    choose("reset")
+    choose(mode)
     header = editor.items[node.id].header
     controls = {w.input_name: w for w in header.findChildren(ReferenceInput)}
     assert set(controls) == {"mode"}
@@ -1539,19 +1541,20 @@ def test_graphics_reset_hides_inputs_and_restores_them_on_mode_change(window, tm
     menu = QMenu()
     editor.add_input_menu(menu, node.id)
     assert not menu.actions()
-    assert locate_node(editor.program, node.id)[3].inputs == {**node.inputs, "mode": "reset"}
-    path = tmp_path / "graphics-reset.5graft"
+    assert locate_node(editor.program, node.id)[3].inputs == {**node.inputs, "mode": mode}
+    path = tmp_path / f"graphics-{mode}.5graft"
     save_project(path, window.project)
     loaded = load_project(path)
     assert loaded.active_track.sprite.program.content() == editor.program.content()
     assert loaded.state_at(loaded.active_track.sprite, 4).opacity_effect == 0
+    assert loaded.state_at(loaded.active_track.sprite, 4).visible == (mode == "show")
 
     window.undo()
     flush()
     assert locate_node(editor.program, node.id)[3].inputs["mode"] == "glide"
     window.redo()
     flush()
-    assert locate_node(editor.program, node.id)[3].inputs["mode"] == "reset"
+    assert locate_node(editor.program, node.id)[3].inputs["mode"] == mode
     choose("glide")
     assert locate_node(editor.program, node.id)[3].inputs == node.inputs
     header = editor.items[node.id].header

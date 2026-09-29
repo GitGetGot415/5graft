@@ -242,10 +242,10 @@ def test_code_selectors_share_choices_but_keep_independent_selections(code_windo
     assert [s.currentData() for s in selectors] == [c.id for c in sprite.costumes]
 
 
-def test_code_drop_and_stack_move_reuse_existing_controls(code_window, app):
+def test_code_drop_and_stack_move_reuse_existing_operand_controls(code_window, app):
     editor = code_window.code_panel
     stack = editor.program.stacks[0]
-    original = dict(editor.items)
+    original = {node_id: item for node_id, item in editor.items.items() if item.input is not None}
     history = len(code_window._sprite_undo)
     target = next(t[2] for t in editor.targets if t[:2] == (stack.id, len(stack.commands)))
     with patch("fivegraft.code_ui.image_for", wraps=image_for) as render:

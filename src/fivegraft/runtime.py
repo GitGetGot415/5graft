@@ -362,9 +362,10 @@ class ProjectEvaluator:
             elif kind == "switch_costume":
                 costume_id = resolve_costume(args["costume_id"], state.costume_id, self.costume_order[task.sprite])
                 self.state.sprites[task.sprite] = replace(state, costume_id=costume_id)
-            elif kind in ("show", "hide"):
-                self.state.sprites[task.sprite] = replace(state, visible=kind == "show")
             elif kind == "graphics":
+                if args["mode"] in ("show", "hide"):
+                    self.state.sprites[task.sprite] = replace(state, visible=args["mode"] == "show")
+                    continue
                 if args["mode"] == "reset":
                     for effect in ("color_effect", "opacity_effect", "brightness_effect"):
                         self._write_graphics(task.sprite, effect, 0)

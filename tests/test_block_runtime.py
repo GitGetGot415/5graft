@@ -82,7 +82,7 @@ def test_go_to_modes_export_matches_preview(monkeypatch, tmp_path):
 
     p, s = setup()
     p.set_duration_ticks(6)
-    install(s, script(b("show"), b("switch_costume", costume_id=s.active_costume_id),
+    install(s, script(b("graphics", mode="show"), b("switch_costume", costume_id=s.active_costume_id),
                       b("go_to", x=4, y=5), b("wait", ticks=2),
                       b("go_to", mode="change", x=-2, y=3)))
     expected = [bytes(p.composite(t).pixels) for t in range(6)]
@@ -265,7 +265,7 @@ def test_invalid_glide_choices_are_rejected(field, invalid):
 
 def test_expression_paths_and_crop_are_rejected_atomically():
     p, s = setup()
-    install(s, script(b("show"), b("switch_costume", costume_id=s.active_costume_id),
+    install(s, script(b("graphics", mode="show"), b("switch_costume", costume_id=s.active_costume_id),
                       b("set_x", value=b("add", a=b("get", property="x position"), b=10))))
     before = p._content()
     with pytest.raises(ValueError, match="expression-driven"):
@@ -381,7 +381,7 @@ def test_expanded_calculate_roundtrip_duplicate_and_export(tmp_path, monkeypatch
     p.set_duration_ticks(4)
     expr = b("add", a=2, b=b("math", value=-3), operator_1="*", value_2=4,
              operator_2="-", value_3=b("get", property="y position"))
-    install(s, script(b("show"), b("switch_costume", costume_id=s.active_costume_id),
+    install(s, script(b("graphics", mode="show"), b("switch_costume", costume_id=s.active_costume_id),
                       b("set_x", value=expr), b("wait", ticks=1), b("change_x", value=1)))
     states = [p.state_at(s, t) for t in range(4)]
     assert [state.x for state in states] == [14, 15, 15, 15]
@@ -562,7 +562,7 @@ def test_concurrent_timeline_stack_limit_is_deterministic(monkeypatch):
 def test_recursive_validation_and_costume_references():
     p, s = setup()
     root = b("repeat", count=1)
-    root.bodies["body"] = [b("show"), b("switch_costume", costume_id=s.active_costume_id)]
+    root.bodies["body"] = [b("graphics", mode="show"), b("switch_costume", costume_id=s.active_costume_id)]
     install(s, script(root))
     p.validate()
     assert s.program.costume_references(s.active_costume_id) == [root.bodies["body"][-1].id]
@@ -615,7 +615,7 @@ def test_glide_mp4_matches_preview_and_preserves_destination_on_failure(tmp_path
     from fivegraft.timeline_export import save_timeline_mp4
     p, s = setup()
     p.set_duration_ticks(6)
-    install(s, script(b("show"), b("switch_costume", costume_id=s.active_costume_id),
+    install(s, script(b("graphics", mode="show"), b("switch_costume", costume_id=s.active_costume_id),
                       b("go_to", mode="glide", ticks=4, x=4, y=0, curve=curve, easing=direction)))
     path = tmp_path / "output.mp4"
     frames = []
@@ -635,7 +635,7 @@ def test_glide_mp4_matches_preview_and_preserves_destination_on_failure(tmp_path
 def test_selected_row_export_uses_timeline_tick(tmp_path):
     from fivegraft.media_io import save_mp4
     p, s = setup()
-    install(s, script(b("show"), b("switch_costume", costume_id=s.active_costume_id), tick=3))
+    install(s, script(b("graphics", mode="show"), b("switch_costume", costume_id=s.active_costume_id), tick=3))
     path = tmp_path / "row.mp4"
     save_mp4(path, s, project=p, duration_ticks=20)
     from fivegraft.media_io import load_mp4
@@ -724,7 +724,7 @@ def test_malformed_nested_payloads_rejected_before_png_decode(tmp_path, monkeypa
 def test_mp4_preencoding_frames_match_glide_preview(monkeypatch, tmp_path, curve, direction):
     from fivegraft.timeline_export import save_timeline_mp4
     p, s = setup()
-    install(s, script(b("show"), b("switch_costume", costume_id=s.active_costume_id),
+    install(s, script(b("graphics", mode="show"), b("switch_costume", costume_id=s.active_costume_id),
                       b("go_to", mode="glide", ticks=10, x=10, y=0, curve=curve, easing=direction)))
     frames = []
     monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames", lambda path, w, h, fps, count, drawings, *args, **kwargs:
@@ -769,7 +769,7 @@ def test_wait_until_matches_selected_mp4_frames(monkeypatch, tmp_path):
     from fivegraft.media_io import save_mp4
     p, s = setup()
     install(s, script(b("wait_until", condition=b("compare", value_0=b("get", property="x position"), value_1=1, operator_0='=')),
-                      b("show"), b("switch_costume", costume_id=s.active_costume_id)),
+                      b("graphics", mode="show"), b("switch_costume", costume_id=s.active_costume_id)),
             script(b("set_x", value=1), tick=5))
     frames = []
     monkeypatch.setattr("fivegraft.media_io._save_mp4_frames", lambda path, w, h, fps, count, drawings, *args, **kwargs:

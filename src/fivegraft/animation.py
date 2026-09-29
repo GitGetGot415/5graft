@@ -195,7 +195,7 @@ class Sprite:
             raise ValueError("The final garb cannot be deleted")
         references = self.program.costume_references(costume_id)
         if references:
-            raise ValueError("Garb is referenced by set garb blocks: " + ", ".join(references) + ". Retarget or remove these blocks first.")
+            raise ValueError("Garb is referenced by garb blocks: " + ", ".join(references) + ". Retarget or remove these blocks first.")
         index = self.costume_index(costume_id)
         removed = self.costumes.pop(index)
         if self.active_costume_id == costume_id:
