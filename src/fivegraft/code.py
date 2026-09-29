@@ -585,12 +585,12 @@ def evaluate_position(sprite_or_track, tick: int) -> tuple[int | float, int | fl
 
 def translation_limits(sprite, axis):
     if any(isinstance(v, Block) for n in sprite.program.nodes()
-           if n.kind in (*MOTION_KINDS, "go_to", "glide") for v in node_inputs(n).values()):
+           if n.kind in (*MOTION_KINDS, "go_to") for v in node_inputs(n).values()):
         raise ValueError("Whole-path translation is unavailable for expression-driven motion. Edit its inputs instead.")
     values = [getattr(sprite, axis)] + [
         node_inputs(c)["value"] for c in sprite.program.nodes() if c.kind == f"set_{axis}"] + [
         node_inputs(c)[axis] for c in sprite.program.nodes()
-        if c.kind == "glide" or c.kind == "go_to" and c.inputs["mode"] == "set"]
+        if c.kind == "go_to" and c.inputs["mode"] in ("set", "glide")]
     return MIN_POSITION - min(values), MAX_POSITION - max(values)
 
 
@@ -612,7 +612,7 @@ def translate_path(sprite, dx, dy):
     for command in sprite.program.nodes():
         if command.kind in ("set_x", "set_y"):
             set_input(command, "value", node_inputs(command)["value"] + (dx if command.kind == "set_x" else dy))
-        elif command.kind == "glide" or command.kind == "go_to" and command.inputs["mode"] == "set":
+        elif command.kind == "go_to" and command.inputs["mode"] in ("set", "glide"):
             command.inputs["x"] += dx
             command.inputs["y"] += dy
     # Apply the origin shift before tick-zero graft, so glides capture it too.

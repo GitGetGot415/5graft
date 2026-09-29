@@ -34,12 +34,12 @@ N = Input
 for kind, label in (("set_x", "set x to"), ("set_y", "set y to"),
                     ("change_x", "change x by"), ("change_y", "change y by")):
     define(kind, "Animation", label, [N("value", default=10 if kind.startswith("change") else 0)])
-define("go_to", "Animation", "position", [N("mode", "coordinate_mode", "set"), N("x"), N("y")],
-       help="Set X/Y to absolute coordinates or change X/Y by signed amounts. "
-            "Both inputs are evaluated before either coordinate changes.")
-define("glide", "Animation", "glide", [N("x"), N("y"), N("ticks", default=120),
+define("go_to", "Animation", "position", [N("mode", "position_mode", "set"), N("x"), N("y"),
+       N("ticks", default=120, optional=True),
        N("curve", "glide_curve", "linear", optional=True), N("easing", "glide_easing", "in out", optional=True)],
-       help="Glide to X/Y over ticks using a curve and easing direction. Back and elastic can overshoot. "
+       help="Set X/Y to absolute coordinates, change X/Y by signed amounts, or glide to X/Y over ticks. "
+            "Both coordinates are evaluated before either changes. Glide uses a curve and easing direction. "
+            "Back and elastic can overshoot. "
             "Later coordinate writes cancel that axis. The stack resumes at completion.")
 GET_PROPERTIES = ("x position", "y position", "garb name", "color", "brightness", "opacity", "tick")
 define("get", "Reporters", "get", [N("property", "sprite_property", "x position")], result="value",
@@ -106,6 +106,7 @@ for kind, socket, default, operation in (("compare", "value", 0, "<"),
 define("not", "Booleans", "not", [N("value", "boolean", False)], result="boolean")
 MATH_FUNCTIONS = ("abs", "floor", "ceiling", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log")
 INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide_easing": EASING_DIRECTIONS,
+                 "position_mode": ("set", "change", "glide"),
                  "coordinate_mode": ("set", "change"), "sprite_property": GET_PROPERTIES,
                  "graphics_mode": ("change", "set"), "graphics_effect": ("color", "opacity", "brightness"),
                  "gamut_mode": ("start", "play until done", "stop", "reset"),
@@ -129,8 +130,8 @@ PALETTE_KINDS = tuple(k for k in BLOCKS if k not in (
 
 
 def palette_label(kind):
-    if kind == "gamut_filter":
-        return "sound filter"
+    if kind in ("gamut_effect", "gamut_filter"):
+        return "effect" if kind == "gamut_effect" else "filter"
     return OPERATOR_LABELS.get(kind, BLOCKS[kind].label)
 
 

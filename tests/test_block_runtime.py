@@ -61,7 +61,7 @@ def test_translate_path_preserves_go_to_change_amounts():
                       b("go_to", mode="change", x=-2, y=3)))
     before = deepcopy(s)
     translate_path(s, 10, -5)
-    assert s.program.stacks[1].commands[-1].inputs == {"mode": "change", "x": -2, "y": 3}
+    assert s.program.stacks[1].commands[-1].inputs == before.program.stacks[0].commands[-1].inputs
     for tick in (0, 2, 19):
         old = ProjectEvaluator.for_sprite(before).evaluate(tick).sprites[s.id]
         current = p.state_at(s, tick)
@@ -70,7 +70,7 @@ def test_translate_path_preserves_go_to_change_amounts():
 
 def test_go_to_change_interrupts_glide_at_current_position():
     p, s = setup()
-    install(s, script(b("glide", ticks=4, x=8, y=12)),
+    install(s, script(b("go_to", mode="glide", ticks=4, x=8, y=12)),
             script(b("go_to", mode="change", x=-1, y=0), tick=2))
     for tick in (2, 4, 19, 2):
         state = p.state_at(s, tick)
@@ -101,6 +101,14 @@ def test_invalid_go_to_mode_is_rejected(mode):
     install(s, script(b("go_to", mode=mode)))
     with pytest.raises(ValueError):
         p.validate()
+
+
+@pytest.mark.parametrize("mode", ["set", "change"])
+def test_position_ignores_hidden_glide_duration(mode):
+    p, s = setup()
+    install(s, script(b("go_to", mode=mode, x=8, y=-4, ticks=b("divide", a=1, b=0)),
+                      b("change_x", value=1)))
+    assert pixel_position(p.state_at(s, 0)) == (9, -4)
 
 
 @pytest.mark.parametrize("kind, left", [("and", False), ("or", True)])
@@ -181,7 +189,7 @@ def test_if_chain_rejects_incomplete_branch_structure(invalid):
 
 def test_glide_fractional_pixels_competing_writes_and_exact_finish():
     p, s = setup()
-    install(s, script(b("glide", ticks=4, x=6, y=-6), b("change_y", value=1)),
+    install(s, script(b("go_to", mode="glide", ticks=4, x=6, y=-6), b("change_y", value=1)),
             script(b("set_x", value=9), tick=2))
     assert pixel_position(p.state_at(s, 1)) == (2, -2)
     assert (p.state_at(s, 1).x, p.state_at(s, 1).y) == (1.5, -1.5)
@@ -197,7 +205,7 @@ def test_glide_fractional_pixels_competing_writes_and_exact_finish():
 
 def test_repeated_stage_moves_reuse_offset_graft_and_preserve_glides():
     p, s = setup()
-    install(s, script(b("glide", ticks=4, x=6, y=-6)))
+    install(s, script(b("go_to", mode="glide", ticks=4, x=6, y=-6)))
     before = [p.state_at(s, tick) for tick in range(5)]
     for _ in range(70):
         translate_path(s, 1, 1)
@@ -212,7 +220,7 @@ def test_repeated_stage_moves_reuse_offset_graft_and_preserve_glides():
 def test_glide_easing_seek_checkpoint_and_exact_completion(curve, direction):
     p, s = setup()
     p.set_duration_ticks(30)
-    install(s, script(b("go_to", x=-10, y=8), b("glide", x=80, y=-40, ticks=20, curve=curve, easing=direction),
+    install(s, script(b("go_to", x=-10, y=8), b("go_to", mode="glide", x=80, y=-40, ticks=20, curve=curve, easing=direction),
                       b("change_y", value=1)))
     p.validate()
     evaluator = p.evaluator()
@@ -229,17 +237,17 @@ def test_glide_easing_seek_checkpoint_and_exact_completion(curve, direction):
 
 def test_eased_glide_axis_override_and_zero_duration():
     p, s = setup()
-    install(s, script(b("glide", ticks=4, x=20, y=40, curve="quad", easing="in"), b("change_y", value=1)),
+    install(s, script(b("go_to", mode="glide", ticks=4, x=20, y=40, curve="quad", easing="in"), b("change_y", value=1)),
             script(b("set_x", value=9), tick=2))
     assert pixel_position(p.state_at(s, 2)) == (9, 10)
     assert pixel_position(p.state_at(s, 4)) == (9, 41)
-    install(s, script(b("glide", ticks=0, x=20, y=40, curve="elastic", easing="out"), b("change_y", value=1)))
+    install(s, script(b("go_to", mode="glide", ticks=0, x=20, y=40, curve="elastic", easing="out"), b("change_y", value=1)))
     assert pixel_position(p.state_at(s, 0)) == (20, 41)
 
 
 def test_glide_without_explicit_curve_uses_linear_defaults():
     p, s = setup()
-    glide = Block(new_id(), "glide", {"x": 8, "y": -4, "ticks": 4})
+    glide = Block(new_id(), "go_to", {"mode": "glide", "x": 8, "y": -4, "ticks": 4})
     install(s, script(glide))
     s.program = Program.from_payload(s.program.payload())
     assert pixel_position(p.state_at(s, 2)) == (4, -2)
@@ -248,7 +256,7 @@ def test_glide_without_explicit_curve_uses_linear_defaults():
 @pytest.mark.parametrize("field, invalid", [("curve", "unknown"), ("easing", "sideways"), ("curve", b("get", property="x position"))])
 def test_invalid_glide_choices_are_rejected(field, invalid):
     p, s = setup()
-    glide = b("glide")
+    glide = b("go_to", mode="glide")
     glide.inputs[field] = invalid
     install(s, script(glide))
     with pytest.raises(ValueError):
@@ -608,7 +616,7 @@ def test_glide_mp4_matches_preview_and_preserves_destination_on_failure(tmp_path
     p, s = setup()
     p.set_duration_ticks(6)
     install(s, script(b("show"), b("switch_costume", costume_id=s.active_costume_id),
-                      b("glide", ticks=4, x=4, y=0, curve=curve, easing=direction)))
+                      b("go_to", mode="glide", ticks=4, x=4, y=0, curve=curve, easing=direction)))
     path = tmp_path / "output.mp4"
     frames = []
     def capture(_path, _width, _height, _fps, _count, drawings, *_args, **_kwargs):
@@ -642,7 +650,7 @@ def test_zero_repeat_zero_glide_zero_wait_and_get_garb_name():
     repeat.bodies["body"] = [b("set_x", value=999)]
     branch = b("if", condition=b("compare", value_0=b("get", property="garb name"), value_1="", operator_0='='))
     branch.bodies["body"] = [b("set_y", value=9)]
-    install(s, script(repeat, b("glide", ticks=0, x=3, y=4), b("wait", ticks=0), branch))
+    install(s, script(repeat, b("go_to", mode="glide", ticks=0, x=3, y=4), b("wait", ticks=0), branch))
     assert pixel_position(p.state_at(s, 0)) == (3, 9)
     s.program.stacks[0].commands.insert(0, b("switch_costume", costume_id=s.active_costume_id))
     assert pixel_position(p.state_at(s, 0)) == (3, 4)
@@ -717,7 +725,7 @@ def test_mp4_preencoding_frames_match_glide_preview(monkeypatch, tmp_path, curve
     from fivegraft.timeline_export import save_timeline_mp4
     p, s = setup()
     install(s, script(b("show"), b("switch_costume", costume_id=s.active_costume_id),
-                      b("glide", ticks=10, x=10, y=0, curve=curve, easing=direction)))
+                      b("go_to", mode="glide", ticks=10, x=10, y=0, curve=curve, easing=direction)))
     frames = []
     monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames", lambda path, w, h, fps, count, drawings, *args, **kwargs:
                         frames.extend(bytes(d.pixels) for d in drawings))

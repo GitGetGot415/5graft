@@ -221,7 +221,8 @@ def test_gamut_effect_controls_edit_filter_values_with_undo_and_default_target(w
     clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250, name="Chime")
     window.project.add_sound(sprite, clip)
     editor = window.code_panel
-    assert editor.palette_blocks["gamut_filter"].label == "sound filter"
+    assert editor.palette_blocks["gamut_filter"].label == "filter"
+    assert editor.palette_blocks["gamut_effect"].label == "effect"
     for kind in ("gamut", "gamut_effect", "gamut_filter"):
         assert editor.default_block(kind).inputs["sound_id"] == clip.id
     node = editor.default_block("gamut_filter")

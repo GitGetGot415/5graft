@@ -971,7 +971,7 @@ def test_go_to_mode_input_order_undo_and_save(window, tmp_path):
     assert [w.text() for w in controls if isinstance(w, QLabel)] == ["position", "x", "y"]
     combo = controls[1]
     assert combo.accessibleName() == "position: mode"
-    assert [combo.itemText(i) for i in range(combo.count())] == ["set", "change"]
+    assert [combo.itemText(i) for i in range(combo.count())] == ["set", "change", "glide"]
     assert combo.currentData() == "set"
     sprite = window.project.active_track.sprite
     state = window.project.state_at(sprite, 0)
@@ -1000,7 +1000,7 @@ def test_go_to_mode_input_order_undo_and_save(window, tmp_path):
     assert loaded.state_at(loaded.active_track.sprite, 0) == state
 
 
-@pytest.mark.parametrize("kind, choice", [("go_to", "change"), ("glide", "sine"),
+@pytest.mark.parametrize("kind, choice", [("go_to", "change"), ("go_to", "sine"),
                                          ("math", "floor"), ("math", "ceiling"),
                                          ("add", "mod"), ("get", "garb name"), ("logic", "or"),
                                          ("graphics", "change"), ("graphics", "opacity"), ("graphics", "brightness"),
@@ -1012,7 +1012,7 @@ def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom,
 
     reset(window)
     e = window.code_panel
-    selector_node = make_block(kind)
+    selector_node = make_block(kind, mode="glide") if choice == "sine" else make_block(kind)
     # Exercise an extra QWidget parent for selectors inside reporter sockets.
     node = (make_block("go_to", x=selector_node) if kind in ("math", "add", "get") else
             make_block("if", condition=selector_node) if kind == "logic" else selector_node)
@@ -1200,7 +1200,7 @@ def test_get_dropdown_changes_property_undo_and_save(window, tmp_path):
     assert loaded.state_at(loaded.active_track.sprite, 0).x == 0
 
 
-def test_glide_choices_input_order_undo_and_save(window, tmp_path):
+def test_position_glide_choices_input_order_undo_and_save(window, tmp_path):
     from PySide6.QtWidgets import QLabel
     from fivegraft.block_registry import INPUT_CHOICES
     from fivegraft.code import Program, CodeStack, EventHat, new_id
@@ -1208,13 +1208,13 @@ def test_glide_choices_input_order_undo_and_save(window, tmp_path):
     from fivegraft.project_io import load_project, save_project
     reset(window)
     e = window.code_panel
-    glide = make_block("glide", x=40, y=20, ticks=8)
+    glide = make_block("go_to", mode="glide", x=40, y=20, ticks=8)
     window.project.active_track.sprite.set_position(0, 0)
     stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[glide])
     e.commit(Program([stack], [stack.id]))
     flush()
     header = e.items[glide.id].header
-    assert [w.text() for w in header.findChildren(QLabel)] == ["glide", "x", "y", "ticks", "type", "easing"]
+    assert [w.text() for w in header.findChildren(QLabel)] == ["position", "x", "y", "ticks", "type", "easing"]
     before = e.program.content()
     for name, choice, input_type in (("curve", "quad", "glide_curve"), ("easing", "in", "glide_easing")):
         combo = next(c for c in e.items[glide.id].header.findChildren(ReferenceInput) if c.input_name == name)
@@ -1242,6 +1242,61 @@ def test_glide_choices_input_order_undo_and_save(window, tmp_path):
     loaded = load_project(path)
     assert loaded.active_track.sprite.program.content() == after
     assert loaded.state_at(loaded.active_track.sprite, 4) == state
+
+
+def test_position_glide_controls_toggle_and_retain_inputs(window, tmp_path):
+    from PySide6.QtWidgets import QLabel
+    from fivegraft.code import Program, CodeStack, EventHat, new_id
+    from fivegraft.code_ui import ReferenceInput
+    from fivegraft.project_io import load_project, save_project
+
+    reset(window)
+    e = window.code_panel
+    assert "glide" not in e.palette_blocks
+    motion = make_block("go_to", x=40, y=20, ticks=8, curve="quad", easing="in")
+    stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[motion, make_block("change_x", value=1)])
+    e.commit(Program([stack], [stack.id]))
+    flush()
+    initial = e.program.content()
+    compact_width = e.items[motion.id].width
+
+    for mode in ("glide", "change", "set", "glide"):
+        combo = next(c for c in e.items[motion.id].header.findChildren(ReferenceInput) if c.input_name == "mode")
+        history = len(window._sprite_undo)
+        combo.setCurrentIndex(combo.findData(mode))
+        combo.activated.emit(combo.currentIndex())
+        flush()
+        assert len(window._sprite_undo) == history + 1
+        header = e.items[motion.id].header
+        labels = [w.text() for w in header.findChildren(QLabel)]
+        assert labels == (["position", "x", "y", "ticks", "type", "easing"] if mode == "glide"
+                          else ["position", "x", "y"])
+        assert (e.items[motion.id].width > compact_width) == (mode == "glide")
+        node = locate_node(e.program, motion.id)[3]
+        assert node.inputs == {**motion.inputs, "mode": mode}
+        if mode == "glide":
+            sprite = window.project.active_track.sprite
+            assert window.project.state_at(sprite, 4).x == 10
+            assert window.project.state_at(sprite, 8).x == 41
+
+    after = e.program.content()
+    for _ in range(4):
+        window.undo()
+    flush()
+    assert e.program.content() == initial
+    for _ in range(4):
+        window.redo()
+    flush()
+    assert e.program.content() == after
+    e.edit_input(motion.id, "mode", "set")
+    flush()
+    path = tmp_path / "position.5graft"
+    save_project(path, window.project)
+    loaded = load_project(path)
+    saved = locate_node(loaded.active_track.sprite.program, motion.id)[3]
+    assert saved.inputs == motion.inputs
+    saved.inputs["mode"] = "glide"
+    assert loaded.state_at(loaded.active_track.sprite, 4).x == 10
 
 
 def test_reporter_self_drop_and_wrong_type_leave_code_unchanged(window):

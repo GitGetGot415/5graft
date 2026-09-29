@@ -242,6 +242,8 @@ class InputRow(QWidget):
             if node.kind in CONDITIONALS:
                 specs = specs[:1]
         for spec in specs:
+            if node.kind == "go_to" and spec.name in ("ticks", "curve", "easing") and node.inputs["mode"] != "glide":
+                continue
             if node.kind == "gamut" and spec.name == "start_time":
                 if node.inputs.get("mode") in ("stop", "reset"):
                     continue
