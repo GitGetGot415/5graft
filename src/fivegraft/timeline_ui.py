@@ -1111,41 +1111,43 @@ class TimelineMixin:
         sprite = self.project.active_track.sprite
         dialog = CanvasResizeDialog(
             sprite.width, sprite.height, self,
-            canvas_document=sprite.active_costume.drawing,
+            crop_document=sprite.active_costume.drawing, crop_bounds=sprite.visible_bounds(),
             explanation="Resize every costume of the selected sprite without scaling. "
-                        "Growing adds transparency; shrinking crops the right or bottom edge.")
+                        "Growing adds transparency; shrinking crops the right or bottom edge. "
+                        "Crop to visible pixels uses the shared bounds of every costume and keeps stage placement.")
         if dialog.exec() != dialog.DialogCode.Accepted:
             return
         try:
-            changed = self.project.resize_sprite(
-                self.project.active_visual_track_id, dialog.width_input.value(), dialog.height_input.value())
+            crop = dialog.crop_to_content_checkbox is not None and dialog.crop_to_content_checkbox.isChecked()
+            if crop:
+                changed = self.project.crop_sprite_to_content(self.project.active_visual_track_id)
+            else:
+                changed = self.project.resize_sprite(
+                    self.project.active_visual_track_id, dialog.width_input.value(), dialog.height_input.value())
         except ValueError as error:
             QMessageBox.warning(self, "Sprite could not be resized", str(error))
             return
         if changed:
-            self.canvas.document_resized()
-            self._sprite_edited()
+            if crop:
+                self._costume_list_changed()
+            else:
+                self.canvas.document_resized()
+                self._sprite_edited()
 
     def resize_sprite_stage(self):
         from .main_window import CanvasResizeDialog
         self.stop_playback()
         self.canvas.commit_floating()
-        crop_bounds = self.project.visible_bounds()
         dialog = CanvasResizeDialog(self.project.width, self.project.height, self,
-                                    crop_document=self._stage_display(), crop_bounds=crop_bounds,
+                                    canvas_document=self._stage_display(),
                                     explanation="Change the project output area without resizing sprite costumes. "
-                                    "Manual resizing keeps row positions. Cropping trims stage borders and shifts "
-                                    "row positions together; sprite pixels are preserved.",
+                                    "Sprite pixels and row positions are preserved.",
                                     preview_document=self._stage_display)
         dialog.setWindowTitle("Resize project stage")
         if dialog.exec() != dialog.DialogCode.Accepted:
             return
         try:
-            crop = dialog.crop_to_content_checkbox
-            if crop is not None and crop.isChecked():
-                changed = self.project.crop_to_content()
-            else:
-                changed = self.project.resize_stage(dialog.width_input.value(), dialog.height_input.value())
+            changed = self.project.resize_stage(dialog.width_input.value(), dialog.height_input.value())
         except ValueError as error:
             QMessageBox.warning(self, "Stage could not be resized", str(error))
             return

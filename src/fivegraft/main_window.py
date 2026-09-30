@@ -202,14 +202,15 @@ class CanvasResizeDialog(CanvasSizeDialog):
         self.crop_to_content_checkbox: QCheckBox | None = None
         if crop_document is not None:
             checkbox = QCheckBox("Crop to visible pixels (minimum size)")
-            checkbox.setAccessibleName("Crop stage to visible pixels")
-            checkbox.setToolTip("Move visible pixels to the top-left and trim transparent edges. "
+            checkbox.setAccessibleName("Crop sprite costumes to visible pixels")
+            checkbox.setToolTip("Crop all costumes to their shared visible bounds. "
                                "A fully transparent image becomes 1 x 1.")
             self.layout().insertWidget(self.layout().count() - 1, checkbox)
             self.crop_to_content_checkbox = checkbox
             self.preview_label = QLabel()
             self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.preview_label.setAccessibleName("Stage resize crop and padding preview")
+            self.preview_label.setAccessibleName("Sprite canvas resize crop and padding preview")
+            self.preview_label.setToolTip("Selected costume preview; all costumes use the same crop")
             self.layout().insertWidget(self.layout().count() - 1, self.preview_label)
             current_image = image_for(crop_document)
             effective_bounds = crop_bounds if crop_bounds is not None else crop_document.visible_bounds()
@@ -249,14 +250,18 @@ class CanvasResizeDialog(CanvasSizeDialog):
         elif canvas_document is not None:
             self.preview_label = QLabel()
             self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.preview_label.setAccessibleName("Canvas resize crop and padding preview")
-            self.preview_label.setToolTip("Selected costume after resizing; all costumes will be resized on OK")
+            self.preview_label.setAccessibleName("Stage resize and padding preview" if preview_document is not None
+                                                 else "Canvas resize crop and padding preview")
+            if preview_document is None:
+                self.preview_label.setToolTip("Selected costume after resizing; all costumes will be resized on OK")
             self.layout().insertWidget(self.layout().count() - 1, self.preview_label)
             current_image = image_for(canvas_document)
 
             def update_canvas_preview() -> None:
+                image = (image_for(preview_document(self.width_input.value(), self.height_input.value()))
+                         if preview_document is not None else current_image)
                 self.preview_label.setPixmap(_canvas_resize_preview(
-                    current_image, self.width_input.value(), self.height_input.value()))
+                    image, self.width_input.value(), self.height_input.value()))
 
             self.width_input.valueChanged.connect(update_canvas_preview)
             self.height_input.valueChanged.connect(update_canvas_preview)

@@ -344,6 +344,17 @@ class Project:
             raise ValueError("Resized project RGBA costumes exceed 512 MiB")
         return sprite.resize_canvas(width, height)
 
+    def crop_sprite_to_content(self, track_id: str) -> bool:
+        """Trim shared transparent borders while preserving the sprite's stage path."""
+        sprite = self.visual_tracks[self._visual_index(track_id)].sprite
+        bounds = sprite.visible_bounds()
+        left, top, right, bottom = bounds if bounds is not None else (0, 0, 0, 0)
+        if (left, top, right - left + 1, bottom - top + 1) == (0, 0, sprite.width, sprite.height):
+            return False
+        if left or top:
+            translate_path(sprite, left, top)
+        return sprite.crop_to_content()
+
     def visible_bounds(self) -> tuple[int, int, int, int] | None:
         """Union of visible pixels at costume/motion boundaries, inclusive."""
         bounds = None

@@ -150,6 +150,35 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual((project.width, project.height), (1, 1))
         self.assertEqual((sprite.x, sprite.y), (20, 20))
 
+    def test_sprite_crop_uses_all_costumes_and_preserves_stage_pixels(self):
+        project = Project.create(width=8, height=6)
+        track = project.active_track
+        sprite = track.sprite
+        sprite.resize_canvas(4, 4)
+        sprite.set_position(2, 1)
+        sprite.active_costume.drawing.set_pixel(1, 1, (1, 2, 3, 255))
+        sprite.add_costume().drawing.set_pixel(3, 3, (4, 5, 6, 128))
+        script_costumes(sprite)
+        before = [bytes(project.composite(tick).pixels) for tick in (0, 10)]
+
+        self.assertTrue(project.crop_sprite_to_content(track.id))
+        self.assertEqual((project.width, project.height), (8, 6))
+        self.assertEqual((sprite.width, sprite.height, sprite.x, sprite.y), (3, 3, 3, 2))
+        self.assertEqual(sprite.costumes[0].drawing.pixel(0, 0), (1, 2, 3, 255))
+        self.assertEqual(sprite.costumes[1].drawing.pixel(2, 2), (4, 5, 6, 128))
+        self.assertEqual([bytes(project.composite(tick).pixels) for tick in (0, 10)], before)
+        self.assertFalse(project.crop_sprite_to_content(track.id))
+
+    def test_sprite_crop_of_transparent_costumes_uses_one_pixel(self):
+        project = Project.create(width=8, height=6)
+        sprite = project.active_track.sprite
+        sprite.resize_canvas(4, 3)
+        sprite.add_costume()
+        self.assertTrue(project.crop_sprite_to_content(project.active_track.id))
+        self.assertEqual((sprite.width, sprite.height, sprite.x, sprite.y), (1, 1, 0, 0))
+        self.assertTrue(all(costume.drawing.pixel(0, 0) == (0, 0, 0, 0)
+                            for costume in sprite.costumes))
+
     def test_waits_use_cumulative_ticks_and_costume_order_is_organizational(self):
         for length in (0, 1, 7, 120, 4097):
             project = Project.create(width=1, height=1)

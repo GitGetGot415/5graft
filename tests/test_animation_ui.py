@@ -538,7 +538,7 @@ class SpriteUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
-    def test_stage_crop_uses_bounds_across_all_costumes_and_undo_restores(self):
+    def test_sprite_crop_uses_bounds_across_all_costumes_and_undo_restores(self):
         project = Project.create(width=5, height=4, initially_saved=True)
         sprite = project.active_track.sprite
         sprite.costumes[0].drawing.set_pixel(1, 1, (1, 2, 3, 4))
@@ -550,18 +550,23 @@ class SpriteUiTests(unittest.TestCase):
         window = self.window_for(project)
         try:
             def accept_crop(dialog):
+                self.assertEqual(dialog.crop_to_content_checkbox.accessibleName(),
+                                 "Crop sprite costumes to visible pixels")
                 dialog.crop_to_content_checkbox.setChecked(True)
                 self.assertEqual((dialog.width_input.value(), dialog.height_input.value()), (3, 2))
                 return QDialog.DialogCode.Accepted
             with patch.object(CanvasResizeDialog, "exec", accept_crop):
-                window.resize_sprite_stage()
-            self.assertEqual((project.width, project.height), (3, 2))
-            self.assertEqual((sprite.width, sprite.height, sprite.x, sprite.y), (5, 4, -1, -1))
-            self.assertEqual(sprite.costumes[0].drawing.pixel(1, 1), (1, 2, 3, 4))
-            self.assertEqual(sprite.costumes[1].drawing.pixel(3, 2), (5, 6, 7, 8))
-            self.assertEqual(project.composite(0).pixel(0, 0), (1, 2, 3, 4))
+                window.resize_sprite_canvas()
+            self.assertEqual((project.width, project.height), (5, 4))
+            self.assertEqual((sprite.width, sprite.height, sprite.x, sprite.y), (3, 2, 1, 1))
+            self.assertEqual(sprite.costumes[0].drawing.pixel(0, 0), (1, 2, 3, 4))
+            self.assertEqual(sprite.costumes[1].drawing.pixel(2, 1), (5, 6, 7, 8))
+            self.assertIs(window.document, sprite.active_costume.drawing)
+            self.assertIs(window.canvas.document, window.document)
+            self.assertEqual(project.composite(0).pixel(1, 1), (1, 2, 3, 4))
             window.undo()
             self.assertEqual((project.active_track.sprite.width, project.active_track.sprite.height), (5, 4))
+            self.assertEqual((project.active_track.sprite.x, project.active_track.sprite.y), (0, 0))
             with tempfile.TemporaryDirectory() as folder:
                 path = Path(folder) / "cropped.5graft"
                 save_project(path, project)
@@ -622,7 +627,8 @@ class SpriteUiTests(unittest.TestCase):
                     return {image.pixelColor(x, y).getRgb()
                             for x in range(image.width()) for y in range(image.height())}
 
-                self.assertIsNone(dialog.crop_to_content_checkbox)
+                self.assertIsNotNone(dialog.crop_to_content_checkbox)
+                self.assertFalse(dialog.crop_to_content_checkbox.isChecked())
                 self.assertIn((255, 0, 0, 255), colors())
                 dialog.width_input.setValue(1)
                 self.assertNotIn((255, 0, 0, 255), colors())

@@ -1340,10 +1340,11 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual((self.window.document.width, self.window.document.height), original_size)
         self.assertFalse(self.window.document.dirty)
 
-    def test_resize_stage_can_crop_visible_pixels_without_cropping_sprite(self):
+    def test_resize_sprite_can_crop_visible_pixels_without_resizing_stage(self):
         from script_helpers import script_costumes
         script_costumes(self.window.project.active_track.sprite)
         original_size = self.window.document.width, self.window.document.height
+        stage_size = self.window.project.width, self.window.project.height
         color = (12, 34, 56, 255)
         self.window.document.set_pixel(4, 6, color)
         self.window.document.set_pixel(8, 10, (4, 3, 2, 1))
@@ -1367,18 +1368,33 @@ class EditorSmokeTests(unittest.TestCase):
             return QDialog.DialogCode.Accepted
 
         with patch.object(CanvasResizeDialog, "exec", accept_crop):
-            self.window.resize_sprite_stage()
+            self.window.resize_sprite_canvas()
 
-        self.assertEqual((self.window.project.width, self.window.project.height), (5, 5))
-        self.assertEqual((self.window.document.width, self.window.document.height), original_size)
-        self.assertEqual(self.window.document.pixel(4, 6), color)
-        self.assertEqual(self.window.document.pixel(8, 10), (4, 3, 2, 1))
-        self.assertEqual(self.window.project.composite(0).pixel(0, 0), color)
-        self.assertEqual((self.window.project.active_track.sprite.x, self.window.project.active_track.sprite.y), (-4, -6))
+        self.assertEqual((self.window.project.width, self.window.project.height), stage_size)
+        self.assertEqual((self.window.document.width, self.window.document.height), (5, 5))
+        self.assertEqual(self.window.document.pixel(0, 0), color)
+        self.assertEqual(self.window.document.pixel(4, 4), (4, 3, 2, 1))
+        self.assertEqual(self.window.project.composite(0).pixel(4, 6), color)
+        self.assertEqual((self.window.project.active_track.sprite.x, self.window.project.active_track.sprite.y), (4, 6))
         self.window.undo()
         self.assertEqual((self.window.document.width, self.window.document.height), original_size)
         self.assertEqual(self.window.document.pixel(4, 6), color)
         self.assertFalse(self.window.document.dirty)
+
+    def test_resize_stage_has_no_crop_option(self):
+        stage_size = self.window.project.width, self.window.project.height
+        sprite_size = self.window.document.width, self.window.document.height
+
+        def accept_resize(dialog):
+            self.assertIsNone(dialog.crop_to_content_checkbox)
+            dialog.width_input.setValue(stage_size[0] + 1)
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(CanvasResizeDialog, "exec", accept_resize):
+            self.window.resize_sprite_stage()
+        self.assertEqual((self.window.project.width, self.window.project.height),
+                         (stage_size[0] + 1, stage_size[1]))
+        self.assertEqual((self.window.document.width, self.window.document.height), sprite_size)
 
     def test_canvas_can_pan_each_edge_to_viewport_center(self):
         canvas = self.window.canvas

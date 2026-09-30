@@ -339,6 +339,18 @@ def test_expression_paths_and_crop_are_rejected_atomically():
     assert p._content() == before
 
 
+def test_sprite_crop_rejects_expression_path_without_changing_pixels():
+    p, s = setup()
+    s.resize_canvas(3, 3)
+    s.active_costume.drawing.set_pixel(0, 0, (0, 0, 0, 0))
+    s.active_costume.drawing.set_pixel(1, 1, (1, 2, 3, 255))
+    install(s, script(b("set_x", value=b("add", a=b("get", property="x position"), b=10))))
+    before = p._content()
+    with pytest.raises(ValueError, match="expression-driven"):
+        p.crop_sprite_to_content(p.active_track.id)
+    assert p._content() == before
+
+
 def test_wait_until_observes_later_write_next_tick():
     p, s = setup()
     install(s, script(b("wait_until", condition=b("compare", value_0=b("get", property="x position"), value_1=1, operator_0='=')), b("set_x", value=4)),
