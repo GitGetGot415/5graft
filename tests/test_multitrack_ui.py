@@ -84,6 +84,74 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
+    def test_save_reminder_tracks_unsaved_edits_and_saves_on_click(self):
+        project = Project.create("My project", width=2, height=2, initially_saved=True)
+        window = self.make_window(project)
+        try:
+            window.show()
+            self.app.processEvents()
+            button = window.save_reminder_button
+            top = window.centralWidget().layout().itemAt(0).layout()
+            self.assertLess(top.indexOf(button), top.indexOf(window.settings_button))
+            self.assertFalse(button.isVisible())
+            project.active_document.set_pixel(0, 0, (1, 2, 3, 255))
+            window._sprite_edited()
+            self.assertTrue(button.isVisible())
+            self.assertEqual(button.text(), "Save As My project.5graft")
+            self.assertTrue(button.font().bold())
+            with tempfile.TemporaryDirectory() as folder:
+                destination = Path(folder) / "My project.5graft"
+                window.project_path = destination
+                button.click()
+                self.assertTrue(destination.is_file())
+                self.assertFalse(project.dirty)
+                self.assertFalse(button.isVisible())
+                window.undo()
+                self.assertTrue(button.isVisible())
+        finally:
+            self.close_window(window)
+
+    def test_save_reminder_uses_save_as_for_new_project(self):
+        window = self.make_window(Project.create("Fresh", width=2, height=2))
+        try:
+            window.show()
+            self.app.processEvents()
+            self.assertEqual(window.save_reminder_button.text(), "Save As Fresh.5graft")
+            self.assertTrue(window.save_reminder_button.isVisible())
+            with tempfile.TemporaryDirectory() as folder:
+                destination = Path(folder) / "Fresh.5graft"
+                with patch.object(window, "_choose_project_save_path", return_value=destination):
+                    window.save_reminder_button.click()
+                self.assertEqual(window.project_path, destination)
+                self.assertTrue(destination.is_file())
+                self.assertFalse(window.save_reminder_button.isVisible())
+        finally:
+            self.close_window(window)
+
+    def test_visible_save_reminder_follows_font_changes(self):
+        window = self.make_window(Project.create("Fresh", width=2, height=2))
+        try:
+            window.show()
+            self.app.processEvents()
+            self.assertTrue(window.save_reminder_button.isVisible())
+
+            def choose_font(dialog, filename):
+                dialog.draft.font = filename
+                return QDialog.DialogCode.Accepted
+
+            with patch("fivegraft.main_window.save_settings"):
+                for filename, family in (("Roboto-Regular.ttf", "Roboto"),
+                                         ("W95F.otf", "W95FA")):
+                    with patch("fivegraft.main_window.SettingsDialog.exec",
+                               lambda dialog, name=filename: choose_font(dialog, name)):
+                        window.open_settings()
+                    self.assertEqual(window.save_reminder_button.font().family(), family)
+                    self.assertTrue(window.save_reminder_button.font().bold())
+                    self.assertTrue(window.save_reminder_button.isVisible())
+        finally:
+            apply_app_font(self.app)
+            self.close_window(window)
+
     def test_timeline_column_drag_aligns_rows_and_survives_rebuilds_and_resize(self):
         project = Project.create(width=2, height=2, initially_saved=True)
         sprite = Sprite(new_id(), "Second sprite", 2, 2)

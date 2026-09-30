@@ -625,6 +625,12 @@ class _BaseMainWindow(QMainWindow):
         top.addWidget(self.history_controls, alignment=Qt.AlignmentFlag.AlignVCenter)
         top.addStretch()
 
+        self.save_reminder_button = QPushButton()
+        self.save_reminder_button.setFlat(True)
+        self.save_reminder_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.save_reminder_button.clicked.connect(self.save_project)
+        top.addWidget(self.save_reminder_button, alignment=Qt.AlignmentFlag.AlignVCenter)
+
         self.zoom_controls = QWidget()
         zoom_stack = QVBoxLayout(self.zoom_controls)
         zoom_stack.setContentsMargins(0, 0, 0, 0)
@@ -1318,6 +1324,9 @@ class _BaseMainWindow(QMainWindow):
 
     def _apply_appearance(self, *, font_changed: bool = False) -> None:
         dark = apply_palette(self.settings)
+        save_font = QApplication.font()
+        save_font.setBold(True)
+        self.save_reminder_button.setFont(save_font)
         surfaces = surface_colors(self.settings)
         search_palette = QApplication.palette()
         placeholder = search_palette.color(QPalette.ColorRole.Text)
@@ -1423,12 +1432,19 @@ class _BaseMainWindow(QMainWindow):
             button.setToolTip(f"Align the {target}'s visible pixels {name} on the canvas")
 
     def _refresh_selection_actions(self) -> None:
+        self._refresh_save_reminder()
         selected = self.canvas.selection is not None
         self.copy_selection_button.setEnabled(selected)
         self.paste_selection_button.setEnabled(self.canvas._clipboard is not None)
         self.delete_selection_button.setEnabled(selected)
         self.flip_horizontal_button.setEnabled(selected)
         self.flip_vertical_button.setEnabled(selected)
+
+    def _refresh_save_reminder(self) -> None:
+        label = f"Save As {self.project.name}.5graft"
+        self.save_reminder_button.setText(label)
+        self.save_reminder_button.setAccessibleName(label)
+        self.save_reminder_button.setVisible(self.project.dirty or self.canvas.has_floating_selection)
 
     def delete_selection(self) -> None:
         self.canvas.delete_selection()

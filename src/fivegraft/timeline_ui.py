@@ -1059,6 +1059,7 @@ class TimelineMixin:
         track = self.project.active_track
         self.setWindowTitle(f"{'*' if self.project.dirty else ''}{self.project.name} · "
                             f"{track.name} / garb {track.sprite.costume_index(track.sprite.active_costume_id) + 1} - 5graft")
+        self._refresh_save_reminder()
         self.dimensions.setText(f"Canvas {self.document.width} x {self.document.height}")
         self.dimensions.setToolTip(f"Selected sprite; project stage: {self.project.width} x {self.project.height}")
         self.undo_button.setEnabled(bool(self._sprite_undo))
