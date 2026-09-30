@@ -127,11 +127,16 @@ def apply_palette(settings: AppSettings) -> bool:
 
 
 def apply_window_icon(window: QWidget, settings: AppSettings, dark: bool) -> None:
-    icon_path = asset_path("icon.png")
+    icon_path = asset_path("live-icon.png")
     if icon_path.is_file():
         background = color_from_hex(appearance_colors(settings)[0]["background"])
         pixmap = recolor_accent_pixels(QPixmap(str(icon_path)), color_from_hex(settings.accent), background)
         if not pixmap.isNull():
-            icon = QIcon(pixmap)
+            icon = QIcon()
+            # Supply native window and taskbar sizes with nearest-neighbor pixels.
+            # Qt otherwise scales the tiny source icon with smoothing.
+            for size in (12, 16, 20, 24, 32, 40, 48, 60, 64, 96, 128, 256):
+                icon.addPixmap(pixmap.scaled(size, size, Qt.AspectRatioMode.KeepAspectRatio,
+                                             Qt.TransformationMode.FastTransformation))
             window.setWindowIcon(icon)
             QApplication.instance().setWindowIcon(icon)

@@ -2,9 +2,27 @@
 from pathlib import Path
 import sys
 import imageio_ffmpeg
+from PIL import Image
 
 project_root = Path(SPECPATH).resolve().parent
-icon = project_root / "assets" / "icon.png"
+icon_source = project_root / "assets" / "icon.png"
+icon_output = project_root / "build" / "5graft-icon"
+icon_output.parent.mkdir(parents=True, exist_ok=True)
+with Image.open(icon_source) as source:
+    source = source.convert("RGBA")
+    if sys.platform == "win32":
+        sizes = (16, 24, 32, 48, 64, 128, 256)
+        icon = icon_output.with_suffix(".ico")
+        frames = [source.resize((size, size), Image.Resampling.NEAREST) for size in sizes]
+        frames[-1].save(icon, format="ICO", sizes=[(size, size) for size in sizes],
+                        append_images=frames[:-1])
+    elif sys.platform == "darwin":
+        sizes = (32, 64, 128, 256, 512, 1024)
+        icon = icon_output.with_suffix(".icns")
+        frames = [source.resize((size, size), Image.Resampling.NEAREST) for size in sizes]
+        frames[-1].save(icon, format="ICNS", append_images=frames[:-1])
+    else:
+        icon = icon_source
 
 a = Analysis(
     [str(project_root / "scripts" / "entrypoint.py")],

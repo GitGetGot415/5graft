@@ -379,13 +379,18 @@ class EditorSmokeTests(unittest.TestCase):
         self.window.settings.custom_background = "#ABCDEF"
         self.window.settings.accent = "#123456"
         apply_window_icon(self.window, self.window.settings, False)
-        source = QPixmap(str(asset_path("icon.png"))).toImage()
+        source = QPixmap(str(asset_path("live-icon.png"))).toImage()
         result = self.window.windowIcon().pixmap(source.size()).toImage()
         for marker, expected in ((QColor("red"), QColor("#123456")),
                                  (QColor("cyan"), QColor("#ABCDEF"))):
             point = next((x, y) for y in range(source.height()) for x in range(source.width())
                          if source.pixelColor(x, y) == marker)
             self.assertEqual(result.pixelColor(*point), expected)
+        enlarged = self.window.windowIcon().pixmap(60, 60).toImage()
+        self.assertEqual(enlarged.size().width(), 60)
+        self.assertEqual({enlarged.pixelColor(x, y).name().upper()
+                          for y in range(enlarged.height()) for x in range(enlarged.width())},
+                         {"#123456", "#ABCDEF"})
 
     def test_invalid_custom_color_import_keeps_existing_values(self):
         dialog = SettingsDialog(self.window.settings, self.window)
