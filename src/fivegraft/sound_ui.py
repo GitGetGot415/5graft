@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QListWidget, QLis
                                QMenu, QMessageBox, QPushButton, QSpinBox, QStyle, QVBoxLayout, QWidget)
 
 from .animation import new_id
+from .appearance import color_from_hex
 from .media_io import ffmpeg_executable
 from .loading_ui import LoadingOverlay
 from .resources import accent_asset_pixmap, asset_path, qt_standard_icon, recolor_accent_pixels
@@ -55,7 +56,7 @@ class SoundWaveform(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.fillRect(self.rect(), self.palette().base())
-        color = QColor(self.panel.editor.settings.secondary)
+        color = color_from_hex(self.panel.editor.settings.secondary)
         tint = QColor(color)
         tint.setAlpha(35)
         painter.fillRect(self.rect(), tint)
@@ -296,7 +297,7 @@ class SoundsPanel(QWidget):
     def refresh_play_icon(self):
         playing = self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
         pixmap = accent_asset_pixmap("Pause.png" if playing else "Play.png",
-                                     QColor(self.editor.settings.accent), 16)
+                                     color_from_hex(self.editor.settings.accent), 16)
         icon = QIcon(pixmap)
         self.play_button.setIcon(icon)
         self.play_button.setIconSize(QSize(16, 16))

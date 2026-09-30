@@ -68,6 +68,21 @@ class SettingsTests(unittest.TestCase):
         for value in ("green", "#1234", "#12345678", None, 123):
             self.assertEqual(AppSettings.from_json({"version": 1, "secondary": value}).secondary, "#D47FFF")
 
+    def test_custom_colors_validate_alpha_and_dark_surface(self):
+        loaded = AppSettings.from_json({
+            "version": 1, "appearance": "Custom", "custom_dark": True,
+            "custom_background": "#11223300", "custom_primary": "#abcdef80",
+            "custom_secondary": "transparent", "custom_text": "#123",
+            "custom_block_text": "#010203FF",
+        })
+        self.assertEqual(loaded.appearance, "Custom")
+        self.assertTrue(loaded.custom_dark)
+        self.assertEqual(loaded.custom_background, "#11223300")
+        self.assertEqual(loaded.custom_primary, "#ABCDEF80")
+        self.assertEqual(loaded.custom_secondary, "#D47FFF")
+        self.assertEqual(loaded.custom_text, "#202026")
+        self.assertEqual(loaded.custom_block_text, "#010203FF")
+
     def test_collapsible_section_preferences_are_local_and_validated(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "settings.json"

@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QPushButton, QSlider, QSpinBox, QToolButton, QVBoxLayout, QWidget,
 )
 
-from .appearance import contrast_text
+from .appearance import contrast_text, css_color
 from .model import RGBA
 from .settings import RECENT_COLOR_LIMIT
 
@@ -101,7 +101,7 @@ class ColorPicker(QDialog):
                 button.setFixedSize(29, 29)
                 button.setAccessibleName(f"Recent color {value}")
                 button.setToolTip(value)
-                button.setStyleSheet(f"background-color: {value[:7]}; border: 1px solid gray;")
+                button.setStyleSheet(f"background-color: {css_color(QColor(*parsed))}; border: 1px solid gray;")
                 button.clicked.connect(lambda checked=False, chosen=parsed: self._set_color(chosen))
                 entry_layout.addWidget(button)
                 remove = QToolButton()

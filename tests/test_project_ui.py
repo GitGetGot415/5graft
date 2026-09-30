@@ -159,8 +159,8 @@ class ProjectUiTests(unittest.TestCase):
 
     def test_browser_uses_saved_interface_colors_before_opening_editor(self):
         with tempfile.TemporaryDirectory() as folder:
-            browser = ProjectBrowser(AppSettings(project_folder=folder, appearance="Dark",
-                                                 accent="#123456", secondary="#E877AD"))
+            browser = ProjectBrowser(AppSettings(project_folder=folder, appearance="Custom", custom_dark=True,
+                                                 custom_primary="#123456", custom_secondary="#E877AD"))
             try:
                 palette = self.app.palette()
                 self.assertEqual(palette.color(QPalette.ColorRole.Highlight), QColor("#123456"))
@@ -194,7 +194,8 @@ class ProjectUiTests(unittest.TestCase):
                 browser.open_project(self.project, Path(folder) / "ui.5graft")
 
                 def accept_secondary(dialog):
-                    dialog.draft.secondary = "#123456"
+                    dialog.draft.appearance = "Custom"
+                    dialog.draft.custom_secondary = "#123456"
                     return QDialog.DialogCode.Accepted
 
                 with patch.object(SettingsDialog, "exec", accept_secondary):

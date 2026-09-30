@@ -76,8 +76,9 @@ def test_block_dropdown_menu_follows_settings_colors(window):
     costume = next(item for item in editor.items.values() if item.kind == "switch_costume").input
 
     def accept_style(dialog):
-        dialog.draft.accent = "#21835A"
-        dialog.draft.secondary = "#C47A21"
+        dialog.draft.appearance = "Custom"
+        dialog.draft.custom_primary = "#21835A"
+        dialog.draft.custom_secondary = "#C47A21"
         return QDialog.DialogCode.Accepted
 
     with patch.object(SettingsDialog, "exec", accept_style):
@@ -101,11 +102,13 @@ def test_block_text_follows_light_and_dark_category_colors(window):
     for primary, secondary, primary_text, secondary_text in (
             ("#101010", "#F5F5F5", QColor("white"), QColor("black")),
             ("#F5F5F5", "#101010", QColor("black"), QColor("white"))):
-        window.settings.accent = primary
-        window.settings.secondary = secondary
+        window.settings.appearance = "Custom"
+        window.settings.custom_primary = primary
+        window.settings.custom_secondary = secondary
+        window.settings.custom_block_text = primary_text.name()
         window._apply_appearance()
         flush()
-        for item, expected in ((animation, primary_text), (control, secondary_text)):
+        for item, expected in ((animation, primary_text), (control, primary_text)):
             image = QImage(int(item.width), int(item.height), QImage.Format.Format_ARGB32)
             image.fill(Qt.GlobalColor.transparent)
             painter = QPainter(image)
@@ -131,7 +134,10 @@ def test_block_adjustment_icon_contrasts_with_category_color(window):
     button = AdjustmentButton("+", window.code_panel, "Control")
     for background, foreground in (("#101010", QColor("white")),
                                    ("#F5F5F5", QColor("black"))):
-        window.settings.secondary = background
+        window.settings.appearance = "Custom"
+        window.settings.custom_secondary = background
+        window.settings.custom_block_text = foreground.name()
+        window._apply_appearance()
         image = button.grab().toImage()
         assert image.pixelColor(7, 7) == foreground
 

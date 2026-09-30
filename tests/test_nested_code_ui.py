@@ -870,7 +870,8 @@ def test_custom_block_colors_refresh_palette_workspace_and_nested_reporters(wind
     items = dict(e.items)
     window.project.mark_saved()
     for primary, secondary in (("#654321", "#AB3456"), ("#55CC66", "#889922")):
-        window.settings.accent, window.settings.secondary = primary, secondary
+        window.settings.appearance = "Custom"
+        window.settings.custom_primary, window.settings.custom_secondary = primary, secondary
         colors = {name: primary if name in ("Animation", "Sound") else secondary
                   for name in ("Animation", "Sound", "Control", "Booleans", "Reporters")}
         window._apply_appearance()

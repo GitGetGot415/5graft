@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import json
 from pathlib import Path
 from typing import Callable
 
@@ -20,7 +21,8 @@ from PySide6.QtWidgets import (
 from .canvas import CanvasWidget, StagePreviewWidget, GRID_ZOOM_THRESHOLD, image_for
 from .frame_browser import CostumeBrowser
 from .sprite_browser import SpriteBrowser
-from .appearance import apply_palette, apply_window_icon, contrast_text
+from .appearance import (appearance_colors, apply_palette, apply_window_icon, color_from_hex,
+                         css_color, contrast_text)
 from .color_picker import ColorPicker, color_to_hex, parse_hex
 from .model import DEFAULT_SIZE, DEFAULT_STAGE_SIZE, MAX_SIZE, PixelDocument, RGBA
 from .menu_button import MenuButton
@@ -133,23 +135,24 @@ class CollapsibleSection(QWidget):
     def set_expanded(self, expanded: bool) -> None:
         self.header.setChecked(expanded)
 
-    def set_accent(self, accent: str, dark: bool) -> None:
+    def set_accent(self, accent: str, dark: bool, *, custom: bool = False) -> None:
         background = "#414147" if dark else "#F1F1F5"
         border = "#5B5B64" if dark else "#BFC0C9"
-        selected = QColor(accent)
+        selected = color_from_hex(accent)
         brightness = (299 * selected.red() + 587 * selected.green() + 114 * selected.blue()) / 1000
-        if brightness < 145:
+        if brightness < 145 and not custom:
             selected = QColor(*(round(channel * .4 + 153) for channel in
                                 (selected.red(), selected.green(), selected.blue())))
-        selected_color = selected.name()
-        hover_color = QColor(*(round(channel * .7 + 76.5) for channel in
-                               (selected.red(), selected.green(), selected.blue()))).name()
+        selected_color = css_color(selected)
+        hover = QColor(*(round(channel * .7 + 76.5) for channel in
+                         (selected.red(), selected.green(), selected.blue())), selected.alpha())
+        hover_color = css_color(hover)
         selected_text = contrast_text(selected).name()
-        hover_text = contrast_text(QColor(hover_color)).name()
+        hover_text = contrast_text(hover).name()
         self.header.setStyleSheet(
             f"QToolButton {{ text-align: left; padding: 4px 7px; font-weight: 600; "
             f"background-color: {background}; border: 1px solid {border}; "
-            f"border-radius: 4px; color: {accent}; }}"
+            f"border-radius: 4px; color: {css_color(accent)}; }}"
             f"QToolButton:hover {{ background-color: {selected_color}; "
             f"border-color: {hover_color}; color: {selected_text}; }}"
             f"QToolButton:checked {{ background-color: {selected_color}; border-color: {selected_color}; "
@@ -276,8 +279,9 @@ class SettingsDialog(QDialog):
         self.resize(460, 700)
         form = QFormLayout()
         self.appearance = QComboBox()
-        self.appearance.addItems(["System", "Light", "Dark"])
+        self.appearance.addItems(["System", "Light", "Dark", "Custom"])
         self.appearance.setCurrentText(self.draft.appearance)
+        self.appearance.currentTextChanged.connect(self._appearance_changed)
         form.addRow("Appearance", self.appearance)
         from .app import available_fonts
         self.font = QComboBox()
@@ -287,17 +291,31 @@ class SettingsDialog(QDialog):
         self.font.setAccessibleName("Font")
         form.addRow("Font", self.font)
 
-        self.accent = QPushButton()
-        self.accent.setAccessibleName("Choose primary interface color")
-        self.accent.clicked.connect(self._choose_accent)
-        self._refresh_accent()
-        form.addRow("Primary color", self.accent)
-
-        self.secondary = QPushButton()
-        self.secondary.setAccessibleName("Choose secondary interface color")
-        self.secondary.clicked.connect(self._choose_secondary)
-        self._refresh_secondary()
-        form.addRow("Secondary color", self.secondary)
+        self.color_buttons: dict[str, QPushButton] = {}
+        for name, label in (("background", "Background color"), ("primary", "Primary color"),
+                            ("secondary", "Secondary color"), ("text", "Text color"),
+                            ("block_text", "Block text color")):
+            button = QPushButton()
+            button.setAccessibleName(f"Choose {label.lower()}")
+            button.clicked.connect(lambda checked=False, key=name: self._choose_interface_color(key))
+            self.color_buttons[name] = button
+            form.addRow(label, button)
+        self.background = self.color_buttons["background"]
+        self.accent = self.color_buttons["primary"]
+        self.secondary = self.color_buttons["secondary"]
+        self.text_color = self.color_buttons["text"]
+        self.block_text = self.color_buttons["block_text"]
+        self.color_transfer = QWidget()
+        transfer_layout = QHBoxLayout(self.color_transfer)
+        transfer_layout.setContentsMargins(0, 0, 0, 0)
+        self.import_colors = QPushButton("Import custom colors")
+        self.export_colors = QPushButton("Export custom colors")
+        self.import_colors.clicked.connect(self._import_custom_colors)
+        self.export_colors.clicked.connect(self._export_custom_colors)
+        transfer_layout.addWidget(self.import_colors)
+        transfer_layout.addWidget(self.export_colors)
+        form.addRow("", self.color_transfer)
+        self._refresh_interface_colors()
 
         self.grid = QCheckBox(f"Show pixel grid from {GRID_ZOOM_THRESHOLD * 100}% zoom")
         self.grid.setChecked(self.draft.grid_enabled)
@@ -352,43 +370,85 @@ class SettingsDialog(QDialog):
         bottom.addWidget(buttons)
         layout.addLayout(bottom)
 
-    def _refresh_accent(self) -> None:
-        self.accent.setText(self.draft.accent)
-        self.accent.setStyleSheet(f"background-color: {self.draft.accent}; "
-                                  f"color: {contrast_text(QColor(self.draft.accent)).name()}; font-weight: bold;")
+    def _appearance_changed(self, appearance: str) -> None:
+        if appearance == "Custom" and self.draft.appearance != "Custom":
+            colors, dark = appearance_colors(self.draft)
+            for name, value in colors.items():
+                setattr(self.draft, f"custom_{name}", value)
+            self.draft.custom_dark = dark
+        self.draft.appearance = appearance
+        self._refresh_interface_colors()
 
-    def _choose_accent(self) -> None:
-        self._choose_interface_color("accent", self._refresh_accent)
+    def _refresh_interface_colors(self) -> None:
+        colors, _ = appearance_colors(self.draft)
+        custom = self.draft.appearance == "Custom"
+        for name, button in self.color_buttons.items():
+            value = colors[name]
+            color = color_from_hex(value)
+            button.setText(value)
+            button.setStyleSheet(f"background-color: {css_color(color)}; "
+                                 f"color: {contrast_text(color, self.palette().color(QPalette.ColorRole.Window)).name()}; "
+                                 "font-weight: bold;")
+            button.setEnabled(custom)
+        self.color_transfer.setVisible(custom)
+
+    def _refresh_accent(self) -> None:
+        self._refresh_interface_colors()
 
     def _refresh_secondary(self) -> None:
-        self.secondary.setText(self.draft.secondary)
-        self.secondary.setStyleSheet(f"background-color: {self.draft.secondary}; "
-                                     f"color: {contrast_text(QColor(self.draft.secondary)).name()}; font-weight: bold;")
+        self._refresh_interface_colors()
 
-    def _choose_secondary(self) -> None:
-        self._choose_interface_color("secondary", self._refresh_secondary)
-
-    def _choose_interface_color(self, name: str, refresh: Callable[[], None]) -> None:
-        chosen = parse_hex(getattr(self.draft, name), 255)
+    def _choose_interface_color(self, name: str) -> None:
+        if self.draft.appearance != "Custom":
+            return
+        chosen = parse_hex(getattr(self.draft, f"custom_{name}"), 255)
         assert chosen is not None
         picker = ColorPicker(chosen, self.draft.recent_colors, self)
         result = picker.exec()
         self.draft.recent_colors = picker.recent_colors
         if result == QDialog.DialogCode.Accepted:
-            setattr(self.draft, name, color_to_hex((*picker.current[:3], 255)))
-            refresh()
+            setattr(self.draft, f"custom_{name}", color_to_hex(picker.current))
+            self._refresh_interface_colors()
+
+    def _import_custom_colors(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Import custom colors", "", "JSON files (*.json)")
+        if not path:
+            return
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+            names = ("background", "primary", "secondary", "text", "block_text")
+            if not isinstance(data, dict) or set(data) != set(names) or any(
+                    not isinstance(data[name], str) or parse_hex(data[name], 255) is None for name in names):
+                raise ValueError("Expected background, primary, secondary, text, and block_text hex colors.")
+        except (OSError, UnicodeError, ValueError, TypeError) as error:
+            QMessageBox.warning(self, "Could not import custom colors", str(error))
+            return
+        for name in names:
+            setattr(self.draft, f"custom_{name}", data[name].upper())
+        self._refresh_interface_colors()
+
+    def _export_custom_colors(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(self, "Export custom colors", "5graft-colors.json", "JSON files (*.json)")
+        if not path:
+            return
+        colors = {name: getattr(self.draft, f"custom_{name}")
+                  for name in ("background", "primary", "secondary", "text", "block_text")}
+        try:
+            Path(path).write_text(json.dumps(colors, indent=2) + "\n", encoding="utf-8")
+        except OSError as error:
+            QMessageBox.warning(self, "Could not export custom colors", str(error))
 
     def _restore_defaults(self) -> None:
         self.draft = AppSettings(section_expanded=dict(self.draft.section_expanded))
-        self.appearance.setCurrentText(self.draft.appearance)
+        with QSignalBlocker(self.appearance):
+            self.appearance.setCurrentText(self.draft.appearance)
         self.font.setCurrentIndex(max(0, self.font.findData(self.draft.font)))
         self.grid.setChecked(self.draft.grid_enabled)
         self.rotation_snap_enabled.setChecked(self.draft.rotation_snap_enabled)
         self.rotation_snap_range.setValue(self.draft.rotation_snap_range)
         self.rotation_handle_placement.setCurrentIndex(
             self.rotation_handle_placement.findData(self.draft.rotation_handle_placement))
-        self._refresh_accent()
-        self._refresh_secondary()
+        self._refresh_interface_colors()
         for action, edit in self.edits.items():
             edit.setKeySequence(QKeySequence(self.draft.shortcuts[action]))
 
@@ -426,7 +486,7 @@ class _BaseMainWindow(QMainWindow):
         self.project.evaluation_progress = EvaluationProgress(self)
         self.project_path = Path(project_path) if project_path is not None else None
         self.document = self.project.active_document
-        self.active_color: RGBA = QColor(self.settings.accent).getRgb()
+        self.active_color: RGBA = color_from_hex(appearance_colors(self.settings)[0]["primary"]).getRgb()
         self.last_folder = str(self.project_path.parent if self.project_path else Path(self.settings.project_folder))
         self._shortcuts: list[QShortcut] = []
         self._closing_to_browser = False
@@ -940,8 +1000,8 @@ class _BaseMainWindow(QMainWindow):
         self._save_settings_quietly()
 
     def _refresh_checker_icon(self, button: QToolButton) -> None:
-        color = (contrast_text(QColor(self.settings.secondary)) if button.isChecked()
-                 else QColor(self.settings.accent))
+        color = (contrast_text(color_from_hex(self.settings.secondary)) if button.isChecked()
+                 else color_from_hex(self.settings.accent))
         self._set_accent_button_icon(button, "Crescent.png", color, 16)
 
     def _build_onion_section(self, rail: QVBoxLayout) -> None:
@@ -1199,7 +1259,7 @@ class _BaseMainWindow(QMainWindow):
         self.canvas.update()
 
     def _style_tool_buttons(self) -> None:
-        accent = self.settings.accent
+        accent = css_color(self.settings.accent)
         for tool, button in self.tool_buttons.items():
             button.setStyleSheet(
                 f"QToolButton {{ border: 2px solid {accent}; border-radius: 4px; font-weight: bold; }}"
@@ -1211,7 +1271,8 @@ class _BaseMainWindow(QMainWindow):
         background = "#35353C" if dark else "#E8E8EE"
         hover = "#464650" if dark else "#F5F5F8"
         pressed = "#25252B" if dark else "#D5D5DE"
-        text = "#F5F5F7" if dark else "#202026"
+        text = (css_color(self.settings.custom_text) if self.settings.appearance == "Custom"
+                else "#F5F5F7" if dark else "#202026")
         self.zoom_controls.setStyleSheet(
             f"QToolButton {{ border: 1px solid {border}; border-radius: 0; "
             f"background: {background}; color: {text}; }}"
@@ -1221,8 +1282,8 @@ class _BaseMainWindow(QMainWindow):
             "QToolButton#zoomFit, QToolButton#zoomIn { border-left: 0; }"
             "QToolButton#zoomIn { border-top-right-radius: 5px; border-bottom-right-radius: 5px; }"
             "QToolButton#checkerToggle { border-radius: 5px; }"
-            f"QToolButton#checkerToggle:checked {{ background: {self.settings.secondary}; "
-            f"color: {contrast_text(QColor(self.settings.secondary)).name()}; }}"
+            f"QToolButton#checkerToggle:checked {{ background: {css_color(self.settings.secondary)}; "
+            f"color: {contrast_text(color_from_hex(self.settings.secondary)).name()}; }}"
         )
         self.stage_zoom_controls.setStyleSheet(self.zoom_controls.styleSheet())
         self.code_panel.zoom_controls.setStyleSheet(self.zoom_controls.styleSheet())
@@ -1256,7 +1317,7 @@ class _BaseMainWindow(QMainWindow):
             button.setChecked(checker_dark)
             button.blockSignals(False)
         for section in self.sections.values():
-            section.set_accent(self.settings.accent, dark)
+            section.set_accent(self.settings.accent, dark, custom=self.settings.appearance == "Custom")
         self._style_zoom_controls(dark)
         self._refresh_sprite_ui()
         self._refresh_asset_icons(dark)
@@ -1282,7 +1343,7 @@ class _BaseMainWindow(QMainWindow):
         return button
 
     def _refresh_asset_icons(self, dark: bool) -> None:
-        accent = QColor(self.settings.accent)
+        accent = color_from_hex(self.settings.accent)
         for button, label in ((self.undo_button, "Undo"), (self.redo_button, "Redo")):
             button.setIcon(QIcon())
             button.setText(label)
@@ -1478,7 +1539,7 @@ class _BaseMainWindow(QMainWindow):
         except ProjectError as error:
             QMessageBox.warning(self, "Project could not be created", str(error))
             return
-        self.active_color = QColor(self.settings.accent).getRgb()
+        self.active_color = color_from_hex(self.settings.accent).getRgb()
         self.canvas.set_color(self.active_color)
         with loading_screen(self, "Preparing project…"):
             self._replace_project(project, path)

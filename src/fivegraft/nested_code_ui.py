@@ -31,13 +31,12 @@ class AdjustmentButton(QPushButton):
         self.setFixedSize(14, 14)
 
     def paintEvent(self, event):
-        from .appearance import contrast_text
-        from .code_ui import category_color
+        from .appearance import block_text_color
 
         painter = QPainter(self)
         active = self.isEnabled()
         highlighted = active and (self.underMouse() or self.hasFocus() or self.isDown())
-        foreground = contrast_text(category_color(self.category, self.editor.window.settings))
+        foreground = block_text_color(self.editor.window.settings)
         overlay = QColor("white" if foreground == QColor("black") else "black")
         overlay.setAlpha(65 if highlighted else 35 if active else 15)
         painter.setBrush(overlay)
@@ -45,7 +44,7 @@ class AdjustmentButton(QPushButton):
         border.setAlpha(180)
         painter.setPen(QPen(border, 1) if self.hasFocus() else Qt.PenStyle.NoPen)
         painter.drawRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5))
-        foreground.setAlpha(255 if active else 100)
+        foreground.setAlpha(round(foreground.alpha() * (1 if active else 100 / 255)))
         painter.setPen(QPen(foreground, 2))
         center = QPointF(self.width() / 2, self.height() / 2)
         painter.drawLine(center - QPointF(3, 0), center + QPointF(3, 0))
@@ -210,12 +209,12 @@ class StatementLabel(BlockLabel):
     def paintEvent(self, event):
         super().paintEvent(event)
         if self.has_sound_icon:
-            from .appearance import contrast_text
-            from .code_ui import SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT, category_color, paint_sound_icon
+            from .appearance import block_text_color
+            from .code_ui import SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT, paint_sound_icon
             painter = QPainter(self)
-            background = category_color(BLOCKS[self.node.kind].category, self.editor.window.settings)
             paint_sound_icon(painter, QRectF(0, (self.height() - SOUND_ICON_HEIGHT) / 2,
-                                           SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT), contrast_text(background))
+                                           SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT),
+                             block_text_color(self.editor.window.settings))
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -336,12 +335,11 @@ class InputRow(QWidget):
         self.adjustSize()
 
     def refresh_colors(self):
-        from .appearance import contrast_text
-        from .code_ui import category_color
+        from .appearance import block_text_color, css_color
 
-        foreground = contrast_text(category_color(self.definition.category, self.editor.window.settings))
+        foreground = block_text_color(self.editor.window.settings)
         self.setStyleSheet("InputRow { background: transparent; border: none; } "
-                           f"QLabel {{ color: {foreground.name()}; background: transparent; }}")
+                           f"QLabel {{ color: {css_color(foreground)}; background: transparent; }}")
         for button in self.findChildren(AdjustmentButton):
             button.update()
 
@@ -421,11 +419,11 @@ class RichBlockItem(QGraphicsPathItem):
         self.setPath(path)
 
     def paint(self, painter, option, widget=None):
-        from .appearance import contrast_text
+        from .appearance import block_text_color
         from .code_ui import category_color
         color = category_color(BLOCKS[self.kind].category, self.editor.window.settings)
         self.setBrush(color)
-        self.setPen(QPen(contrast_text(color) if self.isSelected() else color.darker(140),
+        self.setPen(QPen(block_text_color(self.editor.window.settings) if self.isSelected() else color.darker(140),
                          3 if self.isSelected() else 1))
         super().paint(painter, option, widget)
 

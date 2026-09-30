@@ -74,7 +74,9 @@ def test_sound_icons_match_block_text_in_palette_workspace_and_drag_preview(wind
     assert label.accessibleName().startswith("Sound:")
     assert label.text() == {"gamut": "sound", "gamut_effect": "effect", "gamut_filter": "filter"}[kind]
     for accent in ("#654321", "#55CC66", "#F5F5F5"):
-        window.settings.accent = accent
+        window.settings.appearance = "Custom"
+        window.settings.custom_primary = accent
+        window.settings.custom_block_text = contrast_text(QColor(accent)).name()
         window._apply_appearance()
         flush()
         foreground = contrast_text(QColor(accent))

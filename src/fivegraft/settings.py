@@ -76,6 +76,12 @@ class AppSettings:
     font: str = "W95F.otf"
     accent: str = "#AA7FFF"
     secondary: str = "#D47FFF"
+    custom_background: str = "#F3F3F6"
+    custom_primary: str = "#AA7FFF"
+    custom_secondary: str = "#D47FFF"
+    custom_text: str = "#202026"
+    custom_block_text: str = "#000000"
+    custom_dark: bool = False
     grid_enabled: bool = True
     canvas_checker_dark: bool = False
     stage_checker_dark: bool = False
@@ -95,7 +101,7 @@ class AppSettings:
             return cls()
         settings = cls()
         appearance = data.get("appearance")
-        if appearance in ("Light", "Dark", "System"):
+        if appearance in ("Light", "Dark", "System", "Custom"):
             settings.appearance = appearance
         font = data.get("font")
         if isinstance(font, str) and Path(font).name == font and Path(font).suffix.lower() in (".otf", ".ttf", ".ttc"):
@@ -106,6 +112,12 @@ class AppSettings:
         secondary = data.get("secondary")
         if isinstance(secondary, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", secondary):
             settings.secondary = secondary.upper()
+        for key in ("custom_background", "custom_primary", "custom_secondary", "custom_text", "custom_block_text"):
+            value = data.get(key)
+            if isinstance(value, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?", value):
+                setattr(settings, key, value.upper())
+        if isinstance(data.get("custom_dark"), bool):
+            settings.custom_dark = data["custom_dark"]
         settings.grid_enabled = data.get("grid_enabled") if isinstance(data.get("grid_enabled"), bool) else True
         for key in ("canvas_checker_dark", "stage_checker_dark"):
             if isinstance(data.get(key), bool):

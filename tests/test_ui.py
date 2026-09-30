@@ -1,4 +1,5 @@
 import math
+import json
 import os
 from pathlib import Path
 import shutil
@@ -183,9 +184,9 @@ class EditorSmokeTests(unittest.TestCase):
         self.window.document.set_pixel(1, 1, (8, 9, 10, 11))
         self.window.document.commit_action()
         before = bytes(self.window.document.pixels)
-        self.window.settings.appearance = "Dark"
-        self.window.settings.accent = "#00FF00"
-        self.window.settings.secondary = "#E877AD"
+        self.window.settings.appearance = "Custom"
+        self.window.settings.custom_primary = "#00FF00"
+        self.window.settings.custom_secondary = "#E877AD"
         self.window._apply_appearance()
         self.assertEqual(bytes(self.window.document.pixels), before)
         palette = self.app.palette()
@@ -203,12 +204,14 @@ class EditorSmokeTests(unittest.TestCase):
         colors = {app_image.pixelColor(x, y).name().upper()
                   for y in range(app_image.height()) for x in range(app_image.width())}
         self.assertIn("#00FF00", colors)
-        self.assertIn("#424242", colors)
+        self.assertIn("#F0F0F0", colors)
 
     def test_secondary_color_can_be_chosen_and_restored(self):
         dialog = SettingsDialog(self.window.settings, self.window)
         self.assertEqual(dialog.accent.text(), "#AA7FFF")
         self.assertEqual(dialog.secondary.text(), "#D47FFF")
+        self.assertFalse(dialog.secondary.isEnabled())
+        dialog.appearance.setCurrentText("Custom")
 
         def choose_color(picker):
             picker.current = (18, 52, 86, 128)
@@ -216,35 +219,124 @@ class EditorSmokeTests(unittest.TestCase):
 
         with patch.object(ColorPicker, "exec", choose_color):
             dialog.secondary.click()
-        self.assertEqual(dialog.draft.secondary, "#123456")
-        self.assertEqual(dialog.secondary.text(), "#123456")
+        self.assertEqual(dialog.draft.custom_secondary, "#12345680")
+        self.assertEqual(dialog.secondary.text(), "#12345680")
         dialog._restore_defaults()
         self.assertEqual(dialog.draft.accent, "#AA7FFF")
         self.assertEqual(dialog.draft.secondary, "#D47FFF")
         self.assertEqual(dialog.secondary.text(), "#D47FFF")
         dialog.close()
 
-    def test_settings_offer_only_primary_and_secondary_colors(self):
+    def test_settings_offer_five_custom_colors(self):
         dialog = SettingsDialog(self.window.settings, self.window)
-        self.assertFalse(hasattr(dialog, "block_color_buttons"))
+        self.assertEqual(set(dialog.color_buttons), {"background", "primary", "secondary", "text", "block_text"})
+        self.assertTrue(all(not button.isEnabled() for button in dialog.color_buttons.values()))
         self.assertEqual(dialog.accent.text(), self.window.settings.accent)
         self.assertEqual(dialog.secondary.text(), self.window.settings.secondary)
+        dialog.appearance.setCurrentText("Custom")
+        self.assertTrue(all(button.isEnabled() for button in dialog.color_buttons.values()))
+        dialog.close()
+
+    def test_custom_starts_with_selected_theme_colors(self):
+        for appearance, primary, secondary, block_text in (
+                ("Light", "#AA7FFF", "#D47FFF", "#000000"),
+                ("Dark", "#865BDC", "#A152C8", "#FFFFFF")):
+            self.window.settings.appearance = appearance
+            self.window._apply_appearance()
+            before = self.app.palette()
+            dialog = SettingsDialog(self.window.settings, self.window)
+            dialog.appearance.setCurrentText("Custom")
+            self.assertEqual(dialog.accent.text(), primary)
+            self.assertEqual(dialog.secondary.text(), secondary)
+            self.assertEqual(dialog.block_text.text(), block_text)
+            self.assertEqual(dialog.background.text(),
+                             "#242429" if appearance == "Dark" else "#F3F3F6")
+            from fivegraft.appearance import apply_palette
+            apply_palette(dialog.draft)
+            for role in (QPalette.ColorRole.Window, QPalette.ColorRole.WindowText,
+                         QPalette.ColorRole.Base, QPalette.ColorRole.Button,
+                         QPalette.ColorRole.Highlight, QPalette.ColorRole.Accent,
+                         QPalette.ColorRole.HighlightedText):
+                self.assertEqual(self.app.palette().color(role), before.color(role))
+            dialog.close()
+
+    def test_custom_colors_round_trip_with_transparency(self):
+        from fivegraft.appearance import apply_palette
+        from fivegraft.settings import load_settings, save_settings
+        dialog = SettingsDialog(self.window.settings, self.window)
+        dialog.appearance.setCurrentText("Custom")
+        colors = {"background": "#10203000", "primary": "#00FF0080",
+                  "secondary": "#11223300", "text": "#ABCDEF80",
+                  "block_text": "#DEADBE00"}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "colors.json"
+            for name, value in colors.items():
+                setattr(dialog.draft, f"custom_{name}", value)
+            dialog._refresh_interface_colors()
+            with patch("fivegraft.main_window.QFileDialog.getSaveFileName", return_value=(str(path), "")):
+                dialog._export_custom_colors()
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), colors)
+            for name in colors:
+                setattr(dialog.draft, f"custom_{name}", "#FFFFFF")
+            with patch("fivegraft.main_window.QFileDialog.getOpenFileName", return_value=(str(path), "")):
+                dialog._import_custom_colors()
+            self.assertEqual({name: getattr(dialog.draft, f"custom_{name}") for name in colors}, colors)
+            settings_path = Path(folder) / "settings.json"
+            save_settings(dialog.draft, settings_path)
+            loaded = load_settings(settings_path)
+            self.assertEqual({name: getattr(loaded, f"custom_{name}") for name in colors}, colors)
+            apply_palette(loaded)
+            self.assertEqual(self.app.palette().color(QPalette.ColorRole.Window).alpha(), 0)
+            self.assertEqual(self.app.palette().color(QPalette.ColorRole.Highlight).alpha(), 128)
+            self.assertEqual(self.app.palette().color(QPalette.ColorRole.WindowText).alpha(), 128)
+        dialog.close()
+
+    def test_transparent_primary_recolors_icon_markers(self):
+        from PySide6.QtGui import QImage, QPixmap
+        from fivegraft.resources import recolor_accent_pixels
+        image = QImage(2, 1, QImage.Format.Format_RGBA8888)
+        image.setPixelColor(0, 0, QColor(255, 0, 0, 128))
+        image.setPixelColor(1, 0, QColor(10, 20, 30, 128))
+        result = recolor_accent_pixels(QPixmap.fromImage(image), QColor(50, 60, 70, 128)).toImage()
+        marker = result.pixelColor(0, 0)
+        self.assertEqual(marker.alpha(), 64)
+        self.assertTrue(all(abs(actual - expected) <= 2 for actual, expected in
+                            zip(marker.getRgb()[:3], (50, 60, 70))))
+        untouched = result.pixelColor(1, 0)
+        self.assertEqual(untouched.alpha(), 128)
+        self.assertTrue(all(abs(actual - expected) <= 2 for actual, expected in
+                            zip(untouched.getRgb()[:3], (10, 20, 30))))
+
+    def test_invalid_custom_color_import_keeps_existing_values(self):
+        dialog = SettingsDialog(self.window.settings, self.window)
+        dialog.appearance.setCurrentText("Custom")
+        original = dialog.draft.custom_primary
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "colors.json"
+            path.write_text('{"primary": "#123456"}', encoding="utf-8")
+            with patch("fivegraft.main_window.QFileDialog.getOpenFileName", return_value=(str(path), "")), \
+                    patch.object(QMessageBox, "warning") as warning:
+                dialog._import_custom_colors()
+            warning.assert_called_once()
+            self.assertEqual(dialog.draft.custom_primary, original)
         dialog.close()
 
     def test_settings_swatches_and_checker_icon_contrast_with_dark_and_light_colors(self):
         dialog = SettingsDialog(self.window.settings, self.window)
         dialog.show()
         self.app.processEvents()
+        dialog.appearance.setCurrentText("Custom")
         for color, expected in (("#101010", QColor("white")), ("#F5F5F5", QColor("black"))):
-            dialog.draft.accent = color
-            dialog.draft.secondary = color
+            dialog.draft.custom_primary = color
+            dialog.draft.custom_secondary = color
             dialog._refresh_accent()
             dialog._refresh_secondary()
             self.app.processEvents()
             for button in (dialog.accent, dialog.secondary):
                 self.assertEqual(button.palette().color(QPalette.ColorRole.ButtonText), expected)
 
-            self.window.settings.secondary = color
+            self.window.settings.appearance = "Custom"
+            self.window.settings.custom_secondary = color
             self.window._apply_appearance()
             checker = self.window.canvas_checker_button
             checker.setChecked(True)
@@ -282,7 +374,8 @@ class EditorSmokeTests(unittest.TestCase):
 
     def test_pixelated_playback_and_native_section_arrows_follow_state(self):
         self.window.settings.font = "W95F.otf"
-        self.window.settings.accent = "#00FF00"
+        self.window.settings.appearance = "Custom"
+        self.window.settings.custom_primary = "#00FF00"
         self.window._apply_appearance()
         self.app.processEvents()
         for button in (self.window.play_button, self.window.stage_play_button,

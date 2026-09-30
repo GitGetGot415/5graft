@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from .canvas import image_for
-from .appearance import contrast_text
+from .appearance import block_text_color, color_from_hex, css_color
 from .resources import asset_path, recolor_accent_pixels
 from .loading_ui import LoadingOverlay
 from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand,
@@ -58,7 +58,7 @@ def category(kind):
 
 
 def category_color(name, settings):
-    return QColor(settings.accent if name in ("Animation", "Sound") else settings.secondary)
+    return color_from_hex(settings.accent if name in ("Animation", "Sound") else settings.secondary)
 
 
 def block_font():
@@ -75,7 +75,7 @@ def sound_block_pixmap(color):
 
 
 def paint_sound_icon(painter, rect, color):
-    pixmap = sound_block_pixmap(color.name())
+    pixmap = sound_block_pixmap(color.name(QColor.NameFormat.HexArgb))
     painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
     if pixmap.isNull():
         painter.setPen(color)
@@ -89,7 +89,7 @@ def input_palette(control):
     color = category_color(control.block_category, control.editor.window.settings)
     background = QColor(*(round(channel * .82 + 255 * .18)
                           for channel in (color.red(), color.green(), color.blue())))
-    foreground = contrast_text(background)
+    foreground = block_text_color(control.editor.window.settings)
     for role in (QPalette.ColorRole.Base, QPalette.ColorRole.Button):
         palette.setColor(role, background)
     for role in (QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText):
@@ -102,7 +102,8 @@ def block_menu_palette(control):
     palette = input_palette(control)
     selected = category_color(control.block_category, control.editor.window.settings)
     palette.setColor(QPalette.ColorRole.Highlight, selected)
-    palette.setColor(QPalette.ColorRole.HighlightedText, contrast_text(selected))
+    palette.setColor(QPalette.ColorRole.HighlightedText,
+                     block_text_color(control.editor.window.settings))
     return palette
 
 
@@ -159,9 +160,9 @@ def apply_input_palette(control):
     # Resolve colors from the application, not the embedded widget's cached
     # stylesheet palette, so existing controls follow every theme change.
     control.setStyleSheet(
-        f"{selector} {{ background: {'transparent' if numeric else palette.base().color().name()}; "
-        f"color: {palette.text().color().name()}; "
-        f"border: {'none' if numeric else '1px solid ' + palette.mid().color().name()}; "
+        f"{selector} {{ background: {'transparent' if numeric else css_color(palette.base().color())}; "
+        f"color: {css_color(palette.text().color())}; "
+        f"border: {'none' if numeric else '1px solid ' + css_color(palette.mid().color())}; "
         f"border-radius: 0px; padding: {padding}; }}"
         "QSpinBox QLineEdit { border: none; border-radius: 0px; background: transparent; }")
     control.setPalette(palette)
@@ -202,7 +203,7 @@ class BlockMenuDelegate(QStyledItemDelegate):
         enabled = bool(option.state & QStyle.StateFlag.State_Enabled)
         palette = option.palette
         background = palette.highlight().color() if selected else palette.base().color()
-        foreground = (contrast_text(background) if selected else
+        foreground = (block_text_color(self.parent().editor.window.settings) if selected else
                       palette.color(QPalette.ColorGroup.Active if enabled else QPalette.ColorGroup.Disabled,
                                     QPalette.ColorRole.Text))
         painter.save()
@@ -293,8 +294,8 @@ class CostumeInput(QComboBox):
         view = self.view()
         view.setFont(self.font())
         view.setStyleSheet(
-            f"QAbstractItemView {{ background: {palette.base().color().name()}; "
-            f"color: {palette.text().color().name()}; padding: 0px; }}")
+            f"QAbstractItemView {{ background: {css_color(palette.base().color())}; "
+            f"color: {css_color(palette.text().color())}; padding: 0px; }}")
         view.setPalette(palette)
         view.viewport().setPalette(palette)
         if self._popup is not None:
@@ -678,7 +679,7 @@ class BlockItem(QGraphicsPathItem):
     def refresh_pen(self):
         color = category_color(category(self.kind), self.editor.window.settings)
         self.setBrush(color)
-        self.setPen(QPen(contrast_text(color) if self.isSelected() else color.darker(140),
+        self.setPen(QPen(block_text_color(self.editor.window.settings) if self.isSelected() else color.darker(140),
                          3 if self.isSelected() else 1))
 
     def paint(self, painter, option, widget=None):
@@ -688,7 +689,7 @@ class BlockItem(QGraphicsPathItem):
         painter.setBrush(self.brush())
         painter.drawPath(self.path())
         painter.setFont(block_font())
-        painter.setPen(contrast_text(self.brush().color()))
+        painter.setPen(block_text_color(self.editor.window.settings))
         painter.drawText(self.label_rect, Qt.AlignmentFlag.AlignVCenter, LABELS[self.kind])
 
     def mousePressEvent(self, event):
@@ -779,7 +780,7 @@ class PaletteBlock(QWidget):
         painter.setPen(QPen(self.palette().text().color() if self.hasFocus() else color.darker(140), 2))
         painter.setBrush(color)
         painter.drawPath(self.outline)
-        painter.setPen(contrast_text(color))
+        painter.setPen(block_text_color(self.editor.window.settings))
         if self.has_sound_icon:
             paint_sound_icon(painter, QRectF(self.label_padding, (BLOCK_HEIGHT - SOUND_ICON_HEIGHT) / 2,
                                             SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT), painter.pen().color())
@@ -1115,7 +1116,7 @@ class _CodeEditorBase(QWidget):
                 self.palette_dividers.append(divider)
             heading = QLabel(name)
             heading.setAccessibleName(name + " block section")
-            heading.setStyleSheet(f"color: {category_color(name, self.window.settings).name()}; font-weight: bold;")
+            heading.setStyleSheet(f"color: {css_color(category_color(name, self.window.settings))}; font-weight: bold;")
             self.palette_headers[name] = heading
             palette_layout.addWidget(heading)
             row = QHBoxLayout()
@@ -1242,7 +1243,7 @@ class _CodeEditorBase(QWidget):
         self.setPalette(palette)
         for index, name in enumerate(CATEGORIES):
             self.categories.item(index).setForeground(category_color(name, self.window.settings))
-            self.palette_headers[name].setStyleSheet(f"color: {category_color(name, self.window.settings).name()}; font-weight: bold;")
+            self.palette_headers[name].setStyleSheet(f"color: {css_color(category_color(name, self.window.settings))}; font-weight: bold;")
         for block in self.palette_blocks.values():
             block.update()
         self.view.viewport().update()
@@ -1255,7 +1256,7 @@ class _CodeEditorBase(QWidget):
         self.window._refresh_checker_icon(self.background_button)
         for asset, button in (("-.png", self.zoom_out_button), ("Fit.png", self.fit_button),
                               ("+.png", self.zoom_in_button)):
-            self.window._set_accent_button_icon(button, asset, QColor(self.window.settings.accent), 16)
+            self.window._set_accent_button_icon(button, asset, color_from_hex(self.window.settings.accent), 16)
         for item in self.items.values():
             if item.input is not None:
                 apply_input_palette(item.input)

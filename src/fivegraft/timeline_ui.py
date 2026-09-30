@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDia
 from .animation import (AudioClip, MAX_SPRITE_RGBA_BYTES, MAX_COSTUMES,
                         MIN_POSITION, MAX_POSITION, Sprite, new_id)
 from .canvas import image_for
-from .appearance import contrast_text
+from .appearance import color_from_hex, css_color, contrast_text
 from .code import MAX_PROJECT_TICK, clamp_translation, translate_path
 from .runtime import pixel_position, RuntimeDiagnostic, EvaluationCancelled
 from .media_io import MediaError, load_mp4, probe_mp4, verify_audio, render_gamut_audio
@@ -86,7 +86,7 @@ class TimelineEndMarker(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        color = QColor(self.editor.settings.accent)
+        color = color_from_hex(self.editor.settings.accent)
         painter.fillRect(4, 0, 3, self.height(), color)
         if self.ruler:
             painter.fillRect(4, 0, self.width() - 4, 19, color)
@@ -199,7 +199,7 @@ class TimeLane(QWidget):
         painter.fillRect(self.rect(), self.palette().base())
         scale = self.tick_scale()
         if self.fit_duration:
-            progress = QColor(self.editor.settings.secondary)
+            progress = color_from_hex(self.editor.settings.secondary)
             progress.setAlpha(55)
             painter.fillRect(0, 0, round(self.editor._play_tick * scale), self.height(), progress)
         if self.ruler:
@@ -231,7 +231,7 @@ class TimeLane(QWidget):
                     if not self.fit_duration or x + 3 + metrics.horizontalAdvance(label) <= self.width():
                         painter.drawText(x + 3, 15, label)
         x = round(self.editor._play_tick * scale)
-        painter.setPen(QPen(QColor(self.editor.settings.secondary), 2))
+        painter.setPen(QPen(color_from_hex(self.editor.settings.secondary), 2))
         painter.drawLine(x, 0, x, self.height())
         painter.end()
 
@@ -394,7 +394,7 @@ class TimelineMixin:
         marker = QWidget(lane)
         marker.setFixedSize(2, lane.height())
         marker.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        marker.setStyleSheet(f"background: {self.settings.secondary}")
+        marker.setStyleSheet(f"background: {css_color(self.settings.secondary)}")
         marker.move(round(self._play_tick * self._tick_scale), 0)
         marker.show()
         marker.raise_()
@@ -455,7 +455,7 @@ class TimelineMixin:
             edges += "border-bottom-right-radius: 5px;"
             edges += "border-bottom-left-radius: 5px;" if vertical else "border-top-right-radius: 5px;"
         if selected:
-            edges += f"border: 2px solid {self.settings.accent};"
+            edges += f"border: 2px solid {css_color(self.settings.accent)};"
         button.setStyleSheet(
             f"QPushButton {{ padding: 0; border: 1px solid {border}; border-radius: 0;"
             f"background: {background}; {edges} }}"
@@ -634,7 +634,7 @@ class TimelineMixin:
                     marker_columns.add(column)
                     marker = QWidget(lane)
                     marker.setGeometry(column, 0, 2, 6)
-                    marker.setStyleSheet(f"background: {self.settings.accent}")
+                    marker.setStyleSheet(f"background: {css_color(self.settings.accent)}")
                     marker.setToolTip(f"Graft action at tick {tick}")
                 for sound, slot in sound_rows:
                     block = QPushButton(sound.name, lane)
@@ -643,8 +643,10 @@ class TimelineMixin:
                                       max(1, round(sound.end_tick * self._tick_scale) - x), 18)
                     block.setAccessibleName(f"{track.name}: sound {sound.name}, ticks {sound.start_tick} to {sound.end_tick}")
                     block.setToolTip(f"{sound.name}; ticks {sound.start_tick} to {sound.end_tick}. Timing is controlled by Sound blocks.")
-                    block.setStyleSheet(f"background: {self.settings.secondary}; "
-                                        f"color: {contrast_text(QColor(self.settings.secondary)).name()}; padding: 0;")
+                    label_color = (css_color(self.settings.custom_text) if self.settings.appearance == "Custom"
+                                   else contrast_text(color_from_hex(self.settings.secondary)).name())
+                    block.setStyleSheet(f"background: {css_color(self.settings.secondary)}; "
+                                        f"color: {label_color}; padding: 0;")
                     block.clicked.connect(lambda checked=False, tid=track.id, sid=sound.clip.id: self._show_sound(tid, sid))
                 self._mark_playhead(lane)
                 line.addWidget(self._make_timeline_splitter(header, self._make_scroll(lane)), 1)
@@ -675,7 +677,7 @@ class TimelineMixin:
             if header.objectName() != name:
                 header.setObjectName(name)
                 header.setStyleSheet(
-                    f"QWidget#selectedTrackHeader {{ border-left: 3px solid {self.settings.accent}; }}"
+                    f"QWidget#selectedTrackHeader {{ border-left: 3px solid {css_color(self.settings.accent)}; }}"
                     if name else "")
         thumbnails = {}
         for button, track_id, costume_id, index, count, show_thumbnail in self._timeline_spans:
@@ -1181,7 +1183,7 @@ class TimelineMixin:
         playing = self._play_timer.isActive()
         for button in (self.play_button, self.stage_play_button):
             pixmap = accent_asset_pixmap("Pause.png" if playing else "Play.png",
-                                         QColor(self.settings.accent), 16)
+                                         color_from_hex(self.settings.accent), 16)
             icon = QIcon(pixmap)
             button.setIcon(icon)
             button.setIconSize(QSize(16, 16))

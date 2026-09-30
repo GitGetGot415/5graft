@@ -35,6 +35,7 @@ def recolor_accent_pixels(pixmap: QPixmap, accent: QColor) -> QPixmap:
                 color.setRed(accent.red())
                 color.setGreen(accent.green())
                 color.setBlue(accent.blue())
+                color.setAlpha(round(color.alpha() * accent.alphaF()))
                 image.setPixelColor(x, y, color)
     return QPixmap.fromImage(image)
 
