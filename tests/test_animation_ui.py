@@ -27,7 +27,9 @@ class SpriteUiTests(unittest.TestCase):
 
     def window_for(self, project):
         with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
-            return MainWindow(project)
+            window = MainWindow(project)
+        window.editor_tabs.setCurrentWidget(window.editor_panel)
+        return window
 
     def close_window(self, window):
         with patch.object(window, "_confirm_unsaved", return_value=True):

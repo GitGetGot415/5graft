@@ -27,6 +27,7 @@ class CollapsibleUiTests(unittest.TestCase):
               patch("fivegraft.main_window.save_settings") as save):
             window = MainWindow(project)
             try:
+                window.editor_tabs.setCurrentWidget(window.editor_panel)
                 window.show()
                 QApplication.processEvents()
                 align = window.sections["image_align"]

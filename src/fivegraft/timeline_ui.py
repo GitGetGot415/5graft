@@ -1627,14 +1627,12 @@ class TimelineMixin:
         self._adopt_workspace_document()
 
     def closeEvent(self, event):
-        if self._closing_to_browser or self._confirm_unsaved():
+        if self._confirm_unsaved():
             event.accept()
             self.stop_playback()
             self.sounds_panel.dispose()
             for track_id in list(self._audio_players):
                 self._dispose_audio_player(track_id)
             self._prune_processed_audio([])
-            if self.project_browser is not None:
-                self.project_browser.editor_closed()
         else:
             event.ignore()

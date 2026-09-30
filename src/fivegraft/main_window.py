@@ -497,10 +497,9 @@ class SettingsDialog(QDialog):
 
 class _BaseMainWindow(QMainWindow):
     def __init__(self, project: Project | None = None, project_path: str | Path | None = None,
-                 *, project_browser=None):
+                 *, settings: AppSettings | None = None):
         super().__init__()
-        self.project_browser = project_browser
-        self.settings = project_browser.settings if project_browser is not None else load_settings()
+        self.settings = settings if settings is not None else load_settings()
         self.project = project or Project.create(initially_saved=True)
         from .evaluation_ui import EvaluationProgress
         self.project.evaluation_progress = EvaluationProgress(self)
@@ -509,7 +508,6 @@ class _BaseMainWindow(QMainWindow):
         self.active_color: RGBA = color_from_hex(appearance_colors(self.settings)[0]["primary"]).getRgb()
         self.last_folder = str(self.project_path.parent if self.project_path else Path(self.settings.project_folder))
         self._shortcuts: list[QShortcut] = []
-        self._closing_to_browser = False
         self.sections: dict[str, CollapsibleSection] = {}
         self._refreshing_sprites = False
         self._sprite_undo: list[tuple] = []
@@ -585,7 +583,6 @@ class _BaseMainWindow(QMainWindow):
         projects_menu = QMenu(self.projects_button)
         projects_menu.setToolTipsVisible(True)
         for label, method in (
-            ("Project Browser", self.return_to_browser),
             ("New Project", self.new_project),
             ("Open Project", self.open_project_dialog),
             ("Save Project", self.save_project),
@@ -957,7 +954,7 @@ class _BaseMainWindow(QMainWindow):
         self.sounds_panel = SoundsPanel(self)
         self.editor_tabs.addTab(self.sounds_panel, "Sound")
         self.editor_tabs.currentChanged.connect(lambda: self.sounds_panel.stop_preview())
-        self.editor_tabs.setCurrentWidget(self.editor_panel)
+        self.editor_tabs.setCurrentWidget(self.code_panel)
         self.editor_tabs.setStyleSheet("""
             QTabWidget#editorTabs::pane {
                 border: 1px solid palette(mid);
@@ -1559,27 +1556,11 @@ class _BaseMainWindow(QMainWindow):
     def new_project(self) -> None:
         if not self._confirm_unsaved():
             return
-        name, accepted = QInputDialog.getText(self, "New project", "Project name", text="Untitled")
-        if not accepted or not name.strip():
-            return
-        dialog = CanvasSizeDialog("New project size", DEFAULT_STAGE_SIZE, DEFAULT_STAGE_SIZE, self)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        project = Project.create(name.strip(), dialog.width_input.value(), dialog.height_input.value(),
-                                 sprite_width=DEFAULT_SIZE, sprite_height=DEFAULT_SIZE)
-        suggested = Path(self.settings.project_folder) / f"{name.strip()}.5graft"
-        path = self._choose_project_save_path(suggested, allow_current=False)
-        if path is None:
-            return
-        try:
-            run_loading(self, "Creating project…", lambda: save_project(path, project))
-        except ProjectError as error:
-            QMessageBox.warning(self, "Project could not be created", str(error))
-            return
-        self.active_color = color_from_hex(self.settings.accent).getRgb()
+        project = Project.create(initially_saved=True)
+        self.active_color = color_from_hex(appearance_colors(self.settings)[0]["primary"]).getRgb()
         self.canvas.set_color(self.active_color)
         with loading_screen(self, "Preparing project…"):
-            self._replace_project(project, path)
+            self._replace_project(project, None)
 
     def open_project_dialog(self) -> None:
         if not self._confirm_unsaved():
@@ -1599,9 +1580,8 @@ class _BaseMainWindow(QMainWindow):
             self._replace_project(project, Path(path))
 
 
-    def _choose_project_save_path(self, suggestion: Path | None = None,
-                                  *, allow_current: bool = True) -> Path | None:
-        suggested = suggestion or Path(self.settings.project_folder) / f"{self.project.name}.5graft"
+    def _choose_project_save_path(self) -> Path | None:
+        suggested = Path(self.settings.project_folder) / f"{self.project.name}.5graft"
         path, _ = QFileDialog.getSaveFileName(
             self, "Save Project", str(suggested), "5graft projects (*.5graft)")
         if not path:
@@ -1609,7 +1589,7 @@ class _BaseMainWindow(QMainWindow):
         destination = Path(path)
         if destination.suffix.lower() != ".5graft":
             destination = destination.with_name(destination.name + ".5graft")
-        if destination.exists() and (not allow_current or destination != self.project_path):
+        if destination.exists() and destination != self.project_path:
             choice = QMessageBox.question(
                 self, "Replace project?", f"Replace {destination.name}?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -1667,8 +1647,6 @@ class _BaseMainWindow(QMainWindow):
             apply_app_font(QApplication.instance(), self.settings.font)
             for key, section in self.sections.items():
                 section.set_expanded(self.settings.section_expanded[key])
-            if self.project_browser is not None:
-                self.project_browser.settings = self.settings
             self.canvas.grid_enabled = self.settings.grid_enabled
             self.canvas.rotation_snap_enabled = self.settings.rotation_snap_enabled
             self.canvas.rotation_snap_range = self.settings.rotation_snap_range
@@ -1679,15 +1657,6 @@ class _BaseMainWindow(QMainWindow):
             self._bind_shortcuts()
             self._apply_appearance(font_changed=font_changed)
             self._refresh()
-
-    def return_to_browser(self) -> None:
-        if self.project_browser is None:
-            self.statusBar().showMessage("The project browser is available when 5graft starts normally.", 4000)
-            return
-        if not self._confirm_unsaved():
-            return
-        self._closing_to_browser = True
-        self.close()
 
 
 class MainWindow(TimelineMixin, _BaseMainWindow):

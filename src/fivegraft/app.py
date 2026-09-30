@@ -7,7 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from PySide6.QtGui import QFont, QFontDatabase
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from .resources import resource_path
 
@@ -60,13 +60,28 @@ def apply_app_font(app: QApplication, filename: str = "W95F.otf") -> None:
 def main() -> int:
     from .diagnostics import install_diagnostics
     install_diagnostics()
+    requested_project = Path(sys.argv[1]) if len(sys.argv) > 1 else None
     app = QApplication(sys.argv)
     app.setApplicationName("5graft")
     app.setOrganizationName("5graft")
     from .settings import load_settings
     settings = load_settings()
     apply_app_font(app, settings.font)
-    from .project_browser import ProjectBrowser
-    window = ProjectBrowser(settings=settings)
+    from .main_window import MainWindow
+    project = None
+    project_path = None
+    startup_error = None
+    if requested_project is not None:
+        from .project_io import ProjectError, load_project
+
+        project_path = requested_project
+        try:
+            project = load_project(project_path)
+        except ProjectError as error:
+            project_path = None
+            startup_error = str(error)
+    window = MainWindow(project, project_path, settings=settings)
     window.show()
+    if startup_error is not None:
+        QMessageBox.warning(window, "Project could not be opened", startup_error)
     return app.exec()

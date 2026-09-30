@@ -26,7 +26,7 @@ In VS Code, select **Run 5graft from source** and press **F5** after setup. This
 
 ## Getting started
 
-1. Create or open a project in the local project browser.
+1. 5graft opens a blank project. Use **Projects > Open Project** to edit an existing `.5graft` file.
 2. Select a sprite beneath the Stage, then draw or import PNGs in **Garbs**. Use **Add row** for more sprites, MP4 imports, or APNG imports; add audio in the sprite's **Sound** tab and trigger it with **Sound** blocks.
 3. In **Graft > Control**, add **when timeline tick [0] occurs** and attach **garb [garb]** and **graphics [show]** to make the sprite appear. Use Animation, Sound, Control, Booleans, and Reporters blocks to animate sprites.
 4. Preview with **Play/Pause** or scrub the ruler. Drag the timeline's **End** bar to set playback and export length; new projects start at five seconds.

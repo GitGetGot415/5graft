@@ -59,6 +59,7 @@ def test_text_placement_cancel_commit_undo_and_eyedropper_layout(app):
     with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
         window = MainWindow(project)
     try:
+        window.editor_tabs.setCurrentWidget(window.editor_panel)
         window.show()
         app.processEvents()
         eye = window.tool_buttons["eyedropper"]

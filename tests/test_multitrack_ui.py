@@ -53,6 +53,7 @@ class MultitrackUiTests(unittest.TestCase):
     def test_editor_resizes_with_fixed_width_tool_tray(self):
         window = self.make_window()
         try:
+            window.editor_tabs.setCurrentWidget(window.editor_panel)
             window.show()
             self.app.processEvents()
             splitter = window.stage_editor_splitter
@@ -261,6 +262,7 @@ class MultitrackUiTests(unittest.TestCase):
     def test_onion_skins_reset_and_compact_layout(self):
         window = self.make_window()
         try:
+            window.editor_tabs.setCurrentWidget(window.editor_panel)
             window.sections["onion_skins"].set_expanded(True)
             window.sections["image_align"].set_expanded(True)
             window.show()

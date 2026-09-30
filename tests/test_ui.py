@@ -36,6 +36,7 @@ class EditorSmokeTests(unittest.TestCase):
             from fivegraft.settings import AppSettings
             load.return_value = AppSettings()
             self.window = MainWindow(Project.create(width=32, height=32, initially_saved=True))
+        self.window.editor_tabs.setCurrentWidget(self.window.editor_panel)
         self.window.show()
         self.app.processEvents()
 
