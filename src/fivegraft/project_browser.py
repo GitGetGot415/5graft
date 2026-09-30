@@ -10,14 +10,14 @@ import re
 from PySide6.QtCore import QLocale, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
+    QApplication, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
     QInputDialog, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPushButton,
     QVBoxLayout, QWidget,
 )
 
 from .appearance import appearance_colors, apply_palette, apply_window_icon, css_color
 from .loading_ui import loading_screen, run_loading
-from .main_window import CanvasSizeDialog, MainWindow
+from .main_window import CanvasSizeDialog, MainWindow, SettingsDialog
 from .model import DEFAULT_SIZE, DEFAULT_STAGE_SIZE
 from .project import Project
 from .project_io import ProjectError, load_project, save_project
@@ -94,6 +94,9 @@ class ProjectBrowser(QMainWindow):
         heading_row = QHBoxLayout()
         heading_row.addWidget(self.heading)
         heading_row.addStretch()
+        self.settings_button = QPushButton("Settings")
+        self.settings_button.clicked.connect(self.open_settings)
+        heading_row.addWidget(self.settings_button)
         self.error_logs_button = QPushButton("Open error logs")
         self.error_logs_button.setToolTip("Open the folder containing app.log and crash.log")
         self.error_logs_button.clicked.connect(self.open_error_logs)
@@ -140,6 +143,19 @@ class ProjectBrowser(QMainWindow):
     def open_error_logs(self) -> None:
         from .diagnostics import open_error_logs
         open_error_logs(self)
+
+    def open_settings(self) -> None:
+        dialog = SettingsDialog(self.settings, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        previous_folder = self.settings.project_folder
+        self.settings = dialog.draft
+        from .app import apply_app_font
+
+        apply_app_font(QApplication.instance(), self.settings.font)
+        self._apply_appearance()
+        if self.settings.project_folder != previous_folder:
+            self.refresh()
 
     def _apply_appearance(self) -> None:
         dark = apply_palette(self.settings)

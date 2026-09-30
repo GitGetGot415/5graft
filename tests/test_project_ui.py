@@ -187,6 +187,29 @@ class ProjectUiTests(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_browser_settings_button_applies_changes_before_opening_project(self):
+        with tempfile.TemporaryDirectory() as original_folder, tempfile.TemporaryDirectory() as new_folder:
+            browser = ProjectBrowser(AppSettings(project_folder=original_folder))
+            try:
+                def accept_settings(dialog):
+                    dialog.draft.appearance = "Custom"
+                    dialog.draft.custom_primary = "#123456"
+                    dialog.draft.project_folder = new_folder
+                    return QDialog.DialogCode.Accepted
+
+                with patch.object(SettingsDialog, "exec", accept_settings):
+                    browser.settings_button.click()
+
+                self.assertEqual(browser.settings.custom_primary, "#123456")
+                self.assertEqual(self.app.palette().color(QPalette.ColorRole.Highlight), QColor("#123456"))
+                self.assertEqual(browser.folder_label.text(), new_folder)
+                browser.open_project(self.project, Path(new_folder) / "ui.5graft")
+                self.assertIs(browser.editor.settings, browser.settings)
+            finally:
+                if browser.editor is not None:
+                    browser.editor.close()
+                browser.close()
+
     def test_editor_settings_remain_current_in_project_browser(self):
         with tempfile.TemporaryDirectory() as folder:
             browser = ProjectBrowser(AppSettings(project_folder=folder))
