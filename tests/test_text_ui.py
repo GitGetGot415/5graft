@@ -54,6 +54,39 @@ def test_text_dialog_size_preview_and_fit_validation(app):
     dialog.close()
 
 
+def test_text_dialog_font_choice_changes_pixels(app):
+    dialog = TextDialog(512, 512, (27, 91, 153, 128))
+    try:
+        assert dialog.font_input.currentData() == "W95F.otf"
+        dialog.text_input.setPlainText("Hello")
+        w95f = dialog.block
+        roboto = dialog.font_input.findData("Roboto-Regular.ttf")
+        assert roboto >= 0
+        dialog.font_input.setCurrentIndex(roboto)
+        assert dialog.block is not None
+        assert dialog.block != w95f
+        assert dialog.block == render_text("Hello", 16, (27, 91, 153, 128), "Roboto-Regular.ttf")
+        with pytest.raises(ValueError, match="unavailable"):
+            render_text("Hello", 16, (27, 91, 153, 128), "missing-font.ttf")
+    finally:
+        dialog.close()
+
+
+@pytest.mark.parametrize("color, background", [
+    ((240, 240, 240, 255), "#000000"),
+    ((20, 20, 20, 255), "#FFFFFF"),
+])
+def test_text_preview_background_contrasts_with_text(app, color, background):
+    dialog = TextDialog(256, 256, color)
+    try:
+        dialog.text_input.setPlainText("Hello")
+        dialog.show()
+        app.processEvents()
+        assert dialog.preview.grab().toImage().pixelColor(0, 0).name().upper() == background
+    finally:
+        dialog.close()
+
+
 def test_text_placement_cancel_commit_undo_and_eyedropper_layout(app):
     project = Project.create(width=128, height=128, initially_saved=True)
     with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):

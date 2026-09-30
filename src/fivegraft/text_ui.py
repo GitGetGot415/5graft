@@ -1,39 +1,42 @@
-"""W95F-only, unsmoothed text rasterization and insertion dialog."""
-
-from functools import lru_cache
+"""Unsmoothed text rasterization and insertion dialog."""
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QImage, QPainter, QPixmap
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QLabel,
+from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel,
                                QPlainTextEdit, QSpinBox, QVBoxLayout)
 
+from .app import _font_family, available_fonts
+from .appearance import contrast_text
 from .model import MAX_SIZE, PixelBlock, RGBA
 from .resources import resource_path
 
 
-@lru_cache(maxsize=1)
-def text_font_family() -> str:
-    font_id = QFontDatabase.addApplicationFont(str(resource_path("fonts/W95F.otf")))
-    families = QFontDatabase.applicationFontFamilies(font_id)
-    if not families:
-        raise ValueError("The bundled W95F font could not be loaded.")
-    return families[0]
+def text_font_family(font_name: str = "W95F.otf") -> str:
+    for _, filename in available_fonts():
+        if filename == font_name:
+            path = resource_path("fonts") / filename
+            loaded_family = _font_family(str(path), path.stat().st_mtime_ns)
+            if loaded_family:
+                return loaded_family
+    if QFontDatabase.hasFamily(font_name):
+        return font_name
+    raise ValueError(f"The font {font_name} is unavailable.")
 
 
-def render_text(text: str, size: int, color: RGBA) -> PixelBlock:
+def render_text(text: str, size: int, color: RGBA, font_name: str = "W95F.otf") -> PixelBlock:
     if not text.strip():
         raise ValueError("Enter some text.")
     if len(text) > 4096 or text.count("\n") >= 128:
         raise ValueError("Text is limited to 4096 characters and 128 lines.")
     if not 1 <= size <= 256:
         raise ValueError("Text size must be 1 to 256 pixels.")
-    font = QFont(text_font_family())
+    font = QFont(text_font_family(font_name))
     font.setPixelSize(size)
     font.setStyleStrategy(QFont.StyleStrategy.NoAntialias | QFont.StyleStrategy.NoFontMerging)
     metrics = QFontMetrics(font)
     text = text.replace("\t", "    ")
     if any(not metrics.inFontUcs4(ord(char)) for char in text if char != "\n"):
-        raise ValueError("Some characters are not available in W95F.")
+        raise ValueError("Some characters are not available in the selected font.")
     lines = text.split("\n")
     bounds = [metrics.boundingRect(line) for line in lines]
     left = min(0, *(bound.left() for bound in bounds))
@@ -62,17 +65,29 @@ def render_text(text: str, size: int, color: RGBA) -> PixelBlock:
 
 
 class TextDialog(QDialog):
-    def __init__(self, width: int, height: int, color: RGBA, size: int = 16, parent=None):
+    def __init__(self, width: int, height: int, color: RGBA, size: int = 16, parent=None,
+                 *, font_name: str = "W95F.otf"):
         super().__init__(parent)
-        self.setWindowTitle("Add pixel text - W95F")
+        self.setWindowTitle("Add pixel text")
         self.block = None
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("W95F text | current drawing color | no smoothing"))
+        layout.addWidget(QLabel("Current drawing color | no smoothing"))
         self.text_input = QPlainTextEdit()
         self.text_input.setAccessibleName("Text to add")
         self.text_input.setPlaceholderText("Type text here (multiple lines supported)")
         layout.addWidget(self.text_input)
         form = QFormLayout()
+        self.font_input = QComboBox()
+        bundled = available_fonts()
+        for label, filename in bundled:
+            self.font_input.addItem(label, filename)
+        bundled_families = {text_font_family(filename) for _, filename in bundled}
+        for family in QFontDatabase.families():
+            if family not in bundled_families:
+                self.font_input.addItem(family, family)
+        self.font_input.setCurrentIndex(max(0, self.font_input.findData(font_name)))
+        self.font_input.setAccessibleName("Text font")
+        form.addRow("Font", self.font_input)
         self.size_input = QSpinBox()
         self.size_input.setRange(1, 256)
         self.size_input.setValue(size)
@@ -82,7 +97,8 @@ class TextDialog(QDialog):
         self.preview = QLabel()
         self.preview.setFixedSize(320, 150)
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview.setStyleSheet("background: #CBCBD0;")
+        background = contrast_text(QColor(*color[:3])).name().upper()
+        self.preview.setStyleSheet(f"background: {background};")
         layout.addWidget(self.preview)
         self.message = QLabel()
         self.message.setWordWrap(True)
@@ -96,7 +112,8 @@ class TextDialog(QDialog):
             self.block = None
             self.preview.clear()
             try:
-                block = render_text(self.text_input.toPlainText(), self.size_input.value(), color)
+                block = render_text(self.text_input.toPlainText(), self.size_input.value(), color,
+                                    self.font_input.currentData() or "W95F.otf")
                 if block.width > width or block.height > height:
                     raise ValueError("Text does not fit this sprite. Reduce its size or use shorter lines.")
                 self.block = block
@@ -111,5 +128,6 @@ class TextDialog(QDialog):
             self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(self.block is not None)
 
         self.text_input.textChanged.connect(refresh)
+        self.font_input.currentIndexChanged.connect(refresh)
         self.size_input.valueChanged.connect(refresh)
         refresh()

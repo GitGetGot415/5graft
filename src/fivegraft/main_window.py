@@ -1460,10 +1460,12 @@ class _BaseMainWindow(QMainWindow):
     def add_text(self, x: int, y: int) -> None:
         self.stop_playback()
         dialog = TextDialog(self.document.width, self.document.height, self.active_color,
-                            getattr(self, "_text_size", 16), self)
+                            getattr(self, "_text_size", 16), self,
+                            font_name=getattr(self, "_text_font", "W95F.otf"))
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.block is None:
             return
         self._text_size = dialog.size_input.value()
+        self._text_font = dialog.font_input.currentData()
         self.select_tool("select")
         self.canvas.place_floating(dialog.block, x, y)
         self.canvas.setFocus()
