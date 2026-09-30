@@ -714,12 +714,12 @@ def test_simplified_categories_and_control_timeline_hat(window):
                for definition in BLOCKS.values() if definition.result)
     assert e.palette_blocks["compare"].accessibleName() == "compare palette block"
     assert e.palette_blocks["logic"].accessibleName() == "logic palette block"
-    assert e.palette_blocks["switch_costume"].label == "garb"
+    assert e.palette_blocks["switch_costume"].label == "costume"
     assert e.palette_blocks["add"].accessibleName() == "calculate palette block"
     assert e.palette_blocks["get"].accessibleName() == "get palette block"
-    assert e.palette_blocks["switch_costume"].accessibleName() == "garb palette block"
-    assert window.editor_tabs.tabText(window.editor_tabs.indexOf(e)) == "Graft"
-    assert window.editor_tabs.tabText(window.editor_tabs.indexOf(window.editor_panel)) == "Garbs"
+    assert e.palette_blocks["switch_costume"].accessibleName() == "costume palette block"
+    assert window.editor_tabs.tabText(window.editor_tabs.indexOf(e)) == "Code"
+    assert window.editor_tabs.tabText(window.editor_tabs.indexOf(window.editor_panel)) == "Costumes"
     assert not {"variable", "list_add", "broadcast", "broadcast_wait", "receive"} & set(e.palette_blocks)
     assert not any("Variables" in button.text() for button in e.findChildren(QPushButton))
     assert not hasattr(e, "inspector")
@@ -1437,6 +1437,7 @@ def test_get_dropdown_changes_property_undo_and_save(window, tmp_path):
         selector = next(control for control in header.findChildren(ReferenceInput)
                         if control.block_id == reporter.id)
         assert tuple(selector.itemData(i) for i in range(selector.count())) == GET_PROPERTIES
+        assert selector.itemText(selector.findData("garb name")) == "costume name"
         assert any(label.text() == "get" for label in header.findChildren(QLabel))
         before = e.program.content()
         previous = selector.currentData()

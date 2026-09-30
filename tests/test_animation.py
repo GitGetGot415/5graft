@@ -27,7 +27,7 @@ class SpriteTests(unittest.TestCase):
         self.assertEqual(sprite.costumes[0].drawing.pixel(0, 0), (5, 6, 7, 8))
         sprite.delete_costume(first.id)
         self.assertEqual(sprite.costume_count, 1)
-        with self.assertRaisesRegex(ValueError, "final garb"):
+        with self.assertRaisesRegex(ValueError, "final costume"):
             sprite.delete_costume(second.id)
 
     def test_imported_costume_pixels_are_independent(self):

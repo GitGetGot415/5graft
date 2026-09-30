@@ -62,7 +62,7 @@ class SpriteTrack:
         return self.sprite.costumes[self.sprite.costume_index(state.costume_id)]
 
     def spans(self, duration: int, project=None):
-        """Merge adjacent equal garb/visibility states without expanding ticks."""
+        """Merge adjacent equal costume/visibility states without expanding ticks."""
         if project is not None:
             return project.timeline_data()[self.sprite.id][0]
         evaluator = project.evaluator() if project is not None else ProjectEvaluator.for_sprite(self.sprite, duration)
@@ -187,7 +187,7 @@ class Project:
             ids.extend(sound.id for sound in track.sprite.sounds)
             audio_bytes += sum(len(sound.data) for sound in track.sprite.sounds)
         if sum(t.sprite.program.byte_size() for t in self.visual_tracks) > MAX_PROJECT_CODE_BYTES:
-            raise ValueError("Project graft exceeds the manifest graft limit")
+            raise ValueError("Project code exceeds the manifest code limit")
         if len(ids) != len(set(ids)):
             raise ValueError("Duplicate project ID")
         visual_ids = [t.id for t in self.visual_tracks]
@@ -199,7 +199,7 @@ class Project:
         if list(reversed(self.timeline_order)) != visual_ids:
             raise ValueError("Timeline order differs from track order")
         if rgba_bytes > MAX_PROJECT_RGBA_BYTES:
-            raise ValueError("Project RGBA garbs exceed 512 MiB")
+            raise ValueError("Project RGBA costumes exceed 512 MiB")
         if audio_bytes > MAX_PROJECT_AUDIO_BYTES:
             raise ValueError("Project embedded audio exceeds 64 MiB")
         if self.active_visual_track_id not in {track.id for track in self.visual_tracks}:
@@ -341,11 +341,11 @@ class Project:
         sprite = self.visual_tracks[self._visual_index(track_id)].sprite
         total = self.rgba_bytes + sprite.costume_count * (width * height - sprite.width * sprite.height) * 4
         if total > MAX_PROJECT_RGBA_BYTES:
-            raise ValueError("Resized project RGBA garbs exceed 512 MiB")
+            raise ValueError("Resized project RGBA costumes exceed 512 MiB")
         return sprite.resize_canvas(width, height)
 
     def visible_bounds(self) -> tuple[int, int, int, int] | None:
-        """Union of visible pixels at garb/motion boundaries, inclusive."""
+        """Union of visible pixels at costume/motion boundaries, inclusive."""
         bounds = None
         evaluator = self.evaluator(fresh=True)
         tracks = [t for t in self.visual_tracks if t.enabled]
@@ -487,7 +487,7 @@ class Project:
         return True
 
     def render_ticks(self, ticks):
-        """Stream a fixed graft schedule without retaining one image per tick."""
+        """Stream a fixed code schedule without retaining one image per tick."""
         evaluator = self.evaluator(fresh=True)
         costumes = {t.id: {c.id: c for c in t.sprite.costumes} for t in self.visual_tracks if t.enabled}
         for tick in ticks:

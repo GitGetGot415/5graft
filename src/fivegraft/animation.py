@@ -1,4 +1,4 @@
-"""Sprites made from independent, editable RGBA garbs."""
+"""Sprites made from independent, editable RGBA costumes."""
 
 from __future__ import annotations
 
@@ -28,12 +28,12 @@ def _integer(value: object, label: str, low: int, high: int) -> int:
 class Costume:
     id: str
     drawing: PixelDocument
-    name: str = "Garb 1"
+    name: str = "Costume 1"
 
     def __post_init__(self) -> None:
-        _id(self.id, "Garb")
+        _id(self.id, "Costume")
         if not isinstance(self.name, str) or not self.name.strip() or len(self.name) > 255:
-            raise ValueError("Garb name must contain 1–255 characters")
+            raise ValueError("Costume name must contain 1–255 characters")
 
 
 @dataclass
@@ -84,7 +84,7 @@ class Sprite:
 
     def validate(self) -> None:
         if not isinstance(self.program, Program):
-            raise ValueError("Sprite needs a graft program")
+            raise ValueError("Sprite needs a program")
         self.program.validate({costume.id for costume in self.costumes}, {sound.id for sound in self.sounds})
         if len(self.sounds) > MAX_SOUNDS:
             raise ValueError("A sprite can contain at most 64 sounds")
@@ -97,22 +97,22 @@ class Sprite:
             raise ValueError("Sprite name must contain 1–255 characters")
         PixelDocument._validate_size(self.width, self.height)
         if not 1 <= len(self.costumes) <= MAX_COSTUMES:
-            raise ValueError(f"A sprite needs 1–{MAX_COSTUMES} garbs")
+            raise ValueError(f"A sprite needs 1–{MAX_COSTUMES} costumes")
         if len(self.costumes) * self.width * self.height * 4 > MAX_SPRITE_RGBA_BYTES:
-            raise ValueError("Sprite RGBA garbs exceed the 512 MiB limit")
+            raise ValueError("Sprite RGBA costumes exceed the 512 MiB limit")
         ids = [costume.id for costume in self.costumes]
         if len(ids) != len(set(ids)):
-            raise ValueError("Duplicate garb IDs")
+            raise ValueError("Duplicate costume IDs")
         if self.active_costume_id not in ids:
-            raise ValueError("Active garb is missing")
+            raise ValueError("Active costume is missing")
         for costume in self.costumes:
             costume.__post_init__()
             if not isinstance(costume.drawing, PixelDocument):
-                raise ValueError("Garb needs an RGBA document")
+                raise ValueError("Costume needs an RGBA document")
             if (costume.drawing.width, costume.drawing.height) != (self.width, self.height):
-                raise ValueError("Garb size differs from sprite size")
+                raise ValueError("Costume size differs from sprite size")
             if len(costume.drawing.pixels) != self.width * self.height * 4:
-                raise ValueError("Garb has an invalid RGBA payload")
+                raise ValueError("Costume has an invalid RGBA payload")
 
     @property
     def costume_count(self) -> int:
@@ -142,7 +142,7 @@ class Sprite:
     def rename_costume(self, costume_id: str, name: str) -> bool:
         costume = self.costumes[self.costume_index(costume_id)]
         if not isinstance(name, str) or not name.strip() or len(name.strip()) > 255:
-            raise ValueError("Garb name must contain 1–255 characters")
+            raise ValueError("Costume name must contain 1–255 characters")
         name = name.strip()
         changed = costume.name != name
         costume.name = name
@@ -150,32 +150,32 @@ class Sprite:
 
     def delete_sound(self, sound_id: str) -> None:
         if any(node_inputs(n).get("sound_id") == sound_id for n in self.program.nodes()):
-            raise ValueError("Sound is used by graft. Retarget or remove its sound blocks first.")
+            raise ValueError("Sound is used by code. Retarget or remove its sound blocks first.")
         self.sounds.remove(next(s for s in self.sounds if s.id == sound_id))
 
     def costume_at(self, index: int) -> Costume:
-        _integer(index, "Garb", 0, self.costume_count - 1)
+        _integer(index, "Costume", 0, self.costume_count - 1)
         return self.costumes[index]
 
     def costume_index(self, costume_id: str) -> int:
         for index, costume in enumerate(self.costumes):
             if costume.id == costume_id:
                 return index
-        raise ValueError("Garb is missing from sprite")
+        raise ValueError("Costume is missing from sprite")
 
     def add_costume(self, document: PixelDocument | None = None, *, duplicate: bool = False,
                   index: int | None = None) -> Costume:
         if self.costume_count >= MAX_COSTUMES:
-            raise ValueError("Sprite garb limit reached")
+            raise ValueError("Sprite costume limit reached")
         if (self.costume_count + 1) * self.width * self.height * 4 > MAX_SPRITE_RGBA_BYTES:
-            raise ValueError("Sprite garbs would exceed 512 MiB")
+            raise ValueError("Sprite costumes would exceed 512 MiB")
         if index is None:
             index = self.costume_index(self.active_costume_id) + 1
         if not 0 <= index <= self.costume_count:
-            raise ValueError("Garb insert position is invalid")
+            raise ValueError("Costume insert position is invalid")
         if document is not None:
             if (document.width, document.height) != (self.width, self.height):
-                raise ValueError("Garb size differs from sprite size")
+                raise ValueError("Costume size differs from sprite size")
             drawing = PixelDocument(self.width, self.height, bytes(document.pixels))
         elif duplicate:
             drawing = PixelDocument(self.width, self.height, bytes(self.active_costume.drawing.pixels))
@@ -183,19 +183,19 @@ class Sprite:
             drawing = PixelDocument(self.width, self.height)
         names = {c.name for c in self.costumes}
         number = 1
-        while f"Garb {number}" in names:
+        while f"Costume {number}" in names:
             number += 1
-        costume = Costume(new_id(), drawing, f"Garb {number}")
+        costume = Costume(new_id(), drawing, f"Costume {number}")
         self.costumes.insert(index, costume)
         self.active_costume_id = costume.id
         return costume
 
     def delete_costume(self, costume_id: str) -> Costume:
         if self.costume_count == 1:
-            raise ValueError("The final garb cannot be deleted")
+            raise ValueError("The final costume cannot be deleted")
         references = self.program.costume_references(costume_id)
         if references:
-            raise ValueError("Garb is referenced by garb blocks: " + ", ".join(references) + ". Retarget or remove these blocks first.")
+            raise ValueError("Costume is referenced by costume blocks: " + ", ".join(references) + ". Retarget or remove these blocks first.")
         index = self.costume_index(costume_id)
         removed = self.costumes.pop(index)
         if self.active_costume_id == costume_id:
@@ -219,7 +219,7 @@ class Sprite:
         return sprite_evaluator(self)(0).y
 
     def set_position(self, x: int, y: int) -> bool:
-        """Place the sprite with editable tick-zero graft instructions."""
+        """Place the sprite with editable tick-zero code instructions."""
         _integer(x, "Sprite X", MIN_POSITION, MAX_POSITION)
         _integer(y, "Sprite Y", MIN_POSITION, MAX_POSITION)
         if (x, y) == (self.x, self.y):
@@ -241,19 +241,19 @@ class Sprite:
         return True
 
     def resize_canvas(self, width: int, height: int) -> bool:
-        """Resize every garb without scaling or changing its stage position."""
+        """Resize every costume without scaling or changing its stage position."""
         PixelDocument._validate_size(width, height)
         if (width, height) == (self.width, self.height):
             return False
         if self.costume_count * width * height * 4 > MAX_SPRITE_RGBA_BYTES:
-            raise ValueError("Resized garbs would exceed 512 MiB")
+            raise ValueError("Resized costumes would exceed 512 MiB")
         for costume in self.costumes:
             costume.drawing.resize_canvas(width, height)
         self.width, self.height = width, height
         return True
 
     def visible_bounds(self) -> tuple[int, int, int, int] | None:
-        """Bounds of all visible garb pixels in sprite-local coordinates."""
+        """Bounds of all visible costume pixels in sprite-local coordinates."""
         bounds = [costume.drawing.visible_bounds() for costume in self.costumes]
         visible = [item for item in bounds if item is not None]
         if not visible:
@@ -262,14 +262,14 @@ class Sprite:
                 max(item[2] for item in visible), max(item[3] for item in visible))
 
     def crop_to_content(self) -> bool:
-        """Move every garb by the same offset and trim transparent canvas edges."""
+        """Move every costume by the same offset and trim transparent canvas edges."""
         bounds = self.visible_bounds()
         left, top, right, bottom = bounds if bounds is not None else (0, 0, 0, 0)
         width, height = right - left + 1, bottom - top + 1
         if (left, top, width, height) == (0, 0, self.width, self.height):
             return False
         if self.costume_count * width * height * 4 > MAX_SPRITE_RGBA_BYTES:
-            raise ValueError("Cropped garbs would exceed 512 MiB")
+            raise ValueError("Cropped costumes would exceed 512 MiB")
         for costume in self.costumes:
             source = costume.drawing
             pixels = bytearray(width * height * 4)

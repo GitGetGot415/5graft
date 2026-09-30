@@ -93,7 +93,7 @@ class Evaluation:
 
 
 class ProjectEvaluator:
-    """Capture saved graft, never raster pixels. Queries return independent values.
+    """Capture saved code, never raster pixels. Queries return independent values.
 
     Ready invocations sort by saved sprite/stack priority then invocation serial.
     Checkpoints hold only interpreter state and are bounded in both count and bytes.

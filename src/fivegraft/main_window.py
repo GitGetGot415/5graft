@@ -49,7 +49,7 @@ ZOOM_BUTTON_SIZE = 30
 
 
 def _fit_costume(document: PixelDocument, width: int, height: int) -> PixelDocument:
-    """Copy a PNG into a garb, aligned at the top left."""
+    """Copy a PNG into a costume, aligned at the top left."""
     pixels = bytearray(width * height * 4)
     row_width = min(width, document.width) * 4
     for y in range(min(height, document.height)):
@@ -250,7 +250,7 @@ class CanvasResizeDialog(CanvasSizeDialog):
             self.preview_label = QLabel()
             self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.preview_label.setAccessibleName("Canvas resize crop and padding preview")
-            self.preview_label.setToolTip("Selected garb after resizing; all garbs will be resized on OK")
+            self.preview_label.setToolTip("Selected costume after resizing; all costumes will be resized on OK")
             self.layout().insertWidget(self.layout().count() - 1, self.preview_label)
             current_image = image_for(canvas_document)
 
@@ -925,14 +925,14 @@ class _BaseMainWindow(QMainWindow):
         costume_browser_layout = QVBoxLayout(self.costume_browser_panel)
         costume_browser_layout.setContentsMargins(0, 0, 0, 0)
         costume_browser_layout.addWidget(self.costume_browser, 1)
-        self.add_preview_costume_button = QPushButton("+ Add garb")
-        self.add_preview_costume_button.setAccessibleName("Append garb to selected sprite")
-        self.add_preview_costume_button.setToolTip("Append a blank garb to the selected sprite")
+        self.add_preview_costume_button = QPushButton("+ Add costume")
+        self.add_preview_costume_button.setAccessibleName("Append costume to selected sprite")
+        self.add_preview_costume_button.setToolTip("Append a blank costume to the selected sprite")
         self.add_preview_costume_button.clicked.connect(lambda: self.add_costume(at_end=True))
         costume_browser_layout.addWidget(self.add_preview_costume_button)
         self.add_preview_png_button = QPushButton("+ Add PNG")
-        self.add_preview_png_button.setAccessibleName("Import PNG garbs into selected sprite")
-        self.add_preview_png_button.setToolTip("Add PNG images as garbs after the selected garb")
+        self.add_preview_png_button.setAccessibleName("Import PNG costumes into selected sprite")
+        self.add_preview_png_button.setToolTip("Add PNG images as costumes after the selected costume")
         self.add_preview_png_button.clicked.connect(self.import_png_costumes)
         costume_browser_layout.addWidget(self.add_preview_png_button)
         self.editor_panel = QWidget()
@@ -945,11 +945,11 @@ class _BaseMainWindow(QMainWindow):
         self.editor_tabs = QTabWidget()
         self.editor_tabs.setObjectName("editorTabs")
         self.editor_tabs.setAccessibleName("Editor mode")
-        self.editor_tabs.tabBar().setAccessibleName("Graft, Garbs, and Sound")
+        self.editor_tabs.tabBar().setAccessibleName("Code, Costumes, and Sound")
         from .code_ui import CodeEditor
         self.code_panel = CodeEditor(self)
-        self.editor_tabs.addTab(self.code_panel, "Graft")
-        self.editor_tabs.addTab(self.editor_panel, "Garbs")
+        self.editor_tabs.addTab(self.code_panel, "Code")
+        self.editor_tabs.addTab(self.editor_panel, "Costumes")
         from .sound_ui import SoundsPanel
         self.sounds_panel = SoundsPanel(self)
         self.editor_tabs.addTab(self.sounds_panel, "Sound")
@@ -1052,8 +1052,8 @@ class _BaseMainWindow(QMainWindow):
             grid.addWidget(QLabel(side), 0, column)
             count.setRange(0, 4)
             count.setValue(1)
-            count.setAccessibleName(f"{side} garb neighbor count")
-            count.setToolTip("Adjacent garbs in browser order, independent of playback")
+            count.setAccessibleName(f"{side} costume neighbor count")
+            count.setToolTip("Adjacent costumes in browser order, independent of playback")
             count.valueChanged.connect(self._update_onion_documents)
             grid.addWidget(count, 1, column)
             grid.addWidget(QLabel("Opacity"), 2, column)
@@ -1104,7 +1104,7 @@ class _BaseMainWindow(QMainWindow):
         try:
             sprite.delete_costume(sprite.active_costume_id)
         except ValueError as error:
-            QMessageBox.information(self, "Cannot delete garb", str(error))
+            QMessageBox.information(self, "Cannot delete costume", str(error))
             return
         self._costume_list_changed()
 
@@ -1164,15 +1164,15 @@ class _BaseMainWindow(QMainWindow):
     def export_costume_png(self, *, track_id=None, costume_id=None) -> bool:
         sprite = (self._visual_track(track_id) if track_id is not None else self.project.active_track).sprite
         costume = sprite.costumes[sprite.costume_index(costume_id)] if costume_id is not None else sprite.active_costume
-        destination = self._choose_sprite_export("Export garb as PNG", ".png", name=costume.name)
+        destination = self._choose_sprite_export("Export costume as PNG", ".png", name=costume.name)
         if destination is None:
             return False
         if costume.drawing is self.document:
             self.canvas.commit_floating()
         try:
-            run_loading(self, "Exporting garb…", lambda: save_png(destination, costume.drawing))
+            run_loading(self, "Exporting costume…", lambda: save_png(destination, costume.drawing))
         except (PngError, OSError) as error:
-            QMessageBox.warning(self, "Garb could not be exported", str(error))
+            QMessageBox.warning(self, "Costume could not be exported", str(error))
             return False
         self.last_folder = str(destination.parent)
         return True
@@ -1212,12 +1212,12 @@ class _BaseMainWindow(QMainWindow):
         self.canvas.clear_selection()
         if self.document.align_image(horizontal, vertical):
             self._canvas_edited()
-            message = ("Current garb centered" if (horizontal, vertical) == ("center", "center")
-                       else f"Current garb aligned {vertical} {horizontal}")
+            message = ("Current costume centered" if (horizontal, vertical) == ("center", "center")
+                       else f"Current costume aligned {vertical} {horizontal}")
             self.statusBar().showMessage(message, 2500)
         else:
             position = "centered" if (horizontal, vertical) == ("center", "center") else f"aligned {vertical} {horizontal}"
-            self.statusBar().showMessage(f"Current garb is empty or already {position}", 2500)
+            self.statusBar().showMessage(f"Current costume is empty or already {position}", 2500)
 
     def _bind_shortcuts(self) -> None:
         for shortcut in self._shortcuts:
@@ -1418,7 +1418,7 @@ class _BaseMainWindow(QMainWindow):
 
 
     def _refresh_alignment_actions(self) -> None:
-        target = "active garb"
+        target = "active costume"
         for (vertical, horizontal), button in self.image_alignment_buttons.items():
             name = ("center" if (vertical, horizontal) == ("center", "center")
                     else f"{vertical} {horizontal}")

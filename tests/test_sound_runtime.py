@@ -73,7 +73,7 @@ def test_repeated_and_overlapping_sounds_replay_deterministically():
 def test_sound_ownership_duplicate_remap_delete_and_archive(tmp_path):
     project, sprite, sound = sound_project()
     add_stack(sprite, make_block("gamut", sound_id=sound.id))
-    with pytest.raises(ValueError, match="used by graft"):
+    with pytest.raises(ValueError, match="used by code"):
         sprite.delete_sound(sound.id)
     copy = project.duplicate_sprite(project.active_track.id).sprite
     assert copy.sounds[0].id != sound.id

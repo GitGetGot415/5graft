@@ -29,7 +29,7 @@ MOTION_KINDS = ("set_x", "set_y", "change_x", "change_y")
 LOOKS_KINDS = ("switch_costume", "graphics")
 NEXT_COSTUME = "@next"
 PREVIOUS_COSTUME = "@previous"
-COSTUME_CHOICES = (("Next garb", NEXT_COSTUME), ("Prev garb", PREVIOUS_COSTUME))
+COSTUME_CHOICES = (("Next costume", NEXT_COSTUME), ("Prev costume", PREVIOUS_COSTUME))
 RELATIVE_COSTUMES = (NEXT_COSTUME, PREVIOUS_COSTUME)
 ALL_SOUNDS = "@all"
 COMMAND_KINDS = STATEMENTS
@@ -165,7 +165,7 @@ def set_input(node, name, v):
 
 def walk_nodes(nodes, depth=0):
     if depth > MAX_DEPTH:
-        raise ValueError("Graft nesting exceeds 32 levels")
+        raise ValueError("Code nesting exceeds 32 levels")
     for node in nodes:
         yield node
         for v in node_inputs(node).values():
@@ -309,12 +309,12 @@ class Program:
 
     def validate(self, costume_ids=None, sound_ids=None):
         if type(self.stacks) is not list or len(self.stacks) > MAX_STACKS:
-            raise ValueError(f"Graft exceeds {MAX_STACKS} stacks")
+            raise ValueError(f"Code exceeds {MAX_STACKS} stacks")
         count = 0
         static = self.is_static
         for stack in self.stacks:
             if not isinstance(stack, CodeStack) or type(stack.commands) is not list:
-                raise ValueError("Invalid graft stack")
+                raise ValueError("Invalid code stack")
             integer(stack.x, "Workspace X", -MAX_WORKSPACE_COORDINATE, MAX_WORKSPACE_COORDINATE)
             integer(stack.y, "Workspace Y", -MAX_WORKSPACE_COORDINATE, MAX_WORKSPACE_COORDINATE)
             if stack.event is not None:
@@ -327,7 +327,7 @@ class Program:
             for command in walk_nodes(stack.commands):
                 count += 1
                 if count > MAX_COMMANDS:
-                    raise ValueError(f"Graft exceeds {MAX_COMMANDS} blocks")
+                    raise ValueError(f"Code exceeds {MAX_COMMANDS} blocks")
                 if isinstance(command, Block):
                     validate_block(command, costume_ids, sound_ids)
                 elif isinstance(command, MotionCommand) and command.kind in MOTION_KINDS:
@@ -347,28 +347,28 @@ class Program:
                             or command.costume_id not in RELATIVE_COSTUMES and (
                                 not ID_PATTERN.fullmatch(command.costume_id)
                                 or costume_ids is not None and command.costume_id not in costume_ids)):
-                        raise ValueError("Garb references a missing garb in this sprite")
+                        raise ValueError("Costume references a missing costume in this sprite")
                 else:
-                    raise ValueError("Unknown graft block")
+                    raise ValueError("Unknown code block")
                 integer(scheduled_tick, "Cumulative scheduled tick", 0,
                         MAX_PROJECT_TICK if isinstance(command, WaitCommand) else MAX_PROJECT_TICK - 1)
             for command in stack.commands:
                 if isinstance(command, Block) and command.kind in REPORTERS and (stack.event or len(stack.commands) != 1):
                     raise ValueError("Reporters belong in sockets or in a detached single-block stack")
         if count > MAX_COMMANDS:
-            raise ValueError(f"Graft exceeds {MAX_COMMANDS} blocks")
+            raise ValueError(f"Code exceeds {MAX_COMMANDS} blocks")
         ids = list(self.ids())
         if any(not isinstance(value, str) or not ID_PATTERN.fullmatch(value) for value in ids):
-            raise ValueError("Invalid graft ID")
+            raise ValueError("Invalid code ID")
         if len(set(ids)) != len(ids):
-            raise ValueError("Duplicate graft ID")
+            raise ValueError("Duplicate code ID")
         if (type(self.execution_order) is not list
                 or any(not isinstance(value, str) for value in self.execution_order)
                 or len(self.execution_order) != len(self.stacks)
                 or set(self.execution_order) != {stack.id for stack in self.stacks}):
-            raise ValueError("Graft execution order must contain each stack exactly once")
+            raise ValueError("Code execution order must contain each stack exactly once")
         if self.byte_size() > MAX_PROGRAM_BYTES:
-            raise ValueError("Sprite graft exceeds the manifest graft limit")
+            raise ValueError("Sprite code exceeds the manifest code limit")
 
     def payload(self):
         return {"execution_order": list(self.execution_order), "stacks": [
@@ -384,7 +384,7 @@ class Program:
         return json.dumps(self.payload(), sort_keys=True, ensure_ascii=False, allow_nan=False)
 
     def evaluation_content(self):
-        """Execution cache key without workspace positions or disconnected graft."""
+        """Execution cache key without workspace positions or disconnected code."""
         stacks = [{"id": s.id, "event": {"id": s.event.id, "tick": s.event.tick},
                    "commands": [command_payload(c) for c in s.commands]}
                   for s in self.stacks if s.event is not None]
@@ -403,10 +403,10 @@ class Program:
         check_tree_limits(data)
         def fields(value, expected):
             if type(value) is not dict or set(value) != set(expected):
-                raise ValueError("Invalid saved graft fields")
+                raise ValueError("Invalid saved code fields")
         fields(data, ("stacks", "execution_order"))
         if type(data["stacks"]) is not list or len(data["stacks"]) > MAX_STACKS:
-            raise ValueError("Invalid saved graft stacks")
+            raise ValueError("Invalid saved code stacks")
         stacks = []
         count = 0
         for value in data["stacks"]:
@@ -416,10 +416,10 @@ class Program:
                 fields(event, ("id", "tick"))
                 event = EventHat(**event)
             if type(value["commands"]) is not list:
-                raise ValueError("Invalid saved graft blocks")
+                raise ValueError("Invalid saved code blocks")
             count += len(value["commands"])
             if count > MAX_COMMANDS:
-                raise ValueError("Too many saved graft blocks")
+                raise ValueError("Too many saved code blocks")
             commands = []
             for command in value["commands"]:
                 if type(command) is dict and "inputs" in command:
@@ -436,7 +436,7 @@ class Program:
                     fields(command, ("id", "kind", "costume_id"))
                     commands.append(CostumeCommand(command["id"], command["costume_id"]))
                 else:
-                    raise ValueError("Unknown saved graft block")
+                    raise ValueError("Unknown saved code block")
             stacks.append(CodeStack(value["id"], value["x"], value["y"], event, commands))
         result = cls(stacks, data["execution_order"])
         result.validate()
@@ -464,7 +464,7 @@ class Program:
     def schedule(self):
         if self.is_static:
             return _compile(self.static_content())
-        raise ValueError("Dynamic graft requires the project evaluator and an explicit End")
+        raise ValueError("Dynamic code requires the project evaluator and an explicit End")
 
     def event_ticks(self):
         return ({action[0] for action in self.schedule().actions} if self.is_static else
@@ -553,7 +553,7 @@ def sprite_evaluator(sprite_or_track):
     """Capture a pure schedule for a rendering batch; later edits use a new capture.
 
     Direct evaluation keys caches by saved content, so edits and restoration
-    cannot reuse stale schedules. Batch consumers avoid rehashing graft per tick.
+    cannot reuse stale schedules. Batch consumers avoid rehashing code per tick.
     """
     sprite = getattr(sprite_or_track, "sprite", sprite_or_track)
     if not sprite.program.is_static:
@@ -570,7 +570,7 @@ def sprite_evaluator(sprite_or_track):
 
 
 def evaluate_position(sprite_or_track, tick: int) -> tuple[int | float, int | float]:
-    """Reconstruct from saved graft, even when timer callbacks skip events."""
+    """Reconstruct from saved code, even when timer callbacks skip events."""
     state = evaluate_sprite(sprite_or_track, tick)
     return state.x, state.y
 
@@ -607,7 +607,7 @@ def translate_path(sprite, dx, dy):
         elif command.kind == "go_to" and command.inputs["mode"] in ("set", "glide"):
             command.inputs["x"] += dx
             command.inputs["y"] += dy
-    # Apply the origin shift before tick-zero graft, so glides capture it too.
+    # Apply the origin shift before tick-zero code, so glides capture it too.
     first = next((s for s in sprite.program.stacks if s.id == sprite.program.execution_order[0]), None) if sprite.program.execution_order else None
     if (first is not None and first.event is not None and first.event.tick == 0 and
             len(first.commands) == 2 and all(isinstance(c, MotionCommand) for c in first.commands) and
@@ -625,7 +625,7 @@ def translate_path(sprite, dx, dy):
 
 
 def validate_socket(v, socket):
-    socket_label = {"costume": "garb"}.get(socket, socket)
+    socket_label = {"costume": "costume"}.get(socket, socket)
     if isinstance(v, Block):
         if v.kind not in REPORTERS or not accepts(socket, BLOCKS[v.kind].result):
             raise ValueError(f"Reporter does not fit {socket_label} socket")
@@ -649,7 +649,7 @@ def validate_socket(v, socket):
 def validate_block(node, costume_ids=None, sound_ids=None):
     definition = BLOCKS.get(node.kind)
     if definition is None or node.kind == "event":
-        raise ValueError("Unknown graft block")
+        raise ValueError("Unknown code block")
     if type(node.inputs) is not dict:
         raise ValueError("Invalid block inputs")
     specs = block_input_specs(node)
@@ -662,7 +662,7 @@ def validate_block(node, costume_ids=None, sound_ids=None):
         v = node.inputs.get(i.name, i.default)
         validate_socket(v, i.type)
         if i.type == "costume" and costume_ids is not None and v not in costume_ids and v not in RELATIVE_COSTUMES:
-            raise ValueError("Garb references a missing garb in this sprite")
+            raise ValueError("Costume references a missing costume in this sprite")
         if i.type == "sound" and v not in ("", ALL_SOUNDS) and sound_ids is not None and v not in sound_ids:
             raise ValueError("Sound block references a missing sound in this sprite")
         if not isinstance(v, Block) and i.name in ("ticks", "count"):
@@ -677,16 +677,16 @@ def check_tree_limits(data):
     while pending:
         v, depth = pending.pop()
         if depth > MAX_DEPTH * 3 + 8:
-            raise ValueError("Graft nesting exceeds 32 levels")
+            raise ValueError("Code nesting exceeds 32 levels")
         if isinstance(v, dict):
             count += "kind" in v and "id" in v
             pending.extend((child, depth + 1) for child in v.values())
         elif isinstance(v, list):
             if len(v) > max(MAX_COMMANDS, 10000):
-                raise ValueError("Oversized graft tree")
+                raise ValueError("Oversized code tree")
             pending.extend((child, depth + 1) for child in v)
         if count > MAX_COMMANDS:
-            raise ValueError("Too many saved graft blocks")
+            raise ValueError("Too many saved code blocks")
 
 
 def input_from_payload(v, depth=0):
@@ -695,9 +695,9 @@ def input_from_payload(v, depth=0):
 
 def node_from_payload(data, depth=0):
     if depth > MAX_DEPTH:
-        raise ValueError("Graft nesting exceeds 32 levels")
+        raise ValueError("Code nesting exceeds 32 levels")
     if type(data) is not dict:
-        raise ValueError("Invalid saved graft node")
+        raise ValueError("Invalid saved code node")
     if "inputs" not in data:
         kind = data.get("kind")
         fields = {"id", "kind"}
@@ -711,9 +711,9 @@ def node_from_payload(data, depth=0):
             fields.add("costume_id")
             result = CostumeCommand(data.get("id"), data.get("costume_id"))
         else:
-            raise ValueError("Unknown saved graft block")
+            raise ValueError("Unknown saved code block")
         if set(data) != fields:
-            raise ValueError("Invalid saved graft fields")
+            raise ValueError("Invalid saved code fields")
         return result
     if set(data) != {"id", "kind", "inputs", "bodies"} or type(data["inputs"]) is not dict or type(data["bodies"]) is not dict:
         raise ValueError("Invalid saved block fields")

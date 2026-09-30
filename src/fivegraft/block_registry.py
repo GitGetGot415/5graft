@@ -41,21 +41,22 @@ define("go_to", "Animation", "position", [N("mode", "position_mode", "set"), N("
             "Both coordinates are evaluated before either changes. Glide uses a curve and easing direction. "
             "Back and elastic can overshoot. "
             "Later coordinate writes cancel that axis. The stack resumes at completion.")
+# "garb name" is a saved reporter value; the selector displays "costume name".
 GET_PROPERTIES = ("x position", "y position", "garb name", "color", "brightness", "opacity", "tick")
 define("get", "Reporters", "get", [N("property", "sprite_property", "x position")], result="value",
-       help="Read this sprite's current position, garb name, or graphics effect amount. "
+       help="Read this sprite's current position, costume name, or graphics effect amount. "
             "Tick returns the current timeline tick (120 ticks per second), starting at 0.")
-define("switch_costume", "Animation", "garb", [N("costume_id", "costume", "")])
+define("switch_costume", "Animation", "costume", [N("costume_id", "costume", "")])
 define("graphics", "Animation", "graphics", [N("mode", "graphics_mode", "set"),
        N("effect", "graphics_effect", "color"), N("value"), N("ticks", default=120, optional=True),
        N("curve", "glide_curve", "linear", optional=True), N("easing", "glide_easing", "in out", optional=True)],
        help="Set or change a sprite effect. Color shifts hue on a 0–255 scale (256 is one full turn). "
             "Opacity increases transparency from 0 (unchanged) to 100 (invisible). "
-            "Brightness runs from -100 (black) through 0 (unchanged) to 100 (white). Stored garb pixels stay unchanged. "
+            "Brightness runs from -100 (black) through 0 (unchanged) to 100 (white). Stored costume pixels stay unchanged. "
             "Glide reaches the target over ticks using type and easing, then resumes the stack. "
             "Later writes replace that effect's glide. Reset cancels every graphics glide and restores all "
-            "three effects to zero, ignoring the other inputs and leaving stored garb pixels unchanged. "
-            "Show and hide change visibility immediately, ignoring the other inputs and preserving the garb, "
+            "three effects to zero, ignoring the other inputs and leaving stored costume pixels unchanged. "
+            "Show and hide change visibility immediately, ignoring the other inputs and preserving the costume, "
             "position, and effects, including active glides.")
 define("gamut", "Sound", "sound", [N("mode", "gamut_mode", "start"), N("start_time"),
        N("sound_id", "sound", "")],
@@ -138,7 +139,7 @@ INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide
                  "calculate_operator": CALCULATE_OPERATORS}
 define("math", "Reporters", "math", [N("function", "function", "abs"), N("value")], result="number",
        help="Random chooses between 0 and the input: inclusive whole numbers for integer bounds, "
-            "decimals for fractional bounds. Negative bounds work too. Set seed below the graft "
+            "decimals for fractional bounds. Negative bounds work too. Set seed below the code "
             "workspace to reproduce the same sequence in playback, scrubbing, and export.")
 CATEGORIES = ("Animation", "Sound", "Control", "Booleans", "Reporters")
 REPORTERS = tuple(k for k, d in BLOCKS.items() if d.result)

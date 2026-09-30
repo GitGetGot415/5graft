@@ -650,9 +650,9 @@ def test_removed_block_kinds_are_rejected(kind):
     p, s = setup()
     assert kind not in BLOCKS
     install(s, script(Block(new_id(), kind)))
-    with pytest.raises(ValueError, match="Unknown graft block"):
+    with pytest.raises(ValueError, match="Unknown code block"):
         p.validate()
-    with pytest.raises(ValueError, match="Unknown graft block"):
+    with pytest.raises(ValueError, match="Unknown code block"):
         Program.from_payload(s.program.payload())
 
 

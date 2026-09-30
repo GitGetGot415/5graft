@@ -75,7 +75,7 @@ def load_apng(path, *, sample_ticks: int = 1, start_tick: int = 0, progress=None
                     while sample < end:
                         _check_decoded_limits(len(sprite.costumes) + 1, width, height, format="APNG")
                         sprite.costumes.append(Costume(new_id(), PixelDocument(width, height, payload),
-                                                      f"Garb {len(sprite.costumes) + 1}"))
+                                                      f"Costume {len(sprite.costumes) + 1}"))
                         if progress is not None and not progress(len(sprite.costumes), estimated):
                             raise MediaError("APNG import was canceled")
                         sample += step

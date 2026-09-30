@@ -235,7 +235,7 @@ def test_looks_wait_palette_selectors_names_and_undo(editor_window):
     stack = sprite.program.stacks[0]
     selector = editor.items[stack.commands[0].id].input
     assert isinstance(selector, QComboBox)
-    assert [selector.itemText(i) for i in range(4)] == ["Next garb", "Prev garb", "Idle", "Blink"]
+    assert [selector.itemText(i) for i in range(4)] == ["Next costume", "Prev costume", "Idle", "Blink"]
     assert all(not selector.itemIcon(selector.findData(c.id)).isNull() for c in sprite.costumes)
     for command in (stack.commands[4], stack.commands[6]):
         controls = editor.items[command.id].header.findChildren(QComboBox)
@@ -266,7 +266,7 @@ def test_costume_field_caps_long_names_and_undo(editor_window):
     window = editor_window
     window.editor_tabs.setCurrentWidget(window.code_panel)
     sprite = window.project.active_track.sprite
-    sprite.rename_costume(sprite.costumes[1].id, "A much longer garb name")
+    sprite.rename_costume(sprite.costumes[1].id, "A much longer costume name")
     window._sprite_edited()
     flush()
     editor = window.code_panel
@@ -274,7 +274,7 @@ def test_costume_field_caps_long_names_and_undo(editor_window):
     item = editor.items[command.id]
     selector = item.input
     original_index = selector.currentIndex()
-    selector.setCurrentIndex(selector.findText("Prev garb"))
+    selector.setCurrentIndex(selector.findText("Prev costume"))
     maximum_width = selector.width()
     selector.setCurrentIndex(original_index)
     compact_width = item.width
@@ -285,7 +285,7 @@ def test_costume_field_caps_long_names_and_undo(editor_window):
     flush()
     assert item.width > compact_width
     assert selector.width() == maximum_width
-    assert selector.currentText() == "A much longer garb name"
+    assert selector.currentText() == "A much longer costume name"
     assert selector.width() < selector.fontMetrics().horizontalAdvance(selector.currentText())
     window.undo()
     flush()

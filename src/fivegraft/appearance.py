@@ -63,7 +63,7 @@ def surface_colors(settings: AppSettings) -> dict[str, QColor]:
 
 
 def graft_background(settings: AppSettings) -> QColor:
-    """The graft workspace follows the selected background with a small shade shift."""
+    """The code workspace follows the selected background with a small shade shift."""
     return shifted(color_from_hex(appearance_colors(settings)[0]["background"]), -12)
 
 

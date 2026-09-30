@@ -341,7 +341,7 @@ class CanvasWidget(QWidget):
             self.fit_to_window()
 
     def set_display_provider(self, provider) -> None:
-        """Preview a timeline garb without changing the selected drawing document."""
+        """Preview a timeline costume without changing the selected drawing document."""
         self.display_provider = provider
         self.update()
 

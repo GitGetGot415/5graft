@@ -292,7 +292,7 @@ class InputRow(QWidget):
                 row.addWidget(OperatorInput(editor, node))
             elif (len(specs) > 1 and node.kind not in OPERATOR_CHOICES and
                   node.kind not in (*CHAIN_KINDS, "math", "graphics", "gamut", "gamut_effect", "gamut_filter") and spec.name != "mode"):
-                row.addWidget(QLabel("garb" if spec.type == "costume" else
+                row.addWidget(QLabel("costume" if spec.type == "costume" else
                                      "type" if spec.name == "curve" else spec.name.replace("_id", "")))
             if node.kind == "graphics" and spec.name == "value":
                 row.addWidget(QLabel("effect to"))
@@ -462,7 +462,7 @@ class NestedEditorMixin:
         layout.addLayout(footer)
         self.diagnostic = QLabel()
         self.diagnostic.setWordWrap(True)
-        self.diagnostic.setAccessibleName("Graft diagnostic")
+        self.diagnostic.setAccessibleName("Code diagnostic")
         self.diagnostic.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.diagnostic)
 

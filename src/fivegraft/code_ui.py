@@ -47,7 +47,7 @@ ASYNC_LAYOUT_BLOCKS = 200
 LABELS = {"set_x": "set x to", "set_y": "set y to",
           "change_x": "change x by", "change_y": "change y by",
           "event": "when tick", "wait": "wait",
-          "switch_costume": "garb"}
+          "switch_costume": "costume"}
 LABELS.update({k: d.label for k, d in BLOCKS.items()})
 TICK_HELP = ("Absolute, zero-based timeline tick: 120 ticks per second. "
              "The End bar sets project length. Waits delay only their own stack.")
@@ -221,9 +221,9 @@ class CostumeInput(QComboBox):
         super().__init__()
         self.editor, self.block_id, self.saved_value = editor, block_id, value
         self.block_category = category("switch_costume")
-        self.width_limit_label = "Prev garb"
+        self.width_limit_label = "Prev costume"
         self.setFixedHeight(INPUT_HEIGHT)
-        self.setAccessibleName("Garb target")
+        self.setAccessibleName("Costume target")
         self.setModel(editor.costume_model)
         self.setItemDelegate(BlockMenuDelegate(self))
         self.setValue(value)
@@ -268,8 +268,8 @@ class CostumeInput(QComboBox):
 
     def initStyleOption(self, option):
         super().initStyleOption(option)
-        # Leave the compact field's full width for the garb name.
-        if getattr(self, "width_limit_label", None) == "Prev garb":
+        # Leave the compact field's full width for the costume name.
+        if getattr(self, "width_limit_label", None) == "Prev costume":
             option.currentIcon = QIcon()
 
     def paintEvent(self, event):
@@ -388,15 +388,16 @@ class ReferenceInput(CostumeInput):
         self.editor, self.block_id, self.saved_value = editor, node.id, value
         self.block_category = category(node.kind)
         self.input_name = spec.name
-        self.width_limit_label = {"costume": "Prev garb", "sound": "Choose sound"}.get(spec.type)
+        self.width_limit_label = {"costume": "Prev costume", "sound": "Choose sound"}.get(spec.type)
         if spec.type == "costume":
             self.setItemDelegate(BlockMenuDelegate(self))
         self.setFixedHeight(INPUT_HEIGHT)
         self.setAccessibleName(BLOCKS[node.kind].label + ": " +
-                               ("garb" if spec.type == "costume" else "sound" if spec.type == "sound" else
+                               ("costume" if spec.type == "costume" else "sound" if spec.type == "sound" else
                                 "type" if spec.name == "curve" else spec.name.replace("_id", "")))
         from .block_registry import INPUT_CHOICES
-        options = ([(v, v) for v in INPUT_CHOICES[spec.type]] if spec.type in INPUT_CHOICES else
+        options = ([("costume name" if v == "garb name" else v, v)
+                    for v in INPUT_CHOICES[spec.type]] if spec.type in INPUT_CHOICES else
                    [(s.name, s.id) for s in editor.window.project.active_track.sprite.sounds] if spec.type == "sound" else
                    [(c.name, c.id) for c in editor.window.project.active_track.sprite.costumes])
         if spec.type == "sound":
@@ -546,7 +547,7 @@ def tooltip(kind):
         return BLOCKS[kind].help or ("Read an evaluated value at this point in execution." if kind in REPORTERS else
                                    "Nested bodies run in order. Each loop iteration yields at least one tick. The End bar sets project length.")
     if kind == "switch_costume":
-        return "Select a named garb, or Next/Previous in browser order with wraparound. Switching does not show a hidden sprite."
+        return "Select a named costume, or Next/Previous in browser order with wraparound. Switching does not show a hidden sprite."
     direction = "rightward" if kind.endswith("x") else "downward"
     action = ("Assign an absolute stage coordinate." if kind.startswith("set") else
               "Add this signed amount to the currently evaluated coordinate.")
@@ -1047,7 +1048,7 @@ class _CodeEditorBase(QWidget):
     def __init__(self, window):
         super().__init__()
         self.window = window
-        self.setAccessibleName("Sprite graft editor")
+        self.setAccessibleName("Sprite code editor")
         self._track_id = None
         self._project = None
         self._signature = None
@@ -1073,7 +1074,7 @@ class _CodeEditorBase(QWidget):
         self.insertion = None
         layout = QVBoxLayout(self)
         self.name_label = QLabel()
-        self.name_label.setAccessibleName("Sprite owning this graft")
+        self.name_label.setAccessibleName("Sprite owning this code")
         layout.addWidget(self.name_label)
         columns = QHBoxLayout()
         self.categories = QListWidget()
@@ -1090,7 +1091,7 @@ class _CodeEditorBase(QWidget):
         self.palette_scroll = palette_scroll
         palette_scroll.setWidgetResizable(True)
         palette_scroll.setFixedWidth(242)
-        palette_scroll.setAccessibleName("All graft blocks; scroll through categories")
+        palette_scroll.setAccessibleName("All code blocks; scroll through categories")
         palette = QWidget()
         palette_layout = QVBoxLayout(palette)
         palette_layout.setContentsMargins(4, 4, 4, 4)
@@ -1131,7 +1132,7 @@ class _CodeEditorBase(QWidget):
         columns.addLayout(palette_column)
         self.view = WorkspaceView(self)
         self._build_view_controls()
-        self.loading_overlay = LoadingOverlay(self.view, "Rendering graft…")
+        self.loading_overlay = LoadingOverlay(self.view, "Rendering code…")
         columns.addWidget(self.view, 1)
         layout.addLayout(columns, 1)
         self._jumping_category = False
@@ -1172,9 +1173,9 @@ class _CodeEditorBase(QWidget):
         buttons.setSpacing(0)
         layout.addLayout(buttons)
         for attr, object_name, label, description, handler in (
-                ("zoom_out_button", "zoomOut", "-", "Zoom out graft", self.view.zoom_out),
-                ("fit_button", "zoomFit", "Fit", "Fit graft to window", self.view.fit_to_window),
-                ("zoom_in_button", "zoomIn", "+", "Zoom in graft", self.view.zoom_in)):
+                ("zoom_out_button", "zoomOut", "-", "Zoom out code", self.view.zoom_out),
+                ("fit_button", "zoomFit", "Fit", "Fit code to window", self.view.fit_to_window),
+                ("zoom_in_button", "zoomIn", "+", "Zoom in code", self.view.zoom_in)):
             button = QToolButton()
             button.setObjectName(object_name)
             button.setText(label)
@@ -1185,7 +1186,7 @@ class _CodeEditorBase(QWidget):
             buttons.addWidget(button)
             setattr(self, attr, button)
         self.zoom_label = QLabel("100%")
-        self.zoom_label.setAccessibleName("Current graft zoom")
+        self.zoom_label.setAccessibleName("Current code zoom")
         self.zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.zoom_label)
         self.view.zoom_changed.connect(lambda zoom: self.zoom_label.setText(f"{round(zoom * 100)}%"))
@@ -1307,7 +1308,7 @@ class _CodeEditorBase(QWidget):
             return
         self.refresh_diagnostic()
         track = self.window.project.active_track
-        self.name_label.setText(f"Graft: {track.name}")
+        self.name_label.setText(f"Code: {track.name}")
         if not self.isVisible():
             return
         signature = self._workspace_signature()
@@ -1428,7 +1429,7 @@ class _CodeEditorBase(QWidget):
             self._rebuilding = False
             self.setEnabled(True)
             self.loading_overlay.hide()
-            self.name_label.setText(f"Graft: {self.window.project.active_track.name}")
+            self.name_label.setText(f"Code: {self.window.project.active_track.name}")
             return
         except Exception:
             self._cancel_build()
@@ -1533,14 +1534,14 @@ class _CodeEditorBase(QWidget):
             self.insertion = None
             large = sum(1 for _ in self.program.nodes()) >= ASYNC_LAYOUT_BLOCKS
             if large:
-                self.loading_overlay.start("Rendering graft…")
+                self.loading_overlay.start("Rendering code…")
             if not self.items and large:
                 # No old controls are being reused, so this layout can be
                 # canceled safely if the user selects another sprite.
                 self._signature = self._layout_signature = None
                 self._building = (self.iter_build_stacks(), signature, layout_signature, state)
                 self.setEnabled(False)
-                self.name_label.setText(f"Graft: {track.name} (loading...)")
+                self.name_label.setText(f"Code: {track.name} (loading...)")
                 self._build_timer.start(0)
                 return
             self.build_stacks(reuse=not switching)
@@ -1594,7 +1595,7 @@ class _CodeEditorBase(QWidget):
         except ValueError as error:
             sprite.program = old
             self.window.project.playhead_tick = old_tick
-            QMessageBox.warning(self, "Graft could not be changed", str(error))
+            QMessageBox.warning(self, "Code could not be changed", str(error))
             self.rebuild()
             return
         self.window._sprite_checkpoint = checkpoint
