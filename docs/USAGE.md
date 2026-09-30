@@ -3,6 +3,7 @@
 5graft edits portable projects containing sprites with graft-controlled garbs. Project discovery and editing are entirely local. The checkerboard, pixel grid, previews, and onion skins are display-only.
 
 MP4 imports become garbs with editable playback graft, just like rows created in 5graft. Tracks and saved projects do not retain source-format metadata. Imported video audio becomes a sound asset with editable playback graft.
+APNG imports likewise become garbs with editable playback graft; APNG has no audio.
 
 ## Projects and startup
 
@@ -37,7 +38,7 @@ Drag the divider just after a row's reorder arrows to give the row controls or a
 
 A new sprite renders nothing until graft selects a garb. Rows composite bottom to top; the frontmost is listed first. Row enable/disable is separate from scripted hide/show: a disabled sprite cannot be made visible by graft. Compact sprite row headers have enable, read-only name, duration, and up/down controls. Right-click a sprite card in the browser to **Rename**, **Duplicate**, or **Delete** it, with undo/redo support. Select a sprite by clicking a span in its timeline row, including Hidden or No garb selected spans. Arrows reorder layers, and Shift-click moves to the top or bottom. The final sprite cannot be deleted.
 
-**Add row**, beside the sprite browser's search field beneath the Stage, offers Sprite and MP4. Choose Sprite to create and select a new sprite. Sounds belong to sprites and never create separate timeline rows.
+**Add row**, beside the sprite browser's search field beneath the Stage, offers Sprite, MP4, and APNG. Choose Sprite to create and select a new sprite. Sounds belong to sprites and never create separate timeline rows.
 
 ### Sounds
 
@@ -103,13 +104,17 @@ The resize button beside Canvas dimensions pads/crops every garb at the right an
 
 **Add row > MP4** asks for a sampling interval of 1-120 ticks. FFmpeg samples video on that grid; the status message reports this approximation. Decoded garbs retain source dimensions. Generated graft starts at the playhead, shows the sprite, selects the last garb to prepare wraparound, then repeats **Next garb** and **wait** once per full sampled frame before hiding. The wait is one tick shorter than the sampling interval because loop adds a one-tick yield; one-tick sampling uses wait 0. A shorter final frame gets a separate next/wait pair, preserving the source endpoint. Reordering garbs changes this loop's frame order. The first audio stream becomes a sound asset in the imported sprite, with a sound block in start mode at the playhead. Video and audio import together in one undo step; errors add nothing. MP4 pixels reflect lossy compression. Neither source FPS nor per-garb durations remain in the project.
 
+**Add row > APNG** uses the same sampling interval and editable graft. Frames retain their exact RGBA pixels, including transparency. The source frame timing is sampled on the chosen tick grid; source durations are not stored separately.
+
 Right-click a garb card and choose **Export PNG** to write that garb's local exact RGBA pixels, without display overlays or changing the selected garb. Use **+ Add PNG** in the garb browser to import PNGs. Right-click a sprite card and choose **Export MP4** to export its local garb pixels and graft visibility over the project interval, including that sprite's graft-triggered sounds. The whole project evaluates so shared values and messages from other rows affect the exported sprite; stage position and other sprites' pixels and sounds are excluded. Enable **Trim to first and last visible ticks** to remove leading and trailing hidden time while retaining everything between, including hidden gaps. Audio is cropped to the same interval and stays synchronized. A sprite that never becomes visible cannot be exported with trimming enabled. Exporting never plays garbs in browser order automatically.
 
 **Export > MP4**, in the dropdown between **Projects** and undo/redo, exports the same evaluated stage as playback, including blank spans, waits, hide/show, motion, layer order, and clipping. End controls its duration. MP4 streams one encoded frame per tick at 120 frames/second. Sprite and timeline exports offer integer nearest-neighbor enlargement (1-8) and an opaque background; H.264 is lossy and odd dimensions are padded to even dimensions. Timeline MP4 mixes the same graft-triggered sounds as playback, including trim, volume, overlaps, stops, and the project End. Exports leave editor selections unchanged.
 
+**Export > APNG** exports the evaluated stage at 120 frames/second with exact RGBA pixels and transparency. A sprite's **Export APNG** context action offers the same enlargement and visible-time trim as sprite MP4 export. APNG does not include sound. Exports leave editor selections unchanged.
+
 Limits: 64 sprites, 64 sounds per sprite, 64 simultaneous sounds, 4096 scheduled sound events and 4096 active-voice effect changes per project, 4096 garbs per sprite, 512 MiB of decoded RGBA per sprite and project, 64 MiB of embedded audio, and 4 GiB of uncompressed archive members. Graft permits 128 stacks and 8193 commands per sprite, supporting 4096 imported switches/waits plus hide. Serialized graft permits 2,000,000 bytes per sprite and 8,000,000 per project, within a 16,000,000-byte manifest. Events and instantaneous actions range from 0 to 2,147,483,646; waits and cumulative completion boundaries can reach 2,147,483,647.
 
-MP4 input permits 256 MiB and 256 seconds; decode permits 4096 images or 256 MiB of RGBA. MP4 export streams up to one hour (432000 ticks). Oversize operations fail without replacing existing output or partially importing rows. Undo history lasts for the current session.
+MP4 and APNG input permit 256 MiB and 256 seconds; decode permits 4096 images or 256 MiB of RGBA. MP4 and APNG export stream up to one hour (432000 ticks). Oversize operations fail without replacing existing output or partially importing rows. Undo history lasts for the current session.
 
 ## Drawing tools
 

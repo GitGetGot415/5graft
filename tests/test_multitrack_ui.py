@@ -513,7 +513,7 @@ class MultitrackUiTests(unittest.TestCase):
             buttons = window.timeline_panel.findChildren(QPushButton)
             add_row = window.add_row_button
             self.assertEqual([action.text() for action in add_row.menu().actions()],
-                             ["Sprite", "MP4"])
+                             ["Sprite", "MP4", "APNG"])
             self.assertIs(add_row.parentWidget(), window.sprites_panel)
             self.assertTrue(add_row.isVisible())
             self.assertFalse(any(button.text() == "Add row" for button in buttons))
@@ -579,7 +579,7 @@ class MultitrackUiTests(unittest.TestCase):
             window.add_sprite_track()
             second_id = window.project.active_visual_track_id
             menu = window._sprite_menu(first_id)
-            self.assertEqual([action.text() for action in menu.actions()], ["Rename", "Duplicate", "Delete", "Export MP4"])
+            self.assertEqual([action.text() for action in menu.actions()], ["Rename", "Duplicate", "Delete", "Export MP4", "Export APNG"])
             with patch("fivegraft.timeline_ui.QInputDialog.getText", return_value=("Hero", True)):
                 menu.actions()[0].trigger()
             self.assertEqual(window.project.track(first_id).name, "Hero")
@@ -1011,7 +1011,7 @@ class MultitrackUiTests(unittest.TestCase):
         window = self.make_window(project)
         try:
             actions = window.export_button.menu().actions()
-            self.assertEqual([action.text() for action in actions], ["MP4"])
+            self.assertEqual([action.text() for action in actions], ["MP4", "APNG"])
             top = window.centralWidget().layout().itemAt(0).layout()
             self.assertLess(top.indexOf(window.projects_button), top.indexOf(window.export_button))
             self.assertLess(top.indexOf(window.export_button), top.indexOf(window.history_controls))
@@ -1027,6 +1027,36 @@ class MultitrackUiTests(unittest.TestCase):
                 actions[0].trigger()
                 export.assert_called_once_with(destination, project,
                                                background=(18, 52, 86), enlarge=2, progress=update)
+                progress.close.assert_called_once()
+            self.assertFalse(project.dirty)
+        finally:
+            self.close_window(window)
+
+    def test_apng_export_actions_use_selected_sprite_and_whole_stage(self):
+        project = Project.create(width=2, height=2, initially_saved=True)
+        window = self.make_window(project)
+        try:
+            progress = Mock()
+            update = lambda current, total: True
+            with (patch.object(window, "_choose_sprite_export", return_value=Path("stage.png")),
+                  patch.object(window, "_progress_callback", return_value=(progress, update)),
+                  patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(2, True)),
+                  patch("fivegraft.apng_io.save_timeline_apng") as export):
+                next(action for action in window.export_button.menu().actions()
+                     if action.text() == "APNG").trigger()
+                export.assert_called_once_with(Path("stage.png"), project, enlarge=2, progress=update)
+                progress.close.assert_called_once()
+            progress.reset_mock()
+            with (patch("fivegraft.timeline_ui.SpriteMp4ExportDialog.exec",
+                        return_value=QDialog.DialogCode.Accepted),
+                  patch.object(window, "_choose_sprite_export", return_value=Path("sprite.png")),
+                  patch.object(window, "_progress_callback", return_value=(progress, update)),
+                  patch("fivegraft.apng_io.save_apng") as export):
+                next(action for action in window._sprite_menu(project.active_track.id).actions()
+                     if action.text() == "Export APNG").trigger()
+                export.assert_called_once_with(Path("sprite.png"), project.active_track.sprite,
+                                               project=project, duration_ticks=project.duration_ticks,
+                                               enlarge=1, trim_visible=False, progress=update)
                 progress.close.assert_called_once()
             self.assertFalse(project.dirty)
         finally:

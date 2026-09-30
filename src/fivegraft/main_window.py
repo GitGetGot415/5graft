@@ -605,6 +605,7 @@ class _BaseMainWindow(QMainWindow):
         self.export_button.setAccessibleName("Export menu")
         export_menu = QMenu(self.export_button)
         export_menu.addAction("MP4").triggered.connect(self.export_timeline_mp4)
+        export_menu.addAction("APNG").triggered.connect(self.export_timeline_apng)
         self.export_button.setMenu(export_menu)
         top.addWidget(self.export_button)
         top.addSpacing(8)
@@ -733,7 +734,8 @@ class _BaseMainWindow(QMainWindow):
         self.add_row_button.setFixedWidth(100)
         add_menu = QMenu(self.add_row_button)
         for label, callback in (("Sprite", self.add_sprite_track),
-                                ("MP4", self.import_mp4)):
+                                ("MP4", self.import_mp4),
+                                ("APNG", self.import_apng)):
             add_menu.addAction(label).triggered.connect(callback)
         self.add_row_button.setMenu(add_menu)
         sprite_commands.addWidget(self.add_row_button)

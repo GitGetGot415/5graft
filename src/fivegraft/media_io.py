@@ -157,7 +157,8 @@ def import_mp4_timing(sprite, sample_ticks, end, *, start_tick=0):
     sprite.validate()
 
 
-def _check_decoded_limits(count: int, width: int, height: int, *, estimated: bool = False) -> None:
+def _check_decoded_limits(count: int, width: int, height: int, *, estimated: bool = False,
+                          format: str = "MP4") -> None:
     problems = []
     qualifier = "Estimated " if estimated else ""
     if count > MAX_COSTUMES:
@@ -169,7 +170,7 @@ def _check_decoded_limits(count: int, width: int, height: int, *, estimated: boo
             f"for {count:,} frames at {width} x {height}; "
             f"limit: {MAX_DECODED_BYTES / 1024**2:g} MiB.")
     if problems:
-        raise MediaError("MP4 import exceeds these limits:\n" + "\n".join(problems))
+        raise MediaError(f"{format} import exceeds these limits:\n" + "\n".join(problems))
 
 
 def load_mp4(path: str | Path, *, sample_ticks: int = 1, start_tick: int = 0, width: int | None = None,
@@ -249,7 +250,7 @@ def _check_encoder() -> None:
         raise MediaError("Bundled FFmpeg lacks H.264 or AAC encoding")
 
 
-def _sprite_visible_range(sprite, duration, project, progress):
+def _sprite_visible_range(sprite, duration, project, progress, *, format="MP4"):
     """Find the outer visible interval while retaining hidden gaps inside it."""
     from .runtime import ProjectEvaluator
     evaluator = project.evaluator(fresh=True) if project is not None else ProjectEvaluator.for_sprite(sprite, duration)
@@ -260,7 +261,7 @@ def _sprite_visible_range(sprite, duration, project, progress):
     for tick in evaluator.change_ticks(cancel=cancel):
         scan_tick = tick
         if progress is not None and not progress(tick, duration):
-            raise MediaError("MP4 export was canceled")
+            raise MediaError(f"{format} export was canceled")
         if visible:
             end = tick
         state = evaluator.evaluate(tick, cancel=cancel).sprites[sprite.id]
