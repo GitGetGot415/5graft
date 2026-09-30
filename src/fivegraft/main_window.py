@@ -270,10 +270,10 @@ class SettingsDialog(QDialog):
         self.appearance.setCurrentText(self.draft.appearance)
         form.addRow("Appearance", self.appearance)
         self.ui = QComboBox()
-        self.ui.addItem("Pixel", "pixel")
-        self.ui.addItem("Qt", "qt")
+        self.ui.addItem("Pixelated", "pixel")
+        self.ui.addItem("Roboto", "qt")
         self.ui.setCurrentIndex(self.ui.findData(self.draft.ui))
-        self.ui.setAccessibleName("UI icon style")
+        self.ui.setAccessibleName("UI style")
         form.addRow("UI", self.ui)
 
         self.accent = QPushButton()
@@ -1221,7 +1221,7 @@ class _BaseMainWindow(QMainWindow):
             "QToolButton#redo { border-left: 0; border-top-right-radius: 5px; border-bottom-right-radius: 5px; }"
         )
 
-    def _apply_appearance(self) -> None:
+    def _apply_appearance(self, *, font_changed: bool = False) -> None:
         dark = apply_palette(self.settings)
         search_palette = QApplication.palette()
         placeholder = search_palette.color(QPalette.ColorRole.Text)
@@ -1232,7 +1232,7 @@ class _BaseMainWindow(QMainWindow):
         # retains the tab stylesheet's previous palette in its child widgets.
         self.editor_tabs.setPalette(QApplication.palette())
         self.editor_tabs.setStyleSheet(self.editor_tabs.styleSheet())
-        self.code_panel.refresh_appearance()
+        self.code_panel.refresh_appearance(font_changed=font_changed)
         for target, view, button in (("canvas", self.canvas, self.canvas_checker_button),
                                      ("stage", self.preview, self.stage_checker_button)):
             checker_dark = getattr(self.settings, f"{target}_checker_dark")
@@ -1555,7 +1555,10 @@ class _BaseMainWindow(QMainWindow):
     def open_settings(self) -> None:
         dialog = SettingsDialog(self.settings, self)
         if dialog.exec() == QDialog.DialogCode.Accepted:
+            font_changed = self.settings.ui != dialog.draft.ui
             self.settings = dialog.draft
+            from .app import apply_app_font
+            apply_app_font(QApplication.instance(), self.settings.ui)
             for key, section in self.sections.items():
                 section.set_expanded(self.settings.section_expanded[key])
             if self.project_browser is not None:
@@ -1568,7 +1571,7 @@ class _BaseMainWindow(QMainWindow):
             self.onion_enabled.setChecked(self.settings.onion_enabled)
             self.onion_enabled.blockSignals(False)
             self._bind_shortcuts()
-            self._apply_appearance()
+            self._apply_appearance(font_changed=font_changed)
             self._refresh()
 
     def return_to_browser(self) -> None:

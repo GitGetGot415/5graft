@@ -734,7 +734,6 @@ class BlockItem(QGraphicsPathItem):
 class PaletteBlock(QWidget):
     def __init__(self, editor, kind):
         super().__init__()
-        self.setFont(block_font())
         self.editor, self.kind, self.press = editor, kind, None
         definition = BLOCKS[kind]
         # Palette previews stay compact; a placed event still uses a hat.
@@ -749,10 +748,19 @@ class PaletteBlock(QWidget):
         else:
             default = 10 if kind.startswith("change") else 0
             self.label = f"{LABELS[kind]} [{default}]"
+        self.block_height = HAT_HEIGHT if self.hat else BLOCK_HEIGHT
+        self.refresh_font()
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName(palette_label(kind) + " palette block")
+        self.setToolTip(tooltip(kind) + " Drag into the workspace, or press Enter to add.")
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+
+    def refresh_font(self):
+        self.setFont(block_font())
+        definition = BLOCKS[self.kind]
         self.block_width = max(48 if definition.result else 0,
                                block_width(text_width(self.label, self.font()) + self.icon_space, self.hat)
                                + 2 * (self.label_padding - BLOCK_PADDING))
-        self.block_height = HAT_HEIGHT if self.hat else BLOCK_HEIGHT
         self.outline = QPainterPath()
         if definition.result == "boolean":
             self.outline.moveTo(16, 0)
@@ -765,10 +773,7 @@ class PaletteBlock(QWidget):
         else:
             self.outline = block_path(self.block_width, self.hat)
         self.setFixedSize(self.block_width + 6, self.block_height + 6)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setAccessibleName(palette_label(kind) + " palette block")
-        self.setToolTip(tooltip(kind) + " Drag into the workspace, or press Enter to add.")
-        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.update()
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -1218,8 +1223,26 @@ class _CodeEditorBase(QWidget):
         self.window._refresh_checker_icon(self.background_button)
         self.window._save_settings_quietly()
 
-    def refresh_appearance(self):
-        self._clear_workspaces()
+    def refresh_appearance(self, *, font_changed=False):
+        if font_changed:
+            self.clear_palette_preview()
+            self.hide_insertion()
+            self._cancel_build()
+            self._clear_workspaces()
+            self.view.scene().clear()
+            self.items.clear()
+            self.sockets, self.targets = [], []
+            self._signature = self._layout_signature = None
+            for block in self.palette_blocks.values():
+                block.refresh_font()
+            layout = self.palette_scroll.widget().layout()
+            layout.activate()
+            self.palette_scroll.setFixedWidth(max(242, layout.minimumSize().width()
+                + 2 * self.palette_scroll.frameWidth() + self.palette_scroll.verticalScrollBar().sizeHint().width()))
+            if self.isVisible():
+                self.rebuild()
+        else:
+            self._clear_workspaces()
         palette = QApplication.palette()
         self.setPalette(palette)
         for index, name in enumerate(CATEGORIES):

@@ -13,7 +13,9 @@ a = Analysis(
     datas=[
         (str(project_root / "assets"), "assets"),
         (str(project_root / "W95F.otf"), "."),
+        (str(project_root / "Roboto-Regular.ttf"), "."),
         (str(project_root / "docs" / "THIRD_PARTY_NOTICES.md"), "docs"),
+        (str(project_root / "docs" / "ROBOTO_NOTICE.txt"), "docs"),
     ],
     hiddenimports=[],
     hookspath=[],

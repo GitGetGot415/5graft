@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QMouseEvent, QPalette, QWheelEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import (QApplication, QDialog, QMenu, QMessageBox, QProxyStyle,
+from PySide6.QtWidgets import (QApplication, QDialog, QLabel, QMenu, QMessageBox, QProxyStyle,
                                QPushButton, QStyle, QStyleOptionButton)
 from PIL import Image
 
@@ -232,7 +232,7 @@ class EditorSmokeTests(unittest.TestCase):
 
     def test_ui_setting_switches_qt_symbols_and_restores_pixel_controls(self):
         dialog = SettingsDialog(self.window.settings, self.window)
-        self.assertEqual([dialog.ui.itemText(i) for i in range(dialog.ui.count())], ["Pixel", "Qt"])
+        self.assertEqual([dialog.ui.itemText(i) for i in range(dialog.ui.count())], ["Pixelated", "Roboto"])
         self.assertEqual(dialog.ui.currentData(), "pixel")
         dialog.ui.setCurrentIndex(dialog.ui.findData("qt"))
         with patch("fivegraft.main_window.save_settings"):
@@ -964,12 +964,33 @@ class EditorSmokeTests(unittest.TestCase):
             other.close()
 
     def test_supplied_font_loads(self):
-        apply_app_font(self.app)
+        apply_app_font(self.app, "pixel")
         self.assertEqual(self.app.font().family(), "W95FA")
         self.assertEqual(self.app.font("QMenu").family(), "W95FA")
         self.window._refresh_sprite_ui()
         for menu in self.window.findChildren(QMenu):
             self.assertEqual(menu.font().family(), "W95FA")
+
+        apply_app_font(self.app, "qt")
+        self.assertEqual(self.app.font().family(), "Roboto")
+        self.assertEqual(self.app.font("QMenu").family(), "Roboto")
+        apply_app_font(self.app, "pixel")
+
+    def test_timeline_sprite_header_font_follows_ui_style(self):
+        apply_app_font(self.app, "pixel")
+        for ui, family in (("qt", "Roboto"), ("pixel", "W95FA")):
+            def accept_style(dialog):
+                dialog.draft.ui = ui
+                return QDialog.DialogCode.Accepted
+
+            with patch.object(SettingsDialog, "exec", accept_style):
+                self.window.open_settings()
+            self.app.processEvents()
+            header = next(iter(self.window._timeline_headers.values()))
+            self.assertEqual(header.font().family(), family)
+            self.assertTrue(header.findChildren(QLabel))
+            for label in header.findChildren(QLabel):
+                self.assertEqual(label.font().family(), family)
 
     def test_dropdown_labels_keep_font_when_style_changes_arrow_font(self):
         class ArrowFontStyle(QProxyStyle):
@@ -991,7 +1012,7 @@ class EditorSmokeTests(unittest.TestCase):
                     self.drawn_fonts.append((text, painter.font().family()))
                 super().drawItemText(painter, rect, flags, palette, enabled, text, text_role)
 
-        apply_app_font(self.app)
+        apply_app_font(self.app, "pixel")
         self.window._refresh_sprite_ui()
         style = ArrowFontStyle(self.window)
         self.app.processEvents()

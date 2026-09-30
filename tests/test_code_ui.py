@@ -9,14 +9,14 @@ import pytest
 from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, QPointF, Qt
 from PySide6.QtGui import QContextMenuEvent, QDragEnterEvent, QDragLeaveEvent, QDragMoveEvent, QDropEvent, QMouseEvent, QWheelEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMenu
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QMenu
 
 from fivegraft.animation import AudioClip, new_id
 from fivegraft.app import apply_app_font
 from fivegraft.code import CostumeCommand, Block, WaitCommand, evaluate_position, MAX_POSITION, make_block
 from fivegraft.block_registry import BLOCKS, PALETTE_KINDS, MATH_FUNCTIONS
 from fivegraft.code_ui import BLOCK_HEIGHT, HAT_HEIGHT, MIME_BLOCK, MathInput, category_color, category, input_palette
-from fivegraft.main_window import MainWindow
+from fivegraft.main_window import MainWindow, SettingsDialog
 from fivegraft.project_io import load_project, save_project
 from fivegraft.settings import AppSettings
 from test_code import moving_project, program, stack
@@ -47,6 +47,25 @@ def reset(window):
     window._sprite_undo.clear()
     window.project.mark_saved()
     window.code_panel.rebuild()
+
+
+def test_ui_style_switch_updates_existing_palette_and_workspace_block_fonts(window):
+    editor = window.code_panel
+    editor.rebuild()
+    for ui, family in (("qt", "Roboto"), ("pixel", "W95FA")):
+        def accept_style(dialog):
+            dialog.draft.ui = ui
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(SettingsDialog, "exec", accept_style):
+            window.open_settings()
+        QApplication.processEvents()
+        assert editor.palette_blocks["wait"].font().family() == family
+        simple = next(item for item in editor.items.values() if item.kind == "wait")
+        rich = next(item for item in editor.items.values() if item.kind == "graphics")
+        assert simple.input.font().family() == family
+        assert rich.header.font().family() == family
+        assert all(label.font().family() == family for label in rich.header.findChildren(QLabel))
 
 
 def test_math_dropdown_fits_selected_operation(window):

@@ -10,8 +10,8 @@ from PySide6.QtWidgets import QApplication
 from .resources import resource_path
 
 
-def apply_app_font(app: QApplication) -> None:
-    font = resource_path("W95F.otf")
+def apply_app_font(app: QApplication, ui: str = "pixel") -> None:
+    font = resource_path("Roboto-Regular.ttf" if ui == "qt" else "W95F.otf")
     if font.is_file():
         font_id = QFontDatabase.addApplicationFont(str(font))
         if font_id >= 0:
@@ -29,8 +29,10 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("5graft")
     app.setOrganizationName("5graft")
-    apply_app_font(app)
+    from .settings import load_settings
+    settings = load_settings()
+    apply_app_font(app, settings.ui)
     from .project_browser import ProjectBrowser
-    window = ProjectBrowser()
+    window = ProjectBrowser(settings=settings)
     window.show()
     return app.exec()

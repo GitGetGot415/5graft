@@ -527,6 +527,7 @@ class TimelineMixin:
             if old is not None:
                 old.deleteLater()
             content = QWidget()
+            content.setFont(QApplication.font())
             rows = QVBoxLayout(content)
             rows.setContentsMargins(0, 0, 0, 0)
             rows.setSpacing(2)
