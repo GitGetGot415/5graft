@@ -23,19 +23,22 @@ def qt_standard_icon(widget: QWidget, symbol: QStyle.StandardPixmap, size: int =
     return icon if not icon.isNull() and not icon.pixmap(size, size).isNull() else QIcon()
 
 
-def recolor_accent_pixels(pixmap: QPixmap, accent: QColor) -> QPixmap:
-    """Replace exact red marker pixels with the UI accent, preserving alpha."""
+def recolor_accent_pixels(pixmap: QPixmap, accent: QColor, background: QColor | None = None) -> QPixmap:
+    """Replace red markers with the accent and optional cyan markers with the background."""
     if pixmap.isNull() or not accent.isValid():
         return pixmap
     image = pixmap.toImage().convertToFormat(QImage.Format.Format_RGBA8888)
     for y in range(image.height()):
         for x in range(image.width()):
             color = image.pixelColor(x, y)
-            if color.red() == 255 and color.green() == 0 and color.blue() == 0:
-                color.setRed(accent.red())
-                color.setGreen(accent.green())
-                color.setBlue(accent.blue())
-                color.setAlpha(round(color.alpha() * accent.alphaF()))
+            replacement = (accent if (color.red(), color.green(), color.blue()) == (255, 0, 0)
+                           else background if background is not None and background.isValid()
+                           and (color.red(), color.green(), color.blue()) == (0, 255, 255) else None)
+            if replacement is not None:
+                color.setRed(replacement.red())
+                color.setGreen(replacement.green())
+                color.setBlue(replacement.blue())
+                color.setAlpha(round(color.alpha() * replacement.alphaF()))
                 image.setPixelColor(x, y, color)
     return QPixmap.fromImage(image)
 

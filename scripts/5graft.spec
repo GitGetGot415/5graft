@@ -4,7 +4,7 @@ import sys
 import imageio_ffmpeg
 
 project_root = Path(SPECPATH).resolve().parent
-icon = project_root / "assets" / "5graft_icon_lightmode.png"
+icon = project_root / "assets" / "icon.png"
 
 a = Analysis(
     [str(project_root / "scripts" / "entrypoint.py")],

@@ -204,7 +204,7 @@ class EditorSmokeTests(unittest.TestCase):
         colors = {app_image.pixelColor(x, y).name().upper()
                   for y in range(app_image.height()) for x in range(app_image.width())}
         self.assertIn("#00FF00", colors)
-        self.assertIn("#F0F0F0", colors)
+        self.assertIn(self.window.settings.custom_background.upper(), colors)
 
     def test_secondary_color_can_be_chosen_and_restored(self):
         dialog = SettingsDialog(self.window.settings, self.window)
@@ -368,6 +368,23 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(untouched.alpha(), 128)
         self.assertTrue(all(abs(actual - expected) <= 2 for actual, expected in
                             zip(untouched.getRgb()[:3], (10, 20, 30))))
+
+    def test_window_icon_uses_primary_and_background_markers(self):
+        from PySide6.QtGui import QPixmap
+        from fivegraft.appearance import apply_window_icon
+        from fivegraft.resources import asset_path
+        self.window.settings.appearance = "Custom"
+        self.window.settings.custom_primary = "#123456"
+        self.window.settings.custom_background = "#ABCDEF"
+        self.window.settings.accent = "#123456"
+        apply_window_icon(self.window, self.window.settings, False)
+        source = QPixmap(str(asset_path("icon.png"))).toImage()
+        result = self.window.windowIcon().pixmap(source.size()).toImage()
+        for marker, expected in ((QColor("red"), QColor("#123456")),
+                                 (QColor("cyan"), QColor("#ABCDEF"))):
+            point = next((x, y) for y in range(source.height()) for x in range(source.width())
+                         if source.pixelColor(x, y) == marker)
+            self.assertEqual(result.pixelColor(*point), expected)
 
     def test_invalid_custom_color_import_keeps_existing_values(self):
         dialog = SettingsDialog(self.window.settings, self.window)

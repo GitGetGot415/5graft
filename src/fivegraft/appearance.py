@@ -127,9 +127,10 @@ def apply_palette(settings: AppSettings) -> bool:
 
 
 def apply_window_icon(window: QWidget, settings: AppSettings, dark: bool) -> None:
-    icon_path = asset_path("5graft_icon_darkmode.png" if dark else "5graft_icon_lightmode.png")
+    icon_path = asset_path("icon.png")
     if icon_path.is_file():
-        pixmap = recolor_accent_pixels(QPixmap(str(icon_path)), color_from_hex(settings.accent))
+        background = color_from_hex(appearance_colors(settings)[0]["background"])
+        pixmap = recolor_accent_pixels(QPixmap(str(icon_path)), color_from_hex(settings.accent), background)
         if not pixmap.isNull():
             icon = QIcon(pixmap)
             window.setWindowIcon(icon)
