@@ -258,7 +258,7 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(dialog.font.currentData(), "W95F.otf")
         dialog.close()
 
-    def test_pixelated_playback_and_section_arrows_follow_state_and_text_color(self):
+    def test_pixelated_playback_and_native_section_arrows_follow_state(self):
         self.window.settings.font = "W95F.otf"
         self.window.settings.accent = "#00FF00"
         self.window._apply_appearance()
@@ -272,18 +272,11 @@ class EditorSmokeTests(unittest.TestCase):
             for key in ("timeline", "onion_skins", "image_align"):
                 section = self.window.sections[key]
                 section.set_expanded(False)
-                closed = section.header.icon().pixmap(16, 16).toImage()
-                self.assertFalse(section.header.icon().isNull())
-                self.assertEqual(section.header.arrowType(), Qt.ArrowType.NoArrow)
-                self.assertLess(closed.width(), closed.height())
-                self.assertTrue(any(closed.pixelColor(x, y) == QColor("#00FF00")
-                                    for y in range(closed.height()) for x in range(closed.width())))
+                self.assertTrue(section.header.icon().isNull())
+                self.assertEqual(section.header.arrowType(), Qt.ArrowType.RightArrow)
                 section.set_expanded(True)
-                opened = section.header.icon().pixmap(16, 16).toImage()
-                self.assertNotEqual(opened, closed)
-                self.assertGreater(opened.width(), opened.height())
-                self.assertTrue(any(opened.pixelColor(x, y) == QColor("#000000")
-                                    for y in range(opened.height()) for x in range(opened.width())))
+                self.assertTrue(section.header.icon().isNull())
+                self.assertEqual(section.header.arrowType(), Qt.ArrowType.DownArrow)
         for button in (self.window.projects_button, self.window.export_button,
                        self.window.add_row_button):
             self.assertFalse(hasattr(button, "_triangle"))
@@ -301,8 +294,8 @@ class EditorSmokeTests(unittest.TestCase):
 
         self.window.settings.font = "Roboto-Regular.ttf"
         self.window._apply_appearance()
-        self.assertTrue(all(not section.header.icon().isNull() for section in self.window.sections.values()))
-        self.assertTrue(all(section.header.arrowType() == Qt.ArrowType.NoArrow
+        self.assertTrue(all(section.header.icon().isNull() for section in self.window.sections.values()))
+        self.assertTrue(all(section.header.arrowType() == Qt.ArrowType.DownArrow
                             for section in self.window.sections.values()))
 
     def test_pixelated_playback_falls_back_to_text_when_assets_are_missing(self):

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QSignalBlocker, QRect, QSize, Qt, QTimer, QElapsedTimer
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QKeySequence, QPixmap, QPainter, QPalette, QShortcut, QPen, QTransform
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QKeySequence, QPixmap, QPainter, QPalette, QShortcut, QPen
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
     QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QMainWindow,
@@ -87,40 +87,11 @@ def _canvas_resize_preview(image: QImage, width: int, height: int,
 
 
 class SectionHeaderButton(QToolButton):
-    """A section arrow that follows the heading text color and open state."""
-
-    def __init__(self):
-        super().__init__()
-        self._accent = QColor()
-        self._hovered = False
-
-    def set_accent(self, accent: str) -> None:
-        self._accent = QColor(accent)
-        self.refresh_arrow()
+    """A section header with the native collapsed and expanded triangles."""
 
     def refresh_arrow(self) -> None:
         self.setIcon(QIcon())
-        color = QColor("#000000") if self.isChecked() or self._hovered else self._accent
-        pixmap = accent_asset_pixmap("Triangle.png", color, 16)
-        if not pixmap.isNull():
-            if self.isChecked():
-                pixmap = pixmap.transformed(QTransform().rotate(90),
-                                            Qt.TransformationMode.FastTransformation)
-            self.setArrowType(Qt.ArrowType.NoArrow)
-            self.setIcon(QIcon(pixmap))
-            self.setIconSize(QSize(16, 16))
-            return
         self.setArrowType(Qt.ArrowType.DownArrow if self.isChecked() else Qt.ArrowType.RightArrow)
-
-    def enterEvent(self, event):
-        super().enterEvent(event)
-        self._hovered = True
-        self.refresh_arrow()
-
-    def leaveEvent(self, event):
-        super().leaveEvent(event)
-        self._hovered = False
-        self.refresh_arrow()
 
 
 class CollapsibleSection(QWidget):
@@ -184,7 +155,6 @@ class CollapsibleSection(QWidget):
             f"QToolButton:checked:hover {{ background-color: {hover_color}; "
             f"border-color: {hover_color}; color: #000000; }}"
         )
-        self.header.set_accent(accent)
 
 
 class CanvasSizeDialog(QDialog):
