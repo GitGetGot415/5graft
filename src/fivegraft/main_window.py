@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
     QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QMainWindow,
     QMessageBox, QPushButton, QDoubleSpinBox, QSpinBox, QToolButton, QVBoxLayout, QWidget,
-    QInputDialog, QLineEdit, QSlider, QStyle, QStyleFactory,
+    QInputDialog, QLineEdit, QSlider, QStyleFactory,
     QMenu, QScrollArea, QSplitter, QTabWidget,
     QColorDialog, QSizePolicy,
 )
@@ -29,7 +29,7 @@ from .png_io import PngError, load_png, save_png
 from .project import Project
 from .timeline_ui import TimelineMixin
 from .project_io import ProjectError, load_project, save_project
-from .resources import accent_asset_pixmap, asset_path, qt_standard_icon, recolor_accent_pixels
+from .resources import accent_asset_pixmap, asset_path, recolor_accent_pixels
 from .settings import (ACTION_LABELS, DEFAULT_TOOL_SHORTCUTS, MAX_ROTATION_SNAP_RANGE, RECENT_COLOR_LIMIT,
                        AppSettings, default_shortcuts, load_settings, save_settings, shortcut_conflict)
 from .tools import TOOL_INFO, TOOLS
@@ -91,28 +91,25 @@ class SectionHeaderButton(QToolButton):
 
     def __init__(self):
         super().__init__()
-        self._pixelated = False
         self._accent = QColor()
         self._hovered = False
 
-    def set_pixelated(self, enabled: bool, accent: str) -> None:
-        self._pixelated = enabled
+    def set_accent(self, accent: str) -> None:
         self._accent = QColor(accent)
         self.refresh_arrow()
 
     def refresh_arrow(self) -> None:
         self.setIcon(QIcon())
-        if self._pixelated:
-            color = QColor("#000000") if self.isChecked() or self._hovered else self._accent
-            pixmap = accent_asset_pixmap("Triangle.png", color, 16)
-            if not pixmap.isNull():
-                if self.isChecked():
-                    pixmap = pixmap.transformed(QTransform().rotate(90),
-                                                Qt.TransformationMode.FastTransformation)
-                self.setArrowType(Qt.ArrowType.NoArrow)
-                self.setIcon(QIcon(pixmap))
-                self.setIconSize(QSize(16, 16))
-                return
+        color = QColor("#000000") if self.isChecked() or self._hovered else self._accent
+        pixmap = accent_asset_pixmap("Triangle.png", color, 16)
+        if not pixmap.isNull():
+            if self.isChecked():
+                pixmap = pixmap.transformed(QTransform().rotate(90),
+                                            Qt.TransformationMode.FastTransformation)
+            self.setArrowType(Qt.ArrowType.NoArrow)
+            self.setIcon(QIcon(pixmap))
+            self.setIconSize(QSize(16, 16))
+            return
         self.setArrowType(Qt.ArrowType.DownArrow if self.isChecked() else Qt.ArrowType.RightArrow)
 
     def enterEvent(self, event):
@@ -165,7 +162,7 @@ class CollapsibleSection(QWidget):
     def set_expanded(self, expanded: bool) -> None:
         self.header.setChecked(expanded)
 
-    def set_accent(self, accent: str, dark: bool, pixelated: bool = False) -> None:
+    def set_accent(self, accent: str, dark: bool) -> None:
         background = "#414147" if dark else "#F1F1F5"
         border = "#5B5B64" if dark else "#BFC0C9"
         selected = QColor(accent)
@@ -187,7 +184,7 @@ class CollapsibleSection(QWidget):
             f"QToolButton:checked:hover {{ background-color: {hover_color}; "
             f"border-color: {hover_color}; color: #000000; }}"
         )
-        self.header.set_pixelated(pixelated, accent)
+        self.header.set_accent(accent)
 
 
 class CanvasSizeDialog(QDialog):
@@ -310,12 +307,13 @@ class SettingsDialog(QDialog):
         self.appearance.addItems(["System", "Light", "Dark"])
         self.appearance.setCurrentText(self.draft.appearance)
         form.addRow("Appearance", self.appearance)
-        self.ui = QComboBox()
-        self.ui.addItem("Pixelated", "pixel")
-        self.ui.addItem("Roboto", "qt")
-        self.ui.setCurrentIndex(self.ui.findData(self.draft.ui))
-        self.ui.setAccessibleName("UI style")
-        form.addRow("UI", self.ui)
+        from .app import available_fonts
+        self.font = QComboBox()
+        for label, filename in available_fonts():
+            self.font.addItem(label, filename)
+        self.font.setCurrentIndex(max(0, self.font.findData(self.draft.font)))
+        self.font.setAccessibleName("Font")
+        form.addRow("Font", self.font)
 
         self.accent = QPushButton()
         self.accent.setAccessibleName("Choose primary interface color")
@@ -409,7 +407,7 @@ class SettingsDialog(QDialog):
     def _restore_defaults(self) -> None:
         self.draft = AppSettings(section_expanded=dict(self.draft.section_expanded))
         self.appearance.setCurrentText(self.draft.appearance)
-        self.ui.setCurrentIndex(self.ui.findData(self.draft.ui))
+        self.font.setCurrentIndex(max(0, self.font.findData(self.draft.font)))
         self.grid.setChecked(self.draft.grid_enabled)
         self.rotation_snap_enabled.setChecked(self.draft.rotation_snap_enabled)
         self.rotation_snap_range.setValue(self.draft.rotation_snap_range)
@@ -422,7 +420,7 @@ class SettingsDialog(QDialog):
 
     def _save(self) -> None:
         self.draft.appearance = self.appearance.currentText()
-        self.draft.ui = self.ui.currentData()
+        self.draft.font = self.font.currentData() or "W95F.otf"
         self.draft.grid_enabled = self.grid.isChecked()
         self.draft.rotation_snap_enabled = self.rotation_snap_enabled.isChecked()
         self.draft.rotation_snap_range = self.rotation_snap_range.value()
@@ -1282,7 +1280,7 @@ class _BaseMainWindow(QMainWindow):
             button.setChecked(checker_dark)
             button.blockSignals(False)
         for section in self.sections.values():
-            section.set_accent(self.settings.accent, dark, self.settings.ui == "pixel")
+            section.set_accent(self.settings.accent, dark)
         self._style_zoom_controls(dark)
         self._refresh_sprite_ui()
         self._refresh_asset_icons(dark)
@@ -1309,11 +1307,9 @@ class _BaseMainWindow(QMainWindow):
 
     def _refresh_asset_icons(self, dark: bool) -> None:
         accent = QColor(self.settings.accent)
-        for button, symbol, label in ((self.undo_button, QStyle.StandardPixmap.SP_ArrowBack, "Undo"),
-                                      (self.redo_button, QStyle.StandardPixmap.SP_ArrowForward, "Redo")):
-            icon = qt_standard_icon(button, symbol) if self.settings.ui == "qt" else QIcon()
-            button.setIcon(icon)
-            button.setText(label if icon.isNull() else "")
+        for button, label in ((self.undo_button, "Undo"), (self.redo_button, "Redo")):
+            button.setIcon(QIcon())
+            button.setText(label)
         for tool, button in self.tool_buttons.items():
             self._set_accent_button_icon(button, TOOL_INFO[tool].icon, accent, 16 if tool == "eyedropper" else 22)
         for name, button in (
@@ -1596,10 +1592,10 @@ class _BaseMainWindow(QMainWindow):
     def open_settings(self) -> None:
         dialog = SettingsDialog(self.settings, self)
         if dialog.exec() == QDialog.DialogCode.Accepted:
-            font_changed = self.settings.ui != dialog.draft.ui
+            font_changed = self.settings.font != dialog.draft.font
             self.settings = dialog.draft
             from .app import apply_app_font
-            apply_app_font(QApplication.instance(), self.settings.ui)
+            apply_app_font(QApplication.instance(), self.settings.font)
             for key, section in self.sections.items():
                 section.set_expanded(self.settings.section_expanded[key])
             if self.project_browser is not None:

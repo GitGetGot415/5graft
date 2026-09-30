@@ -203,8 +203,7 @@ class StatementLabel(BlockLabel):
             from .code_ui import SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT, paint_sound_icon
             painter = QPainter(self)
             paint_sound_icon(painter, QRectF(0, (self.height() - SOUND_ICON_HEIGHT) / 2,
-                                           SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT), QColor("white"),
-                             self, self.editor.window.settings.ui)
+                                           SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT), QColor("white"))
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:

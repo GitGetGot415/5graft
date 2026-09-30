@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import sys
+from functools import lru_cache
+from pathlib import Path
 
 from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QApplication
@@ -10,17 +12,49 @@ from PySide6.QtWidgets import QApplication
 from .resources import resource_path
 
 
-def apply_app_font(app: QApplication, ui: str = "pixel") -> None:
-    font = resource_path("Roboto-Regular.ttf" if ui == "qt" else "W95F.otf")
-    if font.is_file():
-        font_id = QFontDatabase.addApplicationFont(str(font))
-        if font_id >= 0:
-            families = QFontDatabase.applicationFontFamilies(font_id)
-            if families:
-                interface_font = QFont(families[0], 10)
-                app.setFont(interface_font)
-                # Menus can use a platform-specific font instead of the general app font.
-                app.setFont(interface_font, "QMenu")
+FONT_EXTENSIONS = {".otf", ".ttf", ".ttc"}
+
+
+@lru_cache(maxsize=None)
+def _font_family(path: str, modified: int) -> str | None:
+    try:
+        data = Path(path).read_bytes()
+    except OSError:
+        return None
+    font_id = QFontDatabase.addApplicationFontFromData(data)
+    families = QFontDatabase.applicationFontFamilies(font_id) if font_id >= 0 else []
+    return families[0] if families else None
+
+
+def available_fonts() -> list[tuple[str, str]]:
+    """Return display names and filenames for valid fonts in the fonts folder."""
+    folder = resource_path("fonts")
+    if not folder.is_dir():
+        return []
+    choices = []
+    for path in folder.iterdir():
+        if not path.is_file() or path.suffix.lower() not in FONT_EXTENSIONS:
+            continue
+        family = _font_family(str(path), path.stat().st_mtime_ns)
+        if family:
+            choices.append(("W95F" if path.name == "W95F.otf" else family, path.name))
+    choices.sort(key=lambda choice: (choice[1] != "W95F.otf", choice[0].casefold(), choice[1].casefold()))
+    return choices
+
+
+def apply_app_font(app: QApplication, filename: str = "W95F.otf") -> None:
+    choices = available_fonts()
+    names = {name for _, name in choices}
+    chosen = filename if filename in names else "W95F.otf"
+    if chosen not in names:
+        return
+    path = resource_path("fonts") / chosen
+    family = _font_family(str(path), path.stat().st_mtime_ns)
+    if family:
+        interface_font = QFont(family, 10)
+        app.setFont(interface_font)
+        # Menus can use a platform-specific font instead of the general app font.
+        app.setFont(interface_font, "QMenu")
 
 
 def main() -> int:
@@ -31,7 +65,7 @@ def main() -> int:
     app.setOrganizationName("5graft")
     from .settings import load_settings
     settings = load_settings()
-    apply_app_font(app, settings.ui)
+    apply_app_font(app, settings.font)
     from .project_browser import ProjectBrowser
     window = ProjectBrowser(settings=settings)
     window.show()

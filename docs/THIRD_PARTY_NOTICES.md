@@ -4,8 +4,8 @@ Copyright (c) 2026 GitGetGot415. No project license has been selected for 5graft
 
 Packaged builds include these separately licensed dependencies:
 
-- [W95FA (`W95F.otf`)](https://www.dafont.com/w95fa.font) by MadeByArne: SIL Open Font License, as specified in the author's note. The font is bundled for the application interface.
-- [Roboto (`Roboto-Regular.ttf`)](https://www.dafont.com/roboto.font) is bundled for the Roboto interface mode. The font file credits Google (2011) and exactly matches the file in the downloaded archive. Its accompanying [notice](ROBOTO_NOTICE.txt) permits using the materials to develop apps and in apps; the notice is included in packaged builds.
+- [W95FA (`fonts/W95F.otf`)](https://www.dafont.com/w95fa.font) by MadeByArne: SIL Open Font License, as specified in the author's note. The font is bundled for the application interface.
+- [Roboto (`fonts/Roboto-Regular.ttf`)](https://www.dafont.com/roboto.font) is bundled as an interface font. The font file credits Google (2011) and exactly matches the file in the downloaded archive. Its accompanying [notice](ROBOTO_NOTICE.txt) permits using the materials to develop apps and in apps; the notice is included in packaged builds.
 - [Qt for Python / PySide6](https://doc.qt.io/qtforpython-6/): LGPLv3, GPLv3, or commercial license. The build uses the dynamically linked LGPLv3 distribution. Include its license texts and Qt's third-party notices when distributing a build.
 - [Pillow](https://python-pillow.github.io/): MIT-CMU license.
 - [Python](https://www.python.org/): Python Software Foundation License.

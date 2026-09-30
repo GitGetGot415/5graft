@@ -161,7 +161,7 @@ class SoundsPanel(QWidget):
         colors = (palette.color(QPalette.ColorRole.Text),
                   palette.color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text))
         signature = (self.sprite.id, tuple((s.id, s.name, s.duration_ms, s.trim_ms, s.volume, id(s.data)) for s in sounds),
-                     tuple(color.rgba() for color in colors), self.editor.settings.ui)
+                     tuple(color.rgba() for color in colors))
         self.waveform.update()
         if signature == self._signature:
             return
@@ -169,11 +169,9 @@ class SoundsPanel(QWidget):
         selected = self._selected.get(self.sprite.id)
         self.browser.blockSignals(True)
         self.browser.clear()
-        icon = (qt_standard_icon(self.browser, QStyle.StandardPixmap.SP_MediaVolume)
-                if self.editor.settings.ui == "qt" else QIcon())
-        source = QPixmap(str(asset_path("Sound.png"))) if icon.isNull() else QPixmap()
+        icon = QIcon()
+        source = QPixmap(str(asset_path("Sound.png")))
         if not source.isNull():
-            icon = QIcon()
             # Selection keeps the normal text color rather than adopting the
             # palette's highlighted-text color or Qt's generated icon tint.
             for mode, color in ((QIcon.Mode.Normal, colors[0]), (QIcon.Mode.Active, colors[0]),
@@ -297,13 +295,9 @@ class SoundsPanel(QWidget):
 
     def refresh_play_icon(self):
         playing = self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
-        symbol = QStyle.StandardPixmap.SP_MediaPause if playing else QStyle.StandardPixmap.SP_MediaPlay
-        if self.editor.settings.ui == "qt":
-            icon = qt_standard_icon(self.play_button, symbol)
-        else:
-            pixmap = accent_asset_pixmap("Pause.png" if playing else "Play.png",
-                                         QColor(self.editor.settings.accent), 16)
-            icon = QIcon(pixmap)
+        pixmap = accent_asset_pixmap("Pause.png" if playing else "Play.png",
+                                     QColor(self.editor.settings.accent), 16)
+        icon = QIcon(pixmap)
         self.play_button.setIcon(icon)
         self.play_button.setIconSize(QSize(16, 16))
         self.play_button.setText(("Pause" if playing else "Play") if icon.isNull() else "")

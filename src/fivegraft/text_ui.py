@@ -13,7 +13,7 @@ from .resources import resource_path
 
 @lru_cache(maxsize=1)
 def text_font_family() -> str:
-    font_id = QFontDatabase.addApplicationFont(str(resource_path("W95F.otf")))
+    font_id = QFontDatabase.addApplicationFont(str(resource_path("fonts/W95F.otf")))
     families = QFontDatabase.applicationFontFamilies(font_id)
     if not families:
         raise ValueError("The bundled W95F font could not be loaded.")

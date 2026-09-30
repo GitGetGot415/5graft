@@ -49,12 +49,12 @@ def reset(window):
     window.code_panel.rebuild()
 
 
-def test_ui_style_switch_updates_existing_palette_and_workspace_block_fonts(window):
+def test_font_switch_updates_existing_palette_and_workspace_block_fonts(window):
     editor = window.code_panel
     editor.rebuild()
-    for ui, family in (("qt", "Roboto"), ("pixel", "W95FA")):
+    for filename, family in (("Roboto-Regular.ttf", "Roboto"), ("W95F.otf", "W95FA")):
         def accept_style(dialog):
-            dialog.draft.ui = ui
+            dialog.draft.font = filename
             return QDialog.DialogCode.Accepted
 
         with patch.object(SettingsDialog, "exec", accept_style):

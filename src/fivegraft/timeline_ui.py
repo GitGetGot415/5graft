@@ -12,7 +12,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
                                QLabel, QMenu, QMessageBox, QPushButton, QScrollArea,
-                               QSlider, QSpinBox, QSplitter, QSizePolicy, QStyle, QVBoxLayout, QWidget)
+                               QSlider, QSpinBox, QSplitter, QSizePolicy, QVBoxLayout, QWidget)
 
 from .animation import (AudioClip, MAX_SPRITE_RGBA_BYTES, MAX_COSTUMES,
                         MIN_POSITION, MAX_POSITION, Sprite, new_id)
@@ -26,7 +26,7 @@ from .graphics import render_graphics
 from .loading_ui import run_loading
 from .png_io import PngError, load_png
 from .project import (SpriteTrack, TICKS_PER_SECOND, MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_RGBA_BYTES)
-from .resources import accent_asset_pixmap, qt_standard_icon
+from .resources import accent_asset_pixmap
 
 
 TRACK_HEADER_WIDTH = 120
@@ -476,12 +476,6 @@ class TimelineMixin:
         for index, (label, action, callback) in enumerate(actions):
             button = self._button(label, callback, action)
             button.setFixedSize(24, button_height)
-            if self.settings.ui == "qt":
-                symbol = QStyle.StandardPixmap.SP_ArrowUp if index == 0 else QStyle.StandardPixmap.SP_ArrowDown
-                icon = qt_standard_icon(button, symbol)
-                if not icon.isNull():
-                    button.setIcon(icon)
-                    button.setText("")
             if index in (0, len(actions) - 1):
                 edge = "top" if index == 0 else "bottom"
                 button.setToolTip(f"{action}; Shift-click to move to {edge}")
@@ -509,7 +503,7 @@ class TimelineMixin:
                 id(self.project), self.project.evaluation_key(), length, self._tick_scale,
                 tuple((t.id, t.name, t.enabled, t.sprite.width, t.sprite.height, t.sprite.program.is_static)
                       for t in self.project.visual_tracks),
-                dark, self.settings.accent, self.settings.secondary, self.settings.ui,
+                dark, self.settings.accent, self.settings.secondary, self.settings.font,
             )
             if signature == getattr(self, "_timeline_signature", None):
                 # Selection, painting, and seeking do not change the row layout.
@@ -1183,14 +1177,10 @@ class TimelineMixin:
 
     def _refresh_play_icons(self):
         playing = self._play_timer.isActive()
-        symbol = QStyle.StandardPixmap.SP_MediaPause if playing else QStyle.StandardPixmap.SP_MediaPlay
         for button in (self.play_button, self.stage_play_button):
-            if self.settings.ui == "qt":
-                icon = qt_standard_icon(button, symbol)
-            else:
-                pixmap = accent_asset_pixmap("Pause.png" if playing else "Play.png",
-                                             QColor(self.settings.accent), 16)
-                icon = QIcon(pixmap)
+            pixmap = accent_asset_pixmap("Pause.png" if playing else "Play.png",
+                                         QColor(self.settings.accent), 16)
+            icon = QIcon(pixmap)
             button.setIcon(icon)
             button.setIconSize(QSize(16, 16))
             button.setText(("Pause" if playing else "Play") if icon.isNull() else "")

@@ -1,6 +1,7 @@
 import math
 import os
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -14,7 +15,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QLabel, QMenu, QMessageBox
                                QPushButton, QStyle, QStyleOptionButton)
 from PIL import Image
 
-from fivegraft.app import apply_app_font
+from fivegraft.app import apply_app_font, available_fonts
 from fivegraft.canvas import CanvasWidget
 from fivegraft.color_picker import ColorPicker
 from fivegraft.main_window import CanvasResizeDialog, CanvasSizeDialog, MainWindow, SettingsDialog
@@ -230,54 +231,35 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(dialog.secondary.text(), self.window.settings.secondary)
         dialog.close()
 
-    def test_ui_setting_switches_qt_symbols_and_restores_pixel_controls(self):
+    def test_font_setting_keeps_pixel_controls(self):
         dialog = SettingsDialog(self.window.settings, self.window)
-        self.assertEqual([dialog.ui.itemText(i) for i in range(dialog.ui.count())], ["Pixelated", "Roboto"])
-        self.assertEqual(dialog.ui.currentData(), "pixel")
-        dialog.ui.setCurrentIndex(dialog.ui.findData("qt"))
+        self.assertEqual([dialog.font.itemText(i) for i in range(dialog.font.count())], ["W95F", "Roboto"])
+        self.assertEqual(dialog.font.currentData(), "W95F.otf")
+        dialog.font.setCurrentIndex(dialog.font.findData("Roboto-Regular.ttf"))
         with patch("fivegraft.main_window.save_settings"):
             dialog._save()
-        self.assertEqual(dialog.draft.ui, "qt")
-        self.window.settings.ui = dialog.draft.ui
-        self.window._apply_appearance()
-        self.assertFalse(self.window.undo_button.icon().isNull())
-        self.assertEqual(self.window.undo_button.text(), "")
-        self.assertFalse(self.window.play_button.icon().isNull())
-        self.assertEqual(self.window.play_button.text(), "")
-        self.assertFalse(self.window.sounds_panel.play_button.icon().isNull())
-        qt_controls = self.window._row_order_controls(self.window.project.active_track)
-        qt_arrows = qt_controls.findChildren(QPushButton)
-        self.assertEqual(len(qt_arrows), 2)
-        self.assertTrue(all(not button.icon().isNull() and not button.text() for button in qt_arrows))
-        self.window.settings.ui = "pixel"
+        self.assertEqual(dialog.draft.font, "Roboto-Regular.ttf")
+        self.window.settings.font = dialog.draft.font
         self.window._apply_appearance()
         self.assertTrue(self.window.undo_button.icon().isNull())
         self.assertEqual(self.window.undo_button.text(), "Undo")
+        self.assertFalse(self.window.play_button.icon().isNull())
+        self.assertEqual(self.window.play_button.text(), "")
+        self.assertFalse(self.window.sounds_panel.play_button.icon().isNull())
+        controls = self.window._row_order_controls(self.window.project.active_track)
+        self.assertEqual([button.text() for button in controls.findChildren(QPushButton)], ["↑", "↓"])
         for button in (self.window.play_button, self.window.stage_play_button,
                        self.window.sounds_panel.play_button):
             self.assertFalse(button.icon().isNull())
             self.assertEqual(button.text(), "")
-        pixel_controls = self.window._row_order_controls(self.window.project.active_track)
-        pixel_arrows = pixel_controls.findChildren(QPushButton)
-        self.assertEqual([button.text() for button in pixel_arrows], ["↑", "↓"])
         dialog = SettingsDialog(self.window.settings, self.window)
-        dialog.ui.setCurrentIndex(dialog.ui.findData("qt"))
+        dialog.font.setCurrentIndex(dialog.font.findData("Roboto-Regular.ttf"))
         dialog._restore_defaults()
-        self.assertEqual(dialog.ui.currentData(), "pixel")
+        self.assertEqual(dialog.font.currentData(), "W95F.otf")
         dialog.close()
 
-    def test_qt_icon_falls_back_to_text_when_style_has_no_symbol(self):
-        self.window.settings.ui = "qt"
-        with patch("fivegraft.main_window.qt_standard_icon", return_value=QIcon()), \
-             patch("fivegraft.timeline_ui.qt_standard_icon", return_value=QIcon()):
-            self.window._apply_appearance()
-        self.assertEqual(self.window.undo_button.text(), "Undo")
-        self.assertTrue(self.window.undo_button.icon().isNull())
-        self.assertEqual(self.window.play_button.text(), "Play")
-        self.assertTrue(self.window.play_button.icon().isNull())
-
     def test_pixelated_playback_and_section_arrows_follow_state_and_text_color(self):
-        self.window.settings.ui = "pixel"
+        self.window.settings.font = "W95F.otf"
         self.window.settings.accent = "#00FF00"
         self.window._apply_appearance()
         self.app.processEvents()
@@ -317,14 +299,14 @@ class EditorSmokeTests(unittest.TestCase):
             self.window._play_timer.stop()
             self.window._refresh_play_icons()
 
-        self.window.settings.ui = "qt"
+        self.window.settings.font = "Roboto-Regular.ttf"
         self.window._apply_appearance()
-        self.assertTrue(all(section.header.icon().isNull() for section in self.window.sections.values()))
-        self.assertTrue(all(section.header.arrowType() == Qt.ArrowType.DownArrow
+        self.assertTrue(all(not section.header.icon().isNull() for section in self.window.sections.values()))
+        self.assertTrue(all(section.header.arrowType() == Qt.ArrowType.NoArrow
                             for section in self.window.sections.values()))
 
     def test_pixelated_playback_falls_back_to_text_when_assets_are_missing(self):
-        self.window.settings.ui = "pixel"
+        self.window.settings.font = "W95F.otf"
         with patch("fivegraft.resources.asset_path", return_value=Path("missing.png")):
             self.window._apply_appearance()
         for button in (self.window.play_button, self.window.stage_play_button,
@@ -1026,23 +1008,40 @@ class EditorSmokeTests(unittest.TestCase):
             other.close()
 
     def test_supplied_font_loads(self):
-        apply_app_font(self.app, "pixel")
+        apply_app_font(self.app, "W95F.otf")
         self.assertEqual(self.app.font().family(), "W95FA")
         self.assertEqual(self.app.font("QMenu").family(), "W95FA")
         self.window._refresh_sprite_ui()
         for menu in self.window.findChildren(QMenu):
             self.assertEqual(menu.font().family(), "W95FA")
 
-        apply_app_font(self.app, "qt")
+        apply_app_font(self.app, "Roboto-Regular.ttf")
         self.assertEqual(self.app.font().family(), "Roboto")
         self.assertEqual(self.app.font("QMenu").family(), "Roboto")
-        apply_app_font(self.app, "pixel")
+        apply_app_font(self.app, "W95F.otf")
 
-    def test_timeline_sprite_header_font_follows_ui_style(self):
-        apply_app_font(self.app, "pixel")
-        for ui, family in (("qt", "Roboto"), ("pixel", "W95FA")):
+    def test_font_added_to_folder_appears_in_settings_and_loads(self):
+        from fivegraft.resources import resource_path
+
+        with tempfile.TemporaryDirectory() as folder:
+            font_folder = Path(folder) / "fonts"
+            font_folder.mkdir()
+            shutil.copyfile(resource_path("fonts/W95F.otf"), font_folder / "W95F.otf")
+            shutil.copyfile(resource_path("fonts/Roboto-Regular.ttf"), font_folder / "Custom.ttf")
+            with patch("fivegraft.app.resource_path", side_effect=lambda name: Path(folder) / name):
+                self.assertIn(("Roboto", "Custom.ttf"), available_fonts())
+                dialog = SettingsDialog(self.window.settings, self.window)
+                self.assertGreaterEqual(dialog.font.findData("Custom.ttf"), 0)
+                apply_app_font(self.app, "Custom.ttf")
+                self.assertEqual(self.app.font().family(), "Roboto")
+                dialog.close()
+        apply_app_font(self.app, "W95F.otf")
+
+    def test_timeline_sprite_header_font_follows_setting(self):
+        apply_app_font(self.app, "W95F.otf")
+        for filename, family in (("Roboto-Regular.ttf", "Roboto"), ("W95F.otf", "W95FA")):
             def accept_style(dialog):
-                dialog.draft.ui = ui
+                dialog.draft.font = filename
                 return QDialog.DialogCode.Accepted
 
             with patch.object(SettingsDialog, "exec", accept_style):
@@ -1074,7 +1073,7 @@ class EditorSmokeTests(unittest.TestCase):
                     self.drawn_fonts.append((text, painter.font().family()))
                 super().drawItemText(painter, rect, flags, palette, enabled, text, text_role)
 
-        apply_app_font(self.app, "pixel")
+        apply_app_font(self.app, "W95F.otf")
         self.window._refresh_sprite_ui()
         style = ArrowFontStyle(self.window)
         self.app.processEvents()
