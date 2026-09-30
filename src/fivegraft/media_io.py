@@ -153,7 +153,15 @@ def import_mp4_timing(sprite, sample_ticks, end, *, start_tick=0):
             commands.extend([CostumeCommand(new_id(), NEXT_COSTUME), WaitCommand(new_id(), tail)])
     commands.append(make_block("graphics", mode="hide"))
     stack = CodeStack(new_id(), event=EventHat(new_id(), start_tick), commands=commands)
-    sprite.program = Program([stack], [stack.id])
+    stacks, order = [stack], [stack.id]
+    if start_tick:
+        # A sprite now starts visible in its first costume. Keep imported
+        # video hidden until its chosen insertion tick.
+        hide = CodeStack(new_id(), x=350, event=EventHat(new_id()),
+                         commands=[make_block("graphics", mode="hide")])
+        stacks.append(hide)
+        order.insert(0, hide.id)
+    sprite.program = Program(stacks, order)
     sprite.validate()
 
 

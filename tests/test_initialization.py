@@ -10,7 +10,7 @@ from fivegraft.runtime import ProjectEvaluator
 
 
 @pytest.mark.parametrize("dynamic", [False, True])
-def test_fixed_start_state_precedes_graft_in_both_evaluators(dynamic):
+def test_first_costume_and_visibility_precede_code_in_both_evaluators(dynamic):
     project = Project.create(width=2, height=1)
     sprite = project.active_track.sprite
     first = sprite.active_costume_id
@@ -24,21 +24,21 @@ def test_fixed_start_state_precedes_graft_in_both_evaluators(dynamic):
     stack = CodeStack(new_id(), event=EventHat(new_id(), 5), commands=commands)
     sprite.program = Program([stack], [stack.id])
     for tick in (0, 5, 19, 4, 0):
-        expected = SpriteState(0, 0, None, False) if tick < 5 else SpriteState(4, -2, first, True)
+        expected = SpriteState(0, 0, first, True) if tick < 5 else SpriteState(4, -2, first, True)
         assert evaluate_sprite(sprite, tick) == expected
         assert project.state_at(sprite, tick) == expected
         assert ProjectEvaluator(project, reference=True).evaluate(tick).sprites[sprite.id] == expected
 
 
-def test_fixed_start_survives_save_and_duplication(tmp_path):
+def test_visible_first_costume_survives_save_and_duplication(tmp_path):
     project = Project.create(width=2, height=1)
     sprite = project.active_track.sprite
     duplicate = project.duplicate_sprite(project.active_track.id).sprite
-    path = tmp_path / "fixed-start.5graft"
+    path = tmp_path / "visible-start.5graft"
     save_project(path, project)
     loaded = load_project(path)
     for item in (sprite, duplicate, *(t.sprite for t in loaded.visual_tracks)):
-        assert evaluate_sprite(item, 0) == SpriteState(0, 0, None, False)
+        assert evaluate_sprite(item, 0) == SpriteState(0, 0, item.costumes[0].id, True)
     with zipfile.ZipFile(path) as archive:
         manifest = json.loads(archive.read("manifest.json"))
     assert all(not {"x", "y", "initial_visible", "initial_costume_id"} & row.keys()
@@ -46,18 +46,22 @@ def test_fixed_start_survives_save_and_duplication(tmp_path):
     assert not loaded.dirty
 
 
-@pytest.mark.parametrize("operation", ["show", "switch_costume"])
-def test_visibility_and_garb_require_separate_graft_blocks(operation):
+@pytest.mark.parametrize("operation", ["hide", "switch_costume"])
+def test_visibility_and_costume_commands_change_independent_defaults(operation):
     project = Project.create(width=1, height=1)
     sprite = project.active_track.sprite
-    block = (make_block("switch_costume", costume_id=sprite.active_costume_id) if operation == "switch_costume"
-             else make_block("graphics", mode="show"))
+    first = sprite.costumes[0]
+    first.drawing.set_pixel(0, 0, (1, 2, 3, 255))
+    second = sprite.add_costume()
+    second.drawing.set_pixel(0, 0, (4, 5, 6, 255))
+    block = (make_block("switch_costume", costume_id=second.id) if operation == "switch_costume"
+             else make_block("graphics", mode="hide"))
     stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[block])
     sprite.program = Program([stack], [stack.id])
     state = project.state_at(sprite, 0)
-    assert state.visible == (operation == "show")
-    assert state.costume_id == (sprite.active_costume_id if operation == "switch_costume" else None)
-    assert project.composite(0).visible_bounds() is None
+    assert state.visible == (operation != "hide")
+    assert state.costume_id == (second.id if operation == "switch_costume" else first.id)
+    assert project.composite(0).visible_bounds() == (None if operation == "hide" else (0, 0, 0, 0))
 
 
 @pytest.mark.parametrize("field,value", [("initial_visible", True), ("initial_costume_id", None), ("x", 1), ("y", 1)])

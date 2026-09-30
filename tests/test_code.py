@@ -61,7 +61,7 @@ def test_visibility_composite_and_large_derived_positions():
     commands.insert(3, WaitCommand(new_id(), 20))
     commands[-1].ticks = 100
     commands.append(Block(new_id(), "graphics", {"mode": "hide", "effect": "color", "value": 0}))
-    assert project.composite(19).visible_bounds() is None
+    assert project.composite(19).pixel(37, 15) == (255, 0, 0, 255)
     assert project.composite(20).pixel(37, 15) == (255, 0, 0, 255)
     assert project.composite(140).visible_bounds() is None
     track.enabled = False

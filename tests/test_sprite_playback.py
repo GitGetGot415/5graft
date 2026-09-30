@@ -160,7 +160,7 @@ def test_show_before_selection_and_switch_while_hidden_preserve_other_properties
                     Block(new_id(), "graphics", {"mode": "hide", "effect": "color", "value": 0}), CostumeCommand(new_id(), sprite.active_costume_id),
                     MotionCommand(new_id(), "change_y", 7), WaitCommand(new_id(), 0),
                     WaitCommand(new_id(), 3), Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0})])
-    assert project.active_track.costume_at_tick(0) is None
+    assert project.active_track.costume_at_tick(0) is sprite.costumes[0]
     assert evaluate_sprite(sprite, 2) == SpriteState(0, 7, sprite.active_costume_id, False)
     assert project.active_track.costume_at_tick(4) is None
     assert evaluate_sprite(sprite, 5) == SpriteState(0, 7, sprite.active_costume_id, True)
@@ -184,7 +184,8 @@ def test_empty_detached_disabled_zero_audio_and_long_wait_ranges():
     assert project.duration_ticks == 600
     project.set_duration_ticks(MAX_PROJECT_TICK)
     assert len(sprite.program.schedule().actions) == 0
-    assert project.active_track.spans(project.duration_ticks) == [(0, MAX_PROJECT_TICK, None, False)]
+    assert project.active_track.spans(project.duration_ticks) == [
+        (0, MAX_PROJECT_TICK, sprite.costumes[0].id, True)]
     stack.commands[0].ticks = 1
     audio.trim_ms = 0
     script_sound(project, AudioClip(new_id(), "audio/wav", b"x", 1), start=500)

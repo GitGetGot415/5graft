@@ -513,7 +513,7 @@ class SpriteState:
 
 @lru_cache(maxsize=128)
 def _states(schedule, costume_order):
-    x, y, costume_id, visible = 0, 0, None, False
+    x, y, costume_id, visible = 0, 0, costume_order[0], True
     ticks, states = [-1], [SpriteState(x, y, costume_id, visible)]
     for tick, _priority, _index, kind, value in schedule.actions:
         if kind == "set_x":

@@ -716,21 +716,24 @@ def test_selected_row_export_uses_timeline_tick(tmp_path):
     save_mp4(path, s, project=p, duration_ticks=20)
     from fivegraft.media_io import load_mp4
     decoded, _ = load_mp4(path, sample_ticks=1)
-    assert all(channel > 230 for channel in decoded.costumes[0].drawing.pixel(0, 0)[:3])
+    assert all(abs(a - b) < 20 for a, b in zip(decoded.costumes[0].drawing.pixel(0, 0)[:3], (1, 2, 3)))
     assert all(abs(a - b) < 20 for a, b in zip(decoded.costumes[3].drawing.pixel(0, 0)[:3], (1, 2, 3)))
 
 
 def test_zero_repeat_zero_glide_zero_wait_and_get_garb_name():
     p, s = setup()
+    first = s.costumes[0]
+    second = s.add_costume()
     repeat = b("repeat", count=0)
     repeat.bodies["body"] = [b("set_x", value=999)]
-    branch = b("if", condition=b("compare", value_0=b("get", property="garb name"), value_1="", operator_0='='))
+    branch = b("if", condition=b("compare", value_0=b("get", property="garb name"),
+                                 value_1=first.name, operator_0='='))
     branch.bodies["body"] = [b("set_y", value=9)]
     install(s, script(repeat, b("go_to", mode="glide", ticks=0, x=3, y=4), b("wait", ticks=0), branch))
     assert pixel_position(p.state_at(s, 0)) == (3, 9)
-    s.program.stacks[0].commands.insert(0, b("switch_costume", costume_id=s.active_costume_id))
+    s.program.stacks[0].commands.insert(0, b("switch_costume", costume_id=second.id))
     assert pixel_position(p.state_at(s, 0)) == (3, 4)
-    branch.inputs["condition"].inputs["value_1"] = s.active_costume.name
+    branch.inputs["condition"].inputs["value_1"] = second.name
     assert pixel_position(p.state_at(s, 0)) == (3, 9)
 
 
@@ -844,7 +847,8 @@ def test_empty_nested_loops_repeat_count_captured_once_and_text_equality():
 def test_wait_until_matches_selected_mp4_frames(monkeypatch, tmp_path):
     from fivegraft.media_io import save_mp4
     p, s = setup()
-    install(s, script(b("wait_until", condition=b("compare", value_0=b("get", property="x position"), value_1=1, operator_0='=')),
+    install(s, script(b("graphics", mode="hide")),
+            script(b("wait_until", condition=b("compare", value_0=b("get", property="x position"), value_1=1, operator_0='=')),
                       b("graphics", mode="show"), b("switch_costume", costume_id=s.active_costume_id)),
             script(b("set_x", value=1), tick=5))
     frames = []

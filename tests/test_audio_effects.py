@@ -163,6 +163,7 @@ def test_filters_remove_expected_frequencies_and_peak_boosts_cutoff(tmp_path, ki
 
 def test_trimmed_export_seeks_correct_source_after_midplay_pitch_change(tmp_path):
     project, sprite, clip = tone_project()
+    add_stack(sprite, make_block("graphics", mode="hide"))
     clip.trim_ms = 100
     # The first 0.6 source seconds are silent; the rest contain the tone.
     data = bytearray(clip.data)

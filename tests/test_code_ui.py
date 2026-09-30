@@ -1014,7 +1014,7 @@ def test_event_preserves_project_range_and_start_only_numeric_edit(window):
     assert editor.program.content() == before
     window.seek(17)
     assert evaluate_position(window.project.active_track, 17)[0] == 37
-    assert window.preview.selection_bounds is None
+    assert window.preview.selection_bounds == (37, -5, 2, 2)
 
 
 def test_code_follows_both_themes_without_dirtying_or_rebuilding(window):

@@ -291,14 +291,16 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
-    def test_every_sprite_starts_hidden_and_without_garb(self):
+    def test_every_sprite_starts_visible_with_first_costume(self):
         project = Project.create(width=2, height=2, initially_saved=True)
         window = self.make_window(project)
         try:
             self.assertNotIn("initialization", window.sections)
             for _ in range(2):
-                state = project.state_at(project.active_track.sprite, 0)
-                self.assertEqual((state.x, state.y, state.costume_id, state.visible), (0, 0, None, False))
+                sprite = project.active_track.sprite
+                state = project.state_at(sprite, 0)
+                self.assertEqual((state.x, state.y, state.costume_id, state.visible),
+                                 (0, 0, sprite.costumes[0].id, True))
                 window.add_sprite_track()
         finally:
             self.close_window(window)
@@ -1198,9 +1200,12 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertEqual(len(window.project.visual_tracks), 2)
             self.assertIs(window.project.active_track.sprite, movie)
             self.assertEqual(sum(len(t.sprite.sounds) for t in window.project.visual_tracks), 1)
-            self.assertEqual(len(movie.program.stacks), 1)
+            self.assertEqual(len(movie.program.stacks), 2)
             stack = movie.program.stacks[0]
-            self.assertEqual(movie.program.execution_order, [stack.id])
+            hide = movie.program.stacks[1]
+            self.assertEqual(movie.program.execution_order, [hide.id, stack.id])
+            self.assertEqual(hide.event.tick, 0)
+            self.assertEqual(hide.commands[0].inputs["mode"], "hide")
             self.assertEqual(stack.event.tick, 7)
             self.assertEqual([command.kind for command in stack.commands],
                              ["gamut", "graphics", "switch_costume", "repeat", "graphics"])

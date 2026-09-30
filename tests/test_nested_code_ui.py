@@ -1810,7 +1810,7 @@ def test_graphics_actions_hide_inputs_and_restore_them_on_mode_change(window, tm
     loaded = load_project(path)
     assert loaded.active_track.sprite.program.content() == editor.program.content()
     assert loaded.state_at(loaded.active_track.sprite, 4).opacity_effect == 0
-    assert loaded.state_at(loaded.active_track.sprite, 4).visible == (mode == "show")
+    assert loaded.state_at(loaded.active_track.sprite, 4).visible == (mode != "hide")
 
     window.undo()
     flush()

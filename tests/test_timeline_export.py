@@ -27,6 +27,7 @@ class TimelineExportTests(unittest.TestCase):
         sprite = project.active_track.sprite
         sprite.active_costume.drawing = PixelDocument(2, 2, bytes((255, 0, 0, 255)) * 4)
         script_costumes(sprite, [2], start=3, hide=True)
+        add_stack(sprite, make_block("graphics", mode="hide"))
         add_stack(sprite, make_block("graphics", mode="show"), tick=8)
         add_stack(sprite, make_block("graphics", mode="hide"), tick=9)
         with patch("fivegraft.media_io._save_mp4_frames") as encode:
@@ -38,6 +39,7 @@ class TimelineExportTests(unittest.TestCase):
             save_mp4("sprite.mp4", sprite, project=project)
             self.assertEqual(encode.call_args.args[4], 20)
         script_costumes(sprite, [1], start=19, hide=True)
+        add_stack(sprite, make_block("graphics", mode="hide"))
         with patch("fivegraft.media_io._save_mp4_frames") as encode:
             save_mp4("sprite.mp4", sprite, project=project, trim_visible=True)
             self.assertEqual(encode.call_args.args[4], 1)
@@ -46,6 +48,7 @@ class TimelineExportTests(unittest.TestCase):
     def test_sprite_time_trim_rejects_never_visible_and_preserves_output_on_cancel(self):
         project = Project.create(width=2, height=2)
         sprite = project.active_track.sprite
+        add_stack(sprite, make_block("graphics", mode="hide"))
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "sprite.mp4"
             path.write_bytes(b"original")
@@ -95,6 +98,7 @@ class TimelineExportTests(unittest.TestCase):
         project.active_track.sprite.costumes[0].drawing = PixelDocument(4, 4, bytes((255, 0, 0, 255)) * 16)
         top = SpriteTrack(new_id(), "Blue", Sprite(new_id(), "Blue", 4, 4))
         script_costumes(top.sprite, [60], start=120, hide=True)
+        add_stack(top.sprite, make_block("graphics", mode="hide"))
         top.sprite.costumes[0].drawing = PixelDocument(4, 4, bytes((0, 0, 255, 255)) * 16)
         project.add_visual_track(top)
         data = BytesIO()

@@ -35,25 +35,25 @@ def test_relative_costumes_wrap_replay_and_follow_browser_order(rich):
     stack = CodeStack(new_id(), event=EventHat(new_id()), commands=commands)
     sprite.program = Program([stack], [stack.id])
     project.validate()
-    expected = [ids[i] for i in (0, 1, 0, 2, 0)]
+    expected = [ids[i] for i in (1, 2, 1, 0, 1)]
     for evaluator in (project.evaluator(), ProjectEvaluator(project, reference=True)):
         for tick in (0, 1, 2, 3, 4, 2, 0, 4):
             assert evaluator.evaluate(tick).sprites[sprite.id].costume_id == expected[tick]
     assert sprite.active_costume_id == ids[-1]  # Editor selection is independent.
     sprite.move_costume(ids[-1], -2)
-    assert project.state_at(sprite, 0).costume_id == ids[-1]
-    assert project.state_at(sprite, 1).costume_id == ids[0]
+    assert project.state_at(sprite, 0).costume_id == ids[0]
+    assert project.state_at(sprite, 1).costume_id == ids[1]
 
 
 @pytest.mark.parametrize("count", [1, 3])
 @pytest.mark.parametrize("choice", [NEXT_COSTUME, PREVIOUS_COSTUME])
-def test_relative_costumes_from_no_selection_keep_visibility(count, choice):
+def test_relative_costumes_from_first_costume_keep_visibility(count, choice):
     project, sprite = project_with_costumes(count)
     stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[CostumeCommand(new_id(), choice)])
     sprite.program = Program([stack], [stack.id])
     state = project.state_at(sprite, 0)
-    assert state.costume_id == sprite.costumes[0 if choice == NEXT_COSTUME else -1].id
-    assert not state.visible
+    assert state.costume_id == sprite.costumes[1 % count if choice == NEXT_COSTUME else -1].id
+    assert state.visible
 
 
 def test_relative_choices_save_duplicate_and_validate(tmp_path):
@@ -67,7 +67,7 @@ def test_relative_choices_save_duplicate_and_validate(tmp_path):
     path = tmp_path / "relative.5graft"
     save_project(path, project)
     loaded = load_project(path)
-    assert loaded.state_at(loaded.active_track.sprite, 0).costume_id == duplicate.costumes[-1].id
+    assert loaded.state_at(loaded.active_track.sprite, 0).costume_id == duplicate.costumes[0].id
     stack.commands[0].costume_id = "@unknown"
     with pytest.raises(ValueError):
         project.validate()
@@ -141,7 +141,8 @@ def test_compact_mp4_code_matches_original_timing(sample_ticks, frames, tail):
     assert commands[2].kind == "repeat"
     assert commands[2].bodies["body"][0].costume_id == NEXT_COSTUME
     assert commands[2].bodies["body"][1].ticks == sample_ticks - 1
-    assert len(list(sprite.program.nodes())) <= 8
+    assert len(list(sprite.program.nodes())) <= 9
+    assert sprite.program.stacks[1].commands[0].inputs["mode"] == "hide"
     expected = [(0, 0, 0, 0) if tick < 7 or tick >= final else
                 sprite.costumes[min((tick - 7) // sample_ticks, sprite.costume_count - 1)].drawing.pixel(0, 0)
                 for tick in range(final + 2)]

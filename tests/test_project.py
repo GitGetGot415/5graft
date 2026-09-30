@@ -77,7 +77,8 @@ class ProjectTests(unittest.TestCase):
                     for px in range(3):
                         expected = (127, 0, 128, 255) if x <= px < x + 2 and y <= py < y + 2 else (255, 0, 0, 255)
                         self.assertEqual(result.pixel(px, py), expected)
-                self.assertEqual(project.composite(0).pixel(0, 0), (255, 0, 0, 255))
+                self.assertEqual(project.composite(0).pixel(0, 0),
+                                 (127, 0, 128, 255) if x <= 0 < x + 2 and y <= 0 < y + 2 else (255, 0, 0, 255))
                 self.assertEqual(bytes(sprite.active_costume.drawing.pixels), original)
         sprite.set_position(-1, -1)
         sprite.resize_canvas(5, 5)
@@ -179,7 +180,7 @@ class ProjectTests(unittest.TestCase):
         self.assertTrue(all(costume.drawing.pixel(0, 0) == (0, 0, 0, 0)
                             for costume in sprite.costumes))
 
-    def test_waits_use_cumulative_ticks_and_costume_order_is_organizational(self):
+    def test_waits_use_cumulative_ticks_and_initial_costume_follows_order(self):
         for length in (0, 1, 7, 120, 4097):
             project = Project.create(width=1, height=1)
             track = project.active_track
@@ -187,7 +188,7 @@ class ProjectTests(unittest.TestCase):
             first = sprite.active_costume
             second = sprite.add_costume()
             script_costumes(sprite, [length, 2], start=3)
-            self.assertIsNone(track.costume_at_tick(2))
+            self.assertIs(track.costume_at_tick(2), first)
             self.assertIs(track.costume_at_tick(3 + length), second)
             if length:
                 self.assertIs(track.costume_at_tick(3 + length - 1), first)
@@ -197,7 +198,8 @@ class ProjectTests(unittest.TestCase):
             sprite.add_costume(duplicate=True)
             self.assertEqual(track.duration_ticks, 3 + length + 2)
             self.assertEqual(project.duration_ticks, 600)
-            self.assertEqual(before, [track.costume_at_tick(t) for t in (2, 3, 3 + length, 3 + length + 2)])
+            self.assertIs(track.costume_at_tick(2), second)
+            self.assertEqual(before[1:], [track.costume_at_tick(t) for t in (3, 3 + length, 3 + length + 2)])
 
 
     def test_tracks_composite_order_visibility_and_timing(self):
@@ -210,7 +212,7 @@ class ProjectTests(unittest.TestCase):
         script_costumes(top_sprite, [10], start=3, hide=True)
         top = SpriteTrack(new_id(), "Top", top_sprite)
         project.add_visual_track(top)
-        self.assertEqual(project.composite(0).pixel(0, 0), (255, 0, 0, 255))
+        self.assertEqual(project.composite(0).pixel(0, 0), (127, 0, 128, 255))
         self.assertEqual(project.composite(3).pixel(0, 0), (127, 0, 128, 255))
         self.assertEqual(project.composite(13).pixel(0, 0), (255, 0, 0, 255))
         top.enabled = False

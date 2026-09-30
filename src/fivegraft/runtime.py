@@ -122,7 +122,7 @@ class ProjectEvaluator:
                 self.hats.append((stack.event.tick, self.priority[sid, st], sid, st))
         self.hats.sort()
         self.initial = Execution(-1, {
-            sid: SpriteState(0, 0, None, False)
+            sid: SpriteState(0, 0, self.costume_order[sid][0], True)
             for sid in self.order}, rng=random.Random(project.random_seed))
         self.state = deepcopy(self.initial)
         self.checkpoints = OrderedDict()
