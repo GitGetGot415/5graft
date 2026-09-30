@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from .canvas import image_for
+from .appearance import contrast_text
 from .resources import asset_path, recolor_accent_pixels
 from .loading_ui import LoadingOverlay
 from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand,
@@ -103,13 +104,6 @@ def block_menu_palette(control):
     palette.setColor(QPalette.ColorRole.Highlight, selected)
     palette.setColor(QPalette.ColorRole.HighlightedText, contrast_text(selected))
     return palette
-
-
-def contrast_text(background):
-    channels = [v / 255 for v in (background.red(), background.green(), background.blue())]
-    linear = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in channels]
-    luminance = sum(v * w for v, w in zip(linear, (.2126, .7152, .0722)))
-    return QColor("black" if luminance > .179 else "white")
 
 
 def text_width(text, font):
@@ -684,7 +678,7 @@ class BlockItem(QGraphicsPathItem):
     def refresh_pen(self):
         color = category_color(category(self.kind), self.editor.window.settings)
         self.setBrush(color)
-        self.setPen(QPen(QColor("#FFFFFF") if self.isSelected() else color.darker(140),
+        self.setPen(QPen(contrast_text(color) if self.isSelected() else color.darker(140),
                          3 if self.isSelected() else 1))
 
     def paint(self, painter, option, widget=None):
@@ -694,7 +688,7 @@ class BlockItem(QGraphicsPathItem):
         painter.setBrush(self.brush())
         painter.drawPath(self.path())
         painter.setFont(block_font())
-        painter.setPen(QColor("#FFFFFF"))
+        painter.setPen(contrast_text(self.brush().color()))
         painter.drawText(self.label_rect, Qt.AlignmentFlag.AlignVCenter, LABELS[self.kind])
 
     def mousePressEvent(self, event):
@@ -785,7 +779,7 @@ class PaletteBlock(QWidget):
         painter.setPen(QPen(self.palette().text().color() if self.hasFocus() else color.darker(140), 2))
         painter.setBrush(color)
         painter.drawPath(self.outline)
-        painter.setPen(QColor("white"))
+        painter.setPen(contrast_text(color))
         if self.has_sound_icon:
             paint_sound_icon(painter, QRectF(self.label_padding, (BLOCK_HEIGHT - SOUND_ICON_HEIGHT) / 2,
                                             SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT), painter.pen().color())
@@ -1272,11 +1266,16 @@ class _CodeEditorBase(QWidget):
                 for header in item.headers:
                     header.update()
                     for row in header.findChildren(InputRow):
-                        row.update()
+                        row.refresh_colors()
+                    header.refresh_colors()
                     for control in header.findChildren(LiteralInput):
                         apply_input_palette(control)
                     for control in header.findChildren(CostumeInput):
                         apply_input_palette(control)
+                for name in ("branch_button", "remove_branch_button"):
+                    button = getattr(item, name, None)
+                    if button is not None:
+                        button.update()
         self.view.resetCachedContent()
         self.view.viewport().update()
 

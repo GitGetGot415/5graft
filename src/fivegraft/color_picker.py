@@ -5,12 +5,13 @@ from __future__ import annotations
 import re
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
     QPushButton, QSlider, QSpinBox, QToolButton, QVBoxLayout, QWidget,
 )
 
+from .appearance import contrast_text
 from .model import RGBA
 from .settings import RECENT_COLOR_LIMIT
 
@@ -137,10 +138,12 @@ class ColorPicker(QDialog):
 
     def _refresh_preview(self) -> None:
         r, g, b, a = self.current
+        foreground = contrast_text(QColor(r, g, b, a), self.palette().color(QPalette.ColorRole.Window))
         self.preview.setText(color_to_hex(self.current))
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview.setStyleSheet(
-            f"background-color: rgba({r}, {g}, {b}, {a}); border: 1px solid gray;"
+            f"background-color: rgba({r}, {g}, {b}, {a}); "
+            f"color: {foreground.name()}; border: 1px solid gray;"
         )
 
     def _set_color(self, color: RGBA) -> None:

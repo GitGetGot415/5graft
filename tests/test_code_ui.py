@@ -7,7 +7,7 @@ from dataclasses import asdict
 
 import pytest
 from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, QPointF, Qt
-from PySide6.QtGui import QColor, QContextMenuEvent, QDragEnterEvent, QDragLeaveEvent, QDragMoveEvent, QDropEvent, QMouseEvent, QPalette, QWheelEvent
+from PySide6.QtGui import QColor, QContextMenuEvent, QDragEnterEvent, QDragLeaveEvent, QDragMoveEvent, QDropEvent, QImage, QMouseEvent, QPainter, QPalette, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QLabel, QMenu
 
@@ -16,6 +16,7 @@ from fivegraft.app import apply_app_font
 from fivegraft.code import CostumeCommand, Block, WaitCommand, evaluate_position, MAX_POSITION, make_block
 from fivegraft.block_registry import BLOCKS, PALETTE_KINDS, MATH_FUNCTIONS
 from fivegraft.code_ui import BLOCK_HEIGHT, HAT_HEIGHT, MIME_BLOCK, MathInput, category_color, category, input_palette
+from fivegraft.nested_code_ui import AdjustmentButton
 from fivegraft.main_window import MainWindow, SettingsDialog
 from fivegraft.project_io import load_project, save_project
 from fivegraft.settings import AppSettings
@@ -88,6 +89,51 @@ def test_block_dropdown_menu_follows_settings_colors(window):
         assert palette.color(QPalette.ColorRole.Highlight) == QColor(color)
         assert palette.color(QPalette.ColorRole.Base) == input_palette(control).base().color()
         assert control.view().viewport().palette().color(QPalette.ColorRole.Highlight) == QColor(color)
+
+
+def test_block_text_follows_light_and_dark_category_colors(window):
+    editor = window.code_panel
+    editor.rebuild()
+    animation = next(item for item in editor.items.values() if item.kind == "switch_costume")
+    control = next(item for item in editor.items.values() if item.kind == "wait")
+    graphics = next(item for item in editor.items.values() if item.kind == "graphics")
+
+    for primary, secondary, primary_text, secondary_text in (
+            ("#101010", "#F5F5F5", QColor("white"), QColor("black")),
+            ("#F5F5F5", "#101010", QColor("black"), QColor("white"))):
+        window.settings.accent = primary
+        window.settings.secondary = secondary
+        window._apply_appearance()
+        flush()
+        for item, expected in ((animation, primary_text), (control, secondary_text)):
+            image = QImage(int(item.width), int(item.height), QImage.Format.Format_ARGB32)
+            image.fill(Qt.GlobalColor.transparent)
+            painter = QPainter(image)
+            item.paint(painter, None)
+            painter.end()
+            rect = item.label_rect.toAlignedRect()
+            assert any(image.pixelColor(x, y) == expected
+                       for x in range(rect.left(), rect.right())
+                       for y in range(rect.top(), rect.bottom()))
+        labels = graphics.header.findChildren(QLabel)
+        assert labels
+        assert all(label.palette().color(QPalette.ColorRole.WindowText) == primary_text
+                   for label in labels)
+        sound_preview = editor.palette_blocks["gamut"]
+        sound_image = sound_preview.grab().toImage()
+        icon_left = sound_preview.label_padding + 3
+        assert any(sound_image.pixelColor(x, y) == primary_text
+                   for x in range(icon_left, icon_left + sound_preview.icon_space - 5)
+                   for y in range(3, 3 + BLOCK_HEIGHT))
+
+
+def test_block_adjustment_icon_contrasts_with_category_color(window):
+    button = AdjustmentButton("+", window.code_panel, "Control")
+    for background, foreground in (("#101010", QColor("white")),
+                                   ("#F5F5F5", QColor("black"))):
+        window.settings.secondary = background
+        image = button.grab().toImage()
+        assert image.pixelColor(7, 7) == foreground
 
 
 def test_math_dropdown_fits_selected_operation(window):

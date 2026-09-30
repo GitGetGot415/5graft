@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDia
 from .animation import (AudioClip, MAX_SPRITE_RGBA_BYTES, MAX_COSTUMES,
                         MIN_POSITION, MAX_POSITION, Sprite, new_id)
 from .canvas import image_for
+from .appearance import contrast_text
 from .code import MAX_PROJECT_TICK, clamp_translation, translate_path
 from .runtime import pixel_position, RuntimeDiagnostic, EvaluationCancelled
 from .media_io import MediaError, load_mp4, probe_mp4, verify_audio, render_gamut_audio
@@ -642,7 +643,8 @@ class TimelineMixin:
                                       max(1, round(sound.end_tick * self._tick_scale) - x), 18)
                     block.setAccessibleName(f"{track.name}: sound {sound.name}, ticks {sound.start_tick} to {sound.end_tick}")
                     block.setToolTip(f"{sound.name}; ticks {sound.start_tick} to {sound.end_tick}. Timing is controlled by Sound blocks.")
-                    block.setStyleSheet(f"background: {self.settings.secondary}; color: white; padding: 0;")
+                    block.setStyleSheet(f"background: {self.settings.secondary}; "
+                                        f"color: {contrast_text(QColor(self.settings.secondary)).name()}; padding: 0;")
                     block.clicked.connect(lambda checked=False, tid=track.id, sid=sound.clip.id: self._show_sound(tid, sid))
                 self._mark_playhead(lane)
                 line.addWidget(self._make_timeline_splitter(header, self._make_scroll(lane)), 1)

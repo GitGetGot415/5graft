@@ -231,6 +231,28 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(dialog.secondary.text(), self.window.settings.secondary)
         dialog.close()
 
+    def test_settings_swatches_and_checker_icon_contrast_with_dark_and_light_colors(self):
+        dialog = SettingsDialog(self.window.settings, self.window)
+        dialog.show()
+        self.app.processEvents()
+        for color, expected in (("#101010", QColor("white")), ("#F5F5F5", QColor("black"))):
+            dialog.draft.accent = color
+            dialog.draft.secondary = color
+            dialog._refresh_accent()
+            dialog._refresh_secondary()
+            self.app.processEvents()
+            for button in (dialog.accent, dialog.secondary):
+                self.assertEqual(button.palette().color(QPalette.ColorRole.ButtonText), expected)
+
+            self.window.settings.secondary = color
+            self.window._apply_appearance()
+            checker = self.window.canvas_checker_button
+            checker.setChecked(True)
+            image = checker.icon().pixmap(checker.iconSize()).toImage()
+            self.assertTrue(any(image.pixelColor(x, y) == expected
+                                for y in range(image.height()) for x in range(image.width())))
+        dialog.close()
+
     def test_font_setting_keeps_pixel_controls(self):
         dialog = SettingsDialog(self.window.settings, self.window)
         self.assertEqual([dialog.font.itemText(i) for i in range(dialog.font.count())], ["W95F", "Roboto"])

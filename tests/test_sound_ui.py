@@ -53,6 +53,7 @@ def test_sound_browser_uses_pixel_artwork_with_roboto_font(window, tmp_path):
 def test_sound_icons_match_block_text_in_palette_workspace_and_drag_preview(window, kind):
     from PySide6.QtCore import QPointF
     from PySide6.QtGui import QColor
+    from fivegraft.appearance import contrast_text
     from fivegraft.code_ui import SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT, sound_block_pixmap
     from fivegraft.resources import asset_path
 
@@ -72,26 +73,27 @@ def test_sound_icons_match_block_text_in_palette_workspace_and_drag_preview(wind
     assert label.has_sound_icon
     assert label.accessibleName().startswith("Sound:")
     assert label.text() == {"gamut": "sound", "gamut_effect": "effect", "gamut_filter": "filter"}[kind]
-    for accent in ("#654321", "#55CC66"):
+    for accent in ("#654321", "#55CC66", "#F5F5F5"):
         window.settings.accent = accent
         window._apply_appearance()
         flush()
+        foreground = contrast_text(QColor(accent))
         image = label.grab().toImage()
         top = (label.height() - SOUND_ICON_HEIGHT) // 2
-        assert all(image.pixelColor(x, top + y) == QColor("white") for x, y in pixels)
+        assert all(image.pixelColor(x, top + y) == foreground for x, y in pixels)
         palette = editor.palette_blocks[kind]
         image = palette.grab().toImage()
-        assert all(image.pixelColor(3 + palette.label_padding + x, 3 + 5 + y) == QColor("white") for x, y in pixels)
+        assert all(image.pixelColor(3 + palette.label_padding + x, 3 + 5 + y) == foreground for x, y in pixels)
         preview, offset = editor.palette_drag_pixmap(kind)
         image = preview.toImage()
         ratio = preview.devicePixelRatioF()
-        # Before the label text, the Sound.png shape is the only white ink.
+        # Before the label text, the Sound.png shape is the only contrasting ink.
         left = round((8 - offset.x()) * ratio)
         top = round((5 - offset.y()) * ratio)
-        white = [(x, y) for y in range(top, top + round(SOUND_ICON_HEIGHT * ratio))
+        ink = [(x, y) for y in range(top, top + round(SOUND_ICON_HEIGHT * ratio))
                  for x in range(left, left + round(SOUND_ICON_WIDTH * ratio))
-                 if image.pixelColor(x, y) == QColor("white")]
-        assert len(white) >= 100 * ratio * ratio
+                 if image.pixelColor(x, y) == foreground]
+        assert len(ink) >= 100 * ratio * ratio
     # The icon remains part of the label's drag handle, leaving graft intact on a click.
     point = label.mapTo(editor.items[node.id].header, label.rect().topLeft()) + QPointF(8, label.height() / 2).toPoint()
     scene_point = editor.items[node.id].header.graphicsProxyWidget().mapToScene(QPointF(point))

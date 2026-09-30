@@ -10,6 +10,22 @@ from .resources import asset_path, recolor_accent_pixels
 from .settings import AppSettings
 
 
+def contrast_text(background: QColor, backdrop: QColor | None = None) -> QColor:
+    """Choose black or white for the color as displayed over its backdrop."""
+    alpha = background.alphaF()
+    if alpha < 1:
+        backdrop = backdrop or QColor("white")
+        channels = [background.redF() * alpha + backdrop.redF() * (1 - alpha),
+                    background.greenF() * alpha + backdrop.greenF() * (1 - alpha),
+                    background.blueF() * alpha + backdrop.blueF() * (1 - alpha)]
+    else:
+        channels = [background.redF(), background.greenF(), background.blueF()]
+    linear = [value / 12.92 if value <= .04045 else ((value + .055) / 1.055) ** 2.4
+              for value in channels]
+    luminance = sum(value * weight for value, weight in zip(linear, (.2126, .7152, .0722)))
+    return QColor("black" if luminance > .179 else "white")
+
+
 def apply_palette(settings: AppSettings) -> bool:
     """Apply interface colors and return whether the effective appearance is dark."""
     dark = settings.appearance == "Dark" or (
@@ -27,7 +43,7 @@ def apply_palette(settings: AppSettings) -> bool:
                      QColor("#85858F" if dark else "#85858B"))
     palette.setColor(QPalette.ColorRole.Highlight, QColor(settings.accent))
     palette.setColor(QPalette.ColorRole.Accent, QColor(settings.secondary))
-    palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#111111"))
+    palette.setColor(QPalette.ColorRole.HighlightedText, contrast_text(QColor(settings.accent)))
     QApplication.instance().setPalette(palette)
     return dark
 

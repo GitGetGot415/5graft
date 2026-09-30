@@ -3,6 +3,7 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication, QDialog
 
 from fivegraft.color_picker import ColorPicker, parse_hex
@@ -34,6 +35,25 @@ class ColorPickerTests(unittest.TestCase):
         self.assertEqual(picker.recent_colors, ["#11223380"])
         self.assertEqual(picker.current, current)
         self.assertEqual(len(picker.recent_delete_buttons), 1)
+
+    def test_preview_text_contrasts_with_opaque_and_transparent_colors(self):
+        picker = ColorPicker((0, 0, 0, 255), [])
+        picker.show()
+        self.app.processEvents()
+        for color, expected in (((0, 0, 0, 255), "white"),
+                                ((255, 255, 255, 255), "black")):
+            picker._set_color(color)
+            self.app.processEvents()
+            self.assertEqual(picker.preview.palette().color(QPalette.ColorRole.WindowText), QColor(expected))
+
+        for backdrop, expected in (("#202020", "white"), ("#F4F4F4", "black")):
+            palette = picker.palette()
+            palette.setColor(QPalette.ColorRole.Window, QColor(backdrop))
+            picker.setPalette(palette)
+            picker._set_color((255, 255, 255, 0))
+            self.app.processEvents()
+            self.assertEqual(picker.preview.palette().color(QPalette.ColorRole.WindowText), QColor(expected))
+        picker.close()
 
 
 if __name__ == "__main__":

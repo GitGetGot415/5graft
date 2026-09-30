@@ -25,26 +25,36 @@ BODY_INSET = 18
 class AdjustmentButton(QPushButton):
     """Compact native button with a crisp symbol independent of the UI font."""
 
-    def __init__(self, symbol):
+    def __init__(self, symbol, editor, category):
         super().__init__(symbol)
+        self.editor, self.category = editor, category
         self.setFixedSize(14, 14)
 
     def paintEvent(self, event):
+        from .appearance import contrast_text
+        from .code_ui import category_color
+
         painter = QPainter(self)
         active = self.isEnabled()
         highlighted = active and (self.underMouse() or self.hasFocus() or self.isDown())
-        painter.setBrush(QColor(0, 0, 0, 140 if highlighted else 85 if active else 25))
-        painter.setPen(QPen(QColor(255, 255, 255, 180), 1) if self.hasFocus() else Qt.PenStyle.NoPen)
+        foreground = contrast_text(category_color(self.category, self.editor.window.settings))
+        overlay = QColor("white" if foreground == QColor("black") else "black")
+        overlay.setAlpha(65 if highlighted else 35 if active else 15)
+        painter.setBrush(overlay)
+        border = QColor(foreground)
+        border.setAlpha(180)
+        painter.setPen(QPen(border, 1) if self.hasFocus() else Qt.PenStyle.NoPen)
         painter.drawRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5))
-        painter.setPen(QPen(QColor(255, 255, 255, 255 if active else 80), 2))
+        foreground.setAlpha(255 if active else 100)
+        painter.setPen(QPen(foreground, 2))
         center = QPointF(self.width() / 2, self.height() / 2)
         painter.drawLine(center - QPointF(3, 0), center + QPointF(3, 0))
         if self.text() == "+":
             painter.drawLine(center - QPointF(0, 3), center + QPointF(0, 3))
 
 
-def adjustment_button(symbol, name, tip, enabled, callback):
-    button = AdjustmentButton(symbol)
+def adjustment_button(symbol, name, tip, enabled, callback, editor, category):
+    button = AdjustmentButton(symbol, editor, category)
     button.setAccessibleName(name)
     button.setToolTip(tip)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -200,10 +210,12 @@ class StatementLabel(BlockLabel):
     def paintEvent(self, event):
         super().paintEvent(event)
         if self.has_sound_icon:
-            from .code_ui import SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT, paint_sound_icon
+            from .appearance import contrast_text
+            from .code_ui import SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT, category_color, paint_sound_icon
             painter = QPainter(self)
+            background = category_color(BLOCKS[self.node.kind].category, self.editor.window.settings)
             paint_sound_icon(painter, QRectF(0, (self.height() - SOUND_ICON_HEIGHT) / 2,
-                                           SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT), QColor("white"))
+                                           SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT), contrast_text(background))
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -241,7 +253,7 @@ class InputRow(QWidget):
                                (" reporter" if reporter else " block inputs"))
         from .code_ui import block_font
         self.setFont(block_font())
-        self.setStyleSheet("InputRow { background: transparent; border: none; } QLabel { color: white; background: transparent; }")
+        self.refresh_colors()
         row = QHBoxLayout(self)
         row.setContentsMargins(14 if reporter else 8, 2, 14 if reporter else 8, 2)
         row.setSpacing(5)
@@ -316,11 +328,22 @@ class InputRow(QWidget):
                  chain_input_count(node) > 2, editor.remove_reporter_input, "remove_input_button"))
             for symbol, name, tip, enabled, handler, attribute in controls:
                 button = adjustment_button(symbol, name, tip, enabled,
-                    lambda checked=False, node_id=node.id, change=handler: change(node_id))
+                    lambda checked=False, node_id=node.id, change=handler: change(node_id),
+                    editor, definition.category)
                 buttons.addWidget(button)
                 setattr(self, attribute, button)
             row.addWidget(self.input_controls)
         self.adjustSize()
+
+    def refresh_colors(self):
+        from .appearance import contrast_text
+        from .code_ui import category_color
+
+        foreground = contrast_text(category_color(self.definition.category, self.editor.window.settings))
+        self.setStyleSheet("InputRow { background: transparent; border: none; } "
+                           f"QLabel {{ color: {foreground.name()}; background: transparent; }}")
+        for button in self.findChildren(AdjustmentButton):
+            button.update()
 
     def drag_pixmap(self):
         # A standalone header normally uses its graphics item's background.
@@ -398,10 +421,12 @@ class RichBlockItem(QGraphicsPathItem):
         self.setPath(path)
 
     def paint(self, painter, option, widget=None):
+        from .appearance import contrast_text
         from .code_ui import category_color
         color = category_color(BLOCKS[self.kind].category, self.editor.window.settings)
         self.setBrush(color)
-        self.setPen(QPen(QColor("white") if self.isSelected() else color.darker(140), 3 if self.isSelected() else 1))
+        self.setPen(QPen(contrast_text(color) if self.isSelected() else color.darker(140),
+                         3 if self.isSelected() else 1))
         super().paint(painter, option, widget)
 
     def mousePressEvent(self, event):
@@ -543,7 +568,8 @@ class NestedEditorMixin:
                             ("-", "Remove else branch", "Remove the last else if, then else. Its blocks detach beside this block.",
                              self.remove_else_branch, "remove_branch_button")):
                         button = adjustment_button(symbol, name, tip, symbol == "+" or "else" in node.bodies,
-                            lambda checked=False, node_id=node.id, change=handler: change(node_id))
+                            lambda checked=False, node_id=node.id, change=handler: change(node_id),
+                            self, BLOCKS[node.kind].category)
                         layout.addWidget(button)
                         setattr(item, attribute, button)
                     controls.adjustSize()

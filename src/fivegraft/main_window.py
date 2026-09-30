@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 from .canvas import CanvasWidget, StagePreviewWidget, GRID_ZOOM_THRESHOLD, image_for
 from .frame_browser import CostumeBrowser
 from .sprite_browser import SpriteBrowser
-from .appearance import apply_palette, apply_window_icon
+from .appearance import apply_palette, apply_window_icon, contrast_text
 from .color_picker import ColorPicker, color_to_hex, parse_hex
 from .model import DEFAULT_SIZE, DEFAULT_STAGE_SIZE, MAX_SIZE, PixelDocument, RGBA
 from .menu_button import MenuButton
@@ -144,16 +144,18 @@ class CollapsibleSection(QWidget):
         selected_color = selected.name()
         hover_color = QColor(*(round(channel * .7 + 76.5) for channel in
                                (selected.red(), selected.green(), selected.blue()))).name()
+        selected_text = contrast_text(selected).name()
+        hover_text = contrast_text(QColor(hover_color)).name()
         self.header.setStyleSheet(
             f"QToolButton {{ text-align: left; padding: 4px 7px; font-weight: 600; "
             f"background-color: {background}; border: 1px solid {border}; "
             f"border-radius: 4px; color: {accent}; }}"
             f"QToolButton:hover {{ background-color: {selected_color}; "
-            f"border-color: {hover_color}; color: #000000; }}"
+            f"border-color: {hover_color}; color: {selected_text}; }}"
             f"QToolButton:checked {{ background-color: {selected_color}; border-color: {selected_color}; "
-            "color: #000000; }"
+            f"color: {selected_text}; }}"
             f"QToolButton:checked:hover {{ background-color: {hover_color}; "
-            f"border-color: {hover_color}; color: #000000; }}"
+            f"border-color: {hover_color}; color: {hover_text}; }}"
         )
 
 
@@ -352,14 +354,16 @@ class SettingsDialog(QDialog):
 
     def _refresh_accent(self) -> None:
         self.accent.setText(self.draft.accent)
-        self.accent.setStyleSheet(f"background-color: {self.draft.accent}; color: #111; font-weight: bold;")
+        self.accent.setStyleSheet(f"background-color: {self.draft.accent}; "
+                                  f"color: {contrast_text(QColor(self.draft.accent)).name()}; font-weight: bold;")
 
     def _choose_accent(self) -> None:
         self._choose_interface_color("accent", self._refresh_accent)
 
     def _refresh_secondary(self) -> None:
         self.secondary.setText(self.draft.secondary)
-        self.secondary.setStyleSheet(f"background-color: {self.draft.secondary}; color: #111; font-weight: bold;")
+        self.secondary.setStyleSheet(f"background-color: {self.draft.secondary}; "
+                                     f"color: {contrast_text(QColor(self.draft.secondary)).name()}; font-weight: bold;")
 
     def _choose_secondary(self) -> None:
         self._choose_interface_color("secondary", self._refresh_secondary)
@@ -936,7 +940,8 @@ class _BaseMainWindow(QMainWindow):
         self._save_settings_quietly()
 
     def _refresh_checker_icon(self, button: QToolButton) -> None:
-        color = QColor("#000000" if button.isChecked() else self.settings.accent)
+        color = (contrast_text(QColor(self.settings.secondary)) if button.isChecked()
+                 else QColor(self.settings.accent))
         self._set_accent_button_icon(button, "Crescent.png", color, 16)
 
     def _build_onion_section(self, rail: QVBoxLayout) -> None:
@@ -1216,7 +1221,8 @@ class _BaseMainWindow(QMainWindow):
             "QToolButton#zoomFit, QToolButton#zoomIn { border-left: 0; }"
             "QToolButton#zoomIn { border-top-right-radius: 5px; border-bottom-right-radius: 5px; }"
             "QToolButton#checkerToggle { border-radius: 5px; }"
-            f"QToolButton#checkerToggle:checked {{ background: {self.settings.secondary}; color: #111111; }}"
+            f"QToolButton#checkerToggle:checked {{ background: {self.settings.secondary}; "
+            f"color: {contrast_text(QColor(self.settings.secondary)).name()}; }}"
         )
         self.stage_zoom_controls.setStyleSheet(self.zoom_controls.styleSheet())
         self.code_panel.zoom_controls.setStyleSheet(self.zoom_controls.styleSheet())
@@ -1316,12 +1322,7 @@ class _BaseMainWindow(QMainWindow):
 
     def _refresh_color_button(self) -> None:
         color = self.active_color
-        # Choose the text color with greater contrast against the opaque swatch.
-        channels = [value / 255 for value in color[:3]]
-        linear = [value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
-                  for value in channels]
-        luminance = sum(value * weight for value, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
-        text_color = "#000000" if luminance > 0.179 else "#FFFFFF"
+        text_color = contrast_text(QColor(*color[:3])).name()
         self.color_button.setText(color_to_hex(color))
         self.color_button.setStyleSheet(
             f"background-color: rgb({color[0]}, {color[1]}, {color[2]}); color: {text_color}; font-weight: bold;")
