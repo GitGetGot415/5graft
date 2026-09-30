@@ -1,9 +1,10 @@
 """Unsmoothed text rasterization and insertion dialog."""
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel,
-                               QPlainTextEdit, QSpinBox, QVBoxLayout)
+                               QPlainTextEdit, QSpinBox, QStyle, QStyleOptionViewItem,
+                               QStyledItemDelegate, QVBoxLayout)
 
 from .app import _font_family, available_fonts
 from .appearance import contrast_text
@@ -64,6 +65,31 @@ def render_text(text: str, size: int, color: RGBA, font_name: str = "W95F.otf") 
     return PixelBlock(width, height, bytes(pixels)).trim_transparent_edges()[0]
 
 
+class FontMenuDelegate(QStyledItemDelegate):
+    def paint(self, painter, option, index):
+        if index.row() == self.parent().separator_row:
+            option = QStyleOptionViewItem(option)
+            option.state &= ~(QStyle.StateFlag.State_Selected | QStyle.StateFlag.State_MouseOver
+                              | QStyle.StateFlag.State_HasFocus)
+        super().paint(painter, option, index)
+
+
+class FontComboBox(QComboBox):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.separator_row = -1
+        self.setItemDelegate(FontMenuDelegate(self))
+        self.view().viewport().installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        if (watched is self.view().viewport()
+                and event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease,
+                                     QEvent.Type.MouseButtonDblClick)
+                and self.view().indexAt(event.position().toPoint()).row() == self.separator_row):
+            return True
+        return super().eventFilter(watched, event)
+
+
 class TextDialog(QDialog):
     def __init__(self, width: int, height: int, color: RGBA, size: int = 16, parent=None,
                  *, font_name: str = "W95F.otf"):
@@ -77,7 +103,7 @@ class TextDialog(QDialog):
         self.text_input.setPlaceholderText("Type text here (multiple lines supported)")
         layout.addWidget(self.text_input)
         form = QFormLayout()
-        self.font_input = QComboBox()
+        self.font_input = FontComboBox()
         bundled = available_fonts()
         for label, filename in bundled:
             self.font_input.addItem(label, filename)
@@ -85,7 +111,8 @@ class TextDialog(QDialog):
         system_families = [family for family in QFontDatabase.families() if family not in bundled_families]
         if bundled and system_families:
             self.font_input.addItem("-----")
-            separator = self.font_input.model().item(self.font_input.count() - 1)
+            self.font_input.separator_row = self.font_input.count() - 1
+            separator = self.font_input.model().item(self.font_input.separator_row)
             separator.setFlags(separator.flags() & ~Qt.ItemFlag.ItemIsEnabled & ~Qt.ItemFlag.ItemIsSelectable)
         for family in system_families:
             self.font_input.addItem(family, family)

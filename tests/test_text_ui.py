@@ -90,7 +90,30 @@ def test_text_font_picker_separates_5graft_and_system_fonts(app):
         picker.setCurrentIndex(separator_index - 1)
         QTest.keyClick(picker, Qt.Key.Key_Down)
         assert picker.currentIndex() != separator_index
+        picker.setCurrentIndex(0)
+        dialog.show()
+        picker.showPopup()
+        app.processEvents()
+        view = picker.view()
+        viewport = view.viewport()
+        separator_rect = view.visualRect(picker.model().index(separator_index, 0))
+        font_rect = view.visualRect(picker.model().index(separator_index - 1, 0))
+        assert separator_rect.intersects(viewport.rect())
+        activated = []
+        picker.activated.connect(activated.append)
+        QTest.mouseMove(viewport, pos=font_rect.center())
+        app.processEvents()
+        unhovered = viewport.grab().toImage().copy(separator_rect)
+        QTest.mouseMove(viewport, pos=separator_rect.center())
+        app.processEvents()
+        assert viewport.grab().toImage().copy(separator_rect) == unhovered
+        QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=separator_rect.center())
+        app.processEvents()
+        assert picker.currentIndex() == 0
+        assert not activated
+        assert view.isVisible()
     finally:
+        dialog.font_input.hidePopup()
         dialog.close()
 
 
