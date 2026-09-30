@@ -7,7 +7,7 @@ from pathlib import Path
 import os
 import tempfile
 
-from PySide6.QtCore import Qt, QEvent, QTimer, QUrl
+from PySide6.QtCore import Qt, QEvent, QSize, QTimer, QUrl
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
@@ -26,7 +26,7 @@ from .graphics import render_graphics
 from .loading_ui import run_loading
 from .png_io import PngError, load_png
 from .project import (SpriteTrack, TICKS_PER_SECOND, MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_RGBA_BYTES)
-from .resources import qt_standard_icon
+from .resources import accent_asset_pixmap, qt_standard_icon
 
 
 TRACK_HEADER_WIDTH = 120
@@ -1185,9 +1185,17 @@ class TimelineMixin:
         playing = self._play_timer.isActive()
         symbol = QStyle.StandardPixmap.SP_MediaPause if playing else QStyle.StandardPixmap.SP_MediaPlay
         for button in (self.play_button, self.stage_play_button):
-            icon = qt_standard_icon(button, symbol) if self.settings.ui == "qt" else QIcon()
+            if self.settings.ui == "qt":
+                icon = qt_standard_icon(button, symbol)
+            else:
+                pixmap = accent_asset_pixmap("Pause.png" if playing else "Play.png",
+                                             QColor(self.settings.accent), 16)
+                icon = QIcon(pixmap)
             button.setIcon(icon)
+            button.setIconSize(QSize(16, 16))
             button.setText(("Pause" if playing else "Play") if icon.isNull() else "")
+            button.setAccessibleName(f"{'Pause' if playing else 'Play'} "
+                                     f"{'timeline' if button is self.play_button else 'stage'} playback")
 
     def stop_playback(self):
         self._play_timer.stop()

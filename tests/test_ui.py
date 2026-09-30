@@ -253,8 +253,10 @@ class EditorSmokeTests(unittest.TestCase):
         self.window._apply_appearance()
         self.assertTrue(self.window.undo_button.icon().isNull())
         self.assertEqual(self.window.undo_button.text(), "Undo")
-        self.assertTrue(self.window.play_button.icon().isNull())
-        self.assertEqual(self.window.play_button.text(), "Play")
+        for button in (self.window.play_button, self.window.stage_play_button,
+                       self.window.sounds_panel.play_button):
+            self.assertFalse(button.icon().isNull())
+            self.assertEqual(button.text(), "")
         pixel_controls = self.window._row_order_controls(self.window.project.active_track)
         pixel_arrows = pixel_controls.findChildren(QPushButton)
         self.assertEqual([button.text() for button in pixel_arrows], ["↑", "↓"])
@@ -273,6 +275,66 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertTrue(self.window.undo_button.icon().isNull())
         self.assertEqual(self.window.play_button.text(), "Play")
         self.assertTrue(self.window.play_button.icon().isNull())
+
+    def test_pixelated_playback_and_section_arrows_follow_state_and_text_color(self):
+        self.window.settings.ui = "pixel"
+        self.window.settings.accent = "#00FF00"
+        self.window._apply_appearance()
+        self.app.processEvents()
+        for button in (self.window.play_button, self.window.stage_play_button,
+                       self.window.sounds_panel.play_button):
+            image = button.icon().pixmap(16, 16).toImage()
+            self.assertTrue(any(image.pixelColor(x, y) == QColor("#00FF00")
+                                for y in range(image.height()) for x in range(image.width())))
+        with patch("fivegraft.main_window.save_settings"):
+            for key in ("timeline", "onion_skins", "image_align"):
+                section = self.window.sections[key]
+                section.set_expanded(False)
+                closed = section.header.icon().pixmap(16, 16).toImage()
+                self.assertFalse(section.header.icon().isNull())
+                self.assertEqual(section.header.arrowType(), Qt.ArrowType.NoArrow)
+                self.assertLess(closed.width(), closed.height())
+                self.assertTrue(any(closed.pixelColor(x, y) == QColor("#00FF00")
+                                    for y in range(closed.height()) for x in range(closed.width())))
+                section.set_expanded(True)
+                opened = section.header.icon().pixmap(16, 16).toImage()
+                self.assertNotEqual(opened, closed)
+                self.assertGreater(opened.width(), opened.height())
+                self.assertTrue(any(opened.pixelColor(x, y) == QColor("#000000")
+                                    for y in range(opened.height()) for x in range(opened.width())))
+        for button in (self.window.projects_button, self.window.export_button,
+                       self.window.add_row_button):
+            self.assertFalse(hasattr(button, "_triangle"))
+
+        play_icon = self.window.play_button.icon().pixmap(16, 16).toImage()
+        self.window._play_timer.start(100000)
+        try:
+            self.window._refresh_play_icons()
+            self.assertEqual(self.window.play_button.text(), "")
+            self.assertEqual(self.window.play_button.accessibleName(), "Pause timeline playback")
+            self.assertNotEqual(self.window.play_button.icon().pixmap(16, 16).toImage(), play_icon)
+        finally:
+            self.window._play_timer.stop()
+            self.window._refresh_play_icons()
+
+        self.window.settings.ui = "qt"
+        self.window._apply_appearance()
+        self.assertTrue(all(section.header.icon().isNull() for section in self.window.sections.values()))
+        self.assertTrue(all(section.header.arrowType() == Qt.ArrowType.DownArrow
+                            for section in self.window.sections.values()))
+
+    def test_pixelated_playback_falls_back_to_text_when_assets_are_missing(self):
+        self.window.settings.ui = "pixel"
+        with patch("fivegraft.resources.asset_path", return_value=Path("missing.png")):
+            self.window._apply_appearance()
+        for button in (self.window.play_button, self.window.stage_play_button,
+                       self.window.sounds_panel.play_button):
+            self.assertTrue(button.icon().isNull())
+            self.assertEqual(button.text(), "Play")
+        for section in self.window.sections.values():
+            self.assertTrue(section.header.icon().isNull())
+            self.assertEqual(section.header.arrowType(),
+                             Qt.ArrowType.DownArrow if section.is_expanded() else Qt.ArrowType.RightArrow)
 
     def test_zoom_button_background_updates_when_appearance_changes(self):
         self.window.settings.appearance = "Dark"

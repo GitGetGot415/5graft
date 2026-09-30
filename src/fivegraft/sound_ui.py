@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QListWidget, QLis
 from .animation import new_id
 from .media_io import ffmpeg_executable
 from .loading_ui import LoadingOverlay
-from .resources import asset_path, qt_standard_icon, recolor_accent_pixels
+from .resources import accent_asset_pixmap, asset_path, qt_standard_icon, recolor_accent_pixels
 
 
 class SoundWaveform(QWidget):
@@ -298,9 +298,16 @@ class SoundsPanel(QWidget):
     def refresh_play_icon(self):
         playing = self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
         symbol = QStyle.StandardPixmap.SP_MediaPause if playing else QStyle.StandardPixmap.SP_MediaPlay
-        icon = qt_standard_icon(self.play_button, symbol) if self.editor.settings.ui == "qt" else QIcon()
+        if self.editor.settings.ui == "qt":
+            icon = qt_standard_icon(self.play_button, symbol)
+        else:
+            pixmap = accent_asset_pixmap("Pause.png" if playing else "Play.png",
+                                         QColor(self.editor.settings.accent), 16)
+            icon = QIcon(pixmap)
         self.play_button.setIcon(icon)
+        self.play_button.setIconSize(QSize(16, 16))
         self.play_button.setText(("Pause" if playing else "Play") if icon.isNull() else "")
+        self.play_button.setAccessibleName(f"{'Pause' if playing else 'Play'} selected sound")
 
     def _seek(self, value):
         if self._clip:

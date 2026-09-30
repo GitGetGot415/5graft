@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QSignalBlocker, QRect, QSize, Qt, QTimer, QElapsedTimer
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QKeySequence, QPixmap, QPainter, QPalette, QShortcut, QPen
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QKeySequence, QPixmap, QPainter, QPalette, QShortcut, QPen, QTransform
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
     QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QMainWindow,
@@ -29,7 +29,7 @@ from .png_io import PngError, load_png, save_png
 from .project import Project
 from .timeline_ui import TimelineMixin
 from .project_io import ProjectError, load_project, save_project
-from .resources import asset_path, qt_standard_icon, recolor_accent_pixels
+from .resources import accent_asset_pixmap, asset_path, qt_standard_icon, recolor_accent_pixels
 from .settings import (ACTION_LABELS, DEFAULT_TOOL_SHORTCUTS, MAX_ROTATION_SNAP_RANGE, RECENT_COLOR_LIMIT,
                        AppSettings, default_shortcuts, load_settings, save_settings, shortcut_conflict)
 from .tools import TOOL_INFO, TOOLS
@@ -86,6 +86,46 @@ def _canvas_resize_preview(image: QImage, width: int, height: int,
     return pixmap
 
 
+class SectionHeaderButton(QToolButton):
+    """A section arrow that follows the heading text color and open state."""
+
+    def __init__(self):
+        super().__init__()
+        self._pixelated = False
+        self._accent = QColor()
+        self._hovered = False
+
+    def set_pixelated(self, enabled: bool, accent: str) -> None:
+        self._pixelated = enabled
+        self._accent = QColor(accent)
+        self.refresh_arrow()
+
+    def refresh_arrow(self) -> None:
+        self.setIcon(QIcon())
+        if self._pixelated:
+            color = QColor("#000000") if self.isChecked() or self._hovered else self._accent
+            pixmap = accent_asset_pixmap("Triangle.png", color, 16)
+            if not pixmap.isNull():
+                if self.isChecked():
+                    pixmap = pixmap.transformed(QTransform().rotate(90),
+                                                Qt.TransformationMode.FastTransformation)
+                self.setArrowType(Qt.ArrowType.NoArrow)
+                self.setIcon(QIcon(pixmap))
+                self.setIconSize(QSize(16, 16))
+                return
+        self.setArrowType(Qt.ArrowType.DownArrow if self.isChecked() else Qt.ArrowType.RightArrow)
+
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        self._hovered = True
+        self.refresh_arrow()
+
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        self._hovered = False
+        self.refresh_arrow()
+
+
 class CollapsibleSection(QWidget):
     """A keyboard-operable heading that removes hidden controls from the layout."""
 
@@ -96,7 +136,7 @@ class CollapsibleSection(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        self.header = QToolButton()
+        self.header = SectionHeaderButton()
         self.header.setCheckable(True)
         self.header.setChecked(expanded)
         self.header.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
@@ -112,7 +152,7 @@ class CollapsibleSection(QWidget):
         self._update_expanded(expanded)
 
     def _update_expanded(self, expanded: bool) -> None:
-        self.header.setArrowType(Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow)
+        self.header.refresh_arrow()
         self.header.setText(self.title)
         self.header.setAccessibleName(("Collapse " if expanded else "Expand ") + self.title)
         self.header.setToolTip(("Collapse " if expanded else "Expand ") + self.title)
@@ -125,7 +165,7 @@ class CollapsibleSection(QWidget):
     def set_expanded(self, expanded: bool) -> None:
         self.header.setChecked(expanded)
 
-    def set_accent(self, accent: str, dark: bool) -> None:
+    def set_accent(self, accent: str, dark: bool, pixelated: bool = False) -> None:
         background = "#414147" if dark else "#F1F1F5"
         border = "#5B5B64" if dark else "#BFC0C9"
         selected = QColor(accent)
@@ -147,6 +187,7 @@ class CollapsibleSection(QWidget):
             f"QToolButton:checked:hover {{ background-color: {hover_color}; "
             f"border-color: {hover_color}; color: #000000; }}"
         )
+        self.header.set_pixelated(pixelated, accent)
 
 
 class CanvasSizeDialog(QDialog):
@@ -1241,7 +1282,7 @@ class _BaseMainWindow(QMainWindow):
             button.setChecked(checker_dark)
             button.blockSignals(False)
         for section in self.sections.values():
-            section.set_accent(self.settings.accent, dark)
+            section.set_accent(self.settings.accent, dark, self.settings.ui == "pixel")
         self._style_zoom_controls(dark)
         self._refresh_sprite_ui()
         self._refresh_asset_icons(dark)

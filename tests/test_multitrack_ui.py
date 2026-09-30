@@ -365,8 +365,10 @@ class MultitrackUiTests(unittest.TestCase):
             window._play_clock = clock
             window.stage_play_button.click()
             self.assertTrue(window._play_timer.isActive())
-            self.assertEqual(window.play_button.text(), "Pause")
-            self.assertEqual(window.stage_play_button.text(), "Pause")
+            self.assertFalse(window.play_button.icon().isNull())
+            self.assertEqual(window.play_button.text(), "")
+            self.assertEqual(window.stage_play_button.text(), "")
+            self.assertEqual(window.stage_play_button.accessibleName(), "Pause stage playback")
             clock.value = 3000
             window._play_step()
             self.assertEqual(window._play_tick, 400)
@@ -375,13 +377,14 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertLess(x, ruler.width())
             window.play_button.click()
             self.assertFalse(window._play_timer.isActive())
-            self.assertEqual(window.stage_play_button.text(), "Play")
+            self.assertEqual(window.stage_play_button.text(), "")
+            self.assertEqual(window.stage_play_button.accessibleName(), "Play stage playback")
             window.stage_play_button.click()
             clock.value = 10000
             window._play_step()
             self.assertEqual(window._play_tick, window.project.duration_ticks)
-            self.assertEqual(window.play_button.text(), "Play")
-            self.assertEqual(window.stage_play_button.text(), "Play")
+            self.assertEqual(window.play_button.text(), "")
+            self.assertEqual(window.stage_play_button.text(), "")
             self.assertFalse(window.project.dirty)
         finally:
             self.close_window(window)

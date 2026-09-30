@@ -3,6 +3,7 @@
 from pathlib import Path
 import sys
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import QStyle, QWidget
 
@@ -36,3 +37,13 @@ def recolor_accent_pixels(pixmap: QPixmap, accent: QColor) -> QPixmap:
                 color.setBlue(accent.blue())
                 image.setPixelColor(x, y, color)
     return QPixmap.fromImage(image)
+
+
+def accent_asset_pixmap(filename: str, accent: QColor, size: int) -> QPixmap:
+    """Load a red-marked icon at display size without smoothing its pixels."""
+    pixmap = QPixmap(str(asset_path(filename)))
+    if pixmap.isNull():
+        return pixmap
+    return recolor_accent_pixels(pixmap, accent).scaled(
+        size, size, Qt.AspectRatioMode.KeepAspectRatio,
+        Qt.TransformationMode.FastTransformation)
