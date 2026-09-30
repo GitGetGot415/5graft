@@ -167,7 +167,7 @@ class ProjectEvaluator:
         state = self.state.sprites[task.sprite]
         if kind == "get":
             property_name = args["property"]
-            if property_name == "garb name":
+            if property_name == "costume name":
                 result = self.costumes[task.sprite].get(state.costume_id, "")
             elif property_name == "tick":
                 result = self.state.tick
@@ -397,7 +397,7 @@ class ProjectEvaluator:
                 if duration:
                     task.due = tick + duration
                     return
-            elif kind == "gamut":
+            elif kind == "sound":
                 sound_ids = self._sound_targets(task.sprite, args["sound_id"])
                 if args["mode"] == "stop":
                     stopped = {s.id for s in self.state.sounds
@@ -430,12 +430,12 @@ class ProjectEvaluator:
                     task.waiting_sounds = tuple(started)
                     task.due = max(self.state.sounds[i].end_tick for i in started)
                     return
-            elif kind in ("gamut_effect", "gamut_filter"):
+            elif kind in ("sound_effect", "sound_filter"):
                 sound_ids = self._sound_targets(task.sprite, args["sound_id"])
                 mode = args["mode"]
                 duration = (whole(self.expression(args.get("ticks", 120), task), "Glide ticks", 0, MAX_PROJECT_TICK)
                             if mode == "glide" else 0)
-                if kind == "gamut_effect":
+                if kind == "sound_effect":
                     amounts = {args["effect"]: num("value")}
                 else:
                     kind_name = args["filter"]

@@ -240,7 +240,7 @@ def test_schema_roundtrip_keeps_every_identity_selection_and_derived_state(tmp_p
     project.visual_tracks[0].sprite.active_costume_id = project.visual_tracks[0].sprite.costumes[0].id
     copy.sprite.active_costume_id = copy.sprite.costumes[1].id
     project.playhead_tick = 80
-    path = tmp_path / "graft.5graft"
+    path = tmp_path / "code.5graft"
     save_project(path, project)
     loaded = load_project(path)
     assert loaded._content() == project._content()
@@ -269,7 +269,7 @@ def test_schema_roundtrip_keeps_every_identity_selection_and_derived_state(tmp_p
 
 def test_long_import_and_resource_limits(tmp_path):
     large = Sprite(new_id(), "4096 images", 1, 1,
-                   costumes=[Costume(new_id(), PixelDocument(1, 1), f"Garb {i}") for i in range(4096)])
+                   costumes=[Costume(new_id(), PixelDocument(1, 1), f"Costume {i}") for i in range(4096)])
     import_mp4_timing(large, 1, Fraction(4096, 120))
     assert len(list(large.program.nodes())) == 6
     project = Project.create(width=1, height=1)

@@ -120,7 +120,7 @@ def test_brightness_clamps_output_channels_and_effects_belong_to_each_sprite():
     assert other.render_local(0).pixel(0, 0) == (80, 90, 100, 255)
 
 
-def test_graphics_survive_garb_switches_and_hide_show():
+def test_graphics_survive_costume_switches_and_hide_show():
     project, sprite = graphics_project()
     second = sprite.add_costume(PixelDocument(2, 2, bytes((50, 70, 90, 255)) * 4))
     add_stack(sprite, make_block("graphics", effect="brightness", value=10),

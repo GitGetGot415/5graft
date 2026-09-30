@@ -121,7 +121,7 @@ def test_block_text_follows_light_and_dark_category_colors(window):
         assert labels
         assert all(label.palette().color(QPalette.ColorRole.WindowText) == primary_text
                    for label in labels)
-        sound_preview = editor.palette_blocks["gamut"]
+        sound_preview = editor.palette_blocks["sound"]
         sound_image = sound_preview.grab().toImage()
         icon_left = sound_preview.label_padding + 3
         assert any(sound_image.pixelColor(x, y) == primary_text
@@ -219,8 +219,8 @@ def test_zoomed_pointer_drag_commits_scene_coordinates(window, zoom):
     assert view.zoom == zoom
 
 
-def test_graft_background_follows_appearance_without_changing_project(window):
-    from fivegraft.appearance import graft_background
+def test_code_background_follows_appearance_without_changing_project(window):
+    from fivegraft.appearance import code_background
     editor = window.code_panel
     before = window.project._content()
     assert not hasattr(editor, "background_button")
@@ -229,7 +229,7 @@ def test_graft_background_follows_appearance_without_changing_project(window):
         if appearance == "Custom":
             window.settings.custom_background = "#5518597A"
         window._apply_appearance()
-        assert editor.view.palette().base().color() == graft_background(window.settings)
+        assert editor.view.palette().base().color() == code_background(window.settings)
     assert window.project._content() == before
 
 
@@ -857,7 +857,7 @@ def test_copy_to_another_sprite_remaps_costumes_and_saves(window, tmp_path, matc
     destination = window.project.active_track.sprite
     matching_id = destination.active_costume_id
     if not matching_name:
-        destination.active_costume.name = "Different garb"
+        destination.active_costume.name = "Different costume"
     destination.add_costume()
     expected_costume = matching_id if matching_name else destination.active_costume_id
     reset(window)
@@ -1025,7 +1025,7 @@ def test_code_follows_both_themes_without_dirtying_or_rebuilding(window):
     selector = next(control for control in controls if hasattr(control, "showPopup"))
     selector.showPopup()
     selector.hidePopup()
-    from fivegraft.appearance import graft_background
+    from fivegraft.appearance import code_background
     for appearance, dark in (("Dark", True), ("Light", False), ("Midnight", True)):
         # Reproduce a view retaining the previous tab stylesheet palette.
         editor.view.setPalette(QApplication.palette())
@@ -1035,7 +1035,7 @@ def test_code_follows_both_themes_without_dirtying_or_rebuilding(window):
         flush()
         assert (editor.view.palette().base().color().lightness() < 128) == dark
         background = editor.view.viewport().grab().toImage()
-        base = graft_background(window.settings)
+        base = code_background(window.settings)
         # Sample empty workspace, allowing for the contrasting grid dots.
         assert sum(background.pixelColor(x, y) == base
                    for x in range(background.width() - 24, background.width() - 4)

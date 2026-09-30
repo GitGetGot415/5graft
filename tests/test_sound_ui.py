@@ -16,7 +16,7 @@ from fivegraft.code import make_block, ALL_SOUNDS
 from fivegraft.code_ui import ReferenceInput
 from fivegraft.nested_code_ui import LiteralInput, StatementLabel
 from fivegraft.project import SpriteTrack
-from fivegraft.media_io import render_gamut_audio
+from fivegraft.media_io import render_sound_audio
 from test_code_ui import window, flush, reset
 from test_sound_runtime import add_stack
 
@@ -40,7 +40,7 @@ def test_sound_browser_uses_pixel_artwork_with_roboto_font(window, tmp_path):
     flush()
     browser = window.sounds_panel.browser
     pixel_image = browser.item(0).icon().pixmap(18, 16).toImage()
-    palette_block = window.code_panel.palette_blocks["gamut"]
+    palette_block = window.code_panel.palette_blocks["sound"]
     pixel_block = palette_block.grab().toImage()
     window.settings.font = "Roboto-Regular.ttf"
     window._apply_appearance()
@@ -49,7 +49,7 @@ def test_sound_browser_uses_pixel_artwork_with_roboto_font(window, tmp_path):
     assert palette_block.grab().toImage() == pixel_block
 
 
-@pytest.mark.parametrize("kind", ["gamut", "gamut_effect", "gamut_filter"])
+@pytest.mark.parametrize("kind", ["sound", "sound_effect", "sound_filter"])
 def test_sound_icons_match_block_text_in_palette_workspace_and_drag_preview(window, kind):
     from PySide6.QtCore import QPointF
     from PySide6.QtGui import QColor
@@ -72,7 +72,7 @@ def test_sound_icons_match_block_text_in_palette_workspace_and_drag_preview(wind
     label = editor.items[node.id].header.findChild(StatementLabel)
     assert label.has_sound_icon
     assert label.accessibleName().startswith("Sound:")
-    assert label.text() == {"gamut": "sound", "gamut_effect": "effect", "gamut_filter": "filter"}[kind]
+    assert label.text() == {"sound": "sound", "sound_effect": "effect", "sound_filter": "filter"}[kind]
     for accent in ("#654321", "#55CC66", "#F5F5F5"):
         window.settings.appearance = "Custom"
         window.settings.custom_primary = accent
@@ -96,7 +96,7 @@ def test_sound_icons_match_block_text_in_palette_workspace_and_drag_preview(wind
                  for x in range(left, left + round(SOUND_ICON_WIDTH * ratio))
                  if image.pixelColor(x, y) == foreground]
         assert len(ink) >= 100 * ratio * ratio
-    # The icon remains part of the label's drag handle, leaving graft intact on a click.
+    # The icon remains part of the label's drag handle, leaving code intact on a click.
     point = label.mapTo(editor.items[node.id].header, label.rect().topLeft()) + QPointF(8, label.height() / 2).toPoint()
     scene_point = editor.items[node.id].header.graphicsProxyWidget().mapToScene(QPointF(point))
     before = editor.program.content()
@@ -148,8 +148,8 @@ def test_sound_dropdown_rename_refresh_timeline_locality_and_referenced_delete(w
     sprite = window.project.active_track.sprite
     clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250, name="Chime")
     window.project.add_sound(sprite, clip)
-    start = make_block("gamut", sound_id=clip.id)
-    add_stack(sprite, start, make_block("wait", ticks=10), make_block("gamut", sound_id=clip.id))
+    start = make_block("sound", sound_id=clip.id)
+    add_stack(sprite, start, make_block("wait", ticks=10), make_block("sound", sound_id=clip.id))
     window._sprite_edited()
     flush()
     panel = window.sounds_panel
@@ -216,9 +216,9 @@ def test_sound_players_seek_overlap_stop_at_end_and_cleanup(window, tmp_path):
     sprite = window.project.active_track.sprite
     clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250, 25)
     window.project.add_sound(sprite, clip)
-    add_stack(sprite, make_block("gamut", start_time=.05, sound_id=clip.id), tick=10)
-    add_stack(sprite, make_block("gamut", sound_id=clip.id), tick=20)
-    add_stack(sprite, make_block("gamut", mode="stop", sound_id=clip.id), tick=30)
+    add_stack(sprite, make_block("sound", start_time=.05, sound_id=clip.id), tick=10)
+    add_stack(sprite, make_block("sound", sound_id=clip.id), tick=20)
+    add_stack(sprite, make_block("sound", mode="stop", sound_id=clip.id), tick=30)
     window.project.set_duration_ticks(50)
     with patch("fivegraft.timeline_ui.QMediaPlayer") as players, patch("fivegraft.timeline_ui.QAudioOutput"):
         players.PlaybackState = QMediaPlayer.PlaybackState
@@ -244,7 +244,7 @@ def test_sound_copy_between_sprites_retargets_by_name_or_becomes_unselected(wind
     sprite = window.project.active_track.sprite
     clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250, name="Bell")
     window.project.add_sound(sprite, clip)
-    block = make_block("gamut", sound_id=clip.id)
+    block = make_block("sound", sound_id=clip.id)
     add_stack(sprite, block)
     window._sprite_edited()
     flush()
@@ -261,12 +261,12 @@ def test_sound_copy_between_sprites_retargets_by_name_or_becomes_unselected(wind
     window.project.validate()
 
 
-def test_unified_gamut_inputs_edit_seconds_and_wait_mode_with_undo(window, tmp_path):
+def test_unified_sound_inputs_edit_seconds_and_wait_mode_with_undo(window, tmp_path):
     reset(window)
     sprite = window.project.active_track.sprite
     clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250, name="Chime")
     window.project.add_sound(sprite, clip)
-    node = window.code_panel.default_block("gamut")
+    node = window.code_panel.default_block("sound")
     add_stack(sprite, node, make_block("set_x", value=9))
     window._sprite_edited()
     flush()
@@ -291,18 +291,18 @@ def test_unified_gamut_inputs_edit_seconds_and_wait_mode_with_undo(window, tmp_p
     assert window.project.state_at(sprite, 0).x == 9
 
 
-def test_gamut_effect_controls_edit_filter_values_with_undo_and_default_target(window, tmp_path):
+def test_sound_effect_controls_edit_filter_values_with_undo_and_default_target(window, tmp_path):
     reset(window)
     sprite = window.project.active_track.sprite
     clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250, name="Chime")
     window.project.add_sound(sprite, clip)
     editor = window.code_panel
-    assert editor.palette_blocks["gamut_filter"].label == "filter"
-    assert editor.palette_blocks["gamut_effect"].label == "effect"
-    for kind in ("gamut", "gamut_effect", "gamut_filter"):
+    assert editor.palette_blocks["sound_filter"].label == "filter"
+    assert editor.palette_blocks["sound_effect"].label == "effect"
+    for kind in ("sound", "sound_effect", "sound_filter"):
         assert editor.default_block(kind).inputs["sound_id"] == clip.id
-    node = editor.default_block("gamut_filter")
-    add_stack(sprite, node, make_block("gamut", sound_id=clip.id), tick=10)
+    node = editor.default_block("sound_filter")
+    add_stack(sprite, node, make_block("sound", sound_id=clip.id), tick=10)
     window._sprite_edited()
     flush()
     header = editor.items[node.id].header
@@ -325,7 +325,7 @@ def test_gamut_effect_controls_edit_filter_values_with_undo_and_default_target(w
     assert window.project.sound_schedule()[0].changes[0].effects.highpass == 400
 
 
-@pytest.mark.parametrize("kind", ["gamut_effect", "gamut_filter"])
+@pytest.mark.parametrize("kind", ["sound_effect", "sound_filter"])
 def test_sound_glide_controls_toggle_retain_values_and_support_undo_save(window, tmp_path, kind):
     from fivegraft.code import locate_node
     from fivegraft.project_io import load_project, save_project
@@ -352,7 +352,7 @@ def test_sound_glide_controls_toggle_retain_values_and_support_undo_save(window,
         assert len(window._sprite_undo) == history + 1
         header = editor.items[node.id].header
         labels = [w.text() for w in header.findChildren(QLabel)]
-        assert labels[0] == ("effect" if kind == "gamut_effect" else "filter")
+        assert labels[0] == ("effect" if kind == "sound_effect" else "filter")
         assert ("ticks" in labels) == (mode == "glide")
         assert ("type" in labels) == (mode == "glide")
         assert ("easing" in labels) == (mode == "glide")
@@ -361,7 +361,7 @@ def test_sound_glide_controls_toggle_retain_values_and_support_undo_save(window,
             assert expanded_width > width
         else:
             assert editor.items[node.id].width < expanded_width
-        if kind == "gamut_effect":
+        if kind == "sound_effect":
             assert ("by" if mode == "change" else "to") in labels
         else:
             assert ("by frequency" if mode == "change" else "to frequency") in labels
@@ -399,10 +399,10 @@ def test_processed_timeline_audio_seeks_caches_prepares_future_voices_and_cleans
     sprite = window.project.active_track.sprite
     clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250, trim_ms=25)
     window.project.add_sound(sprite, clip)
-    add_stack(sprite, make_block("gamut_effect", sound_id=clip.id, value=150),
-              make_block("gamut_filter", sound_id=clip.id, frequency=400),
-              make_block("gamut", sound_id=clip.id, start_time=.05), tick=10)
-    add_stack(sprite, make_block("gamut", sound_id=clip.id), tick=40)
+    add_stack(sprite, make_block("sound_effect", sound_id=clip.id, value=150),
+              make_block("sound_filter", sound_id=clip.id, frequency=400),
+              make_block("sound", sound_id=clip.id, start_time=.05), tick=10)
+    add_stack(sprite, make_block("sound", sound_id=clip.id), tick=40)
     window.project.set_duration_ticks(80)
     with patch("fivegraft.timeline_ui.QMediaPlayer") as players, patch("fivegraft.timeline_ui.QAudioOutput") as outputs:
         players.PlaybackState = QMediaPlayer.PlaybackState
@@ -420,7 +420,7 @@ def test_processed_timeline_audio_seeks_caches_prepares_future_voices_and_cleans
         window.seek(15)
         assert window._audio_players[next(iter(window._audio_players))][2] == path
         window.seek(0)
-        with patch("fivegraft.timeline_ui.render_gamut_audio", wraps=render_gamut_audio) as render:
+        with patch("fivegraft.timeline_ui.render_sound_audio", wraps=render_sound_audio) as render:
             window.toggle_play()
             window._play_timer.stop()
             assert render.call_count == 1  # Future voice prepared before starting the clock.
@@ -441,8 +441,8 @@ def test_running_timeline_does_not_seek_or_restart_for_delayed_player_position(w
     clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250)
     window.project.add_sound(sprite, clip)
     if processed:
-        add_stack(sprite, make_block("gamut_effect", sound_id=clip.id, value=75))
-    add_stack(sprite, make_block("gamut", sound_id=clip.id))
+        add_stack(sprite, make_block("sound_effect", sound_id=clip.id, value=75))
+    add_stack(sprite, make_block("sound", sound_id=clip.id))
     window.project.set_duration_ticks(40)
     with patch("fivegraft.timeline_ui.QMediaPlayer") as players, patch("fivegraft.timeline_ui.QAudioOutput"):
         players.PlaybackState = QMediaPlayer.PlaybackState
@@ -482,8 +482,8 @@ def test_new_voice_on_timer_is_positioned_once_even_with_small_source_offset(win
     clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250, trim_ms=10)
     window.project.add_sound(sprite, clip)
     if processed:
-        add_stack(sprite, make_block("gamut_effect", sound_id=clip.id, value=75))
-    add_stack(sprite, make_block("gamut", sound_id=clip.id, start_time=.01), tick=10)
+        add_stack(sprite, make_block("sound_effect", sound_id=clip.id, value=75))
+    add_stack(sprite, make_block("sound", sound_id=clip.id, start_time=.01), tick=10)
     with patch("fivegraft.timeline_ui.QMediaPlayer") as players, patch("fivegraft.timeline_ui.QAudioOutput"):
         players.PlaybackState = QMediaPlayer.PlaybackState
         player = players.return_value
@@ -518,8 +518,8 @@ def test_loading_audio_applies_latest_seek_once_when_ready(window, tmp_path, pro
     clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250)
     window.project.add_sound(sprite, clip)
     if processed:
-        add_stack(sprite, make_block("gamut_effect", sound_id=clip.id, value=75))
-    add_stack(sprite, make_block("gamut", sound_id=clip.id))
+        add_stack(sprite, make_block("sound_effect", sound_id=clip.id, value=75))
+    add_stack(sprite, make_block("sound", sound_id=clip.id))
     with patch("fivegraft.timeline_ui.QMediaPlayer") as players, patch("fivegraft.timeline_ui.QAudioOutput"):
         players.PlaybackState = QMediaPlayer.PlaybackState
         players.MediaStatus = QMediaPlayer.MediaStatus
@@ -556,7 +556,7 @@ def test_loading_audio_cannot_start_after_stop_disposal_or_error(window, tmp_pat
     sprite = window.project.active_track.sprite
     clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250)
     window.project.add_sound(sprite, clip)
-    add_stack(sprite, make_block("gamut", sound_id=clip.id))
+    add_stack(sprite, make_block("sound", sound_id=clip.id))
     with patch("fivegraft.timeline_ui.QMediaPlayer") as players, patch("fivegraft.timeline_ui.QAudioOutput"):
         players.PlaybackState = QMediaPlayer.PlaybackState
         players.MediaStatus = QMediaPlayer.MediaStatus
@@ -587,13 +587,13 @@ def test_sound_dropdown_hides_start_time_for_non_playing_actions(window, tmp_pat
     sprite = window.project.active_track.sprite
     clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250, name="Chime")
     window.project.add_sound(sprite, clip)
-    node = make_block("gamut", start_time=.1, sound_id=clip.id)
+    node = make_block("sound", start_time=.1, sound_id=clip.id)
     add_stack(sprite, node, make_block("set_x", value=9))
     window._sprite_edited()
     flush()
     editor = window.code_panel
     assert "stop_sounds" not in editor.palette_blocks
-    assert "reset_gamut_effects" not in editor.palette_blocks
+    assert "reset_sound_effects" not in editor.palette_blocks
     header = editor.items[node.id].header
     mode = next(w for w in header.findChildren(ReferenceInput) if w.input_name == "mode")
     assert header.layout().itemAt(1).widget() is mode
@@ -620,7 +620,7 @@ def test_sound_dropdown_hides_start_time_for_non_playing_actions(window, tmp_pat
     assert "from" in [label.text() for label in header.findChildren(QLabel)]
 
 
-@pytest.mark.parametrize("kind", ["gamut", "gamut_effect", "gamut_filter"])
+@pytest.mark.parametrize("kind", ["sound", "sound_effect", "sound_filter"])
 def test_all_sounds_selector_edit_undo_and_copy_to_empty_sprite(window, kind):
     from PySide6.QtCore import QPointF
     reset(window)
@@ -657,13 +657,13 @@ def test_sound_mode_edits_defer_effect_processing_until_playback(window, tmp_pat
     sprite = window.project.active_track.sprite
     clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250)
     window.project.add_sound(sprite, clip)
-    node = make_block("gamut", mode="stop", sound_id=clip.id)
-    add_stack(sprite, make_block("gamut_filter", sound_id=clip.id, frequency=400), node)
+    node = make_block("sound", mode="stop", sound_id=clip.id)
+    add_stack(sprite, make_block("sound_filter", sound_id=clip.id, frequency=400), node)
     window._sprite_edited()
     flush()
     header = window.code_panel.items[node.id].header
     selector = next(w for w in header.findChildren(ReferenceInput) if w.input_name == "mode")
-    with patch("fivegraft.timeline_ui.render_gamut_audio", wraps=render_gamut_audio) as render, \
+    with patch("fivegraft.timeline_ui.render_sound_audio", wraps=render_sound_audio) as render, \
             patch("fivegraft.timeline_ui.run_loading", side_effect=lambda parent, message, operation: operation()) as loading, \
             patch("fivegraft.timeline_ui.QMediaPlayer") as players, patch("fivegraft.timeline_ui.QAudioOutput"):
         players.PlaybackState = QMediaPlayer.PlaybackState

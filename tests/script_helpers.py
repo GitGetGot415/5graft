@@ -23,7 +23,7 @@ def script_sound(project, clip, *, start=0, sprite=None):
     sprite = sprite or project.active_track.sprite
     project.add_sound(sprite, clip)
     stack = CodeStack(new_id(), event=EventHat(new_id(), start),
-                      commands=[make_block("gamut", sound_id=clip.id)])
+                      commands=[make_block("sound", sound_id=clip.id)])
     sprite.program.stacks.append(stack)
     sprite.program.execution_order.append(stack.id)
     return clip

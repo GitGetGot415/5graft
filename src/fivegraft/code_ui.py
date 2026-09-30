@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from .canvas import image_for
-from .appearance import appearance_colors, block_text_color, color_from_hex, css_color, graft_background
+from .appearance import appearance_colors, block_text_color, color_from_hex, css_color, code_background
 from .resources import asset_path, recolor_accent_pixels
 from .loading_ui import LoadingOverlay
 from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand,
@@ -417,8 +417,7 @@ class ReferenceInput(CostumeInput):
                                ("costume" if spec.type == "costume" else "sound" if spec.type == "sound" else
                                 "type" if spec.name == "curve" else spec.name.replace("_id", "")))
         from .block_registry import INPUT_CHOICES
-        options = ([("costume name" if v == "garb name" else v, v)
-                    for v in INPUT_CHOICES[spec.type]] if spec.type in INPUT_CHOICES else
+        options = ([(v, v) for v in INPUT_CHOICES[spec.type]] if spec.type in INPUT_CHOICES else
                    [(s.name, s.id) for s in editor.window.project.active_track.sprite.sounds] if spec.type == "sound" else
                    [(c.name, c.id) for c in editor.window.project.active_track.sprite.costumes])
         if spec.type == "sound":
@@ -426,7 +425,7 @@ class ReferenceInput(CostumeInput):
         elif spec.type == "costume":
             options[:0] = COSTUME_CHOICES
         for label, ref in options:
-            if spec.type == "gamut_mode" and ref == "play until done":
+            if spec.type == "sound_mode" and ref == "play until done":
                 label = "play"
             self.addItem(label, ref)
         self.setValue(value)
@@ -933,7 +932,7 @@ class WorkspaceView(QGraphicsView):
         event.accept()
 
     def drawBackground(self, painter, rect):
-        background = graft_background(self.editor.window.settings)
+        background = code_background(self.editor.window.settings)
         painter.fillRect(rect, background)
         color = color_from_hex(appearance_colors(self.editor.window.settings)[0]["text"])
         color.setAlpha(round(color.alpha() * 35 / 255))
@@ -1248,7 +1247,7 @@ class _CodeEditorBase(QWidget):
         else:
             self._clear_workspaces()
         palette = QApplication.palette()
-        palette.setColor(QPalette.ColorRole.Base, graft_background(self.window.settings))
+        palette.setColor(QPalette.ColorRole.Base, code_background(self.window.settings))
         self.setPalette(palette)
         for index, name in enumerate(CATEGORIES):
             self.categories.item(index).setForeground(category_color(name, self.window.settings))

@@ -307,7 +307,7 @@ def save_mp4(path: str | Path, sprite: Sprite,
                             audio_tracks=sounds, start_tick=start)
 
 
-def render_gamut_audio(sound: ScheduledSound, path: str | Path):
+def render_sound_audio(sound: ScheduledSound, path: str | Path):
     """Render one complete automated voice for seeking and timeline preview."""
     try:
         with tempfile.TemporaryDirectory(prefix="5graft-sound-effects-") as directory:

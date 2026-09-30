@@ -91,12 +91,12 @@ class LiteralInput(QLineEdit):
         self.block_category = BLOCKS[node.kind].category
         self.setAccessibleName(f"{BLOCKS[node.kind].label}: {spec.name} ({spec.type})")
         self.setToolTip("Enter or leave the field to commit. Escape cancels. Right-click to insert a reporter.")
-        if node.kind == "gamut" and spec.name == "start_time":
+        if node.kind == "sound" and spec.name == "start_time":
             self.setAccessibleName("sound: start time in seconds")
             self.setToolTip("Position in seconds after the sound's trimmed beginning; 0 starts at the beginning. "
                             "Ignored for stop and reset. "
                             "Enter or leave the field to commit. Right-click to insert a reporter.")
-        elif node.kind in ("gamut_effect", "gamut_filter"):
+        elif node.kind in ("sound_effect", "sound_filter"):
             unit = ("percent" if node.inputs.get("effect") == "volume" else "semitones") if spec.name == "value" else {
                 "frequency": "Hz", "peak": "resonance Q"}.get(spec.name, spec.type)
             self.setAccessibleName(f"{BLOCKS[node.kind].label}: {spec.name} ({unit})")
@@ -286,10 +286,10 @@ class InputRow(QWidget):
         for spec in specs:
             if node.kind == "graphics" and node.inputs["mode"] in ("reset", "show", "hide") and spec.name != "mode":
                 continue
-            if (node.kind in ("go_to", "graphics", "gamut_effect", "gamut_filter") and
+            if (node.kind in ("go_to", "graphics", "sound_effect", "sound_filter") and
                     spec.name in ("ticks", "curve", "easing") and node.inputs["mode"] != "glide"):
                 continue
-            if node.kind == "gamut" and spec.name == "start_time":
+            if node.kind == "sound" and spec.name == "start_time":
                 if node.inputs.get("mode") in ("stop", "reset"):
                     continue
                 row.addWidget(QLabel("from"))
@@ -299,14 +299,14 @@ class InputRow(QWidget):
                 from .code_ui import OperatorInput
                 row.addWidget(OperatorInput(editor, node))
             elif (len(specs) > 1 and node.kind not in OPERATOR_CHOICES and
-                  node.kind not in (*CHAIN_KINDS, "math", "graphics", "gamut", "gamut_effect", "gamut_filter") and spec.name != "mode"):
+                  node.kind not in (*CHAIN_KINDS, "math", "graphics", "sound", "sound_effect", "sound_filter") and spec.name != "mode"):
                 row.addWidget(QLabel("costume" if spec.type == "costume" else
                                      "type" if spec.name == "curve" else spec.name.replace("_id", "")))
             if node.kind == "graphics" and spec.name == "value":
                 row.addWidget(QLabel("effect to"))
             if node.kind == "graphics" and spec.name in ("ticks", "curve", "easing"):
                 row.addWidget(QLabel("type" if spec.name == "curve" else spec.name))
-            if node.kind in ("gamut_effect", "gamut_filter"):
+            if node.kind in ("sound_effect", "sound_filter"):
                 change = node.inputs["mode"] == "change"
                 label = {"sound_id": "of sound", "value": "by" if change else "to",
                          "frequency": "by frequency" if change else "to frequency", "peak": "Hz peak (Q)",
@@ -322,7 +322,7 @@ class InputRow(QWidget):
             else:
                 widget = LiteralInput(editor, node, spec, v)
             row.addWidget(widget)
-            if node.kind == "gamut_effect" and spec.name == "value":
+            if node.kind == "sound_effect" and spec.name == "value":
                 row.addWidget(QLabel("%" if node.inputs["effect"] == "volume" else "semitones"))
             if spec.type in ("number", "boolean", "value", "text"):
                 editor.sockets.append((node.id, spec, widget))
@@ -709,7 +709,7 @@ class NestedEditorMixin:
             return WaitCommand(new_id(), 30)
         if kind == "switch_costume":
             return CostumeCommand(new_id(), self.window.project.active_track.sprite.active_costume_id)
-        if kind in ("gamut", "gamut_effect", "gamut_filter"):
+        if kind in ("sound", "sound_effect", "sound_filter"):
             sounds = self.window.project.active_track.sprite.sounds
             return make_block(kind, sound_id=sounds[0].id if sounds else "")
         return make_block(kind)

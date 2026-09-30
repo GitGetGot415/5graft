@@ -20,7 +20,7 @@ from .canvas import image_for
 from .appearance import appearance_colors, color_from_hex, css_color, contrast_text, surface_colors
 from .code import MAX_PROJECT_TICK, clamp_translation, translate_path
 from .runtime import pixel_position, RuntimeDiagnostic, EvaluationCancelled
-from .media_io import MediaError, load_mp4, probe_mp4, verify_audio, render_gamut_audio
+from .media_io import MediaError, load_mp4, probe_mp4, verify_audio, render_sound_audio
 from .audio_effects import needs_processing
 from .model import DEFAULT_SIZE, PixelDocument
 from .graphics import render_graphics
@@ -1274,7 +1274,7 @@ class TimelineMixin:
         os.close(descriptor)
         path = Path(filename)
         try:
-            render_gamut_audio(sound, path)
+            render_sound_audio(sound, path)
         except BaseException:
             path.unlink(missing_ok=True)
             raise
@@ -1422,7 +1422,7 @@ class TimelineMixin:
             from .code import make_block
             clip.name = name.replace(" video", " audio")[:255]
             sprite.sounds.append(clip)
-            sprite.program.stacks[0].commands.insert(0, make_block("gamut", sound_id=clip.id))
+            sprite.program.stacks[0].commands.insert(0, make_block("sound", sound_id=clip.id))
         snapshot = self.project.snapshot()
         try:
             self.project.add_visual_track(track)

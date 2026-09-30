@@ -140,7 +140,7 @@ def test_overlay_tracks_busy_region_and_cleans_up_after_error(app):
     parent.show()
     app.processEvents()
     try:
-        with pytest.raises(ValueError), overlay.working("Rendering graft…"):
+        with pytest.raises(ValueError), overlay.working("Rendering code…"):
             assert overlay.isVisible()
             parent.resize(500, 300)
             assert overlay.geometry() == parent.rect()

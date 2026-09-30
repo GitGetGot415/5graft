@@ -944,7 +944,7 @@ class MultitrackUiTests(unittest.TestCase):
             menu = window._costume_menu(project.active_track.id, second.id, 0)
             export = next(action for action in menu.actions() if action.text() == "Export PNG")
             with tempfile.TemporaryDirectory() as folder:
-                output = Path(folder) / "garb.png"
+                output = Path(folder) / "costume.png"
                 with patch("fivegraft.main_window.QFileDialog.getSaveFileName",
                            return_value=(str(output), "")) as choose:
                     export.trigger()
@@ -1208,7 +1208,7 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertEqual(hide.commands[0].inputs["mode"], "hide")
             self.assertEqual(stack.event.tick, 7)
             self.assertEqual([command.kind for command in stack.commands],
-                             ["gamut", "graphics", "switch_costume", "repeat", "graphics"])
+                             ["sound", "graphics", "switch_costume", "repeat", "graphics"])
             self.assertEqual(stack.commands[1].inputs["mode"], "show")
             self.assertEqual(stack.commands[-1].inputs["mode"], "hide")
             self.assertEqual(stack.commands[0].inputs["sound_id"], clip.id)

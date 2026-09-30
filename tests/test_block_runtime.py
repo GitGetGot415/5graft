@@ -267,7 +267,7 @@ def test_glide_fractional_pixels_competing_writes_and_exact_finish():
         assert (v.x, v.y) == (a.x + 2, a.y + 3)
 
 
-def test_repeated_stage_moves_reuse_offset_graft_and_preserve_glides():
+def test_repeated_stage_moves_reuse_offset_code_and_preserve_glides():
     p, s = setup()
     install(s, script(b("go_to", mode="glide", ticks=4, x=6, y=-6)))
     before = [p.state_at(s, tick) for tick in range(5)]
@@ -668,7 +668,7 @@ def test_removed_block_kinds_are_rejected(kind):
         Program.from_payload(s.program.payload())
 
 
-@pytest.mark.parametrize("property_name", ["width", "garb", "", 0, b("get")])
+@pytest.mark.parametrize("property_name", ["width", "costume", "", 0, b("get")])
 def test_get_property_requires_a_known_literal_choice(property_name):
     p, s = setup()
     install(s, script(b("set_x", value=b("get", property=property_name))))
@@ -720,13 +720,13 @@ def test_selected_row_export_uses_timeline_tick(tmp_path):
     assert all(abs(a - b) < 20 for a, b in zip(decoded.costumes[3].drawing.pixel(0, 0)[:3], (1, 2, 3)))
 
 
-def test_zero_repeat_zero_glide_zero_wait_and_get_garb_name():
+def test_zero_repeat_zero_glide_zero_wait_and_get_costume_name():
     p, s = setup()
     first = s.costumes[0]
     second = s.add_costume()
     repeat = b("repeat", count=0)
     repeat.bodies["body"] = [b("set_x", value=999)]
-    branch = b("if", condition=b("compare", value_0=b("get", property="garb name"),
+    branch = b("if", condition=b("compare", value_0=b("get", property="costume name"),
                                  value_1=first.name, operator_0='='))
     branch.bodies["body"] = [b("set_y", value=9)]
     install(s, script(repeat, b("go_to", mode="glide", ticks=0, x=3, y=4), b("wait", ticks=0), branch))
@@ -775,7 +775,7 @@ def test_malformed_nested_payloads_rejected_before_png_decode(tmp_path, monkeypa
         members = {n: archive.read(n) for n in archive.namelist()}
     manifest = json.loads(members["manifest.json"])
     def decode(*args):
-        pytest.fail("Malformed graft must fail before decoding PNGs")
+        pytest.fail("Malformed code must fail before decoding PNGs")
     monkeypatch.setattr(io, "_decode_rgba_png", decode)
     def unknown(p):
         p["stacks"][0]["commands"][0]["kind"] = "unknown"

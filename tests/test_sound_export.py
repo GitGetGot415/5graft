@@ -19,7 +19,7 @@ from test_sound_runtime import add_stack
 
 
 @pytest.mark.parametrize("mode", ["sprite", "standalone sprite", "timeline"])
-def test_gamut_start_seconds_skip_source_audio_in_exports(tmp_path, mode):
+def test_sound_start_seconds_skip_source_audio_in_exports(tmp_path, mode):
     project = Project.create(width=2, height=2)
     project.set_duration_ticks(120)
     sprite = project.active_track.sprite
@@ -33,8 +33,8 @@ def test_gamut_start_seconds_skip_source_audio_in_exports(tmp_path, mode):
         output.writeframes(b"\0\0" * 24000 + tone)
     clip = AudioClip(new_id(), "audio/wav", data.getvalue(), 750, trim_ms=250)
     project.add_sound(sprite, clip)
-    add_stack(sprite, make_block("gamut", start_time=.25, sound_id=clip.id), tick=30)
-    add_stack(sprite, make_block("gamut", start_time=.35, sound_id=clip.id), tick=36)
+    add_stack(sprite, make_block("sound", start_time=.25, sound_id=clip.id), tick=30)
+    add_stack(sprite, make_block("sound", start_time=.35, sound_id=clip.id), tick=36)
     path = tmp_path / f"{mode}.mp4"
     if mode == "timeline":
         save_timeline_mp4(path, project)
@@ -70,9 +70,9 @@ def test_export_reuses_sound_asset_overlaps_and_obeys_stop_for_sprite_and_timeli
                                     for i in range(48000)))
     clip = AudioClip(new_id(), "audio/wav", data.getvalue(), 1000)
     project.add_sound(sprite, clip)
-    add_stack(sprite, make_block("gamut", sound_id=clip.id))
-    add_stack(sprite, make_block("gamut", sound_id=clip.id), tick=30)
-    add_stack(sprite, make_block("gamut", mode="stop", sound_id=clip.id), tick=90)
+    add_stack(sprite, make_block("sound", sound_id=clip.id))
+    add_stack(sprite, make_block("sound", sound_id=clip.id), tick=30)
+    add_stack(sprite, make_block("sound", mode="stop", sound_id=clip.id), tick=90)
     for mode in ("sprite", "timeline"):
         path = tmp_path / f"{mode}.mp4"
         if mode == "sprite":
@@ -112,9 +112,9 @@ def test_trimmed_sprite_export_crops_audio_source_and_keeps_gaps_overlaps_and_st
         output.writeframes(b"\0\0" * 48000 + tone)
     clip = AudioClip(new_id(), "audio/wav", data.getvalue(), 2000, trim_ms=250)
     project.add_sound(sprite, clip)
-    add_stack(sprite, make_block("gamut", sound_id=clip.id))
-    add_stack(sprite, make_block("gamut", sound_id=clip.id), tick=30)
-    add_stack(sprite, make_block("gamut", mode="stop", sound_id=clip.id), tick=151)
+    add_stack(sprite, make_block("sound", sound_id=clip.id))
+    add_stack(sprite, make_block("sound", sound_id=clip.id), tick=30)
+    add_stack(sprite, make_block("sound", mode="stop", sound_id=clip.id), tick=151)
     other = Sprite(new_id(), "Other", 2, 2)
     project.add_visual_track(SpriteTrack(new_id(), "Other", other))
     loud = BytesIO()
@@ -125,7 +125,7 @@ def test_trimmed_sprite_export_crops_audio_source_and_keeps_gaps_overlaps_and_st
         output.writeframes(tone)
     other_clip = AudioClip(new_id(), "audio/wav", loud.getvalue(), 1000)
     project.add_sound(other, other_clip)
-    add_stack(other, make_block("gamut", sound_id=other_clip.id), tick=61)
+    add_stack(other, make_block("sound", sound_id=other_clip.id), tick=61)
     path = tmp_path / "trimmed.mp4"
     before = project._content()
     save_mp4(path, sprite, project=project, trim_visible=True)

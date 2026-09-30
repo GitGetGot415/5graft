@@ -147,7 +147,7 @@ def test_costume_popup_is_painted_when_style_adds_a_shadow(editor_window):
     top_left = editor.view.mapFromScene(popup_proxy.mapToScene(QPointF(row_origin)))
     snapshot = viewport.grab().toImage()
     scale = snapshot.devicePixelRatio()
-    # The second garb's blue name must actually appear in the workspace.
+    # The second costume's blue name must actually appear in the workspace.
     assert any(snapshot.pixelColor(x, y).getRgb() == (0, 0, 255, 255)
                for y in range(round(top_left.y() * scale), round((top_left.y() + row.height()) * scale))
                for x in range(round(top_left.x() * scale), round((top_left.x() + row.width()) * scale)))

@@ -876,7 +876,7 @@ def test_custom_block_colors_refresh_palette_workspace_and_nested_reporters(wind
                   for name in ("Animation", "Sound", "Control", "Booleans", "Reporters")}
         window._apply_appearance()
         flush()
-        for index, (category_name, kind) in enumerate(zip(colors, ("go_to", "gamut", "if", "logic", "add"))):
+        for index, (category_name, kind) in enumerate(zip(colors, ("go_to", "sound", "if", "logic", "add"))):
             expected = QColor(colors[category_name])
             assert e.categories.item(index).foreground().color() == expected
             block = e.palette_blocks[kind]
@@ -1261,9 +1261,9 @@ def test_go_to_mode_input_order_undo_and_save(window, tmp_path):
 
 @pytest.mark.parametrize("kind, choice", [("go_to", "change"), ("go_to", "sine"),
                                          ("math", "floor"), ("math", "ceiling"),
-                                         ("add", "mod"), ("get", "garb name"), ("logic", "or"),
+                                         ("add", "mod"), ("get", "costume name"), ("logic", "or"),
                                          ("graphics", "change"), ("graphics", "opacity"), ("graphics", "brightness"),
-                                         ("gamut", "play until done")])
+                                         ("sound", "play until done")])
 @pytest.mark.parametrize("zoom", [.25, 1, 2])
 def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom, monkeypatch):
     from fivegraft.code import Program, CodeStack, new_id
@@ -1437,7 +1437,7 @@ def test_get_dropdown_changes_property_undo_and_save(window, tmp_path):
         selector = next(control for control in header.findChildren(ReferenceInput)
                         if control.block_id == reporter.id)
         assert tuple(selector.itemData(i) for i in range(selector.count())) == GET_PROPERTIES
-        assert selector.itemText(selector.findData("garb name")) == "costume name"
+        assert selector.itemText(selector.findData("costume name")) == "costume name"
         assert any(label.text() == "get" for label in header.findChildren(QLabel))
         before = e.program.content()
         previous = selector.currentData()
@@ -1721,7 +1721,7 @@ def test_block_menu_rows_render_compact_legible_text(window, appearance, accent,
     selector.hidePopup()
 
 
-@pytest.mark.parametrize("kind", ["go_to", "math", "add", "switch_costume", "gamut_filter", "if"])
+@pytest.mark.parametrize("kind", ["go_to", "math", "add", "switch_costume", "sound_filter", "if"])
 @pytest.mark.parametrize("zoom", [.5, 1, 2])
 def test_dropdown_does_not_select_block_and_one_outside_click_closes_it(window, kind, zoom):
     from fivegraft.code import Program, CodeStack, new_id

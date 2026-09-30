@@ -302,7 +302,7 @@ class EditorSmokeTests(unittest.TestCase):
             dialog.close()
 
     def test_preset_menu_and_custom_surfaces_follow_background(self):
-        from fivegraft.appearance import appearance_options, css_color, graft_background, surface_colors
+        from fivegraft.appearance import appearance_options, css_color, code_background, surface_colors
         dialog = SettingsDialog(self.window.settings, self.window)
         self.assertEqual([dialog.appearance.itemText(i) for i in range(dialog.appearance.count())],
                          list(appearance_options()))
@@ -316,7 +316,7 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(palette.color(QPalette.ColorRole.Base), surfaces["base"])
         self.assertEqual(palette.color(QPalette.ColorRole.Button).alpha(), 122)
         self.assertEqual(self.window.code_panel.view.palette().base().color(),
-                         graft_background(self.window.settings))
+                         code_background(self.window.settings))
         self.assertIn(css_color(surfaces["button"]), self.window.zoom_controls.styleSheet())
         self.assertIn(css_color(surfaces["section"]),
                       next(iter(self.window.sections.values())).header.styleSheet())

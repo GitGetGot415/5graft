@@ -41,8 +41,7 @@ define("go_to", "Animation", "position", [N("mode", "position_mode", "set"), N("
             "Both coordinates are evaluated before either changes. Glide uses a curve and easing direction. "
             "Back and elastic can overshoot. "
             "Later coordinate writes cancel that axis. The stack resumes at completion.")
-# "garb name" is a saved reporter value; the selector displays "costume name".
-GET_PROPERTIES = ("x position", "y position", "garb name", "color", "brightness", "opacity", "tick")
+GET_PROPERTIES = ("x position", "y position", "costume name", "color", "brightness", "opacity", "tick")
 define("get", "Reporters", "get", [N("property", "sprite_property", "x position")], result="value",
        help="Read this sprite's current position, costume name, or graphics effect amount. "
             "Tick returns the current timeline tick (120 ticks per second), starting at 0.")
@@ -58,7 +57,7 @@ define("graphics", "Animation", "graphics", [N("mode", "graphics_mode", "set"),
             "three effects to zero, ignoring the other inputs and leaving stored costume pixels unchanged. "
             "Show and hide change visibility immediately, ignoring the other inputs and preserving the costume, "
             "position, and effects, including active glides.")
-define("gamut", "Sound", "sound", [N("mode", "gamut_mode", "start"), N("start_time"),
+define("sound", "Sound", "sound", [N("mode", "sound_mode", "start"), N("start_time"),
        N("sound_id", "sound", "")],
        help="Play a sound from a position in seconds after its trimmed beginning. "
             "Start continues immediately; play waits for the remaining audio. "
@@ -67,8 +66,8 @@ define("gamut", "Sound", "sound", [N("mode", "gamut_mode", "start"), N("start_ti
             "Reset restores its volume to 100%, pitch to 0, and disables both filters. "
             "Stop and reset ignore start time and continue immediately. All sounds targets every sound in this sprite; "
             "play starts them together and waits for them all.")
-define("gamut_effect", "Sound", "effect", [N("mode", "sound_effect_mode", "set"),
-       N("effect", "gamut_effect", "volume"), N("sound_id", "sound", ""), N("value", default=100),
+define("sound_effect", "Sound", "effect", [N("mode", "sound_effect_mode", "set"),
+       N("effect", "sound_effect", "volume"), N("sound_id", "sound", ""), N("value", default=100),
        N("ticks", default=120, optional=True), N("curve", "glide_curve", "linear", optional=True),
        N("easing", "glide_easing", "in out", optional=True)],
        help="Set or change the selected sound's volume (0–200%, multiplying its asset volume) or pitch "
@@ -77,8 +76,8 @@ define("gamut_effect", "Sound", "effect", [N("mode", "sound_effect_mode", "set")
             "All sounds applies the effect to every sound in this sprite. "
             "Glide reaches the target over ticks using type and easing, then resumes the stack. "
             "Later writes cancel the glide for that effect; reset cancels every sound glide.")
-define("gamut_filter", "Sound", "filter", [N("mode", "sound_effect_mode", "set"),
-       N("filter", "gamut_filter", "highpass"), N("sound_id", "sound", ""),
+define("sound_filter", "Sound", "filter", [N("mode", "sound_effect_mode", "set"),
+       N("filter", "sound_filter", "highpass"), N("sound_id", "sound", ""),
        N("frequency", default=400), N("peak", default=.707), N("ticks", default=120, optional=True),
        N("curve", "glide_curve", "linear", optional=True), N("easing", "glide_easing", "in out", optional=True)],
        help="Set, change, or glide a sound's highpass or lowpass cutoff in Hz (0–20000; 0 turns that filter off). "
@@ -133,8 +132,8 @@ INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide
                  "coordinate_mode": ("set", "change"), "sprite_property": GET_PROPERTIES,
                  "graphics_mode": ("change", "set", "glide", "reset", "show", "hide"),
                  "graphics_effect": ("color", "opacity", "brightness"),
-                 "gamut_mode": ("start", "play until done", "stop", "reset"),
-                 "gamut_effect": ("volume", "pitch"), "gamut_filter": ("highpass", "lowpass"),
+                 "sound_mode": ("start", "play until done", "stop", "reset"),
+                 "sound_effect": ("volume", "pitch"), "sound_filter": ("highpass", "lowpass"),
                  "compare_operator": COMPARISON_OPERATORS, "logic_operator": LOGIC_OPERATORS,
                  "calculate_operator": CALCULATE_OPERATORS}
 define("math", "Reporters", "math", [N("function", "function", "abs"), N("value")], result="number",

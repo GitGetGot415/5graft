@@ -329,7 +329,7 @@ def test_reused_blocks_follow_nested_owners_and_rebuild_when_input_type_changes(
 
 
 def add_code_track(window, count=3, *, nested=False):
-    sprite = Sprite(new_id(), "More graft", 1, 1)
+    sprite = Sprite(new_id(), "More code", 1, 1)
     commands = [make_block("wait", ticks=1) for _ in range(count)]
     if nested:
         loop = make_block("repeat", count=2)
@@ -347,7 +347,7 @@ def finish_code_load(editor, app):
         app.processEvents()
         if not editor._pending and editor._building is None:
             return
-    pytest.fail("Graft layout did not finish")
+    pytest.fail("Code layout did not finish")
 
 
 def test_switching_sprites_reuses_workspace_controls_and_camera(code_window, app):

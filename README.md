@@ -62,6 +62,6 @@ Or run `sh scripts/build_macos.sh`. Launch `dist/5graft.app`. Build separately o
 
 ## Files and license
 
-`.5graft` files are self-contained ZIP archives of a JSON manifest, lossless costume PNGs, and embedded audio. The current format is schema 21; older schemas are not supported. Preferences and the remembered project folder are stored locally.
+`.5graft` files are self-contained ZIP archives of a JSON manifest, lossless costume PNGs, and embedded audio. The current format is schema 22; older schemas are not supported. Preferences and the remembered project folder are stored locally.
 
 5graft has no project license yet; all rights reserved. Packaged MP4 support includes a separately licensed FFmpeg binary. See [third-party notices](docs/THIRD_PARTY_NOTICES.md).
