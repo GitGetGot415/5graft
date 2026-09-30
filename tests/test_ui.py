@@ -239,8 +239,9 @@ class EditorSmokeTests(unittest.TestCase):
 
     def test_custom_starts_with_selected_theme_colors(self):
         for appearance, primary, secondary, block_text in (
-                ("Light", "#AA7FFF", "#D47FFF", "#000000"),
-                ("Dark", "#865BDC", "#A152C8", "#FFFFFF")):
+                ("Light", "#AA7FFF", "#D47FFF", "#FFFFFF"),
+                ("Dark", "#865BDC", "#A152C8", "#FFFFFF"),
+                ("Midnight", "#865BDC", "#A152C8", "#FFFFFF")):
             self.window.settings.appearance = appearance
             self.window._apply_appearance()
             before = self.app.palette()
@@ -250,7 +251,7 @@ class EditorSmokeTests(unittest.TestCase):
             self.assertEqual(dialog.secondary.text(), secondary)
             self.assertEqual(dialog.block_text.text(), block_text)
             self.assertEqual(dialog.background.text(),
-                             "#242429" if appearance == "Dark" else "#F3F3F6")
+                             {"Light": "#F3F3F6", "Dark": "#242429", "Midnight": "#0D0D4F"}[appearance])
             from fivegraft.appearance import apply_palette
             apply_palette(dialog.draft)
             for role in (QPalette.ColorRole.Window, QPalette.ColorRole.WindowText,
@@ -259,6 +260,26 @@ class EditorSmokeTests(unittest.TestCase):
                          QPalette.ColorRole.HighlightedText):
                 self.assertEqual(self.app.palette().color(role), before.color(role))
             dialog.close()
+
+    def test_preset_menu_and_custom_surfaces_follow_background(self):
+        from fivegraft.appearance import appearance_options, css_color, graft_background, surface_colors
+        dialog = SettingsDialog(self.window.settings, self.window)
+        self.assertEqual([dialog.appearance.itemText(i) for i in range(dialog.appearance.count())],
+                         list(appearance_options()))
+        dialog.close()
+        self.window.settings.appearance = "Custom"
+        self.window.settings.custom_background = "#5518597A"
+        self.window._apply_appearance()
+        surfaces = surface_colors(self.window.settings)
+        palette = self.app.palette()
+        self.assertEqual(palette.color(QPalette.ColorRole.Button), surfaces["button"])
+        self.assertEqual(palette.color(QPalette.ColorRole.Base), surfaces["base"])
+        self.assertEqual(palette.color(QPalette.ColorRole.Button).alpha(), 122)
+        self.assertEqual(self.window.code_panel.view.palette().base().color(),
+                         graft_background(self.window.settings))
+        self.assertIn(css_color(surfaces["button"]), self.window.zoom_controls.styleSheet())
+        self.assertIn(css_color(surfaces["section"]),
+                      next(iter(self.window.sections.values())).header.styleSheet())
 
     def test_custom_colors_round_trip_with_transparency(self):
         from fivegraft.appearance import apply_palette

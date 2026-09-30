@@ -159,7 +159,7 @@ class ProjectUiTests(unittest.TestCase):
 
     def test_browser_uses_saved_interface_colors_before_opening_editor(self):
         with tempfile.TemporaryDirectory() as folder:
-            browser = ProjectBrowser(AppSettings(project_folder=folder, appearance="Custom", custom_dark=True,
+            browser = ProjectBrowser(AppSettings(project_folder=folder, appearance="Custom",
                                                  custom_primary="#123456", custom_secondary="#E877AD"))
             try:
                 palette = self.app.palette()

@@ -3,7 +3,6 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from unittest.mock import patch
-from dataclasses import asdict
 
 import pytest
 from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, QPointF, Qt
@@ -220,20 +219,17 @@ def test_zoomed_pointer_drag_commits_scene_coordinates(window, zoom):
     assert view.zoom == zoom
 
 
-def test_code_background_toggle_is_independent_and_remembered(window):
+def test_graft_background_follows_appearance_without_changing_project(window):
+    from fivegraft.appearance import graft_background
     editor = window.code_panel
     before = window.project._content()
-    appearance = window.settings.appearance
-    with patch("fivegraft.main_window.save_settings") as save:
-        editor.background_button.setChecked(True)
-        assert editor.view.background_dark()
-        assert window.settings.code_background_dark is True
-        save.assert_called()
-        restored = AppSettings.from_json(asdict(window.settings))
-        assert restored.code_background_dark is True
-        editor.background_button.setChecked(False)
-        assert not editor.view.background_dark()
-    assert window.settings.appearance == appearance
+    assert not hasattr(editor, "background_button")
+    for appearance in ("Light", "Dark", "Midnight", "Custom"):
+        window.settings.appearance = appearance
+        if appearance == "Custom":
+            window.settings.custom_background = "#5518597A"
+        window._apply_appearance()
+        assert editor.view.palette().base().color() == graft_background(window.settings)
     assert window.project._content() == before
 
 
@@ -1029,7 +1025,8 @@ def test_code_follows_both_themes_without_dirtying_or_rebuilding(window):
     selector = next(control for control in controls if hasattr(control, "showPopup"))
     selector.showPopup()
     selector.hidePopup()
-    for appearance, dark in (("Dark", True), ("Light", False), ("Dark", True)):
+    from fivegraft.appearance import graft_background
+    for appearance, dark in (("Dark", True), ("Light", False), ("Midnight", True)):
         # Reproduce a view retaining the previous tab stylesheet palette.
         editor.view.setPalette(QApplication.palette())
         editor.view.viewport().setPalette(QApplication.palette())
@@ -1038,7 +1035,7 @@ def test_code_follows_both_themes_without_dirtying_or_rebuilding(window):
         flush()
         assert (editor.view.palette().base().color().lightness() < 128) == dark
         background = editor.view.viewport().grab().toImage()
-        base = QApplication.palette().base().color()
+        base = graft_background(window.settings)
         # Sample empty workspace, allowing for the contrasting grid dots.
         assert sum(background.pixelColor(x, y) == base
                    for x in range(background.width() - 24, background.width() - 4)

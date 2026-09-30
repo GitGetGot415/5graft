@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDia
 from .animation import (AudioClip, MAX_SPRITE_RGBA_BYTES, MAX_COSTUMES,
                         MIN_POSITION, MAX_POSITION, Sprite, new_id)
 from .canvas import image_for
-from .appearance import color_from_hex, css_color, contrast_text
+from .appearance import appearance_colors, color_from_hex, css_color, contrast_text, surface_colors
 from .code import MAX_PROJECT_TICK, clamp_translation, translate_path
 from .runtime import pixel_position, RuntimeDiagnostic, EvaluationCancelled
 from .media_io import MediaError, load_mp4, probe_mp4, verify_audio, render_gamut_audio
@@ -440,11 +440,9 @@ class TimelineMixin:
         return button
 
     def _style_segment(self, button, index, count, *, vertical=False, selected=False):
-        dark = QApplication.palette().window().color().lightness() < 128
-        border = "#55555F" if dark else "#BFC0C9"
-        background = "#35353C" if dark else "#E8E8EE"
-        hover = "#464650" if dark else "#F5F5F8"
-        pressed = "#25252B" if dark else "#D5D5DE"
+        surfaces = surface_colors(self.settings)
+        border, background, hover, pressed = (css_color(surfaces[name]) for name in
+                                              ("border", "button", "hover", "pressed"))
         edges = ""
         if index > 0:
             edges += "border-top: 0;" if vertical else "border-left: 0;"
@@ -499,12 +497,13 @@ class TimelineMixin:
             length = max(600, self.track_scroll.viewport().width() - self._timeline_header_width,
                          round((self.project.duration_ticks + TICKS_PER_SECOND) * self._tick_scale),
                          round(self.project.duration_ticks * self._tick_scale) + 180)
-            dark = QApplication.palette().window().color().lightness() < 128
+            colors, dark = appearance_colors(self.settings)
             signature = (
                 id(self.project), self.project.evaluation_key(), length, self._tick_scale,
                 tuple((t.id, t.name, t.enabled, t.sprite.width, t.sprite.height, t.sprite.program.is_static)
                       for t in self.project.visual_tracks),
-                dark, self.settings.accent, self.settings.secondary, self.settings.font,
+                dark, colors["background"], colors["text"],
+                self.settings.accent, self.settings.secondary, self.settings.font,
             )
             if signature == getattr(self, "_timeline_signature", None):
                 # Selection, painting, and seeking do not change the row layout.
@@ -643,7 +642,7 @@ class TimelineMixin:
                                       max(1, round(sound.end_tick * self._tick_scale) - x), 18)
                     block.setAccessibleName(f"{track.name}: sound {sound.name}, ticks {sound.start_tick} to {sound.end_tick}")
                     block.setToolTip(f"{sound.name}; ticks {sound.start_tick} to {sound.end_tick}. Timing is controlled by Sound blocks.")
-                    label_color = (css_color(self.settings.custom_text) if self.settings.appearance == "Custom"
+                    label_color = (css_color(colors["text"]) if self.settings.appearance not in ("Light", "Dark", "System")
                                    else contrast_text(color_from_hex(self.settings.secondary)).name())
                     block.setStyleSheet(f"background: {css_color(self.settings.secondary)}; "
                                         f"color: {label_color}; padding: 0;")
@@ -651,7 +650,7 @@ class TimelineMixin:
                 self._mark_playhead(lane)
                 line.addWidget(self._make_timeline_splitter(header, self._make_scroll(lane)), 1)
                 track_rows[track.id] = row
-            divider = "#55555F" if dark else "#BFC0C9"
+            divider = css_color(surface_colors(self.settings)["border"])
             for index, track_id in enumerate(self.project.timeline_order):
                 row = track_rows[track_id]
                 if index < len(self.project.timeline_order) - 1:

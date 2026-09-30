@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from .canvas import image_for
-from .appearance import block_text_color, color_from_hex, css_color
+from .appearance import appearance_colors, block_text_color, color_from_hex, css_color, graft_background
 from .resources import asset_path, recolor_accent_pixels
 from .loading_ui import LoadingOverlay
 from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand,
@@ -890,10 +890,6 @@ class WorkspaceView(QGraphicsView):
             self.zoom_out(event.position().toPoint())
         event.accept()
 
-    def background_dark(self):
-        choice = self.editor.window.settings.code_background_dark
-        return QApplication.palette().base().color().lightness() < 128 if choice is None else choice
-
     def contextMenuEvent(self, event):
         if self.itemAt(event.pos()) is not None:
             super().contextMenuEvent(event)
@@ -904,14 +900,10 @@ class WorkspaceView(QGraphicsView):
         event.accept()
 
     def drawBackground(self, painter, rect):
-        # The view can retain a palette inherited from the tab stylesheet.
-        # Paint the workspace from the current application theme directly.
-        palette = QApplication.palette()
-        choice = self.editor.window.settings.code_background_dark
-        background = palette.base().color() if choice is None else QColor("#1B1B20" if choice else "#FFFFFF")
+        background = graft_background(self.editor.window.settings)
         painter.fillRect(rect, background)
-        color = QColor("white" if self.background_dark() else "black")
-        color.setAlpha(35)
+        color = color_from_hex(appearance_colors(self.editor.window.settings)[0]["text"])
+        color.setAlpha(round(color.alpha() * 35 / 255))
         painter.setPen(QPen(color, 1.5))
         for x in range(math.floor(rect.left() / 24) * 24, math.ceil(rect.right()), 24):
             for y in range(math.floor(rect.top() / 24) * 24, math.ceil(rect.bottom()), 24):
@@ -1179,16 +1171,6 @@ class _CodeEditorBase(QWidget):
         buttons = QHBoxLayout()
         buttons.setSpacing(0)
         layout.addLayout(buttons)
-        self.background_button = QToolButton()
-        self.background_button.setObjectName("checkerToggle")
-        self.background_button.setText("C")
-        self.background_button.setCheckable(True)
-        self.background_button.setFixedSize(30, 30)
-        self.background_button.setAccessibleName("Dark graft workspace background")
-        self.background_button.setToolTip("Toggle light/dark graft background (independent of app theme)")
-        self.background_button.toggled.connect(self._set_background_dark)
-        buttons.addWidget(self.background_button)
-        buttons.addSpacing(6)
         for attr, object_name, label, description, handler in (
                 ("zoom_out_button", "zoomOut", "-", "Zoom out graft", self.view.zoom_out),
                 ("fit_button", "zoomFit", "Fit", "Fit graft to window", self.view.fit_to_window),
@@ -1212,13 +1194,6 @@ class _CodeEditorBase(QWidget):
         self.window._attach_zoom_controls(self.view, self.zoom_controls)
         self.view.layout().setContentsMargins(8, 8, 24, 24)
 
-    def _set_background_dark(self, dark):
-        self.window.settings.code_background_dark = dark
-        self.view.resetCachedContent()
-        self.view.viewport().update()
-        self.window._refresh_checker_icon(self.background_button)
-        self.window._save_settings_quietly()
-
     def refresh_appearance(self, *, font_changed=False):
         if font_changed:
             self.clear_palette_preview()
@@ -1240,6 +1215,7 @@ class _CodeEditorBase(QWidget):
         else:
             self._clear_workspaces()
         palette = QApplication.palette()
+        palette.setColor(QPalette.ColorRole.Base, graft_background(self.window.settings))
         self.setPalette(palette)
         for index, name in enumerate(CATEGORIES):
             self.categories.item(index).setForeground(category_color(name, self.window.settings))
@@ -1250,10 +1226,6 @@ class _CodeEditorBase(QWidget):
         self.view.setPalette(palette)
         self.view.viewport().setPalette(palette)
         self.view.scene().setPalette(palette)
-        self.background_button.blockSignals(True)
-        self.background_button.setChecked(self.view.background_dark())
-        self.background_button.blockSignals(False)
-        self.window._refresh_checker_icon(self.background_button)
         for asset, button in (("-.png", self.zoom_out_button), ("Fit.png", self.fit_button),
                               ("+.png", self.zoom_in_button)):
             self.window._set_accent_button_icon(button, asset, color_from_hex(self.window.settings.accent), 16)

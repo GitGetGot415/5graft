@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from .appearance import apply_palette, apply_window_icon, css_color
+from .appearance import appearance_colors, apply_palette, apply_window_icon, css_color
 from .loading_ui import loading_screen, run_loading
 from .main_window import CanvasSizeDialog, MainWindow
 from .model import DEFAULT_SIZE, DEFAULT_STAGE_SIZE
@@ -143,8 +143,7 @@ class ProjectBrowser(QMainWindow):
 
     def _apply_appearance(self) -> None:
         dark = apply_palette(self.settings)
-        text = (css_color(self.settings.custom_text) if self.settings.appearance == "Custom"
-                else "#F5F5F7" if dark else "#202026")
+        text = css_color(appearance_colors(self.settings)[0]["text"])
         self.heading.setStyleSheet(f"font-size: 20px; font-weight: bold; color: {text};")
         apply_window_icon(self, self.settings, dark)
 

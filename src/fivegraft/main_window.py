@@ -21,8 +21,8 @@ from PySide6.QtWidgets import (
 from .canvas import CanvasWidget, StagePreviewWidget, GRID_ZOOM_THRESHOLD, image_for
 from .frame_browser import CostumeBrowser
 from .sprite_browser import SpriteBrowser
-from .appearance import (appearance_colors, apply_palette, apply_window_icon, color_from_hex,
-                         css_color, contrast_text)
+from .appearance import (appearance_colors, appearance_options, apply_palette, apply_window_icon,
+                         color_from_hex, css_color, contrast_text, surface_colors)
 from .color_picker import ColorPicker, color_to_hex, parse_hex
 from .model import DEFAULT_SIZE, DEFAULT_STAGE_SIZE, MAX_SIZE, PixelDocument, RGBA
 from .menu_button import MenuButton
@@ -135,9 +135,9 @@ class CollapsibleSection(QWidget):
     def set_expanded(self, expanded: bool) -> None:
         self.header.setChecked(expanded)
 
-    def set_accent(self, accent: str, dark: bool, *, custom: bool = False) -> None:
-        background = "#414147" if dark else "#F1F1F5"
-        border = "#5B5B64" if dark else "#BFC0C9"
+    def set_accent(self, accent: str, dark: bool, surfaces: dict[str, QColor], *, custom: bool = False) -> None:
+        background = css_color(surfaces["section"])
+        border = css_color(surfaces["section_border"])
         selected = color_from_hex(accent)
         brightness = (299 * selected.red() + 587 * selected.green() + 114 * selected.blue()) / 1000
         if brightness < 145 and not custom:
@@ -279,7 +279,7 @@ class SettingsDialog(QDialog):
         self.resize(460, 700)
         form = QFormLayout()
         self.appearance = QComboBox()
-        self.appearance.addItems(["System", "Light", "Dark", "Custom"])
+        self.appearance.addItems(appearance_options())
         self.appearance.setCurrentText(self.draft.appearance)
         self.appearance.currentTextChanged.connect(self._appearance_changed)
         form.addRow("Appearance", self.appearance)
@@ -372,10 +372,9 @@ class SettingsDialog(QDialog):
 
     def _appearance_changed(self, appearance: str) -> None:
         if appearance == "Custom" and self.draft.appearance != "Custom":
-            colors, dark = appearance_colors(self.draft)
+            colors, _ = appearance_colors(self.draft)
             for name, value in colors.items():
                 setattr(self.draft, f"custom_{name}", value)
-            self.draft.custom_dark = dark
         self.draft.appearance = appearance
         self._refresh_interface_colors()
 
@@ -1266,13 +1265,10 @@ class _BaseMainWindow(QMainWindow):
                 if button.isChecked() else ""
             )
 
-    def _style_zoom_controls(self, dark: bool) -> None:
-        border = "#55555F" if dark else "#BFC0C9"
-        background = "#35353C" if dark else "#E8E8EE"
-        hover = "#464650" if dark else "#F5F5F8"
-        pressed = "#25252B" if dark else "#D5D5DE"
-        text = (css_color(self.settings.custom_text) if self.settings.appearance == "Custom"
-                else "#F5F5F7" if dark else "#202026")
+    def _style_zoom_controls(self, surfaces: dict[str, QColor]) -> None:
+        border, background, hover, pressed = (css_color(surfaces[name]) for name in
+                                              ("border", "button", "hover", "pressed"))
+        text = css_color(appearance_colors(self.settings)[0]["text"])
         self.zoom_controls.setStyleSheet(
             f"QToolButton {{ border: 1px solid {border}; border-radius: 0; "
             f"background: {background}; color: {text}; }}"
@@ -1299,6 +1295,7 @@ class _BaseMainWindow(QMainWindow):
 
     def _apply_appearance(self, *, font_changed: bool = False) -> None:
         dark = apply_palette(self.settings)
+        surfaces = surface_colors(self.settings)
         search_palette = QApplication.palette()
         placeholder = search_palette.color(QPalette.ColorRole.Text)
         placeholder.setAlpha(160)
@@ -1317,8 +1314,9 @@ class _BaseMainWindow(QMainWindow):
             button.setChecked(checker_dark)
             button.blockSignals(False)
         for section in self.sections.values():
-            section.set_accent(self.settings.accent, dark, custom=self.settings.appearance == "Custom")
-        self._style_zoom_controls(dark)
+            section.set_accent(self.settings.accent, dark, surfaces,
+                               custom=self.settings.appearance == "Custom")
+        self._style_zoom_controls(surfaces)
         self._refresh_sprite_ui()
         self._refresh_asset_icons(dark)
         self._refresh_play_icons()

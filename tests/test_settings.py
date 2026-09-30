@@ -12,7 +12,6 @@ class SettingsTests(unittest.TestCase):
             path = Path(folder) / "settings.json"
             settings = AppSettings(appearance="Dark", font="Roboto-Regular.ttf", accent="#112233", secondary="#DD8899", grid_enabled=False,
                                    canvas_checker_dark=True, stage_checker_dark=False,
-                                   code_background_dark=True,
                                    rotation_snap_enabled=False, rotation_snap_range=10.5,
                                    project_folder=str(Path(folder)), onion_enabled=False,
                                    recent_colors=["#ABCDEF80"])
@@ -25,7 +24,6 @@ class SettingsTests(unittest.TestCase):
             self.assertFalse(loaded.grid_enabled)
             self.assertTrue(loaded.canvas_checker_dark)
             self.assertFalse(loaded.stage_checker_dark)
-            self.assertTrue(loaded.code_background_dark)
             self.assertFalse(loaded.rotation_snap_enabled)
             self.assertEqual(loaded.rotation_snap_range, 10.5)
             self.assertEqual(loaded.project_folder, str(Path(folder)))
@@ -45,15 +43,14 @@ class SettingsTests(unittest.TestCase):
         for value in ("../other.ttf", "native", 1, None):
             self.assertEqual(AppSettings.from_json({"version": 1, "font": value}).font, "W95F.otf")
 
-    def test_code_background_preserves_old_settings_and_validates_choice(self):
-        old = AppSettings.from_json({"version": 1, "appearance": "Dark", "accent": "#123456"})
-        self.assertIsNone(old.code_background_dark)
-        self.assertEqual(old.appearance, "Dark")
-        self.assertEqual(old.accent, "#123456")
-        for value in (True, False):
-            self.assertIs(AppSettings.from_json({"version": 1, "code_background_dark": value}).code_background_dark, value)
-        for value in (1, "dark", [], None):
-            self.assertIsNone(AppSettings.from_json({"version": 1, "code_background_dark": value}).code_background_dark)
+    def test_named_appearances_follow_the_preset_registry(self):
+        from unittest.mock import patch
+        from fivegraft.appearance import APPEARANCE_PRESETS, LIGHT_COLORS
+        self.assertEqual(AppSettings.from_json({"version": 1, "appearance": "Midnight"}).appearance,
+                         "Midnight")
+        with patch.dict(APPEARANCE_PRESETS, {"Dawn": LIGHT_COLORS}):
+            self.assertEqual(AppSettings.from_json({"version": 1, "appearance": "Dawn"}).appearance,
+                             "Dawn")
 
     def test_block_colors_are_not_stored_in_preferences(self):
         from dataclasses import asdict
@@ -68,15 +65,14 @@ class SettingsTests(unittest.TestCase):
         for value in ("green", "#1234", "#12345678", None, 123):
             self.assertEqual(AppSettings.from_json({"version": 1, "secondary": value}).secondary, "#D47FFF")
 
-    def test_custom_colors_validate_alpha_and_dark_surface(self):
+    def test_custom_colors_validate_alpha(self):
         loaded = AppSettings.from_json({
-            "version": 1, "appearance": "Custom", "custom_dark": True,
+            "version": 1, "appearance": "Custom",
             "custom_background": "#11223300", "custom_primary": "#abcdef80",
             "custom_secondary": "transparent", "custom_text": "#123",
             "custom_block_text": "#010203FF",
         })
         self.assertEqual(loaded.appearance, "Custom")
-        self.assertTrue(loaded.custom_dark)
         self.assertEqual(loaded.custom_background, "#11223300")
         self.assertEqual(loaded.custom_primary, "#ABCDEF80")
         self.assertEqual(loaded.custom_secondary, "#D47FFF")

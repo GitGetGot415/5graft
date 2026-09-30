@@ -13,19 +13,58 @@ from .settings import AppSettings
 
 
 LIGHT_COLORS = {"background": "#F3F3F6", "primary": "#AA7FFF", "secondary": "#D47FFF",
-                "text": "#202026", "block_text": "#000000"}
+                "text": "#202026", "block_text": "#FFFFFF"}
 DARK_COLORS = {"background": "#242429", "primary": "#865BDC", "secondary": "#A152C8",
                "text": "#F5F5F7", "block_text": "#FFFFFF"}
+MIDNIGHT_COLORS = {"background": "#0D0D4F", "primary": "#865BDC", "secondary": "#A152C8",
+               "text": "#F5F5F7", "block_text": "#FFFFFF"}
 
+# Add or remove a named appearance here. System and Custom are always available.
+APPEARANCE_PRESETS = {"Light": LIGHT_COLORS, "Dark": DARK_COLORS, "Midnight": MIDNIGHT_COLORS}
+
+
+def appearance_options() -> tuple[str, ...]:
+    return ("System", *APPEARANCE_PRESETS, "Custom")
 
 def appearance_colors(settings: AppSettings) -> tuple[dict[str, str], bool]:
-    dark = settings.appearance == "Dark" or (
-        settings.appearance == "System" and QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark)
     if settings.appearance == "Custom":
         colors = {name: getattr(settings, f"custom_{name}")
                   for name in ("background", "primary", "secondary", "text", "block_text")}
-        return colors, settings.custom_dark
-    return dict(DARK_COLORS if dark else LIGHT_COLORS), dark
+    elif settings.appearance == "System":
+        colors = DARK_COLORS if QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark else LIGHT_COLORS
+    else:
+        colors = APPEARANCE_PRESETS.get(settings.appearance, LIGHT_COLORS)
+    background = color_from_hex(colors["background"])
+    dark = contrast_text(QColor(background.red(), background.green(), background.blue())) == QColor("white")
+    return dict(colors), dark
+
+
+def shifted(color: QColor, red: int, green: int | None = None, blue: int | None = None) -> QColor:
+    """Shift RGB channels without changing the requested opacity."""
+    green = red if green is None else green
+    blue = red if blue is None else blue
+    return QColor(*(max(0, min(255, value + offset)) for value, offset in
+                    zip(color.getRgb()[:3], (red, green, blue))), color.alpha())
+
+
+def surface_colors(settings: AppSettings) -> dict[str, QColor]:
+    """Derive controls and panels from the chosen appearance background."""
+    colors, dark = appearance_colors(settings)
+    background = color_from_hex(colors["background"])
+    offsets = ({"base": (-9, -9, -9), "alternate": (12, 12, 13),
+                "button": (17, 17, 19), "border": (49, 49, 54),
+                "hover": (34, 34, 39), "pressed": (1, 1, 2),
+                "section": (29, 29, 30), "section_border": (55, 55, 59)} if dark else
+               {"base": (12, 12, 9), "alternate": (-11, -11, -8),
+                "button": (-11, -11, -8), "border": (-52, -51, -45),
+                "hover": (2, 2, 2), "pressed": (-30, -30, -24),
+                "section": (-2, -2, -1), "section_border": (-52, -51, -45)})
+    return {name: shifted(background, *offset) for name, offset in offsets.items()}
+
+
+def graft_background(settings: AppSettings) -> QColor:
+    """The graft workspace follows the selected background with a small shade shift."""
+    return shifted(color_from_hex(appearance_colors(settings)[0]["background"]), -12)
 
 
 def block_text_color(settings: AppSettings) -> QColor:
@@ -69,13 +108,16 @@ def apply_palette(settings: AppSettings) -> bool:
     foreground = color_from_hex(colors["text"])
     palette.setColor(QPalette.ColorRole.Window, background)
     palette.setColor(QPalette.ColorRole.WindowText, foreground)
-    palette.setColor(QPalette.ColorRole.Base, QColor("#1B1B20" if dark else "#FFFFFF"))
-    palette.setColor(QPalette.ColorRole.AlternateBase, QColor("#303036" if dark else "#E8E8EE"))
+    surfaces = surface_colors(settings)
+    palette.setColor(QPalette.ColorRole.Base, surfaces["base"])
+    palette.setColor(QPalette.ColorRole.AlternateBase, surfaces["alternate"])
     palette.setColor(QPalette.ColorRole.Text, foreground)
-    palette.setColor(QPalette.ColorRole.Button, QColor("#35353C" if dark else "#E8E8EE"))
+    palette.setColor(QPalette.ColorRole.Button, surfaces["button"])
     palette.setColor(QPalette.ColorRole.ButtonText, foreground)
-    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText,
-                     QColor("#85858F" if dark else "#85858B"))
+    palette.setColor(QPalette.ColorRole.Mid, surfaces["border"])
+    disabled = QColor(*(round(foreground.getRgb()[i] * .5 + surfaces["button"].getRgb()[i] * .5)
+                        for i in range(3)), foreground.alpha())
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, disabled)
     palette.setColor(QPalette.ColorRole.Highlight, color_from_hex(colors["primary"]))
     palette.setColor(QPalette.ColorRole.Accent, color_from_hex(colors["secondary"]))
     palette.setColor(QPalette.ColorRole.HighlightedText,
