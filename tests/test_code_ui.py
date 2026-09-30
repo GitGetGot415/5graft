@@ -7,7 +7,7 @@ from dataclasses import asdict
 
 import pytest
 from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, QPointF, Qt
-from PySide6.QtGui import QContextMenuEvent, QDragEnterEvent, QDragLeaveEvent, QDragMoveEvent, QDropEvent, QMouseEvent, QWheelEvent
+from PySide6.QtGui import QColor, QContextMenuEvent, QDragEnterEvent, QDragLeaveEvent, QDragMoveEvent, QDropEvent, QMouseEvent, QPalette, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QLabel, QMenu
 
@@ -66,6 +66,28 @@ def test_font_switch_updates_existing_palette_and_workspace_block_fonts(window):
         assert simple.input.font().family() == family
         assert rich.header.font().family() == family
         assert all(label.font().family() == family for label in rich.header.findChildren(QLabel))
+
+
+def test_block_dropdown_menu_follows_settings_colors(window):
+    editor = window.code_panel
+    editor.rebuild()
+    wait = next(item for item in editor.items.values() if item.kind == "wait").mode_input
+    costume = next(item for item in editor.items.values() if item.kind == "switch_costume").input
+
+    def accept_style(dialog):
+        dialog.draft.accent = "#21835A"
+        dialog.draft.secondary = "#C47A21"
+        return QDialog.DialogCode.Accepted
+
+    with patch.object(SettingsDialog, "exec", accept_style):
+        window.open_settings()
+    flush()
+
+    for control, color in ((costume, "#21835A"), (wait, "#C47A21")):
+        palette = control.view().palette()
+        assert palette.color(QPalette.ColorRole.Highlight) == QColor(color)
+        assert palette.color(QPalette.ColorRole.Base) == input_palette(control).base().color()
+        assert control.view().viewport().palette().color(QPalette.ColorRole.Highlight) == QColor(color)
 
 
 def test_math_dropdown_fits_selected_operation(window):
@@ -977,8 +999,8 @@ def test_code_follows_both_themes_without_dirtying_or_rebuilding(window):
             assert control.palette().text().color() == input_palette(control).text().color()
         selector.showPopup()
         flush()
-        assert selector.view().palette().base().color() == QApplication.palette().base().color()
-        assert selector.view().palette().text().color() == QApplication.palette().text().color()
+        assert selector.view().palette().base().color() == input_palette(selector).base().color()
+        assert selector.view().palette().text().color() == input_palette(selector).text().color()
         selector.hidePopup()
         assert editor.items == items
         assert not window.project.dirty

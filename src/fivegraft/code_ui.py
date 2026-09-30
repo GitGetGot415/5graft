@@ -97,6 +97,14 @@ def input_palette(control):
     return palette
 
 
+def block_menu_palette(control):
+    palette = input_palette(control)
+    selected = category_color(control.block_category, control.editor.window.settings)
+    palette.setColor(QPalette.ColorRole.Highlight, selected)
+    palette.setColor(QPalette.ColorRole.HighlightedText, contrast_text(selected))
+    return palette
+
+
 def contrast_text(background):
     channels = [v / 255 for v in (background.red(), background.green(), background.blue())]
     linear = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in channels]
@@ -182,7 +190,7 @@ class BlockMenuDelegate(QStyledItemDelegate):
         option.features &= ~QStyleOptionViewItem.ViewItemFeature.HasDecoration
         option.decorationSize = QSize()
         option.font = self.parent().font()
-        option.palette = QApplication.palette()
+        option.palette = block_menu_palette(self.parent())
         foreground = index.data(Qt.ItemDataRole.ForegroundRole)
         if foreground is not None:
             option.palette.setBrush(QPalette.ColorRole.Text, foreground)
@@ -287,14 +295,14 @@ class CostumeInput(QComboBox):
         painter.end()
 
     def apply_menu_palette(self):
-        palette = QApplication.palette()
+        palette = block_menu_palette(self)
         view = self.view()
-        view.setPalette(palette)
-        view.viewport().setPalette(palette)
         view.setFont(self.font())
         view.setStyleSheet(
             f"QAbstractItemView {{ background: {palette.base().color().name()}; "
             f"color: {palette.text().color().name()}; padding: 0px; }}")
+        view.setPalette(palette)
+        view.viewport().setPalette(palette)
         if self._popup is not None:
             self._popup.setPalette(palette)
         view.viewport().update()
@@ -1257,6 +1265,8 @@ class _CodeEditorBase(QWidget):
         for item in self.items.values():
             if item.input is not None:
                 apply_input_palette(item.input)
+            if getattr(item, "mode_input", None) is not None:
+                apply_input_palette(item.mode_input)
             if hasattr(item, "header"):
                 from .nested_code_ui import InputRow, LiteralInput
                 for header in item.headers:

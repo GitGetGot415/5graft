@@ -1669,7 +1669,7 @@ def test_block_menu_rows_render_compact_legible_text(window, appearance, accent,
     from PySide6.QtGui import QColor, QImage, QPainter, QPalette
     from PySide6.QtWidgets import QStyle, QStyleOptionViewItem
     from fivegraft.code import Program, CodeStack, new_id
-    from fivegraft.code_ui import ReferenceInput
+    from fivegraft.code_ui import ReferenceInput, block_menu_palette
 
     reset(window)
     window.settings.appearance = appearance
@@ -1701,8 +1701,8 @@ def test_block_menu_rows_render_compact_legible_text(window, appearance, accent,
     painter = QPainter(rendered)
     delegate.paint(painter, option, index)
     painter.end()
-    foreground = (QColor("white" if accent == "#111111" else "black") if selected else
-                  QApplication.palette().text().color())
+    menu_palette = block_menu_palette(selector)
+    foreground = menu_palette.color(QPalette.ColorRole.HighlightedText if selected else QPalette.ColorRole.Text)
     ink = [(x, y) for x in range(size.width()) for y in range(size.height())
            if all(abs(a - b) < 20 for a, b in zip(rendered.pixelColor(x, y).getRgb()[:3],
                                                 foreground.getRgb()[:3]))]
