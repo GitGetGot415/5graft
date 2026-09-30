@@ -12,11 +12,11 @@ from .resources import asset_path, recolor_accent_pixels
 from .settings import AppSettings
 
 
-LIGHT_COLORS = {"background": "#F3F3F6", "primary": "#AA7FFF", "secondary": "#D47FFF",
-                "text": "#202026", "block_text": "#FFFFFF"}
-DARK_COLORS = {"background": "#242429", "primary": "#865BDC", "secondary": "#A152C8",
+LIGHT_COLORS = {"background": "#EEEEEE", "primary": "#AA7FFF", "secondary": "#D47FFF",
+                "text": "#000000", "block_text": "#FFFFFF"}
+DARK_COLORS = {"background": "#242424", "primary": "#865BDC", "secondary": "#A152C8",
                "text": "#F5F5F7", "block_text": "#FFFFFF"}
-MIDNIGHT_COLORS = {"background": "#0D0D4F", "primary": "#865BDC", "secondary": "#A152C8",
+MIDNIGHT_COLORS = {"background": "#120020", "primary": "#7A52C8", "secondary": "#914AB4",
                "text": "#F5F5F7", "block_text": "#FFFFFF"}
 
 # Add or remove a named appearance here. System and Custom are always available.
