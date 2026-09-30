@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from collections import OrderedDict
 from functools import lru_cache
+import json
 import math
 from time import perf_counter
 
@@ -1476,6 +1477,39 @@ class _CodeEditorBase(QWidget):
         self._costume_model_signature = signature
         self._costume_thumbnails = thumbnails
 
+    @staticmethod
+    def _positions_only_layout_change(previous, current, previous_content, current_content):
+        if (previous is None or len(previous) != len(current) or previous[:2] != current[:2]
+                or previous[3:5] != current[3:5] or len(previous[2]) != len(current[2])):
+            return False
+        if any((old[0], old[3:]) != (new[0], new[3:])
+               for old, new in zip(previous[2], current[2])):
+            return False
+        if not any(old[1:3] != new[1:3] for old, new in zip(previous[2], current[2])):
+            return False
+        # The tuple above tracks geometry. Confirm that operands and nested
+        # blocks also stayed the same before translating existing controls.
+        old_content, new_content = json.loads(previous_content), json.loads(current_content)
+        for content in (old_content, new_content):
+            for stack in content["stacks"]:
+                stack.pop("x")
+                stack.pop("y")
+        return old_content == new_content
+
+    def _translate_stacks(self, previous, current):
+        deltas = {new[0]: QPointF(new[1] - old[1], new[2] - old[2])
+                  for old, new in zip(previous[2], current[2]) if old[1:3] != new[1:3]}
+        if not deltas:
+            return
+        for item in self.items.values():
+            delta = deltas.get(item.stack_id)
+            if delta is not None:
+                item.setPos(item.pos() + delta)
+        self.targets = [(owner, index, point + deltas[self.items[block_id].stack_id]
+                         if block_id in self.items and self.items[block_id].stack_id in deltas else point,
+                         width, block_id)
+                        for owner, index, point, width, block_id in self.targets]
+
     def rebuild(self):
         if self._commit_depth:
             self._sync_deferred = True
@@ -1526,6 +1560,12 @@ class _CodeEditorBase(QWidget):
                         item.input.setValue(value)
                     item.update()
             self._signature = signature
+            return
+        if (not switching and self._layout_signature is not None
+                and self._positions_only_layout_change(self._layout_signature, layout_signature,
+                                                       self._signature[2], signature[2])):
+            self._translate_stacks(self._layout_signature, layout_signature)
+            self._finish_layout(signature, layout_signature, state, previous_bounds)
             return
         self._rebuilding = True
         try:
@@ -1578,6 +1618,18 @@ class _CodeEditorBase(QWidget):
                 self._sync_deferred = False
                 QTimer.singleShot(0, lambda: self.sync(rebuild_now=True))
 
+    @staticmethod
+    def _only_stack_positions_changed(old, new):
+        if old.execution_order != new.execution_order or len(old.stacks) != len(new.stacks):
+            return False
+        moved = False
+        for before, after in zip(old.stacks, new.stacks):
+            if (before.id != after.id or before.event != after.event
+                    or before.commands != after.commands):
+                return False
+            moved |= (before.x, before.y) != (after.x, after.y)
+        return moved
+
     def _commit_program(self, program):
         if program.content() == self.program.content():
             self.sync()
@@ -1586,6 +1638,7 @@ class _CodeEditorBase(QWidget):
         self.window.canvas.commit_floating()
         sprite = self.window.project.active_track.sprite
         old = sprite.program
+        layout_only = self._only_stack_positions_changed(old, program)
         old_tick = self.window.project.playhead_tick
         checkpoint = self.window._sprite_state()
         try:
@@ -1599,7 +1652,10 @@ class _CodeEditorBase(QWidget):
             self.rebuild()
             return
         self.window._sprite_checkpoint = checkpoint
-        self.window._sprite_edited()
+        if layout_only:
+            self.window._sprite_edited(code_layout_only=True)
+        else:
+            self.window._sprite_edited()
         self.sync()
 
     @staticmethod

@@ -455,6 +455,32 @@ def test_large_nested_workspace_yields_to_events_and_finishes_layout(code_window
     assert any(t[0] == (loop.id, "body") and t[4] == last.id for t in editor.targets)
 
 
+def test_moving_large_code_stack_translates_existing_scene(code_window, app):
+    editor = code_window.code_panel
+    track = add_code_track(code_window, count=240, nested=True)
+    code_window._select_sprite(track.id)
+    finish_code_load(editor, app)
+    stack = editor.program.stacks[0]
+    loop = stack.commands[0]
+    child = loop.bodies["body"][-1]
+    origin = QPointF(editor.items[stack.event.id].pos())
+    child_origin = QPointF(editor.items[child.id].pos())
+    target_origin = next(t[2] for t in editor.targets if t[4] == child.id)
+    delta = QPointF(85, 60)
+    history = len(code_window._sprite_undo)
+    with (patch.object(editor, "build_stacks", wraps=editor.build_stacks) as build,
+          patch.object(code_window, "_refresh_stage_preview", wraps=code_window._refresh_stage_preview) as stage):
+        editor.begin_move(stack.event.id, origin)
+        editor.finish_move(origin + delta)
+        finish_code_load(editor, app)
+        build.assert_not_called()
+        stage.assert_not_called()
+    assert editor.items[stack.event.id].pos() == origin + delta
+    assert editor.items[child.id].pos() == child_origin + delta
+    assert next(t[2] for t in editor.targets if t[4] == child.id) == target_origin + delta
+    assert len(code_window._sprite_undo) == history + 1
+
+
 def test_large_load_can_be_canceled_by_switching_sprites_or_tabs(code_window, app):
     from shiboken6 import isValid
     editor = code_window.code_panel

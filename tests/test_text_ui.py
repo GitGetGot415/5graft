@@ -12,6 +12,7 @@ from fivegraft.main_window import MainWindow
 from fivegraft.project import Project
 from fivegraft.settings import AppSettings, DEFAULT_TOOL_SHORTCUTS
 from fivegraft.text_ui import TextDialog, render_text, text_font_family
+from fivegraft.app import available_fonts
 
 
 @pytest.fixture
@@ -68,6 +69,27 @@ def test_text_dialog_font_choice_changes_pixels(app):
         assert dialog.block == render_text("Hello", 16, (27, 91, 153, 128), "Roboto-Regular.ttf")
         with pytest.raises(ValueError, match="unavailable"):
             render_text("Hello", 16, (27, 91, 153, 128), "missing-font.ttf")
+    finally:
+        dialog.close()
+
+
+def test_text_font_picker_separates_5graft_and_system_fonts(app):
+    with patch("fivegraft.text_ui.QFontDatabase.families", return_value=["System Test Font"]):
+        dialog = TextDialog(512, 512, (27, 91, 153, 255))
+    try:
+        bundled = available_fonts()
+        separator_index = len(bundled)
+        picker = dialog.font_input
+        assert [picker.itemData(i) for i in range(separator_index)] == [filename for _, filename in bundled]
+        assert picker.itemText(separator_index) == "-----"
+        assert picker.itemData(separator_index) is None
+        assert picker.count() > separator_index + 1
+        flags = picker.model().item(separator_index).flags()
+        assert not flags & Qt.ItemFlag.ItemIsEnabled
+        assert not flags & Qt.ItemFlag.ItemIsSelectable
+        picker.setCurrentIndex(separator_index - 1)
+        QTest.keyClick(picker, Qt.Key.Key_Down)
+        assert picker.currentIndex() != separator_index
     finally:
         dialog.close()
 

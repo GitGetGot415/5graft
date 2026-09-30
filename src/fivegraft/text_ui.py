@@ -82,9 +82,13 @@ class TextDialog(QDialog):
         for label, filename in bundled:
             self.font_input.addItem(label, filename)
         bundled_families = {text_font_family(filename) for _, filename in bundled}
-        for family in QFontDatabase.families():
-            if family not in bundled_families:
-                self.font_input.addItem(family, family)
+        system_families = [family for family in QFontDatabase.families() if family not in bundled_families]
+        if bundled and system_families:
+            self.font_input.addItem("-----")
+            separator = self.font_input.model().item(self.font_input.count() - 1)
+            separator.setFlags(separator.flags() & ~Qt.ItemFlag.ItemIsEnabled & ~Qt.ItemFlag.ItemIsSelectable)
+        for family in system_families:
+            self.font_input.addItem(family, family)
         self.font_input.setCurrentIndex(max(0, self.font_input.findData(font_name)))
         self.font_input.setAccessibleName("Text font")
         form.addRow("Font", self.font_input)

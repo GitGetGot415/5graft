@@ -700,7 +700,7 @@ class TimelineMixin:
     def _sprite_state(self):
         return self.project.snapshot()
 
-    def _sprite_edited(self):
+    def _sprite_edited(self, *, code_layout_only=False):
         self.preview.cancel_drag()
         self._sprite_undo.append(self._sprite_checkpoint)
         self._sprite_undo = self._sprite_undo[-12:]
@@ -708,9 +708,21 @@ class TimelineMixin:
         self._play_tick = min(self._play_tick, self.project.duration_ticks)
         self.project.playhead_tick = self._play_tick
         self._sprite_checkpoint = self._sprite_state()
+        had_hover_tick = self._hover_tick is not None
         self._hover_tick = None
-        self._sync_audio()
-        self._refresh()
+        if code_layout_only:
+            # Workspace coordinates do not affect the stage or timeline.
+            # Keep undo and save indicators current without rendering them.
+            self._update_window_title()
+            self._refresh_save_reminder()
+            self.undo_button.setEnabled(bool(self._sprite_undo))
+            self.redo_button.setEnabled(bool(self._sprite_redo))
+            if had_hover_tick:
+                self._refresh_stage_preview()
+            self.code_panel.sync()
+        else:
+            self._sync_audio()
+            self._refresh()
 
     def _canvas_edited(self):
         self._sprite_edited()
@@ -1053,12 +1065,15 @@ class TimelineMixin:
                                 f"tick {self._play_tick}/{end} · End {end / TICKS_PER_SECOND:.3f}s · "
                                 f"{TICKS_PER_SECOND} ticks/second")
 
-    def _refresh(self, *, preserve_view=False):
-        self._play_tick = min(self._play_tick, self.project.duration_ticks)
-        self.project.playhead_tick = self._play_tick
+    def _update_window_title(self):
         track = self.project.active_track
         self.setWindowTitle(f"{'*' if self.project.dirty else ''}{self.project.name} · "
                             f"{track.name} / costume {track.sprite.costume_index(track.sprite.active_costume_id) + 1} - 5graft")
+
+    def _refresh(self, *, preserve_view=False):
+        self._play_tick = min(self._play_tick, self.project.duration_ticks)
+        self.project.playhead_tick = self._play_tick
+        self._update_window_title()
         self._refresh_save_reminder()
         self.dimensions.setText(f"Canvas {self.document.width} x {self.document.height}")
         self.dimensions.setToolTip(f"Selected sprite; project stage: {self.project.width} x {self.project.height}")
