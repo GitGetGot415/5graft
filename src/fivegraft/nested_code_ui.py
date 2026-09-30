@@ -201,20 +201,28 @@ class StatementLabel(BlockLabel):
         self.editor, self.node = editor, node
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.has_sound_icon = BLOCKS[node.kind].category == "Sound"
-        if self.has_sound_icon:
-            from .code_ui import SOUND_ICON_WIDTH, SOUND_ICON_GAP
-            self.setContentsMargins(SOUND_ICON_WIDTH + SOUND_ICON_GAP, 0, 0, 0)
-            self.setAccessibleName("Sound: " + self.text() + " block")
+        self.has_animation_icon = BLOCKS[node.kind].category == "Animation"
+        if self.has_sound_icon or self.has_animation_icon:
+            from .code_ui import (SOUND_ICON_WIDTH, SOUND_ICON_GAP, ANIMATION_ICON_WIDTH, ANIMATION_ICON_GAP)
+            icon_width = (SOUND_ICON_WIDTH + SOUND_ICON_GAP if self.has_sound_icon else
+                          ANIMATION_ICON_WIDTH + ANIMATION_ICON_GAP)
+            self.setContentsMargins(icon_width, 0, 0, 0)
+            self.setAccessibleName(("Sound" if self.has_sound_icon else "Animation") + ": " + self.text() + " block")
 
     def paintEvent(self, event):
         super().paintEvent(event)
-        if self.has_sound_icon:
+        if self.has_sound_icon or self.has_animation_icon:
             from .appearance import block_text_color
-            from .code_ui import SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT, paint_sound_icon
+            from .code_ui import (SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT, paint_sound_icon,
+                                  ANIMATION_ICON_WIDTH, ANIMATION_ICON_HEIGHT, paint_animation_icon)
             painter = QPainter(self)
-            paint_sound_icon(painter, QRectF(0, (self.height() - SOUND_ICON_HEIGHT) / 2,
-                                           SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT),
-                             block_text_color(self.editor.window.settings))
+            color = block_text_color(self.editor.window.settings)
+            if self.has_sound_icon:
+                paint_sound_icon(painter, QRectF(0, (self.height() - SOUND_ICON_HEIGHT) / 2,
+                                               SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT), color)
+            else:
+                paint_animation_icon(painter, QRectF(0, (self.height() - ANIMATION_ICON_HEIGHT) // 2,
+                                                   ANIMATION_ICON_WIDTH, ANIMATION_ICON_HEIGHT), color)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:

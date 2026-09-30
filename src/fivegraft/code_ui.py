@@ -41,6 +41,9 @@ CONTENT_GAP = 8
 SOUND_ICON_WIDTH = 18
 SOUND_ICON_HEIGHT = 16
 SOUND_ICON_GAP = 5
+ANIMATION_ICON_WIDTH = 15
+ANIMATION_ICON_HEIGHT = 15
+ANIMATION_ICON_GAP = 5
 CODE_ZOOM_LEVELS = (.25, .5, .75, 1, 1.25, 1.5, 2, 3, 4)
 MAX_CACHED_WORKSPACES = 3
 MAX_CACHED_BLOCKS = 12000
@@ -81,6 +84,23 @@ def paint_sound_icon(painter, rect, color):
     if pixmap.isNull():
         painter.setPen(color)
         painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "S")
+    else:
+        painter.drawPixmap(rect.topLeft(), pixmap)
+
+
+@lru_cache(maxsize=4)
+def animation_block_pixmap(color):
+    pixmap = recolor_accent_pixels(QPixmap(str(asset_path("Animation.png"))), QColor(color))
+    return pixmap.scaled(ANIMATION_ICON_WIDTH, ANIMATION_ICON_HEIGHT, Qt.AspectRatioMode.KeepAspectRatio,
+                         Qt.TransformationMode.FastTransformation) if not pixmap.isNull() else pixmap
+
+
+def paint_animation_icon(painter, rect, color):
+    pixmap = animation_block_pixmap(color.name(QColor.NameFormat.HexArgb))
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
+    if pixmap.isNull():
+        painter.setPen(color)
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "A")
     else:
         painter.drawPixmap(rect.topLeft(), pixmap)
 
@@ -664,7 +684,10 @@ class BlockItem(QGraphicsPathItem):
     def layout_contents(self):
         kind = self.kind
         text_y = HAT_RISE if self.hat else 0
-        self.label_rect = QRectF(BLOCK_PADDING, text_y, text_width(LABELS[kind], block_font()), BLOCK_HEIGHT)
+        self.has_animation_icon = category(kind) == "Animation"
+        self.icon_space = ANIMATION_ICON_WIDTH + ANIMATION_ICON_GAP if self.has_animation_icon else 0
+        self.label_rect = QRectF(BLOCK_PADDING + self.icon_space, text_y,
+                                 text_width(LABELS[kind], block_font()), BLOCK_HEIGHT)
         right = self.label_rect.right()
         if self.mode_input is not None:
             proxy = self.mode_input.graphicsProxyWidget()
@@ -692,6 +715,9 @@ class BlockItem(QGraphicsPathItem):
         painter.drawPath(self.path())
         painter.setFont(block_font())
         painter.setPen(block_text_color(self.editor.window.settings))
+        if self.has_animation_icon:
+            paint_animation_icon(painter, QRectF(BLOCK_PADDING, (BLOCK_HEIGHT - ANIMATION_ICON_HEIGHT) // 2,
+                                                ANIMATION_ICON_WIDTH, ANIMATION_ICON_HEIGHT), painter.pen().color())
         painter.drawText(self.label_rect, Qt.AlignmentFlag.AlignVCenter, LABELS[self.kind])
 
     def mousePressEvent(self, event):
@@ -739,7 +765,9 @@ class PaletteBlock(QWidget):
         self.hat = False
         self.label_padding = 18 if definition.result else BLOCK_PADDING
         self.has_sound_icon = definition.category == "Sound"
-        self.icon_space = SOUND_ICON_WIDTH + SOUND_ICON_GAP if self.has_sound_icon else 0
+        self.has_animation_icon = definition.category == "Animation"
+        self.icon_space = (SOUND_ICON_WIDTH + SOUND_ICON_GAP if self.has_sound_icon else
+                           ANIMATION_ICON_WIDTH + ANIMATION_ICON_GAP if self.has_animation_icon else 0)
         if kind == "event":
             self.label = "when"
         elif kind not in MOTION_KINDS:
@@ -786,6 +814,9 @@ class PaletteBlock(QWidget):
         if self.has_sound_icon:
             paint_sound_icon(painter, QRectF(self.label_padding, (BLOCK_HEIGHT - SOUND_ICON_HEIGHT) / 2,
                                             SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT), painter.pen().color())
+        elif self.has_animation_icon:
+            paint_animation_icon(painter, QRectF(self.label_padding, (BLOCK_HEIGHT - ANIMATION_ICON_HEIGHT) // 2,
+                                                ANIMATION_ICON_WIDTH, ANIMATION_ICON_HEIGHT), painter.pen().color())
         painter.drawText(QRectF(self.label_padding + self.icon_space, HAT_RISE if self.hat else 0,
                                self.block_width - 2 * self.label_padding - self.icon_space, BLOCK_HEIGHT),
                          Qt.AlignmentFlag.AlignVCenter, "if" if self.kind == "if_else" else self.label)
