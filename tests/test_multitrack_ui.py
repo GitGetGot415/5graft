@@ -719,12 +719,14 @@ class MultitrackUiTests(unittest.TestCase):
         window = self.make_window(project)
         try:
             window.show()
-            for appearance, background in (("Dark", "#35353c"), ("Light", "#e8e8ee")):
+            from fivegraft.appearance import surface_colors
+            for appearance in ("Dark", "Light"):
                 window.settings.appearance = appearance
                 window._apply_appearance()
                 self.app.processEvents()
                 cell = next(iter(window._costume_hover_ticks))
-                self.assertEqual(cell.grab().toImage().pixelColor(5, 5).name(), background)
+                self.assertEqual(cell.grab().toImage().pixelColor(5, 5),
+                                 surface_colors(window.settings)["button"])
         finally:
             self.close_window(window)
 

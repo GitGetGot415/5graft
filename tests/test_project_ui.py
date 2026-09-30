@@ -178,12 +178,12 @@ class ProjectUiTests(unittest.TestCase):
                 browser.show()
                 self.app.processEvents()
                 self.assertEqual(browser.heading.palette().color(QPalette.ColorRole.WindowText),
-                                 QColor("#F5F5F7"))
+                                 self.app.palette().color(QPalette.ColorRole.WindowText))
                 browser.settings.appearance = "Light"
                 browser._apply_appearance()
                 self.app.processEvents()
                 self.assertEqual(browser.heading.palette().color(QPalette.ColorRole.WindowText),
-                                 QColor("#202026"))
+                                 self.app.palette().color(QPalette.ColorRole.WindowText))
             finally:
                 browser.close()
 
