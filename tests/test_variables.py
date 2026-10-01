@@ -113,7 +113,7 @@ def test_receive_hat_and_variable_dropdowns_in_code_workspace():
         tick_hat = editor.items[tick_stack.event.id]
         assert isinstance(tick_hat.input, OperandInput)
         assert tick_hat.mode_input is None
-        assert editor.palette_blocks["receive"].label == "receive []"
+        assert editor.palette_blocks["receive"].label == "receive"
         signal = editor.items[receiver.event.id].input
         assert isinstance(signal, ReferenceInput)
         signal.setCurrentIndex(signal.findData("go"))
@@ -132,6 +132,34 @@ def test_receive_hat_and_variable_dropdowns_in_code_workspace():
         app.processEvents()
         assert len(editor.program.stacks) == count + 1
         assert editor.program.stacks[-1].event.mode == "receive"
+    finally:
+        with patch.object(window, "_confirm_unsaved", return_value=True):
+            window.close()
+
+
+def test_receive_dropdown_updates_when_broadcast_is_created_later():
+    app = QApplication.instance() or QApplication([])
+    project = Project.create(width=2, height=2, initially_saved=True)
+    receiver = stack(0, mode="receive")
+    project.active_track.sprite.program = program(receiver)
+    with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
+        window = MainWindow(project)
+    try:
+        window.show()
+        app.processEvents()
+        editor = window.code_panel
+        assert editor.items[receiver.event.id].input.findData("go") == -1
+        window.editor_tabs.setCurrentWidget(window.variables_panel)
+        window.variables_panel.add_name("broadcasts", "go")
+        window.editor_tabs.setCurrentWidget(editor)
+        app.processEvents()
+        app.processEvents()
+        selector = editor.items[receiver.event.id].input
+        assert selector.findData("go") >= 0
+        selector.setCurrentIndex(selector.findData("go"))
+        selector.activated.emit(selector.currentIndex())
+        app.processEvents()
+        assert editor.program.stacks[0].event.broadcast == "go"
     finally:
         with patch.object(window, "_confirm_unsaved", return_value=True):
             window.close()

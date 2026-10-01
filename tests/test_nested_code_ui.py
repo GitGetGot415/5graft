@@ -730,10 +730,10 @@ def test_simplified_categories_and_control_timeline_hat(window):
     assert c_block.label == "c-block"
     assert c_block.block_height == BLOCK_HEIGHT
     assert c_block.outline.contains(QPointF(c_block.block_width / 2, c_block.block_height / 2))
-    assert preview.label == "when tick ()"
+    assert preview.label == "when tick"
     assert not preview.hat and preview.block_height == wait.block_height
     assert c_block.y() == preview.y() == wait.y()
-    assert c_block.geometry().right() < preview.x() < preview.geometry().right() < wait.x()
+    assert preview.geometry().right() < wait.x() < wait.geometry().right() < c_block.x()
     e.create_block("event", QPointF(40, 40))
     flush()
     hat = e.items[e.program.stacks[0].event.id]

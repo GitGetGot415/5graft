@@ -409,6 +409,7 @@ class ReferenceInput(CostumeInput):
         self.editor, self.block_id, self.saved_value = editor, node.id, value
         self.block_category = category(node.kind)
         self.input_name = spec.name
+        self.reference_type = spec.type
         self.width_limit_label = {"costume": "Prev costume", "sound": "Choose sound"}.get(spec.type)
         if spec.type == "costume":
             self.setItemDelegate(BlockMenuDelegate(self))
@@ -439,6 +440,29 @@ class ReferenceInput(CostumeInput):
         self._popup_z = self._popup = None
         self._pressed = False
         apply_input_palette(self)
+
+    def refresh_broadcasts(self):
+        if self.reference_type != "broadcast":
+            return
+        options = [("Choose broadcast", ""), *((name, name) for name in self.editor.window.project.broadcasts)]
+        if [(self.itemText(i), self.itemData(i)) for i in range(self.count())] == options:
+            return
+        was_blocked = self.blockSignals(True)
+        try:
+            self.clear()
+            for label, ref in options:
+                self.addItem(label, ref)
+            self.setValue(self.saved_value)
+        finally:
+            self.blockSignals(was_blocked)
+        self.fit_width()
+        proxy = self.graphicsProxyWidget()
+        if proxy is not None and hasattr(proxy.parentItem(), "layout_contents"):
+            proxy.parentItem().layout_contents()
+
+    def showPopup(self):
+        self.refresh_broadcasts()
+        super().showPopup()
 
     def commit(self, _index):
         value = self.currentData()
@@ -779,10 +803,8 @@ class PaletteBlock(QWidget):
         self.has_animation_icon = definition.category == "Animation"
         self.icon_space = (SOUND_ICON_WIDTH + SOUND_ICON_GAP if self.has_sound_icon else
                            ANIMATION_ICON_WIDTH + ANIMATION_ICON_GAP if self.has_animation_icon else 0)
-        if kind == "event":
-            self.label = "when tick ()"
-        elif kind == "receive":
-            self.label = "receive []"
+        if kind in ("event", "receive"):
+            self.label = palette_label(kind)
         elif kind not in MOTION_KINDS:
             self.label = palette_label(kind)
         else:
@@ -1174,8 +1196,12 @@ class _CodeEditorBase(QWidget):
             row.setSpacing(palette_layout.spacing())
             if self.window.settings.block_tray == "Full":
                 row.setDirection(QHBoxLayout.Direction.TopToBottom)
-            kinds = ("if", "event", "wait") if name == "Control" else (
-                kind for kind in self.palette_blocks if category(kind) == name)
+            if name == "Control":
+                kinds = ("event", "wait", "if")
+            elif name == "Broadcast":
+                kinds = ("receive", "broadcast")
+            else:
+                kinds = (kind for kind in self.palette_blocks if category(kind) == name)
             for kind in kinds:
                 row.addWidget(self.palette_blocks[kind])
             row.addStretch()

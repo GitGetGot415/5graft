@@ -525,6 +525,8 @@ class NestedEditorMixin:
                 previous.pop(node.id)
                 item.stack_id, item.index = stack.id, index
                 if item.input is not None:
+                    if kind == "receive":
+                        item.input.refresh_broadcasts()
                     value = node.tick if kind == "event" else node.broadcast if kind == "receive" else operand(node)
                     if type(item.input) is CostumeInput and item.input.model() is not self.costume_model:
                         item.input.setModel(self.costume_model)
