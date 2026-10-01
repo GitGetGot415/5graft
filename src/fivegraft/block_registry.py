@@ -120,7 +120,7 @@ CALCULATE_SYMBOLS = dict(zip(CALCULATE_KINDS, CALCULATE_OPERATORS))
 for kind, label in CALCULATE_SYMBOLS.items():
     define(kind, "Reporters", label, [N("a"), N("b", default=1)], result="number",
            help="Calculate with normal math precedence. Use + and - to add or remove inputs; each gap has its own operator.")
-CHAIN_KINDS = ("compare", "logic", *CALCULATE_KINDS)
+CHAIN_KINDS = ("compare", "logic", "join", *CALCULATE_KINDS)
 COMPARISON_OPERATORS = ("<", "=", ">", "≥", "≤", "!=")
 LOGIC_OPERATORS = ("and", "or")
 for kind, socket, default, operation in (("compare", "value", 0, "<"),
@@ -148,6 +148,49 @@ define("math", "Reporters", "math", [N("function", "function", "abs"), N("value"
        help="Random chooses between 0 and the input: inclusive whole numbers for integer bounds, "
             "decimals for fractional bounds. Negative bounds work too. Set seed below the code "
             "workspace to reproduce the same sequence in playback, scrubbing, and export.")
+
+define("length", "Reporters", "length of", [N("text", "value", "apple")], result="number",
+       help="Count characters in text. Numbers and Booleans are converted to text.")
+define("join", "Reporters", "join", [N("value_0", "value", "apple"), N("value_1", "value", "banana")],
+       result="text", help="Join inputs as text without adding spaces. Use + and - to add or remove inputs.")
+define("contains", "Booleans", "contains", [N("text", "value", "apple"), N("search", "value", "a")],
+       result="boolean", help="Check whether text contains the search text. Matching is case-sensitive.")
+define("extract", "Reporters", "extract item", [N("start", default=1), N("end", default=3),
+       N("text", "value", "suspicious")], result="text",
+       help="Extract characters from the first position through the last, including both. Positions start at 1. "
+            "Positions outside the text are clipped; a reversed range returns empty text.")
+define("replace", "Reporters", "replace", [N("mode", "replace_mode", "first"),
+       N("search", "value", "Scratch"), N("replacement", "value", "5graft"),
+       N("text", "value", "Scratch is brilliant!")], result="text",
+       help="Replace the first match or all matches in text. Matching is case-sensitive. An empty search leaves text unchanged.")
+define("index", "Reporters", "index of", [N("search", "value", "brilliant"),
+       N("text", "value", "5graft is brilliant!")], result="number",
+       help="Find the first matching text position, starting at 1. Return 0 when no match exists. Matching is case-sensitive.")
+define("get_item", "Reporters", "get item", [N("index", default=2), N("text", "value", "apple|banana"),
+       N("separator", "value", "|")], result="text",
+       help="Split text by a separator and get an item, starting at 1. Missing items return empty text. "
+            "An empty separator selects individual characters.")
+define("convert", "Reporters", "convert", [N("text", "value", "apple"), N("mode", "text_conversion", "uppercase")],
+       result="text", help="Convert text to uppercase, lowercase, or reversed character order.")
+define("is", "Booleans", "is", [N("value", "value", "apple"), N("type", "text_test", "text")], result="boolean",
+       help="Test for text, a finite number (including numeric text), uppercase, or lowercase. "
+            "Case tests ignore uncased characters and require at least one letter with case.")
+INPUT_CHOICES.update({"replace_mode": ("first", "all"),
+                      "text_conversion": ("uppercase", "lowercase", "reversed"),
+                      "text_test": ("text", "number", "uppercase", "lowercase")})
+
+# Input names and literal words in workspace order; @label is the draggable block label.
+TEXT_BLOCK_LAYOUTS = {
+    "length": ("@label", "text"),
+    "join": ("@label",),  # Followed by its expandable inputs.
+    "contains": ("text", "@label", "search", "?"),
+    "extract": ("@label", "start", "to", "end", "of", "text"),
+    "replace": ("@label", "mode", "search", "with", "replacement", "in", "text"),
+    "index": ("@label", "search", "in", "text"),
+    "get_item": ("@label", "index", "of", "text", "split by", "separator"),
+    "convert": ("@label", "text", "to", "mode"),
+    "is": ("@label", "value", "type", "?"),
+}
 define("get_var", "Variables", "get var", [N("variable", "variable", "")], result="number",
        help="Read a project variable. Variables start at zero each playback.")
 define("var", "Variables", "var", [N("mode", "variable_mode", "set"), N("variable", "variable", ""),
@@ -180,6 +223,8 @@ PALETTE_KINDS = tuple(k for k in BLOCKS if k not in (
 
 
 def palette_label(kind):
+    if kind in TEXT_BLOCK_LAYOUTS:
+        return {"get_item": "get item"}.get(kind, kind)
     if kind in C_BLOCK_KINDS:
         return "c-block"
     if kind == "rotation":

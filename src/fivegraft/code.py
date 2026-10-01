@@ -82,6 +82,10 @@ def block_input_specs(node):
         return tuple(Input(condition, "boolean", False) for condition, _ in conditional_branches(node))
     if node.kind in CHAIN_KINDS:
         count = len(node.inputs)
+        if node.kind == "join":
+            if not 2 <= count <= MAX_COMMANDS:
+                raise ValueError("Invalid expandable reporter inputs")
+            return tuple(Input(f"value_{index}", "value", "") for index in range(count))
         calculate = node.kind in CALCULATE_KINDS
         minimum = 2 if calculate else 3
         if count < minimum or count % 2 != minimum % 2 or chain_input_count(node) > MAX_COMMANDS:
@@ -103,15 +107,20 @@ def block_input_specs(node):
 
 
 def chain_input_count(node):
+    if node.kind == "join":
+        return len(node.inputs)
     return (len(node.inputs) + (2 if node.kind in CALCULATE_KINDS else 1)) // 2
 
 
 def add_chain_input(node):
     if node.kind not in CHAIN_KINDS:
-        raise ValueError("Only calculate, compare and logic can gain inputs")
+        raise ValueError("Only expandable reporters can gain inputs")
     index = chain_input_count(node)
     if index >= MAX_COMMANDS:
         raise ValueError("Too many reporter inputs")
+    if node.kind == "join":
+        node.inputs[f"value_{index}"] = ""
+        return
     operation = (CALCULATE_SYMBOLS[node.kind] if node.kind in CALCULATE_KINDS and index == 2 else
                  node.inputs[f"operator_{index - 2}"])
     node.inputs[f"operator_{index - 1}"] = operation
@@ -119,13 +128,14 @@ def add_chain_input(node):
 
 
 def remove_chain_input(node):
-    """Remove the final operand and its operator, retaining at least two operands."""
+    """Remove the final operand and any operator, retaining at least two operands."""
     if node.kind not in CHAIN_KINDS:
-        raise ValueError("Only calculate, compare and logic can lose inputs")
+        raise ValueError("Only expandable reporters can lose inputs")
     if chain_input_count(node) <= 2:
         return None
     index = chain_input_count(node) - 1
-    node.inputs.pop(f"operator_{index - 1}")
+    if node.kind != "join":
+        node.inputs.pop(f"operator_{index - 1}")
     return node.inputs.pop(f"value_{index}")
 
 
@@ -732,6 +742,9 @@ def validate_block(node, costume_ids=None, sound_ids=None):
             raise ValueError("Sound block references a missing sound in this sprite")
         if not isinstance(v, Block) and i.name in ("ticks", "count"):
             whole(v, i.name, 0, MAX_PROJECT_TICK)
+        if not isinstance(v, Block) and (node.kind == "extract" and i.name in ("start", "end") or
+                                        node.kind == "get_item" and i.name == "index"):
+            whole(v, "Text position")
     for body in node.bodies.values():
         if type(body) is not list or any(getattr(n, "kind", None) not in STATEMENTS for n in body):
             raise ValueError("A control body needs statements")

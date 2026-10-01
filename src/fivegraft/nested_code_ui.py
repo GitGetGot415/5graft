@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QApplication,
 
 from .block_registry import (BLOCKS, REPORTERS, accepts, INPUT_CHOICES,
                              OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label, CONDITIONALS, CHAIN_KINDS,
-                             C_BLOCK_KINDS, C_BLOCK_CHOICES, WAIT_MODES)
+                             C_BLOCK_KINDS, C_BLOCK_CHOICES, WAIT_MODES, TEXT_BLOCK_LAYOUTS)
 from .code import (Block, CodeStack, EventHat, CustomHat, MotionCommand, WaitCommand, CostumeCommand,
     MOTION_KINDS, new_id, make_block, node_inputs, set_input, walk_nodes, operand,
     locate_node, validate_socket, block_input_specs, block_body_names,
@@ -304,6 +304,12 @@ class InputRow(QWidget):
             self._custom_contents(row, node, reporter)
             self.adjustSize()
             return
+        if node.kind in TEXT_BLOCK_LAYOUTS:
+            self._text_contents(row, node, reporter)
+            if node.kind in CHAIN_KINDS:
+                self._add_input_controls(row, node)
+            self.adjustSize()
+            return
         if main_header and node.kind in C_BLOCK_KINDS:
             from .code_ui import CBlockInput
             row.addWidget(CBlockInput(editor, node))
@@ -364,34 +370,53 @@ class InputRow(QWidget):
                     row.addWidget(QLabel(label))
             if node.kind == "get" and spec.name == "sprite_id":
                 row.addWidget(QLabel("of"))
-            v = node.inputs.get(spec.name, spec.default)
-            if isinstance(v, Block):
-                widget = InputRow(editor, v, reporter=True)
-            elif spec.type in ("costume", "sound", "sprite", "variable", "broadcast") or spec.type in INPUT_CHOICES:
-                from .code_ui import ReferenceInput
-                widget = ReferenceInput(editor, node, spec, v)
-            else:
-                widget = LiteralInput(editor, node, spec, v)
-            row.addWidget(widget)
+            self._add_socket(row, node, spec)
             if node.kind == "sound_effect" and spec.name == "value":
                 row.addWidget(QLabel("%" if node.inputs["effect"] == "volume" else "semitones"))
-            if spec.type in ("number", "boolean", "value", "text"):
-                editor.sockets.append((node.id, spec, widget))
         if main_header and node.kind in CHAIN_KINDS:
-            self.input_controls, buttons = adjustment_controls()
-            controls = (
-                ("+", "Add input", "Add an input and operator.",
-                 chain_input_count(node) < MAX_COMMANDS, editor.add_reporter_input, "add_input_button"),
-                ("-", "Remove input", "Remove the last input; its reporter detaches beside this block.",
-                 chain_input_count(node) > 2, editor.remove_reporter_input, "remove_input_button"))
-            for symbol, name, tip, enabled, handler, attribute in controls:
-                button = adjustment_button(symbol, name, tip, enabled,
-                    lambda checked=False, node_id=node.id, change=handler: change(node_id),
-                    editor, definition.category)
-                buttons.addWidget(button)
-                setattr(self, attribute, button)
-            row.addWidget(self.input_controls)
+            self._add_input_controls(row, node)
         self.adjustSize()
+
+    def _add_socket(self, row, node, spec):
+        v = node.inputs.get(spec.name, spec.default)
+        if isinstance(v, Block):
+            widget = InputRow(self.editor, v, reporter=True)
+        elif spec.type in ("costume", "sound", "sprite", "variable", "broadcast") or spec.type in INPUT_CHOICES:
+            from .code_ui import ReferenceInput
+            widget = ReferenceInput(self.editor, node, spec, v)
+        else:
+            widget = LiteralInput(self.editor, node, spec, v)
+        row.addWidget(widget)
+        if spec.type in ("number", "boolean", "value", "text"):
+            self.editor.sockets.append((node.id, spec, widget))
+
+    def _text_contents(self, row, node, reporter):
+        specs = {spec.name: spec for spec in block_input_specs(node)}
+        layout = TEXT_BLOCK_LAYOUTS[node.kind]
+        if node.kind == "join":
+            layout += tuple(specs)
+        for token in layout:
+            if token == "@label":
+                row.addWidget(ReporterLabel(self.editor, node) if reporter else StatementLabel(self.editor, node))
+            elif token in specs:
+                self._add_socket(row, node, specs[token])
+            else:
+                row.addWidget(QLabel(token))
+
+    def _add_input_controls(self, row, node):
+        self.input_controls, buttons = adjustment_controls()
+        controls = (
+            ("+", "Add input", "Add an input." if node.kind == "join" else "Add an input and operator.",
+             chain_input_count(node) < MAX_COMMANDS, self.editor.add_reporter_input, "add_input_button"),
+            ("-", "Remove input", "Remove the last input; its reporter detaches beside this block.",
+             chain_input_count(node) > 2, self.editor.remove_reporter_input, "remove_input_button"))
+        for symbol, name, tip, enabled, handler, attribute in controls:
+            button = adjustment_button(symbol, name, tip, enabled,
+                lambda checked=False, node_id=node.id, change=handler: change(node_id),
+                self.editor, self.definition.category)
+            buttons.addWidget(button)
+            setattr(self, attribute, button)
+        row.addWidget(self.input_controls)
 
     def _custom_contents(self, row, node, reporter):
         from .custom_blocks import definitions, argument_specs

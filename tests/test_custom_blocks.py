@@ -261,6 +261,7 @@ def flush():
 def test_custom_editor_creates_hat_palette_inputs_and_return(window):
     from fivegraft.custom_block_ui import CustomBlockDialog, CustomDefinitionItem
     from fivegraft.code_ui import category_color
+    from fivegraft.appearance import appearance_colors
     editor = window.code_panel
 
     def create(dialog):
@@ -285,7 +286,7 @@ def test_custom_editor_creates_hat_palette_inputs_and_return(window):
     token = "custom:" + custom.event.id
     assert token in editor.palette_blocks
     assert editor.make_block_button.y() < editor.palette_blocks["return"].y() < editor.palette_blocks[token].y()
-    assert category_color("Custom", window.settings).name().upper() == "#FF4BA5"
+    assert category_color("Custom", window.settings).name().upper() == appearance_colors(window.settings)[0]["block_colors"]["Custom"]
     assert category_color("Variables", window.settings).name().upper() == window.settings.secondary
     item = editor.items[custom.event.id]
     editor.create_block("return", item.pos() + QPointF(15, item.height + 2))
@@ -393,6 +394,7 @@ def test_custom_dialog_and_existing_blocks_follow_fonts_and_appearance(window):
     from fivegraft.app import apply_app_font
     from fivegraft.custom_block_ui import CustomBlockDialog
     from fivegraft.code_ui import category_color
+    from fivegraft.appearance import APPEARANCE_PRESETS
     app = QApplication.instance()
     original_font = app.font()
     dialog = CustomBlockDialog(window.settings, parent=window)
@@ -413,7 +415,7 @@ def test_custom_dialog_and_existing_blocks_follow_fonts_and_appearance(window):
                 assert not button.grab().isNull()
             assert not dialog.grab().isNull()
             assert category_color("Variables", window.settings).name().upper() == window.settings.secondary
-            assert category_color("Custom", window.settings).name().upper() == "#FF4BA5"
+            assert category_color("Custom", window.settings).name().upper() == APPEARANCE_PRESETS[theme]["block_colors"]["Custom"]
     finally:
         dialog.close()
         app.setFont(original_font)

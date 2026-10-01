@@ -11,7 +11,7 @@ import random
 
 from .code import (Block, CustomHat, SpriteState, MAX_PROJECT_TICK, integer, node_inputs,
                    sprite_evaluator, conditional_branches, resolve_costume, ALL_SOUNDS)
-from .values import number, boolean, whole, rounded, comparable, value
+from .values import number, boolean, whole, rounded, comparable, value, text, join_text, replace_text, text_item, text_test
 from .easing import eased_progress
 from .block_registry import CALCULATE_KINDS, CALCULATE_SYMBOLS
 from .audio_effects import SoundEffects, SoundChange, sound_changes, MAX_SOUND_CHANGES
@@ -201,7 +201,11 @@ class ProjectEvaluator:
         self._charge(expr, task)
         kind = expr.kind
         args = expr.inputs
-        read = lambda k: self.expression(args[k], task)
+        def read(k):
+            result = self.expression(args[k], task)
+            self.context = task.sprite, expr.id
+            return result
+
         num = lambda k: number(read(k))
         state = self.state.sprites[task.sprite]
         if kind in ("custom_argument", "custom_boolean"):
@@ -229,6 +233,35 @@ class ProjectEvaluator:
                 result = getattr(state, property_name + "_effect")
         elif kind == "get_var":
             result = self.state.variables.get(args["variable"], 0)
+        elif kind == "length":
+            result = len(text(read("text")))
+        elif kind == "join":
+            def parts():
+                for index in range(len(args)):
+                    self._charge(expr, task)
+                    yield read(f"value_{index}")
+            result = join_text(parts())
+        elif kind == "contains":
+            source, search = text(read("text")), text(read("search"))
+            result = search in source
+        elif kind == "extract":
+            start, end = whole(read("start"), "First position"), whole(read("end"), "Last position")
+            result = text(read("text"))[max(0, start - 1):max(0, end)]
+        elif kind == "replace":
+            search, replacement, source = text(read("search")), text(read("replacement")), text(read("text"))
+            result = replace_text(source, search, replacement, args["mode"])
+        elif kind == "index":
+            search, source = text(read("search")), text(read("text"))
+            result = source.find(search) + 1
+        elif kind == "get_item":
+            index = whole(read("index"), "Item position")
+            source, separator = text(read("text")), text(read("separator"))
+            result = text_item(source, index, separator)
+        elif kind == "convert":
+            source, mode = text(read("text")), args["mode"]
+            result = source.upper() if mode == "uppercase" else source.lower() if mode == "lowercase" else source[::-1]
+        elif kind == "is":
+            result = text_test(read("value"), args["type"])
         elif kind == "compare":
             left = read("value_0")
             result = True

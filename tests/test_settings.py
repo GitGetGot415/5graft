@@ -65,11 +65,12 @@ class SettingsTests(unittest.TestCase):
     def test_category_colors_validate_and_persist(self):
         from copy import deepcopy
         from fivegraft.block_registry import CATEGORIES
+        from fivegraft.appearance import LIGHT_COLORS
         defaults = AppSettings().custom_block_colors
         for name in CATEGORIES:
             self.assertEqual(defaults[name]["source"],
                              "custom" if name == "Custom" else "primary" if name in ("Animation", "Sound") else "secondary")
-        self.assertEqual(defaults["Custom"]["color"], "#FF4BA5")
+        self.assertEqual(defaults["Custom"]["color"], LIGHT_COLORS["block_colors"]["Custom"])
         settings = AppSettings(appearance="Custom")
         settings.custom_block_colors["Sound"] = {"source": "custom", "color": "#12345680"}
         settings.custom_block_colors["Control"]["source"] = "primary"

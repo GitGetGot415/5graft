@@ -62,6 +62,50 @@ def text(v):
     return "true" if v is True else "false" if v is False else str(v)
 
 
+def join_text(inputs):
+    parts, size = [], 0
+    for item in inputs:
+        part = text(item)
+        size += len(part.encode("utf-8"))
+        if size > MAX_TEXT:
+            raise ValueError("Text exceeds 1 MiB")
+        parts.append(part)
+    return "".join(parts)
+
+
+def replace_text(source, search, replacement, mode):
+    if not search:
+        return source
+    count = source.count(search) if mode == "all" else int(search in source)
+    size = len(source.encode("utf-8")) + count * (len(replacement.encode("utf-8")) - len(search.encode("utf-8")))
+    if size > MAX_TEXT:
+        raise ValueError("Text exceeds 1 MiB")
+    return source.replace(search, replacement, count)
+
+
+def text_item(source, index, separator):
+    if index < 1 or index > len(source) + 1:
+        return ""
+    if not separator:
+        return source[index - 1:index]
+    parts = source.split(separator, index)
+    return parts[index - 1] if index <= len(parts) else ""
+
+
+def text_test(v, kind):
+    if kind == "text":
+        return isinstance(v, str)
+    if kind == "number":
+        if type(v) is bool:
+            return False
+        try:
+            number(v)
+            return True
+        except ValueError:
+            return False
+    return text(v).isupper() if kind == "uppercase" else text(v).islower()
+
+
 def equal(a, b):
     a, b = comparable(a, b)
     return a == b
