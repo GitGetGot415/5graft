@@ -505,6 +505,7 @@ class _BaseMainWindow(QMainWindow):
                  *, settings: AppSettings | None = None):
         super().__init__()
         self.settings = settings if settings is not None else load_settings()
+        self.settings.section_expanded["timeline"] = False
         self.project = project or Project.create(initially_saved=True)
         from .evaluation_ui import EvaluationProgress
         self.project.evaluation_progress = EvaluationProgress(self)

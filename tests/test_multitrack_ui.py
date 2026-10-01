@@ -547,6 +547,7 @@ class MultitrackUiTests(unittest.TestCase):
     def test_timeline_edge_resizes_track_area(self):
         window = self.make_window()
         try:
+            window.timeline_section.set_expanded(True)
             window.show()
             self.app.processEvents()
             splitter = window.workspace_splitter
@@ -564,6 +565,7 @@ class MultitrackUiTests(unittest.TestCase):
     def test_expanded_timeline_keeps_ruler_compact(self):
         window = self.make_window()
         try:
+            window.timeline_section.set_expanded(True)
             window.resize(1260, 1100)
             window.show()
             self.app.processEvents()
@@ -580,6 +582,7 @@ class MultitrackUiTests(unittest.TestCase):
     def test_sprite_browser_add_menu_and_timeline_row_header_layout(self):
         window = self.make_window()
         try:
+            window.timeline_section.set_expanded(True)
             window.show()
             self.app.processEvents()
             buttons = window.timeline_panel.findChildren(QPushButton)
@@ -1284,6 +1287,7 @@ class MultitrackUiTests(unittest.TestCase):
                 script_costumes(sprite)
                 window = self.make_window(project)
                 try:
+                    window.timeline_section.set_expanded(True)
                     window.show()
                     self.app.processEvents()
                     scroll = window._timeline_scrolls[0]

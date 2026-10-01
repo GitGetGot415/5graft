@@ -29,6 +29,7 @@ def window():
     project.mark_saved()
     with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
         editor = MainWindow(project)
+    editor.timeline_section.set_expanded(True)
     editor.resize(1400, 900)
     editor.show()
     app.processEvents()

@@ -113,6 +113,7 @@ class CollapsibleUiTests(unittest.TestCase):
                 settings = AppSettings(accent="#123456", grid_enabled=False)
                 settings.section_expanded.update(timeline=expanded, onion_skins=True)
                 layout = dict(settings.section_expanded)
+                layout["timeline"] = False
                 with (patch("fivegraft.main_window.load_settings", return_value=settings),
                       patch("fivegraft.main_window.save_settings") as save):
                     window = MainWindow(Project.create(initially_saved=True))
@@ -133,7 +134,7 @@ class CollapsibleUiTests(unittest.TestCase):
                         self.assertEqual(window.settings.accent, AppSettings().accent)
                         self.assertTrue(window.settings.grid_enabled)
                         self.assertEqual(window.settings.section_expanded, layout)
-                        self.assertEqual(window.sections["timeline"].is_expanded(), expanded)
+                        self.assertFalse(window.sections["timeline"].is_expanded())
                         self.assertEqual(window.workspace_splitter.sizes(), sizes)
                         self.assertEqual(save.call_args.args[0].section_expanded, layout)
                     finally:
