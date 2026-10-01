@@ -43,6 +43,16 @@ class SettingsTests(unittest.TestCase):
         for value in ("../other.ttf", "native", 1, None):
             self.assertEqual(AppSettings.from_json({"version": 1, "font": value}).font, "W95F.otf")
 
+    def test_block_tray_defaults_validates_and_persists(self):
+        self.assertEqual(AppSettings().block_tray, "Compact")
+        for invalid in ("Wide", "full", None, 1):
+            self.assertEqual(AppSettings.from_json({"version": 1, "block_tray": invalid}).block_tray,
+                             "Compact")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "settings.json"
+            save_settings(AppSettings(block_tray="Full"), path)
+            self.assertEqual(load_settings(path).block_tray, "Full")
+
     def test_named_appearances_follow_the_preset_registry(self):
         from unittest.mock import patch
         from fivegraft.appearance import APPEARANCE_PRESETS, LIGHT_COLORS

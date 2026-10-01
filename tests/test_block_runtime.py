@@ -656,7 +656,7 @@ def test_recursive_validation_and_costume_references():
 
 
 @pytest.mark.parametrize("kind", ["variable", "set_variable", "change_variable", "list_add",
-                                  "list_length", "broadcast_wait", "receive",
+                                  "list_length", "broadcast_wait",
                                   "stage_width", "stage_height", "random", "x_position", "y_position", "costume_name"])
 def test_removed_block_kinds_are_rejected(kind):
     p, s = setup()
@@ -818,7 +818,7 @@ def test_every_registry_node_roundtrips(tmp_path):
     refs = {"costume_id": s.active_costume_id}
     statements, detached = [], []
     for kind, definition in BLOCKS.items():
-        if kind == "event":
+        if kind in ("event", "receive"):
             continue
         node = b(kind, **{i.name: refs[i.name] for i in definition.inputs if i.name in refs})
         if kind in REPORTERS:

@@ -20,6 +20,8 @@ For unexpected failures, use **Projects > Open error logs**. On Windows the file
 
 Click a section header or focus it and press Space to expand or collapse its controls. The triangle points down when open and right when closed. The drawing tools start open; the sprite timeline, alignment, onion skins, selection actions, stage settings and Export start collapsed. Scroll the side panels or tool rail if expanded controls exceed the window height. Panel choices are remembered in local application settings and do not change project pixels.
 
+In **Settings > Block Tray**, **Compact** shows short block previews side by side. **Full** stacks previews vertically and shows hat and c-block outlines. This setting changes the tray display only; placed code blocks keep their normal shapes.
+
 ## Timeline, sprites, and costumes
 
 Every sprite owns independent RGBA costumes at its canvas size. Costumes are assets; code determines their timing and playback, independently of the editing selection. **+ Add costume** appends an unused blank asset; **+ Add PNG** imports unused assets after the selected costume, in filename order. PNGs preserve exact 8-bit RGBA values and are cropped or transparently padded to the sprite size. Animated and 16-bit PNGs are rejected by this action.
@@ -50,7 +52,7 @@ Scheduled sounds appear below costume spans within their owning sprite's timelin
 
 ### Variables and broadcasts
 
-Open the **Variables** tab to create named variables and broadcasts for the whole project. Variables start at zero each playback and hold finite numbers. In **Code > Variables**, **get var** reads one, **var [set/change/glide]** writes one, and **broadcast** sends a named signal. Glide shows its duration, curve, and easing controls and resumes the stack when it finishes. A **when** hat can choose **tick** or **receive**. Receive runs when another stack broadcasts its selected signal, including from the same sprite. **Get** also has an **of** dropdown to read another sprite's playback state.
+Open the **Variables** tab to create named variables and broadcasts for the whole project. Variables start at zero each playback and hold finite numbers. In **Code > Variables**, **get var** reads one and **var [set/change/glide]** writes one. Glide shows its duration, curve, and easing controls and resumes the stack when it finishes. In **Code > Broadcast**, **broadcast** sends a named signal and a separate **receive** hat starts a stack when that signal is sent, including from the same sprite. The **when tick** hat starts at its numbered tick. **Get** also has an **of** dropdown to read another sprite's playback state.
 
 ## Code and project length
 

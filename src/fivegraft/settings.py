@@ -73,6 +73,7 @@ def shortcut_conflict(shortcuts: dict[str, str]) -> tuple[str, str] | None:
 class AppSettings:
     version: int = SETTING_VERSION
     appearance: str = "System"
+    block_tray: str = "Compact"
     font: str = "W95F.otf"
     accent: str = "#AA7FFF"
     secondary: str = "#D47FFF"
@@ -102,6 +103,8 @@ class AppSettings:
         from .appearance import appearance_options
         if appearance in appearance_options():
             settings.appearance = appearance
+        if data.get("block_tray") in ("Compact", "Full"):
+            settings.block_tray = data["block_tray"]
         font = data.get("font")
         if isinstance(font, str) and Path(font).name == font and Path(font).suffix.lower() in (".otf", ".ttf", ".ttc"):
             settings.font = font

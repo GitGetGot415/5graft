@@ -708,7 +708,7 @@ def test_simplified_categories_and_control_timeline_hat(window):
     reset(window)
     e = window.code_panel
     assert [e.categories.item(i).text() for i in range(e.categories.count())] == [
-        "Animation", "Sound", "Control", "Booleans", "Reporters", "Variables"]
+        "Animation", "Sound", "Control", "Booleans", "Reporters", "Variables", "Broadcast"]
     assert not hasattr(window.settings, "block_colors")
     assert all(definition.category == ("Booleans" if definition.result == "boolean" else "Reporters")
                for definition in BLOCKS.values() if definition.result and definition.category != "Variables")
@@ -720,7 +720,7 @@ def test_simplified_categories_and_control_timeline_hat(window):
     assert e.palette_blocks["switch_costume"].accessibleName() == "costume palette block"
     assert window.editor_tabs.tabText(window.editor_tabs.indexOf(e)) == "Code"
     assert window.editor_tabs.tabText(window.editor_tabs.indexOf(window.editor_panel)) == "Costumes"
-    assert {"get_var", "var", "broadcast"} <= set(e.palette_blocks)
+    assert {"get_var", "var", "broadcast", "receive"} <= set(e.palette_blocks)
     assert not any("Variables" in button.text() for button in e.findChildren(QPushButton))
     assert not hasattr(e, "inspector")
     e.categories.setCurrentRow(2)
@@ -730,14 +730,14 @@ def test_simplified_categories_and_control_timeline_hat(window):
     assert c_block.label == "c-block"
     assert c_block.block_height == BLOCK_HEIGHT
     assert c_block.outline.contains(QPointF(c_block.block_width / 2, c_block.block_height / 2))
-    assert preview.label == "when"
+    assert preview.label == "when tick ()"
     assert not preview.hat and preview.block_height == wait.block_height
     assert c_block.y() == preview.y() == wait.y()
     assert c_block.geometry().right() < preview.x() < preview.geometry().right() < wait.x()
     e.create_block("event", QPointF(40, 40))
     flush()
     hat = e.items[e.program.stacks[0].event.id]
-    assert LABELS["event"] == "when"
+    assert LABELS["event"] == "when tick"
     assert hat.hat and hat.height > preview.block_height
     assert hat.input is not None and not hasattr(hat, "suffix")
     assert hat.brush().color().name().upper() == window.settings.secondary

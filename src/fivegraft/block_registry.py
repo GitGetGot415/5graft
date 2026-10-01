@@ -88,7 +88,7 @@ define("sound_filter", "Sound", "filter", [N("mode", "sound_effect_mode", "set")
             "Change adds the frequency and peak amounts. Glide reaches both targets over ticks using "
             "type and easing, then resumes the stack. Later filter writes cancel that filter's glide.")
 
-define("event", "Control", "when", [N("mode", "event_mode", "tick"), N("tick"), N("broadcast", "broadcast", "")])
+define("event", "Control", "when tick", [N("tick")])
 define("wait", "Control", "wait", [N("ticks", default=30)],
        help="Wait in ticks (120 per second). Zero continues immediately. The End bar sets project length.")
 WAIT_MODES = (("ticks", "wait"), ("until", "wait_until"))
@@ -127,7 +127,7 @@ for kind, socket, default, operation in (("compare", "value", 0, "<"),
 define("not", "Booleans", "not", [N("value", "boolean", False)], result="boolean")
 MATH_FUNCTIONS = ("abs", "floor", "ceiling", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log", "random")
 INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide_easing": EASING_DIRECTIONS,
-                 "event_mode": ("tick", "receive"), "variable_mode": ("set", "change", "glide"),
+                 "variable_mode": ("set", "change", "glide"),
                  "position_mode": ("set", "change", "glide"),
                  "sound_effect_mode": ("set", "change", "glide"),
                  "coordinate_mode": ("set", "change"), "sprite_property": GET_PROPERTIES,
@@ -147,11 +147,13 @@ define("var", "Variables", "var", [N("mode", "variable_mode", "set"), N("variabl
        N("value"), N("ticks", default=120, optional=True), N("curve", "glide_curve", "linear", optional=True),
        N("easing", "glide_easing", "in out", optional=True)],
        help="Set, change, or glide a project variable. Glide waits for the chosen number of ticks.")
-define("broadcast", "Variables", "broadcast", [N("broadcast", "broadcast", "")],
+define("broadcast", "Broadcast", "broadcast", [N("broadcast", "broadcast", "")],
        help="Start every matching receive stack, including stacks on this sprite.")
-CATEGORIES = ("Animation", "Sound", "Control", "Booleans", "Reporters", "Variables")
+define("receive", "Broadcast", "receive", [N("broadcast", "broadcast", "")],
+       help="Start this stack whenever the selected broadcast is sent.")
+CATEGORIES = ("Animation", "Sound", "Control", "Booleans", "Reporters", "Variables", "Broadcast")
 REPORTERS = tuple(k for k, d in BLOCKS.items() if d.result)
-STATEMENTS = tuple(k for k, d in BLOCKS.items() if not d.result and k != "event")
+STATEMENTS = tuple(k for k, d in BLOCKS.items() if not d.result and k not in ("event", "receive"))
 
 # Shared UI families; the chosen operation remains the node's executable kind.
 OPERATOR_FAMILIES = (("calculate", CALCULATE_KINDS),)

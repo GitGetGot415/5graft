@@ -3,8 +3,9 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import QPointF
 from PySide6.QtWidgets import QApplication
-from fivegraft.code_ui import ReferenceInput
+from fivegraft.code_ui import OperandInput, ReferenceInput
 
 from fivegraft.animation import Sprite, new_id
 from fivegraft.code import CodeStack, EventHat, Program, make_block
@@ -99,33 +100,38 @@ def test_receive_hat_and_variable_dropdowns_in_code_workspace():
     sprite = project.active_track.sprite
     other = Sprite(new_id(), "Other", 2, 2)
     project.add_visual_track(SpriteTrack(new_id(), "Other", other), select=False)
-    receiver = stack(0, make_block("var", variable="score", value=make_block("get")))
-    sprite.program = program(receiver)
+    tick_stack = stack(0)
+    receiver = stack(0, make_block("var", variable="score", value=make_block("get")),
+                     mode="receive")
+    sprite.program = program(tick_stack, receiver)
     with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
         window = MainWindow(project)
     try:
         window.show()
         app.processEvents()
         editor = window.code_panel
-        hat = editor.items[receiver.event.id]
-        assert [hat.mode_input.itemData(i) for i in range(hat.mode_input.count())] == ["tick", "receive"]
-        hat.mode_input.setCurrentIndex(hat.mode_input.findData("receive"))
-        hat.mode_input.activated.emit(hat.mode_input.currentIndex())
-        app.processEvents()
-        app.processEvents()
-        assert editor.program.stacks[0].event.mode == "receive"
+        tick_hat = editor.items[tick_stack.event.id]
+        assert isinstance(tick_hat.input, OperandInput)
+        assert tick_hat.mode_input is None
+        assert editor.palette_blocks["receive"].label == "receive []"
         signal = editor.items[receiver.event.id].input
         assert isinstance(signal, ReferenceInput)
         signal.setCurrentIndex(signal.findData("go"))
         signal.activated.emit(signal.currentIndex())
         app.processEvents()
-        assert editor.program.stacks[0].event.broadcast == "go"
+        assert editor.program.stacks[1].event.broadcast == "go"
+        assert signal.itemText(signal.findData("go")) == "go"
         variable = next(control for control in editor.items[receiver.commands[0].id].header.findChildren(ReferenceInput)
                         if control.input_name == "variable")
         assert variable.findData("score") >= 0
         source = next(control for control in editor.items[receiver.commands[0].id].header.findChildren(ReferenceInput)
                       if control.input_name == "sprite_id")
         assert source.itemText(source.findData(other.id)) == "Other"
+        count = len(editor.program.stacks)
+        editor.create_block("receive", QPointF(600, 600))
+        app.processEvents()
+        assert len(editor.program.stacks) == count + 1
+        assert editor.program.stacks[-1].event.mode == "receive"
     finally:
         with patch.object(window, "_confirm_unsaved", return_value=True):
             window.close()

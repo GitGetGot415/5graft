@@ -50,7 +50,7 @@ MAX_CACHED_BLOCKS = 12000
 ASYNC_LAYOUT_BLOCKS = 200
 LABELS = {"set_x": "set x to", "set_y": "set y to",
           "change_x": "change x by", "change_y": "change y by",
-          "event": "when", "wait": "wait",
+          "event": "when tick", "receive": "receive", "wait": "wait",
           "switch_costume": "costume"}
 LABELS.update({k: d.label for k, d in BLOCKS.items()})
 TICK_HELP = ("Absolute, zero-based timeline tick: 120 ticks per second. "
@@ -567,6 +567,8 @@ def block_path(width, hat=False):
 def tooltip(kind):
     if kind == "event":
         return TICK_HELP
+    if kind == "receive":
+        return "Start this stack when its selected broadcast is sent."
     if kind == "wait":
         return BLOCKS[kind].help
     if kind not in (*MOTION_KINDS, "switch_costume"):
@@ -661,22 +663,18 @@ class BlockItem(QGraphicsPathItem):
     def __init__(self, editor, stack, block, kind, index):
         self.editor, self.stack_id, self.block_id = editor, stack.id, block.id
         self.kind, self.index = kind, index
-        self.hat = kind == "event"
-        self.event_mode = block.mode if self.hat else None
+        self.hat = kind in ("event", "receive")
         self.height = HAT_HEIGHT if self.hat else BLOCK_HEIGHT
         super().__init__()
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.setToolTip(tooltip(kind))
         self.input = None
-        if kind == "event":
-            self.mode_input = ReferenceInput(editor, Block(block.id, "event", {}),
-                                             Input("mode", "event_mode", "tick"), block.mode)
-            QGraphicsProxyWidget(self).setWidget(self.mode_input)
-            self.mode_input.currentTextChanged.connect(self.layout_contents)
-            self.input = (OperandInput(editor, block.id, kind, block.tick) if block.mode == "tick" else
-                          ReferenceInput(editor, Block(block.id, "event", {}),
-                                         Input("broadcast", "broadcast", ""), block.broadcast))
+        if kind == "receive":
+            self.input = ReferenceInput(editor, Block(block.id, "receive", {}),
+                                        Input("broadcast", "broadcast", ""), block.broadcast)
+        elif kind == "event":
+            self.input = OperandInput(editor, block.id, kind, block.tick)
         elif kind == "switch_costume":
             self.input = CostumeInput(editor, block.id, block.costume_id)
         else:
@@ -687,8 +685,7 @@ class BlockItem(QGraphicsPathItem):
             changed = (self.input.currentTextChanged if isinstance(self.input, CostumeInput)
                        else self.input.lineEdit().textChanged)
             changed.connect(self.layout_contents)
-        if kind != "event":
-            self.mode_input = None
+        self.mode_input = None
         if kind == "wait":
             self.mode_input = WaitModeInput(editor, block)
             QGraphicsProxyWidget(self).setWidget(self.mode_input)
@@ -776,7 +773,6 @@ class PaletteBlock(QWidget):
         super().__init__()
         self.editor, self.kind, self.press = editor, kind, None
         definition = BLOCKS[kind]
-        # Palette previews stay compact; a placed event still uses a hat.
         self.hat = False
         self.label_padding = 18 if definition.result else BLOCK_PADDING
         self.has_sound_icon = definition.category == "Sound"
@@ -784,7 +780,9 @@ class PaletteBlock(QWidget):
         self.icon_space = (SOUND_ICON_WIDTH + SOUND_ICON_GAP if self.has_sound_icon else
                            ANIMATION_ICON_WIDTH + ANIMATION_ICON_GAP if self.has_animation_icon else 0)
         if kind == "event":
-            self.label = "when"
+            self.label = "when tick ()"
+        elif kind == "receive":
+            self.label = "receive []"
         elif kind not in MOTION_KINDS:
             self.label = palette_label(kind)
         else:
@@ -800,6 +798,11 @@ class PaletteBlock(QWidget):
     def refresh_font(self):
         self.setFont(block_font())
         definition = BLOCKS[self.kind]
+        full = self.editor.window.settings.block_tray == "Full"
+        self.hat = full and self.kind in ("event", "receive")
+        c_block = full and self.kind == "if"
+        self.block_height = (BLOCK_HEIGHT * 2 + CONTROL_FOOTER_HEIGHT if c_block else
+                             HAT_HEIGHT if self.hat else BLOCK_HEIGHT)
         self.block_width = max(48 if definition.result else 0,
                                block_width(text_width(self.label, self.font()) + self.icon_space, self.hat)
                                + 2 * (self.label_padding - BLOCK_PADDING))
@@ -812,6 +815,12 @@ class PaletteBlock(QWidget):
             self.outline.closeSubpath()
         elif definition.result:
             self.outline.addRoundedRect(0, 0, self.block_width, BLOCK_HEIGHT, BLOCK_HEIGHT / 2, BLOCK_HEIGHT / 2)
+        elif c_block:
+            outer = QPainterPath()
+            outer.addRect(0, 0, self.block_width, self.block_height)
+            opening = QPainterPath()
+            opening.addRect(18, BLOCK_HEIGHT, self.block_width, BLOCK_HEIGHT)
+            self.outline = outer.subtracted(opening)
         else:
             self.outline = block_path(self.block_width, self.hat)
         self.setFixedSize(self.block_width + 6, self.block_height + 6)
@@ -1146,6 +1155,7 @@ class _CodeEditorBase(QWidget):
         self.palette_blocks = {kind: PaletteBlock(self, kind) for kind in PALETTE_KINDS}
         self.palette_headers = {}
         self.palette_dividers = []
+        self.palette_rows = {}
         for name in CATEGORIES:
             if self.palette_headers:
                 divider = QFrame()
@@ -1162,12 +1172,15 @@ class _CodeEditorBase(QWidget):
             row = QHBoxLayout()
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(palette_layout.spacing())
+            if self.window.settings.block_tray == "Full":
+                row.setDirection(QHBoxLayout.Direction.TopToBottom)
             kinds = ("if", "event", "wait") if name == "Control" else (
                 kind for kind in self.palette_blocks if category(kind) == name)
             for kind in kinds:
                 row.addWidget(self.palette_blocks[kind])
             row.addStretch()
             palette_layout.addLayout(row)
+            self.palette_rows[name] = row
         self.palette_end_space = QWidget()
         self.palette_end_space.setFixedHeight(0)
         palette_layout.addWidget(self.palette_end_space)
@@ -1299,6 +1312,19 @@ class _CodeEditorBase(QWidget):
                         button.update()
         self.view.resetCachedContent()
         self.view.viewport().update()
+
+    def refresh_block_tray(self):
+        full = self.window.settings.block_tray == "Full"
+        for row in self.palette_rows.values():
+            row.setDirection(QHBoxLayout.Direction.TopToBottom if full else QHBoxLayout.Direction.LeftToRight)
+        for block in self.palette_blocks.values():
+            block.refresh_font()
+        layout = self.palette_scroll.widget().layout()
+        layout.invalidate()
+        layout.activate()
+        self.palette_scroll.setFixedWidth(max(242, layout.minimumSize().width()
+            + 2 * self.palette_scroll.frameWidth() + self.palette_scroll.verticalScrollBar().sizeHint().width()))
+        self._resize_palette_end_space()
 
     @property
     def program(self):

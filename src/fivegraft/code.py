@@ -658,7 +658,7 @@ def validate_socket(v, socket):
 
 def validate_block(node, costume_ids=None, sound_ids=None):
     definition = BLOCKS.get(node.kind)
-    if definition is None or node.kind == "event":
+    if definition is None or node.kind in ("event", "receive"):
         raise ValueError("Unknown code block")
     if type(node.inputs) is not dict:
         raise ValueError("Invalid block inputs")

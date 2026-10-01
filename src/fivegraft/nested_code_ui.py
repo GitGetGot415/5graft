@@ -521,13 +521,12 @@ class NestedEditorMixin:
 
         def simple_item(stack, node, kind, index):
             item = previous.get(node.id)
-            if (type(item) is BlockItem and item.kind == kind and
-                    (kind != "event" or item.event_mode == node.mode)):
+            if type(item) is BlockItem and item.kind == kind:
                 previous.pop(node.id)
                 item.stack_id, item.index = stack.id, index
                 if item.input is not None:
-                    value = (node.tick if node.mode == "tick" else node.broadcast) if kind == "event" else operand(node)
-                    if isinstance(item.input, CostumeInput) and item.input.model() is not self.costume_model:
+                    value = node.tick if kind == "event" else node.broadcast if kind == "receive" else operand(node)
+                    if type(item.input) is CostumeInput and item.input.model() is not self.costume_model:
                         item.input.setModel(self.costume_model)
                         item.input.setValue(value)
                     elif item.input.saved_value != value:
@@ -601,7 +600,8 @@ class NestedEditorMixin:
         for stack in self.program.stacks if stacks is None else stacks:
             y = stack.y
             if stack.event:
-                item = simple_item(stack, stack.event, "event", -1)
+                item = simple_item(stack, stack.event,
+                                   "receive" if stack.event.mode == "receive" else "event", -1)
                 if item.scene() is None:
                     scene.addItem(item)
                 item.setPos(stack.x, y)
@@ -706,11 +706,11 @@ class NestedEditorMixin:
                 self.show_socket_insertion(target)
                 self.insertion.setZValue(1000)
         else:
-            self.show_insertion(point, kind == "event")
+            self.show_insertion(point, kind in ("event", "receive"))
 
     def default_block(self, kind):
-        if kind == "event":
-            return EventHat(new_id())
+        if kind in ("event", "receive"):
+            return EventHat(new_id(), mode="receive" if kind == "receive" else "tick")
         if kind in MOTION_KINDS:
             return MotionCommand(new_id(), kind, 10 if kind.startswith("change") else 0)
         if kind == "wait":

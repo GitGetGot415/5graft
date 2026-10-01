@@ -381,6 +381,11 @@ class SettingsDialog(QDialog):
         appearance_layout.addWidget(self.edit_custom_button)
         self.edit_custom_button.setVisible(self.draft.appearance == "Custom")
         form.addRow("Appearance", appearance_row)
+        self.block_tray = QComboBox()
+        self.block_tray.addItems(("Compact", "Full"))
+        self.block_tray.setCurrentText(self.draft.block_tray)
+        self.block_tray.setAccessibleName("Block Tray display")
+        form.addRow("Block Tray", self.block_tray)
         from .app import available_fonts
         self.font = QComboBox()
         for label, filename in available_fonts():
@@ -467,6 +472,7 @@ class SettingsDialog(QDialog):
         self.draft = AppSettings(section_expanded=dict(self.draft.section_expanded))
         with QSignalBlocker(self.appearance):
             self.appearance.setCurrentText(self.draft.appearance)
+        self.block_tray.setCurrentText(self.draft.block_tray)
         self.font.setCurrentIndex(max(0, self.font.findData(self.draft.font)))
         self.grid.setChecked(self.draft.grid_enabled)
         self.rotation_snap_enabled.setChecked(self.draft.rotation_snap_enabled)
@@ -479,6 +485,7 @@ class SettingsDialog(QDialog):
 
     def _save(self) -> None:
         self.draft.appearance = self.appearance.currentText()
+        self.draft.block_tray = self.block_tray.currentText()
         self.draft.font = self.font.currentData() or "W95F.otf"
         self.draft.grid_enabled = self.grid.isChecked()
         self.draft.rotation_snap_enabled = self.rotation_snap_enabled.isChecked()
@@ -1654,6 +1661,7 @@ class _BaseMainWindow(QMainWindow):
         if dialog.exec() == QDialog.DialogCode.Accepted:
             font_changed = self.settings.font != dialog.draft.font
             self.settings = dialog.draft
+            self.code_panel.refresh_block_tray()
             from .app import apply_app_font
             apply_app_font(QApplication.instance(), self.settings.font)
             for key, section in self.sections.items():
