@@ -154,6 +154,22 @@ def widget_scene_point(widget, point):
 
 
 class BlockLabel(QLabel):
+    def set_global_icon(self):
+        from .code_ui import CLOUD_ICON_WIDTH, CLOUD_ICON_GAP
+        self.has_cloud_icon = True
+        self.setContentsMargins(CLOUD_ICON_WIDTH + CLOUD_ICON_GAP, 0, 0, 0)
+        self.setAccessibleName("Global custom block: " + self.text())
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if getattr(self, "has_cloud_icon", False):
+            from .appearance import block_text_color
+            from .code_ui import CLOUD_ICON_WIDTH, CLOUD_ICON_HEIGHT, paint_cloud_icon
+            painter = QPainter(self)
+            paint_cloud_icon(painter, QRectF(0, (self.height() - CLOUD_ICON_HEIGHT) // 2,
+                                            CLOUD_ICON_WIDTH, CLOUD_ICON_HEIGHT),
+                             block_text_color(self.editor.window.settings))
+
     def point(self, event):
         # QGraphicsProxyWidget synthesizes globalPosition without the view's
         # zoom. Map local widget coordinates through the proxy instead.
@@ -255,6 +271,7 @@ class InputRow(QWidget):
         self.editor = editor
         definition = BLOCKS[node.kind]
         self.definition, self.reporter = definition, reporter
+        self.result = editor.block_result(node)
         self.paint_background = paint_background
         self.setAccessibleName(OPERATOR_LABELS.get(node.kind, definition.label) +
                                (" reporter" if reporter else " block inputs"))
@@ -370,10 +387,17 @@ class InputRow(QWidget):
             row.addWidget(label)
             return
         specs = {spec.name: spec for spec in argument_specs(target)}
-        for part in target.parts:
+        if target.global_scope and target.parts[0]["kind"] != "label":
+            badge = label_type(self.editor, node)
+            badge.setText("")
+            badge.set_global_icon()
+            row.addWidget(badge)
+        for index, part in enumerate(target.parts):
             if part["kind"] == "label":
                 label = label_type(self.editor, node)
                 label.setText(part["text"])
+                if target.global_scope and index == 0:
+                    label.set_global_icon()
                 row.addWidget(label)
                 continue
             spec = specs["arg_" + part["id"]]
@@ -414,7 +438,7 @@ class InputRow(QWidget):
         painter.setPen(QPen(color.darker(150), 1))
         path = QPainterPath()
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        if self.reporter and self.definition.result == "boolean":
+        if self.reporter and self.result == "boolean":
             path.moveTo(12, r.top())
             for x, y in ((r.right() - 12, r.top()), (r.right(), r.center().y()),
                          (r.right() - 12, r.bottom()), (12, r.bottom()), (r.left(), r.center().y())):
@@ -452,7 +476,7 @@ class RichBlockItem(QGraphicsPathItem):
     def layout_shape(self, openings):
         path = QPainterPath()
         if self.kind in REPORTERS:
-            if BLOCKS[self.kind].result == "boolean":
+            if self.header.result == "boolean":
                 path.moveTo(12, 0)
                 for x, y in ((self.width - 12, 0), (self.width, self.height / 2), (self.width - 12, self.height),
                              (12, self.height), (0, self.height / 2)):
@@ -500,10 +524,17 @@ class RichBlockItem(QGraphicsPathItem):
 
 class NestedEditorMixin:
     def custom_catalog_signature(self):
-        from .custom_blocks import definitions, returns_value
+        from .custom_blocks import definitions, return_types
+        catalog = definitions(self.window.project)
+        self._custom_results = return_types(catalog)
         return tuple((owner, ref, tuple(tuple(p.items()) for p in stack.event.parts),
-                      stack.event.global_scope, returns_value(stack))
-                     for ref, (owner, stack) in definitions(self.window.project).items())
+                      stack.event.global_scope, self._custom_results[ref])
+                     for ref, (owner, stack) in catalog.items())
+
+    def block_result(self, node):
+        if node.kind == "custom_reporter":
+            return self._custom_results.get(node.inputs["definition"], "value")
+        return BLOCKS[node.kind].result
 
     def refresh_custom_palette(self):
         from .custom_blocks import available_definitions, make_call, signature

@@ -44,6 +44,9 @@ SOUND_ICON_GAP = 5
 ANIMATION_ICON_WIDTH = 15
 ANIMATION_ICON_HEIGHT = 15
 ANIMATION_ICON_GAP = 5
+CLOUD_ICON_WIDTH = 18
+CLOUD_ICON_HEIGHT = 12
+CLOUD_ICON_GAP = 5
 CODE_ZOOM_LEVELS = (.25, .5, .75, 1, 1.25, 1.5, 2, 3, 4)
 MAX_CACHED_WORKSPACES = 3
 MAX_CACHED_BLOCKS = 12000
@@ -107,6 +110,23 @@ def paint_animation_icon(painter, rect, color):
     if pixmap.isNull():
         painter.setPen(color)
         painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "A")
+    else:
+        painter.drawPixmap(rect.topLeft(), pixmap)
+
+
+@lru_cache(maxsize=4)
+def cloud_block_pixmap(color):
+    pixmap = recolor_accent_pixels(QPixmap(str(asset_path("Cloud.png"))), QColor(color))
+    return pixmap.scaled(CLOUD_ICON_WIDTH, CLOUD_ICON_HEIGHT, Qt.AspectRatioMode.KeepAspectRatio,
+                         Qt.TransformationMode.FastTransformation) if not pixmap.isNull() else pixmap
+
+
+def paint_cloud_icon(painter, rect, color):
+    pixmap = cloud_block_pixmap(color.name(QColor.NameFormat.HexArgb))
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
+    if pixmap.isNull():
+        painter.setPen(color)
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "G")
     else:
         painter.drawPixmap(rect.topLeft(), pixmap)
 
@@ -595,8 +615,9 @@ class OperatorInput(CostumeInput):
             self.editor.edit_operator(self.block_id, kind)
 
 
-def block_path(width, hat=False):
-    height = HAT_HEIGHT if hat else BLOCK_HEIGHT
+def block_path(width, hat=False, height=None):
+    if height is None:
+        height = HAT_HEIGHT if hat else BLOCK_HEIGHT
     path = QPainterPath()
     path.moveTo(0, HAT_RISE if hat else 0)
     if hat:

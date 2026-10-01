@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from .block_registry import Input
+from .block_registry import BLOCKS, Input
 from .code import (Block, CodeStack, CustomHat, block_input_specs, new_id, node_inputs,
                    set_input, validate_socket, walk_nodes)
 
@@ -23,6 +23,32 @@ def available_definitions(project, sprite_id):
 
 def returns_value(stack):
     return any(node.kind == "return" for node in walk_nodes(stack.commands))
+
+
+def return_types(catalog):
+    """Infer Boolean outputs, leaving mixed or unknown outputs as general values."""
+    outputs = {ref: [node.inputs["value"] for node in walk_nodes(stack.commands)
+                     if node.kind == "return"] for ref, (_, stack) in catalog.items()}
+    results = {ref: "value" if values else None for ref, values in outputs.items()}
+
+    def is_boolean(output):
+        if isinstance(output, bool):
+            return True
+        if not isinstance(output, Block):
+            return False
+        if output.kind == "custom_reporter":
+            return results.get(output.inputs["definition"]) == "boolean"
+        return BLOCKS[output.kind].result == "boolean"
+
+    # Propagate through calls without recursing into cyclic definitions.
+    while True:
+        changed = False
+        for ref, values in outputs.items():
+            if results[ref] == "value" and all(is_boolean(v) for v in values):
+                results[ref] = "boolean"
+                changed = True
+        if not changed:
+            return results
 
 
 def signature(hat):

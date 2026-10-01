@@ -11,7 +11,8 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout
 from .appearance import block_text_color, css_color, contrast_text
 from .code import Block, CustomHat, new_id
 from .code_ui import (BLOCK_HEIGHT, HAT_RISE, BlockItem, PaletteBlock, block_font,
-                      block_path, category_color)
+                      block_path, category_color, CLOUD_ICON_WIDTH, CLOUD_ICON_HEIGHT,
+                      CLOUD_ICON_GAP, paint_cloud_icon)
 
 
 def input_shape(rect, boolean=False):
@@ -184,24 +185,32 @@ class CustomBlockDialog(QDialog):
 class CustomPaletteBlock(PaletteBlock):
     def __init__(self, editor, token, node, label, parts=None):
         self.signature_parts = parts
+        self.result = editor.block_result(node)
+        self.has_cloud_icon = False
+        if node.kind in ("custom_call", "custom_reporter"):
+            from .custom_blocks import definitions
+            self.has_cloud_icon = definitions(editor.window.project)[node.inputs["definition"]][1].event.global_scope
         super().__init__(editor, node.kind)
         self.label = label
         self.drag_kind = token
         self.refresh_font()
-        self.setAccessibleName(label + " custom block")
+        self.setAccessibleName(("Global " if self.has_cloud_icon else "") + label + " custom block")
         self.setToolTip("Drag into the workspace, or press Enter to add.")
 
     def refresh_font(self):
         super().refresh_font()
         if self.signature_parts is None:
             return
+        padding = 16 if self.result == "boolean" else 10
+        self.icon_space = CLOUD_ICON_WIDTH + CLOUD_ICON_GAP if self.has_cloud_icon else 0
         metrics = QFontMetricsF(self.font())
         self.block_width = int(sum(metrics.horizontalAdvance(p["text"]) if p["kind"] == "label" else 30
-                                   for p in self.signature_parts) + 10 * (len(self.signature_parts) - 1) + 20)
+                                   for p in self.signature_parts) + 10 * (len(self.signature_parts) - 1)
+                               + 2 * padding + self.icon_space)
         self.outline = QPainterPath()
         rect = QRectF(0, 0, self.block_width, BLOCK_HEIGHT)
         if self.kind == "custom_reporter":
-            self.outline.addRoundedRect(rect, 13, 13)
+            self.outline = input_shape(rect, self.result == "boolean")
         else:
             self.outline.addRect(rect)
         self.setFixedSize(self.block_width + 6, self.block_height + 6)
@@ -218,7 +227,12 @@ class CustomPaletteBlock(PaletteBlock):
         painter.drawPath(self.outline)
         painter.setFont(self.font())
         metrics = QFontMetricsF(self.font())
-        x = 10
+        x = 16 if self.result == "boolean" else 10
+        if self.has_cloud_icon:
+            paint_cloud_icon(painter, QRectF(x, (BLOCK_HEIGHT - CLOUD_ICON_HEIGHT) // 2,
+                                            CLOUD_ICON_WIDTH, CLOUD_ICON_HEIGHT),
+                             block_text_color(self.editor.window.settings))
+            x += self.icon_space
         for part in self.signature_parts:
             if part["kind"] == "label":
                 width = metrics.horizontalAdvance(part["text"])
@@ -241,7 +255,10 @@ class DefinitionHeader(QWidget):
         row = QHBoxLayout(self)
         row.setContentsMargins(8, 1, 8, 1)
         row.setSpacing(5)
-        row.addWidget(StatementLabel(editor, Block(hat.id, "custom_define")))
+        define_label = StatementLabel(editor, Block(hat.id, "custom_define"))
+        if hat.global_scope:
+            define_label.set_global_icon()
+        row.addWidget(define_label)
         for part in hat.parts:
             if part["kind"] == "label":
                 label = StatementLabel(editor, Block(hat.id, "custom_define"))
@@ -286,10 +303,7 @@ class CustomDefinitionItem(BlockItem):
         self.width = max(120, self.header.sizeHint().width())
         self.height = HAT_RISE + max(BLOCK_HEIGHT, self.header.sizeHint().height())
         self.header.graphicsProxyWidget().setPos(0, HAT_RISE)
-        path = block_path(self.width, True)
-        if self.height > HAT_RISE + BLOCK_HEIGHT:
-            path.addRect(0, HAT_RISE + BLOCK_HEIGHT - 1, self.width, self.height - HAT_RISE - BLOCK_HEIGHT + 1)
-        self.setPath(path.simplified())
+        self.setPath(block_path(self.width, True, self.height))
 
     def paint(self, painter, option, widget=None):
         self.refresh_pen()
