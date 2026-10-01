@@ -73,7 +73,7 @@ def shortcut_conflict(shortcuts: dict[str, str]) -> tuple[str, str] | None:
 class AppSettings:
     version: int = SETTING_VERSION
     appearance: str = "System"
-    block_tray: str = "Compact"
+    block_tray: str = "Full"
     font: str = "W95F.otf"
     accent: str = "#AA7FFF"
     secondary: str = "#D47FFF"

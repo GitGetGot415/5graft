@@ -708,7 +708,7 @@ def test_simplified_categories_and_control_timeline_hat(window):
     reset(window)
     e = window.code_panel
     assert [e.categories.item(i).text() for i in range(e.categories.count())] == [
-        "Animation", "Sound", "Control", "Booleans", "Reporters", "Variables", "Broadcast"]
+        "Animation", "Sound", "Control", "Broadcast", "Booleans", "Reporters", "Variables"]
     assert not hasattr(window.settings, "block_colors")
     assert all(definition.category == ("Booleans" if definition.result == "boolean" else "Reporters")
                for definition in BLOCKS.values() if definition.result and definition.category != "Variables")

@@ -151,7 +151,7 @@ define("broadcast", "Broadcast", "broadcast", [N("broadcast", "broadcast", "")],
        help="Start every matching receive stack, including stacks on this sprite.")
 define("receive", "Broadcast", "receive", [N("broadcast", "broadcast", "")],
        help="Start this stack whenever the selected broadcast is sent.")
-CATEGORIES = ("Animation", "Sound", "Control", "Booleans", "Reporters", "Variables", "Broadcast")
+CATEGORIES = ("Animation", "Sound", "Control", "Broadcast", "Booleans", "Reporters", "Variables")
 REPORTERS = tuple(k for k, d in BLOCKS.items() if d.result)
 STATEMENTS = tuple(k for k, d in BLOCKS.items() if not d.result and k not in ("event", "receive"))
 

@@ -44,10 +44,10 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(AppSettings.from_json({"version": 1, "font": value}).font, "W95F.otf")
 
     def test_block_tray_defaults_validates_and_persists(self):
-        self.assertEqual(AppSettings().block_tray, "Compact")
+        self.assertEqual(AppSettings().block_tray, "Full")
         for invalid in ("Wide", "full", None, 1):
             self.assertEqual(AppSettings.from_json({"version": 1, "block_tray": invalid}).block_tray,
-                             "Compact")
+                             "Full")
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "settings.json"
             save_settings(AppSettings(block_tray="Full"), path)
