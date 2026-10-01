@@ -10,6 +10,7 @@ from fivegraft.code_ui import BLOCK_HEIGHT
 from fivegraft.main_window import MainWindow, SettingsDialog
 from fivegraft.project import Project
 from fivegraft.settings import AppSettings
+from test_code_ui import window, flush
 
 
 def test_block_tray_setting_switches_shapes_and_layout_while_visible():
@@ -57,3 +58,82 @@ def test_block_tray_setting_switches_shapes_and_layout_while_visible():
     finally:
         with patch.object(window, "_confirm_unsaved", return_value=True):
             window.close()
+
+
+def test_compact_tray_hides_builtin_icons_but_keeps_workspace_and_custom_icons(window):
+    from fivegraft.code import CodeStack, CustomHat, EventHat, Program, make_block, new_id
+    from fivegraft.custom_blocks import make_call
+    from fivegraft.nested_code_ui import BlockLabel
+    editor = window.code_panel
+    custom = CodeStack(new_id(), 40, 40, CustomHat(new_id(),
+        [{"id": new_id(), "kind": "label", "text": "global block"}], True))
+    commands = [make_block("go_to"), make_block("sound"), make_block("var"), make_call(custom)]
+    event = CodeStack(new_id(), 40, 140, EventHat(new_id()), commands)
+    window.project.active_track.sprite.program = Program([custom, event], [custom.id, event.id])
+    editor.sync(rebuild_now=True)
+    flush()
+    kinds = ("go_to", "sound", "get_var", "var")
+    widths = {kind: editor.palette_blocks[kind].width() for kind in kinds}
+    cloud = editor.palette_blocks["custom:" + custom.event.id]
+    cloud_width = cloud.width()
+    window.settings.block_tray = "Compact"
+    editor.refresh_block_tray()
+    flush()
+    for kind in kinds:
+        palette = editor.palette_blocks[kind]
+        assert palette.icon_space == 0
+        assert not (palette.has_animation_icon or palette.has_sound_icon or palette.has_variable_icon)
+        assert palette.width() < widths[kind]
+    assert cloud.has_cloud_icon and cloud.width() == cloud_width
+    labels = [label for node in commands[:3] for label in editor.items[node.id].header.findChildren(BlockLabel)]
+    assert any(getattr(label, "has_animation_icon", False) for label in labels)
+    assert any(getattr(label, "has_sound_icon", False) for label in labels)
+    assert any(getattr(label, "has_variable_icon", False) for label in labels)
+    window.settings.block_tray = "Full"
+    editor.refresh_block_tray()
+    assert all(editor.palette_blocks[kind].width() == widths[kind] for kind in kinds)
+
+
+def test_tray_divider_drag_preserves_width_until_display_mode_changes(window):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    editor = window.code_panel
+    splitter = editor.tray_splitter
+    handle = splitter.handle(1)
+    initial = splitter.sizes()[0]
+
+    def drag(dx):
+        point = handle.rect().center()
+        QTest.mousePress(handle, Qt.MouseButton.LeftButton, pos=point)
+        QTest.mouseMove(handle, point + QPoint(dx, 0))
+        QTest.mouseRelease(handle, Qt.MouseButton.LeftButton, pos=point + QPoint(dx, 0))
+        flush()
+
+    drag(65)
+    adjusted = splitter.sizes()[0]
+    assert adjusted > initial + 40
+    editor.refresh_block_tray()
+    editor.sync()
+    window._apply_appearance()
+    flush()
+    assert splitter.sizes()[0] == adjusted
+    editor.refresh_appearance(font_changed=True)
+    flush()
+    assert splitter.sizes()[0] == adjusted
+    window.settings.block_tray = "Compact"
+    editor.refresh_block_tray()
+    flush()
+    compact = splitter.sizes()[0]
+    assert not editor._tray_user_sized
+    drag(-60)
+    assert splitter.sizes()[0] < compact - 40
+    window.settings.block_tray = "Full"
+    editor.refresh_block_tray()
+    flush()
+    assert abs(splitter.sizes()[0] - initial) <= 2
+    assert not editor._tray_user_sized
+    # Narrowing the tray permits horizontal scrolling rather than clipping blocks.
+    drag(-70)
+    assert splitter.sizes()[0] < initial - 40
+    assert editor.palette_scroll.horizontalScrollBar().maximum() > 0 or \
+        editor.palette_scroll.widget().width() <= editor.palette_scroll.viewport().width()

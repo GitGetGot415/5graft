@@ -331,6 +331,36 @@ class EditorSmokeTests(unittest.TestCase):
             self.app.setPalette(original_palette)
         editor.close()
 
+    def test_custom_appearance_width_fits_color_rows_without_extra_space(self):
+        editor = CustomAppearanceDialog(self.window.settings, self.window)
+        editor.show()
+        for group in editor.category_groups.values():
+            next(button for button in group.buttons() if button.property("color_source") == "custom").click()
+        # Include alpha values, which need a wider swatch than the initial RGB text.
+        for entry in editor.draft.custom_block_colors.values():
+            entry["color"] = "#12345680"
+        editor._refresh_colors()
+        original_font = self.app.font()
+        try:
+            for filename in ("W95F.otf", "Roboto-Regular.ttf"):
+                apply_app_font(self.app, filename)
+                self.app.processEvents()
+                self.app.processEvents()
+                editor.resize(editor.minimumWidth(), editor.height())
+                self.app.processEvents()
+                self.assertEqual(editor.color_scroll.horizontalScrollBar().maximum(), 0)
+                for name, group in editor.category_groups.items():
+                    swatch = editor.category_color_buttons[name]
+                    for button in (*group.buttons(), swatch):
+                        self.assertGreaterEqual(button.width(), button.minimumSizeHint().width())
+                    right = swatch.mapTo(editor, swatch.rect().topRight()).x()
+                    self.assertLess(editor.width() - right, 60)
+                if filename == "W95F.otf":
+                    self.assertLess(editor.minimumWidth(), 600)
+        finally:
+            editor.close()
+            self.app.setFont(original_font)
+
     def test_shortcut_heading_has_compact_spacing(self):
         dialog = SettingsDialog(self.window.settings, self.window)
         dialog.show()

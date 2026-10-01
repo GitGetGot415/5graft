@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QSignalBlocker, QRect, QSize, Qt, QTimer, QElapsedTimer
+from PySide6.QtCore import QEvent, QSignalBlocker, QRect, QSize, Qt, QTimer, QElapsedTimer
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QKeySequence, QPixmap, QPainter, QPalette, QShortcut, QPen
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
@@ -280,14 +280,14 @@ class CustomAppearanceDialog(QDialog):
     def __init__(self, settings: AppSettings, parent: QWidget | None = None):
         super().__init__(parent)
         self.setWindowTitle("Custom appearance")
-        self.setMinimumWidth(650)
-        self.resize(680, 620)
         self.draft = deepcopy(settings)
         layout = QVBoxLayout(self)
         scroll = QScrollArea()
+        self.color_scroll = scroll
         scroll.setWidgetResizable(True)
         content = QWidget()
         form = QFormLayout(content)
+        self.color_form = form
         scroll.setWidget(content)
         layout.addWidget(scroll, 1)
         self.color_buttons: dict[str, QPushButton] = {}
@@ -318,6 +318,7 @@ class CustomAppearanceDialog(QDialog):
             button.setAccessibleName(f"Choose {name.lower()} block color")
             button.clicked.connect(lambda checked=False, key=name: self._choose_category_color(key))
             self.category_color_buttons[name] = button
+            button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             row_layout.addWidget(button)
             row_layout.addStretch()
             form.addRow(f"{name} blocks", row)
@@ -334,6 +335,31 @@ class CustomAppearanceDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self._refresh_colors()
+        self.resize(self.minimumWidth(), 620)
+
+    def _fit_editor_width(self):
+        # Reserve the swatch even while hidden, so choosing Custom stays on one row.
+        form = self.color_form
+        label_width = max(form.itemAt(i, QFormLayout.ItemRole.LabelRole).widget().sizeHint().width()
+                          for i in range(form.rowCount()))
+        field_width = max(button.sizeHint().width() for button in self.color_buttons.values())
+        for name, group in self.category_groups.items():
+            row = self.category_color_buttons[name].parentWidget().layout()
+            widgets = [*group.buttons(), self.category_color_buttons[name]]
+            field_width = max(field_width, sum(w.sizeHint().width() for w in widgets)
+                              + row.spacing() * (len(widgets) - 1))
+        margins = form.contentsMargins()
+        outer = self.layout().contentsMargins()
+        width = (label_width + form.horizontalSpacing() + field_width + margins.left() + margins.right()
+                 + outer.left() + outer.right() + 2 * self.color_scroll.frameWidth()
+                 + self.color_scroll.verticalScrollBar().sizeHint().width())
+        self.setMinimumWidth(max(width, self.layout().minimumSize().width()))
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (QEvent.Type.FontChange, QEvent.Type.ApplicationFontChange, QEvent.Type.StyleChange):
+            if hasattr(self, "category_color_buttons"):
+                QTimer.singleShot(0, self._fit_editor_width)
 
     def _refresh_colors(self) -> None:
         swatches = [(button, getattr(self.draft, f"custom_{name}"))
@@ -352,6 +378,7 @@ class CustomAppearanceDialog(QDialog):
             button.setStyleSheet(f"background-color: {css_color(color)}; "
                                  f"color: {contrast_text(color, self.palette().color(QPalette.ColorRole.Window)).name()}; "
                                  "font-weight: bold;")
+        self._fit_editor_width()
 
     def _category_source_changed(self, name: str, source: str) -> None:
         self.draft.custom_block_colors[name]["source"] = source

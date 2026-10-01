@@ -15,7 +15,7 @@ from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QApplication, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget,
     QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMenu, QFrame, QLayout,
-    QMessageBox, QScrollArea, QSpinBox, QComboBox, QStyle, QStyleOptionComboBox,
+    QMessageBox, QScrollArea, QSplitter, QSpinBox, QComboBox, QStyle, QStyleOptionComboBox,
     QStyleOptionFrame, QStyleOptionGraphicsItem, QStyleOptionSpinBox, QStyledItemDelegate,
     QStyleOptionViewItem, QToolButton, QVBoxLayout, QWidget, QPushButton,
 )
@@ -47,6 +47,9 @@ ANIMATION_ICON_GAP = 5
 CLOUD_ICON_WIDTH = 18
 CLOUD_ICON_HEIGHT = 12
 CLOUD_ICON_GAP = 5
+VARIABLE_ICON_WIDTH = 22
+VARIABLE_ICON_HEIGHT = 14
+VARIABLE_ICON_GAP = 5
 CODE_ZOOM_LEVELS = (.25, .5, .75, 1, 1.25, 1.5, 2, 3, 4)
 MAX_CACHED_WORKSPACES = 3
 MAX_CACHED_BLOCKS = 12000
@@ -127,6 +130,23 @@ def paint_cloud_icon(painter, rect, color):
     if pixmap.isNull():
         painter.setPen(color)
         painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "G")
+    else:
+        painter.drawPixmap(rect.topLeft(), pixmap)
+
+
+@lru_cache(maxsize=4)
+def variable_block_pixmap(color):
+    pixmap = recolor_accent_pixels(QPixmap(str(asset_path("Variable.png"))), QColor(color))
+    return pixmap.scaled(VARIABLE_ICON_WIDTH, VARIABLE_ICON_HEIGHT, Qt.AspectRatioMode.KeepAspectRatio,
+                         Qt.TransformationMode.FastTransformation) if not pixmap.isNull() else pixmap
+
+
+def paint_variable_icon(painter, rect, color):
+    pixmap = variable_block_pixmap(color.name(QColor.NameFormat.HexArgb))
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
+    if pixmap.isNull():
+        painter.setPen(color)
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "V")
     else:
         painter.drawPixmap(rect.topLeft(), pixmap)
 
@@ -844,10 +864,6 @@ class PaletteBlock(QWidget):
         definition = BLOCKS[kind]
         self.hat = False
         self.label_padding = 18 if definition.result else BLOCK_PADDING
-        self.has_sound_icon = definition.category == "Sound"
-        self.has_animation_icon = definition.category == "Animation"
-        self.icon_space = (SOUND_ICON_WIDTH + SOUND_ICON_GAP if self.has_sound_icon else
-                           ANIMATION_ICON_WIDTH + ANIMATION_ICON_GAP if self.has_animation_icon else 0)
         if kind == "event":
             self.label = palette_label(kind)
         elif kind not in MOTION_KINDS:
@@ -866,6 +882,12 @@ class PaletteBlock(QWidget):
         self.setFont(block_font())
         definition = BLOCKS[self.kind]
         full = self.editor.window.settings.block_tray == "Full"
+        self.has_sound_icon = full and definition.category == "Sound"
+        self.has_animation_icon = full and definition.category == "Animation"
+        self.has_variable_icon = full and definition.category == "Variables"
+        self.icon_space = (SOUND_ICON_WIDTH + SOUND_ICON_GAP if self.has_sound_icon else
+                           ANIMATION_ICON_WIDTH + ANIMATION_ICON_GAP if self.has_animation_icon else
+                           VARIABLE_ICON_WIDTH + VARIABLE_ICON_GAP if self.has_variable_icon else 0)
         self.hat = full and self.kind == "event"
         c_block = full and self.kind == "if"
         self.block_height = (BLOCK_HEIGHT * 2 + CONTROL_FOOTER_HEIGHT if c_block else
@@ -908,6 +930,9 @@ class PaletteBlock(QWidget):
         elif self.has_animation_icon:
             paint_animation_icon(painter, QRectF(self.label_padding, (BLOCK_HEIGHT - ANIMATION_ICON_HEIGHT) // 2,
                                                 ANIMATION_ICON_WIDTH, ANIMATION_ICON_HEIGHT), painter.pen().color())
+        elif self.has_variable_icon:
+            paint_variable_icon(painter, QRectF(self.label_padding, (BLOCK_HEIGHT - VARIABLE_ICON_HEIGHT) // 2,
+                                               VARIABLE_ICON_WIDTH, VARIABLE_ICON_HEIGHT), painter.pen().color())
         painter.drawText(QRectF(self.label_padding + self.icon_space, HAT_RISE if self.hat else 0,
                                self.block_width - 2 * self.label_padding - self.icon_space, BLOCK_HEIGHT),
                          Qt.AlignmentFlag.AlignVCenter, "if" if self.kind == "if_else" else self.label)
@@ -1208,12 +1233,18 @@ class _CodeEditorBase(QWidget):
             self.categories.item(index).setForeground(category_color(name, self.window.settings))
         columns.addWidget(self.categories)
         palette_column = QVBoxLayout()
+        self.tray_panel = QWidget()
+        self.tray_panel.setLayout(palette_column)
+        palette_column.setContentsMargins(0, 0, 0, 0)
+        self.tray_panel.setMinimumWidth(140)
+        self._tray_mode = self.window.settings.block_tray
+        self._tray_user_sized = False
         self.palette_title = QLabel(CATEGORIES[0])
         palette_column.addWidget(self.palette_title)
         palette_scroll = _PaletteScrollArea(self)
         self.palette_scroll = palette_scroll
         palette_scroll.setWidgetResizable(True)
-        palette_scroll.setFixedWidth(242)
+        palette_scroll.setMinimumWidth(0)
         palette_scroll.setAccessibleName("All code blocks; scroll through categories")
         palette = QWidget()
         palette_layout = QVBoxLayout(palette)
@@ -1263,15 +1294,24 @@ class _CodeEditorBase(QWidget):
         self.palette_end_space.setFixedHeight(0)
         palette_layout.addWidget(self.palette_end_space)
         palette_layout.addStretch()
-        palette_scroll.setFixedWidth(max(242, palette_layout.minimumSize().width()
-            + 2 * palette_scroll.frameWidth() + palette_scroll.verticalScrollBar().sizeHint().width()))
         palette_scroll.setWidget(palette)
         palette_column.addWidget(palette_scroll, 1)
-        columns.addLayout(palette_column)
         self.view = WorkspaceView(self)
+        self.view.setMinimumWidth(160)
+        self.tray_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.tray_splitter.setAccessibleName("Block tray and code workspace divider")
+        self.tray_splitter.setChildrenCollapsible(False)
+        self.tray_splitter.setHandleWidth(6)
+        self.tray_splitter.addWidget(self.tray_panel)
+        self.tray_splitter.addWidget(self.view)
+        self.tray_splitter.setStretchFactor(0, 0)
+        self.tray_splitter.setStretchFactor(1, 1)
+        self.tray_splitter.handle(1).setAccessibleName("Resize block tray")
+        self.tray_splitter.handle(1).setCursor(Qt.CursorShape.SplitHCursor)
+        self.tray_splitter.splitterMoved.connect(self._tray_divider_moved)
         self._build_view_controls()
         self.loading_overlay = LoadingOverlay(self.view, "Rendering code…")
-        columns.addWidget(self.view, 1)
+        columns.addWidget(self.tray_splitter, 1)
         layout.addLayout(columns, 1)
         self._jumping_category = False
         self.categories.currentRowChanged.connect(self.set_category)
@@ -1347,8 +1387,7 @@ class _CodeEditorBase(QWidget):
                 block.refresh_font()
             layout = self.palette_scroll.widget().layout()
             layout.activate()
-            self.palette_scroll.setFixedWidth(max(242, layout.minimumSize().width()
-                + 2 * self.palette_scroll.frameWidth() + self.palette_scroll.verticalScrollBar().sizeHint().width()))
+            self._resize_tray_to_content()
             if self.isVisible():
                 self.rebuild()
         else:
@@ -1392,6 +1431,10 @@ class _CodeEditorBase(QWidget):
         self.view.viewport().update()
 
     def refresh_block_tray(self):
+        mode_changed = self._tray_mode != self.window.settings.block_tray
+        self._tray_mode = self.window.settings.block_tray
+        if mode_changed:
+            self._tray_user_sized = False
         full = self.window.settings.block_tray == "Full"
         for name, row in self.palette_rows.items():
             row.setDirection(QHBoxLayout.Direction.TopToBottom if full or name == "Custom" else QHBoxLayout.Direction.LeftToRight)
@@ -1400,9 +1443,20 @@ class _CodeEditorBase(QWidget):
         layout = self.palette_scroll.widget().layout()
         layout.invalidate()
         layout.activate()
-        self.palette_scroll.setFixedWidth(max(242, layout.minimumSize().width()
-            + 2 * self.palette_scroll.frameWidth() + self.palette_scroll.verticalScrollBar().sizeHint().width()))
+        self._resize_tray_to_content()
         self._resize_palette_end_space()
+
+    def _tray_divider_moved(self, position, index):
+        self._tray_user_sized = True
+
+    def _resize_tray_to_content(self):
+        if self._tray_user_sized:
+            return
+        layout = self.palette_scroll.widget().layout()
+        width = max(242, layout.minimumSize().width() + 2 * self.palette_scroll.frameWidth()
+                    + self.palette_scroll.verticalScrollBar().sizeHint().width())
+        available = self.tray_splitter.width() - self.tray_splitter.handleWidth()
+        self.tray_splitter.setSizes([width, max(160, available - width)])
 
     @property
     def program(self):
@@ -1491,6 +1545,7 @@ class _CodeEditorBase(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self.sync()
+        self._resize_tray_to_content()
 
     def hideEvent(self, event):
         self._cancel_build()

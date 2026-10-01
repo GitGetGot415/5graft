@@ -154,6 +154,12 @@ def widget_scene_point(widget, point):
 
 
 class BlockLabel(QLabel):
+    def set_variable_icon(self):
+        from .code_ui import VARIABLE_ICON_WIDTH, VARIABLE_ICON_GAP
+        self.has_variable_icon = True
+        self.setContentsMargins(VARIABLE_ICON_WIDTH + VARIABLE_ICON_GAP, 0, 0, 0)
+        self.setAccessibleName("Variables: " + self.accessibleName())
+
     def set_global_icon(self):
         from .code_ui import CLOUD_ICON_WIDTH, CLOUD_ICON_GAP
         self.has_cloud_icon = True
@@ -162,6 +168,13 @@ class BlockLabel(QLabel):
 
     def paintEvent(self, event):
         super().paintEvent(event)
+        if getattr(self, "has_variable_icon", False):
+            from .appearance import block_text_color
+            from .code_ui import VARIABLE_ICON_WIDTH, VARIABLE_ICON_HEIGHT, paint_variable_icon
+            painter = QPainter(self)
+            paint_variable_icon(painter, QRectF(0, (self.height() - VARIABLE_ICON_HEIGHT) // 2,
+                                               VARIABLE_ICON_WIDTH, VARIABLE_ICON_HEIGHT),
+                                block_text_color(self.editor.window.settings))
         if getattr(self, "has_cloud_icon", False):
             from .appearance import block_text_color
             from .code_ui import CLOUD_ICON_WIDTH, CLOUD_ICON_HEIGHT, paint_cloud_icon
@@ -187,6 +200,8 @@ class ReporterLabel(BlockLabel):
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.setAccessibleName(OPERATOR_LABELS.get(node.kind, BLOCKS[node.kind].label) +
                                " reporter; drag to detach")
+        if BLOCKS[node.kind].category == "Variables":
+            self.set_variable_icon()
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -218,6 +233,9 @@ class StatementLabel(BlockLabel):
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.has_sound_icon = BLOCKS[node.kind].category == "Sound"
         self.has_animation_icon = BLOCKS[node.kind].category == "Animation"
+        if BLOCKS[node.kind].category == "Variables":
+            self.setAccessibleName(self.text() + " block")
+            self.set_variable_icon()
         if self.has_sound_icon or self.has_animation_icon:
             from .code_ui import (SOUND_ICON_WIDTH, SOUND_ICON_GAP, ANIMATION_ICON_WIDTH, ANIMATION_ICON_GAP)
             icon_width = (SOUND_ICON_WIDTH + SOUND_ICON_GAP if self.has_sound_icon else

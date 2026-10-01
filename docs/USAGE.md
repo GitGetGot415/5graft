@@ -20,7 +20,7 @@ For unexpected failures, use **Projects > Open error logs**. On Windows the file
 
 Click a section header or focus it and press Space to expand or collapse its controls. The triangle points down when open and right when closed. The drawing tools start open; the sprite timeline, alignment, onion skins, selection actions, stage settings and Export start collapsed. Scroll the side panels or tool rail if expanded controls exceed the window height. Panel choices are remembered in local application settings and do not change project pixels.
 
-In **Settings > Block Tray**, **Compact** shows short block previews side by side. **Full** stacks previews vertically and shows hat and c-block outlines. This setting changes the tray display only; placed code blocks keep their normal shapes.
+In **Settings > Block Tray**, **Compact** shows short block previews side by side and hides their category icons, except for custom blocks. **Full** stacks previews vertically and shows category icons, hats, and c-block outlines. Drag the divider between the block tray and code workspace to change their widths; switching between Compact and Full resets the tray width. Placed code blocks keep their normal shapes and icons.
 
 ## Timeline, sprites, and costumes
 
