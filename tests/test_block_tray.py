@@ -60,7 +60,7 @@ def test_block_tray_setting_switches_shapes_and_layout_while_visible():
             window.close()
 
 
-def test_compact_tray_hides_builtin_icons_but_keeps_workspace_and_custom_icons(window):
+def test_compact_tray_shows_enabled_icons_in_preview_workspace_and_custom_blocks(window):
     from fivegraft.code import CodeStack, CustomHat, EventHat, Program, make_block, new_id
     from fivegraft.custom_blocks import make_call
     from fivegraft.nested_code_ui import BlockLabel
@@ -81,9 +81,9 @@ def test_compact_tray_hides_builtin_icons_but_keeps_workspace_and_custom_icons(w
     flush()
     for kind in kinds:
         palette = editor.palette_blocks[kind]
-        assert palette.icon_space == 0
-        assert not (palette.has_animation_icon or palette.has_sound_icon or palette.has_variable_icon)
-        assert palette.width() < widths[kind]
+        assert palette.icon_space > 0
+        assert palette.has_animation_icon or palette.has_sound_icon or palette.has_variable_icon
+        assert palette.width() == widths[kind]
     assert cloud.has_cloud_icon and cloud.width() == cloud_width
     labels = [label for node in commands[:3] for label in editor.items[node.id].header.findChildren(BlockLabel)]
     assert any(getattr(label, "has_animation_icon", False) for label in labels)
@@ -137,6 +137,43 @@ def test_tray_divider_drag_preserves_width_until_display_mode_changes(window):
     assert splitter.sizes()[0] < initial - 40
     assert editor.palette_scroll.horizontalScrollBar().maximum() > 0 or \
         editor.palette_scroll.widget().width() <= editor.palette_scroll.viewport().width()
+
+
+def test_compact_rows_hold_at_most_five_blocks_and_follow_icons_and_fonts(window):
+    from fivegraft.app import apply_app_font
+    from fivegraft.block_registry import CATEGORIES
+    from fivegraft.code_ui import category
+    app = QApplication.instance()
+    original_font = app.font()
+    editor = window.code_panel
+    try:
+        for font in ("W95F.otf", "Roboto-Regular.ttf"):
+            apply_app_font(app, font)
+            for mode in ("Compact", "Full", "Compact"):
+                window.settings.block_tray = mode
+                editor.refresh_block_tray()
+                window._apply_appearance(font_changed=True)
+                flush()
+                for name in CATEGORIES:
+                    blocks = [block for kind, block in editor.palette_blocks.items() if category(kind) == name]
+                    rows = {}
+                    for block in blocks:
+                        rows.setdefault(block.y(), []).append(block)
+                    assert max(map(len, rows.values())) <= (5 if mode == "Compact" and name != "Custom" else 1)
+                    if name == "Reporters" and mode == "Compact":
+                        assert sorted(map(len, rows.values())) == [5, 5]
+                    for row in rows.values():
+                        ordered = sorted(row, key=lambda block: block.x())
+                        assert all(left.x() + left.width() <= right.x() for left, right in zip(ordered, ordered[1:]))
+            for show in (False, True):
+                window.settings.block_icons = show
+                editor.refresh_block_tray()
+                flush()
+                assert editor.palette_blocks["sound"].has_sound_icon is show
+                assert editor.palette_blocks["go_to"].has_animation_icon is show
+                assert editor.palette_blocks["temp_var"].has_variable_icon is show
+    finally:
+        app.setFont(original_font)
 
 
 def test_block_icons_setting_updates_tray_workspace_custom_blocks_and_drag_previews(window):

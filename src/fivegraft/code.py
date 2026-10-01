@@ -702,6 +702,9 @@ def validate_socket(v, socket):
         boolean(v)
     elif socket == "number":
         number(v)
+    elif socket == "temp_variable":
+        if not isinstance(v, str) or not v.strip() or len(v) > 255:
+            raise ValueError("Temporary variable names must contain 1–255 characters")
     elif socket == "sound" and v in ("", ALL_SOUNDS):
         return
     elif socket in ("sprite", "variable", "broadcast"):

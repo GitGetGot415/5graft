@@ -14,7 +14,7 @@ from PySide6.QtGui import QColor, QDrag, QFont, QFontMetricsF, QIcon, QPalette, 
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QApplication, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget,
-    QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMenu, QFrame, QLayout,
+    QGraphicsScene, QGraphicsView, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMenu, QFrame, QLayout,
     QMessageBox, QScrollArea, QSplitter, QSpinBox, QComboBox, QStyle, QStyleOptionComboBox,
     QStyleOptionFrame, QStyleOptionGraphicsItem, QStyleOptionSpinBox, QStyledItemDelegate,
     QStyleOptionViewItem, QToolButton, QVBoxLayout, QWidget, QPushButton,
@@ -884,7 +884,7 @@ class PaletteBlock(QWidget):
         self.setFont(block_font())
         definition = BLOCKS[self.kind]
         full = self.editor.window.settings.block_tray == "Full"
-        show_icons = full and self.editor.window.settings.block_icons
+        show_icons = self.editor.window.settings.block_icons
         self.has_sound_icon = show_icons and definition.category == "Sound"
         self.has_animation_icon = show_icons and definition.category == "Animation"
         self.has_variable_icon = show_icons and definition.category == "Variables"
@@ -1273,11 +1273,9 @@ class _CodeEditorBase(QWidget):
             heading.setStyleSheet(f"color: {css_color(category_color(name, self.window.settings))}; font-weight: bold;")
             self.palette_headers[name] = heading
             palette_layout.addWidget(heading)
-            row = QHBoxLayout()
+            row = QHBoxLayout() if name == "Custom" else QGridLayout()
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(palette_layout.spacing())
-            if self.window.settings.block_tray == "Full":
-                row.setDirection(QHBoxLayout.Direction.TopToBottom)
             if name == "Custom":
                 row.setDirection(QHBoxLayout.Direction.TopToBottom)
                 self.make_block_button = QPushButton("Make a Block")
@@ -1288,9 +1286,17 @@ class _CodeEditorBase(QWidget):
                 kinds = ("event", "wait", "if", "broadcast")
             else:
                 kinds = (kind for kind in self.palette_blocks if category(kind) == name)
-            for kind in kinds:
-                row.addWidget(self.palette_blocks[kind])
-            row.addStretch()
+            row_columns = 1 if self.window.settings.block_tray == "Full" else 5
+            for index, kind in enumerate(kinds):
+                if name == "Custom":
+                    row.addWidget(self.palette_blocks[kind])
+                else:
+                    row.addWidget(self.palette_blocks[kind], index // row_columns, index % row_columns,
+                                  Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+            if name == "Custom":
+                row.addStretch()
+            else:
+                row.setColumnStretch(row_columns, 1)
             palette_layout.addLayout(row)
             self.palette_rows[name] = row
         self.palette_end_space = QWidget()
@@ -1440,7 +1446,17 @@ class _CodeEditorBase(QWidget):
             self._tray_user_sized = False
         full = self.window.settings.block_tray == "Full"
         for name, row in self.palette_rows.items():
-            row.setDirection(QHBoxLayout.Direction.TopToBottom if full or name == "Custom" else QHBoxLayout.Direction.LeftToRight)
+            if name == "Custom":
+                continue
+            widgets = [row.itemAt(index).widget() for index in range(row.count())]
+            while row.count():
+                row.takeAt(0)
+            columns = 1 if full else 5
+            for column in range(6):
+                row.setColumnStretch(column, int(column == columns))
+            for index, widget in enumerate(widgets):
+                row.addWidget(widget, index // columns, index % columns,
+                              Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         for block in self.palette_blocks.values():
             block.refresh_font()
         layout = self.palette_scroll.widget().layout()

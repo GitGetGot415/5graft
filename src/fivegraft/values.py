@@ -80,6 +80,9 @@ def replace_text(source, search, replacement, mode):
     size = len(source.encode("utf-8")) + count * (len(replacement.encode("utf-8")) - len(search.encode("utf-8")))
     if size > MAX_TEXT:
         raise ValueError("Text exceeds 1 MiB")
+    if mode == "last" and count:
+        position = source.rfind(search)
+        return source[:position] + replacement + source[position + len(search):]
     return source.replace(search, replacement, count)
 
 

@@ -76,6 +76,8 @@ class Invocation:
     condition: str | None = None
     waiting_sounds: tuple[int, ...] = ()
     parameters: dict = field(default_factory=dict)
+    temp_variables: dict = field(default_factory=dict)
+    temp_variable_tweens: dict = field(default_factory=dict)
     parent: int | None = None
     return_expression: str | None = None
     waiting_custom: int | None = None
@@ -233,6 +235,8 @@ class ProjectEvaluator:
                 result = getattr(state, property_name + "_effect")
         elif kind == "get_var":
             result = self.state.variables.get(args["variable"], 0)
+        elif kind == "get_temp_var":
+            result = task.temp_variables.get(args["variable"], 0)
         elif kind == "length":
             result = len(text(read("text")))
         elif kind == "join":
@@ -573,23 +577,25 @@ class ProjectEvaluator:
                 if duration:
                     task.due = tick + duration
                     return
-            elif kind == "var":
+            elif kind in ("var", "temp_var"):
                 name = args["variable"]
-                if name not in self.state.variables:
+                temporary = kind == "temp_var"
+                variables = task.temp_variables if temporary else self.state.variables
+                tweens = task.temp_variable_tweens if temporary else self.state.variable_tweens
+                if not temporary and name not in variables:
                     continue
                 amount = num("value")
                 if args["mode"] == "change":
-                    amount = number(self.state.variables[name] + amount)
+                    amount = number(variables.get(name, 0) + amount)
                 duration = (whole(read("ticks"), "Tween ticks", 0, MAX_PROJECT_TICK)
                             if args["mode"] == "tween" else 0)
-                self.state.variable_tweens.pop(name, None)
+                tweens.pop(name, None)
                 if duration:
-                    self.state.variable_tweens[name] = (tick, tick + duration, self.state.variables[name],
-                                                        amount, node.id, args.get("curve", "linear"),
-                                                        args.get("easing", "in out"))
+                    tweens[name] = (tick, tick + duration, variables.get(name, 0), amount, node.id,
+                                    args.get("curve", "linear"), args.get("easing", "in out"))
                     task.due = tick + duration
                     return
-                self.state.variables[name] = amount
+                variables[name] = amount
             elif kind == "broadcast":
                 signal = args["broadcast"]
                 if signal in self.broadcast_names:
@@ -692,6 +698,13 @@ class ProjectEvaluator:
         return min(due, default=None)
 
     def _tweens(self, tick):
+        for task in self.state.tasks.values():
+            for name, (start, end, a, b, node_id, curve, easing) in list(task.temp_variable_tweens.items()):
+                self.context = task.sprite, node_id
+                task.temp_variables[name] = value(b if tick >= end else
+                    a + (b - a) * eased_progress((tick - start) / (end - start), curve, easing))
+                if tick >= end:
+                    del task.temp_variable_tweens[name]
         for name, (start, end, a, b, node_id, curve, easing) in list(self.state.variable_tweens.items()):
             self.context = "project", node_id
             self.state.variables[name] = value(b if tick >= end else

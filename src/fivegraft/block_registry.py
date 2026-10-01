@@ -162,7 +162,8 @@ define("extract", "Reporters", "extract item", [N("start", default=1), N("end", 
 define("replace", "Reporters", "replace", [N("mode", "replace_mode", "first"),
        N("search", "value", "Scratch"), N("replacement", "value", "5graft"),
        N("text", "value", "Scratch is brilliant!")], result="text",
-       help="Replace the first match or all matches in text. Matching is case-sensitive. An empty search leaves text unchanged.")
+       help="Replace the first match, last match, or all matches in text. Matching is case-sensitive. "
+            "An empty search leaves text unchanged.")
 define("index", "Reporters", "index of", [N("search", "value", "brilliant"),
        N("text", "value", "5graft is brilliant!")], result="number",
        help="Find the first matching text position, starting at 1. Return 0 when no match exists. Matching is case-sensitive.")
@@ -175,7 +176,7 @@ define("convert", "Reporters", "convert", [N("text", "value", "apple"), N("mode"
 define("is", "Booleans", "is", [N("value", "value", "apple"), N("type", "text_test", "text")], result="boolean",
        help="Test for text, a finite number (including numeric text), uppercase, or lowercase. "
             "Case tests ignore uncased characters and require at least one letter with case.")
-INPUT_CHOICES.update({"replace_mode": ("first", "all"),
+INPUT_CHOICES.update({"replace_mode": ("first", "last", "all"),
                       "text_conversion": ("uppercase", "lowercase", "reversed"),
                       "text_test": ("text", "number", "uppercase", "lowercase")})
 
@@ -197,6 +198,16 @@ define("var", "Variables", "var", [N("mode", "variable_mode", "set"), N("variabl
        N("value"), N("ticks", default=120, optional=True), N("curve", "tween_curve", "linear", optional=True),
        N("easing", "tween_easing", "in out", optional=True)],
        help="Set, change, or tween a project variable. Tween waits for the chosen number of ticks.")
+
+define("get_temp_var", "Variables", "get temp var", [N("variable", "temp_variable", "temp")], result="number",
+       help="Read a temporary variable by typing its name. Unset names read as zero. "
+            "Values exist only in this execution of this stack, including across waits and loops.")
+define("temp_var", "Variables", "temp var", [N("mode", "variable_mode", "set"),
+       N("variable", "temp_variable", "temp"), N("value"), N("ticks", default=120, optional=True),
+       N("curve", "tween_curve", "linear", optional=True), N("easing", "tween_easing", "in out", optional=True)],
+       help="Set, change, or tween a temporary variable by typing its name. Values start at zero and are local "
+            "to this execution of this stack. Other stacks, sprites, and custom calls have separate values. "
+            "Tween waits for the chosen number of ticks.")
 define("broadcast", "Control", "broadcast", [N("broadcast", "broadcast", "")],
        help="Start every matching receive stack, including stacks on this sprite.")
 define("custom_define", "Custom", "define")

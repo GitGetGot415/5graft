@@ -79,18 +79,24 @@ def parse_literal(source):
     return value(result)
 
 
-def literal_text(v):
+def literal_text(v, socket=None):
+    if socket == "temp_variable":
+        return v
     return json.dumps(v, ensure_ascii=False) if isinstance(v, str) else text(v)
 
 
 class LiteralInput(QLineEdit):
     def __init__(self, editor, node, spec, v):
-        super().__init__(literal_text(v))
+        super().__init__(literal_text(v, spec.type))
         from .code_ui import INPUT_HEIGHT, apply_input_palette
         self.editor, self.node_id, self.spec, self.saved = editor, node.id, spec, v
         self.block_category = BLOCKS[node.kind].category
         self.setAccessibleName(f"{BLOCKS[node.kind].label}: {spec.name} ({spec.type})")
         self.setToolTip("Enter or leave the field to commit. Escape cancels. Right-click to insert a reporter.")
+        if spec.type == "temp_variable":
+            self.setMaxLength(255)
+            self.setToolTip("Type a temporary variable name. Names are case-sensitive and local to this stack execution. "
+                            "Enter or leave the field to commit. Escape cancels.")
         if node.kind == "sound" and spec.name == "start_time":
             self.setAccessibleName("sound: start time in seconds")
             self.setToolTip("Position in seconds after the sound's trimmed beginning; 0 starts at the beginning. "
@@ -121,10 +127,10 @@ class LiteralInput(QLineEdit):
         if self.editor._rebuilding:
             return
         try:
-            v = parse_literal(self.text())
+            v = self.text() if self.spec.type == "temp_variable" else parse_literal(self.text())
             validate_socket(v, self.spec.type)
         except ValueError as error:
-            self.setText(literal_text(self.saved))
+            self.setText(literal_text(self.saved, self.spec.type))
             self.editor.diagnostic.setText(str(error))
             return
         if v != self.saved or type(v) is not type(self.saved):
@@ -133,7 +139,7 @@ class LiteralInput(QLineEdit):
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape:
-            self.setText(literal_text(self.saved))
+            self.setText(literal_text(self.saved, self.spec.type))
             self.editor.view.setFocus()
             event.accept()
         else:
@@ -141,7 +147,8 @@ class LiteralInput(QLineEdit):
 
     def contextMenuEvent(self, event):
         menu = self.createStandardContextMenu()
-        self.editor.reporter_menu(menu, self.node_id, self.spec)
+        if self.spec.type != "temp_variable":
+            self.editor.reporter_menu(menu, self.node_id, self.spec)
         menu.exec(event.globalPos())
 
 
@@ -331,7 +338,7 @@ class InputRow(QWidget):
         for spec in specs:
             if node.kind == "graphics" and node.inputs["mode"] in ("reset", "show", "hide") and spec.name != "mode":
                 continue
-            if (node.kind in ("go_to", "rotation", "graphics", "sound_effect", "sound_filter", "var") and
+            if (node.kind in ("go_to", "rotation", "graphics", "sound_effect", "sound_filter", "var", "temp_var") and
                     spec.name in ("ticks", "curve", "easing") and node.inputs["mode"] != "tween"):
                 continue
             if node.kind == "sound" and spec.name == "start_time":
@@ -345,7 +352,7 @@ class InputRow(QWidget):
                 row.addWidget(OperatorInput(editor, node))
             elif (len(specs) > 1 and node.kind not in OPERATOR_CHOICES and
                   node.kind not in (*CHAIN_KINDS, "math", "graphics", "rotation", "sound", "sound_effect", "sound_filter",
-                                    "var", "get") and spec.name != "mode"):
+                                    "var", "temp_var", "get") and spec.name != "mode"):
                 row.addWidget(QLabel("costume" if spec.type == "costume" else
                                      "type" if spec.name == "curve" else spec.name.replace("_id", "")))
             if node.kind == "graphics" and spec.name == "value":
@@ -359,9 +366,9 @@ class InputRow(QWidget):
                          "ticks": "ticks", "curve": "type", "easing": "easing"}.get(spec.name)
                 if label:
                     row.addWidget(QLabel(label))
-            if node.kind == "var" and spec.name == "value":
+            if node.kind in ("var", "temp_var") and spec.name == "value":
                 row.addWidget(QLabel("by" if node.inputs["mode"] == "change" else "to"))
-            if node.kind == "var" and spec.name in ("ticks", "curve", "easing"):
+            if node.kind in ("var", "temp_var") and spec.name in ("ticks", "curve", "easing"):
                 row.addWidget(QLabel("type" if spec.name == "curve" else spec.name))
             if node.kind == "rotation":
                 label = {"value": "by" if node.inputs["mode"] == "change" else "to",
