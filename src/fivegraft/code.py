@@ -73,6 +73,11 @@ def conditional_branches(node):
 
 
 def block_input_specs(node):
+    if node.kind in ("custom_call", "custom_reporter"):
+        return (Input("definition", "custom_reference", ""), *(
+            Input(key, "value", 0) for key in node.inputs if key.startswith("arg_")))
+    if node.kind in ("custom_argument", "custom_boolean"):
+        return (Input("definition", "custom_reference", ""), Input("parameter", "custom_reference", ""))
     if node.kind in CONDITIONALS:
         return tuple(Input(condition, "boolean", False) for condition, _ in conditional_branches(node))
     if node.kind in CHAIN_KINDS:
@@ -280,6 +285,38 @@ class EventHat:
 
 
 @dataclass
+class CustomHat(EventHat):
+    tick: int = field(default=0, init=False)
+    mode: str = field(default="custom", init=False)
+    broadcast: str = field(default="", init=False)
+    parts: list[dict[str, str]] = field(default_factory=list)
+    global_scope: bool = False
+    kind: str = field(default="custom_define", init=False)
+
+    def validate(self):
+        if type(self.global_scope) is not bool or type(self.parts) is not list or not 1 <= len(self.parts) <= 64:
+            raise ValueError("A custom block needs 1–64 labels and inputs")
+        seen = set()
+        for part in self.parts:
+            if (type(part) is not dict or set(part) != {"id", "kind", "text"} or
+                    not isinstance(part["id"], str) or not ID_PATTERN.fullmatch(part["id"]) or
+                    part["id"] in seen or part["kind"] not in ("label", "value", "boolean") or
+                    not isinstance(part["text"], str) or not part["text"].strip() or len(part["text"]) > 255):
+                raise ValueError("Custom block labels and input names must contain 1–255 characters")
+            seen.add(part["id"])
+        if not any(part["kind"] == "label" for part in self.parts):
+            raise ValueError("A custom block needs at least one text label")
+
+
+def event_payload(event):
+    if event is None:
+        return None
+    if isinstance(event, CustomHat):
+        return {"id": event.id, "mode": "custom", "parts": deepcopy(event.parts), "global_scope": event.global_scope}
+    return {"id": event.id, "tick": event.tick, "mode": event.mode, "broadcast": event.broadcast}
+
+
+@dataclass
 class CodeStack:
     id: str
     x: int = 30
@@ -307,6 +344,8 @@ class Program:
             yield stack.id
             if stack.event is not None:
                 yield stack.event.id
+                if isinstance(stack.event, CustomHat):
+                    yield from (part["id"] for part in stack.event.parts)
             yield from (command.id for command in walk_nodes(stack.commands))
 
     def validate(self, costume_ids=None, sound_ids=None):
@@ -322,9 +361,12 @@ class Program:
             if stack.event is not None:
                 if not isinstance(stack.event, EventHat):
                     raise ValueError("Invalid timeline event")
-                integer(stack.event.tick, "Timeline tick", 0, MAX_PROJECT_TICK - 1)
-                if (stack.event.mode not in ("tick", "receive") or
-                        not isinstance(stack.event.broadcast, str) or len(stack.event.broadcast) > 255):
+                if isinstance(stack.event, CustomHat):
+                    stack.event.validate()
+                else:
+                    integer(stack.event.tick, "Timeline tick", 0, MAX_PROJECT_TICK - 1)
+                if (not isinstance(stack.event, CustomHat) and (stack.event.mode not in ("tick", "receive") or
+                        not isinstance(stack.event.broadcast, str) or len(stack.event.broadcast) > 255)):
                     raise ValueError("Invalid event mode or broadcast")
             elif not stack.commands:
                 raise ValueError("A disconnected stack needs a block")
@@ -378,8 +420,7 @@ class Program:
     def payload(self):
         return {"execution_order": list(self.execution_order), "stacks": [
             {"id": stack.id, "x": stack.x, "y": stack.y,
-             "event": None if stack.event is None else {"id": stack.event.id, "tick": stack.event.tick,
-                                                         "mode": stack.event.mode, "broadcast": stack.event.broadcast},
+             "event": event_payload(stack.event),
              "commands": [command_payload(c) for c in stack.commands]}
             for stack in self.stacks]}
 
@@ -391,8 +432,7 @@ class Program:
 
     def evaluation_content(self):
         """Execution cache key without workspace positions or disconnected code."""
-        stacks = [{"id": s.id, "event": {"id": s.event.id, "tick": s.event.tick,
-                                         "mode": s.event.mode, "broadcast": s.event.broadcast},
+        stacks = [{"id": s.id, "event": event_payload(s.event),
                    "commands": [command_payload(c) for c in s.commands]}
                   for s in self.stacks if s.event is not None]
         ids = {s["id"] for s in stacks}
@@ -420,8 +460,12 @@ class Program:
             fields(value, ("id", "x", "y", "event", "commands"))
             event = value["event"]
             if event is not None:
-                fields(event, ("id", "tick", "mode", "broadcast"))
-                event = EventHat(**event)
+                if isinstance(event, dict) and event.get("mode") == "custom":
+                    fields(event, ("id", "mode", "parts", "global_scope"))
+                    event = CustomHat(event["id"], event["parts"], event["global_scope"])
+                else:
+                    fields(event, ("id", "tick", "mode", "broadcast"))
+                    event = EventHat(**event)
             if type(value["commands"]) is not list:
                 raise ValueError("Invalid saved code blocks")
             count += len(value["commands"])
@@ -457,8 +501,15 @@ class Program:
             stack.id = mapping[stack.id]
             if stack.event:
                 stack.event.id = mapping[stack.event.id]
+                if isinstance(stack.event, CustomHat):
+                    for part in stack.event.parts:
+                        part["id"] = mapping[part["id"]]
             for command in walk_nodes(stack.commands):
                 command.id = mapping[command.id]
+                if command.kind in ("custom_call", "custom_reporter", "custom_argument", "custom_boolean"):
+                    command.inputs = {("arg_" + mapping.get(key[4:], key[4:]) if key.startswith("arg_") else key):
+                                      mapping.get(v, v) if key in ("definition", "parameter") else v
+                                      for key, v in command.inputs.items()}
                 if isinstance(command, CostumeCommand):
                     command.costume_id = (costume_mapping or {}).get(command.costume_id, command.costume_id)
                 for name, v in node_inputs(command).items():
@@ -646,6 +697,9 @@ def validate_socket(v, socket):
     elif socket in ("sprite", "variable", "broadcast"):
         if not isinstance(v, str) or len(v) > 255:
             raise ValueError(f"Invalid {socket} reference")
+    elif socket == "custom_reference":
+        if not isinstance(v, str) or not ID_PATTERN.fullmatch(v):
+            raise ValueError("Invalid custom block reference")
     elif socket in ("costume", "sound"):
         if not isinstance(v, str) or (not ID_PATTERN.fullmatch(v)
                                      and not (socket == "costume" and v in RELATIVE_COSTUMES)):
@@ -659,7 +713,7 @@ def validate_socket(v, socket):
 
 def validate_block(node, costume_ids=None, sound_ids=None):
     definition = BLOCKS.get(node.kind)
-    if definition is None or node.kind == "event":
+    if definition is None or node.kind in ("event", "custom_define"):
         raise ValueError("Unknown code block")
     if type(node.inputs) is not dict:
         raise ValueError("Invalid block inputs")

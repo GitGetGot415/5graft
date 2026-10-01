@@ -8,12 +8,12 @@ from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QApplication,
     QGraphicsOpacityEffect, QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsScene, QHBoxLayout, QLabel, QLineEdit,
-    QInputDialog, QMenu, QPushButton, QWidget)
+    QInputDialog, QMenu, QMessageBox, QDialog, QPushButton, QWidget)
 
 from .block_registry import (BLOCKS, REPORTERS, accepts, INPUT_CHOICES,
                              OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label, CONDITIONALS, CHAIN_KINDS,
                              C_BLOCK_KINDS, C_BLOCK_CHOICES, WAIT_MODES)
-from .code import (Block, CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand,
+from .code import (Block, CodeStack, EventHat, CustomHat, MotionCommand, WaitCommand, CostumeCommand,
     MOTION_KINDS, new_id, make_block, node_inputs, set_input, walk_nodes, operand,
     locate_node, validate_socket, block_input_specs, block_body_names,
     add_conditional_branch, remove_conditional_branch, add_chain_input, remove_chain_input, chain_input_count, MAX_COMMANDS)
@@ -265,6 +265,10 @@ class InputRow(QWidget):
         row.setContentsMargins(14 if reporter else 8, 2, 14 if reporter else 8, 2)
         row.setSpacing(5)
         main_header = specs is None
+        if node.kind in ("custom_call", "custom_reporter", "custom_argument", "custom_boolean"):
+            self._custom_contents(row, node, reporter)
+            self.adjustSize()
+            return
         if main_header and node.kind in C_BLOCK_KINDS:
             from .code_ui import CBlockInput
             row.addWidget(CBlockInput(editor, node))
@@ -353,6 +357,32 @@ class InputRow(QWidget):
                 setattr(self, attribute, button)
             row.addWidget(self.input_controls)
         self.adjustSize()
+
+    def _custom_contents(self, row, node, reporter):
+        from .custom_blocks import definitions, argument_specs
+        catalog = definitions(self.editor.window.project)
+        target = catalog[node.inputs["definition"]][1].event
+        label_type = ReporterLabel if reporter else StatementLabel
+        if node.kind in ("custom_argument", "custom_boolean"):
+            part = next(p for p in target.parts if p["id"] == node.inputs["parameter"])
+            label = label_type(self.editor, node)
+            label.setText(part["text"])
+            row.addWidget(label)
+            return
+        specs = {spec.name: spec for spec in argument_specs(target)}
+        for part in target.parts:
+            if part["kind"] == "label":
+                label = label_type(self.editor, node)
+                label.setText(part["text"])
+                row.addWidget(label)
+                continue
+            spec = specs["arg_" + part["id"]]
+            child = node.inputs[spec.name]
+            widget = (InputRow(self.editor, child, reporter=True) if isinstance(child, Block) else
+                      LiteralInput(self.editor, node, spec, child))
+            widget.setAccessibleName(part["text"] + " custom input")
+            row.addWidget(widget)
+            self.editor.sockets.append((node.id, spec, widget))
 
     def refresh_colors(self):
         from .appearance import block_text_color, css_color
@@ -469,6 +499,92 @@ class RichBlockItem(QGraphicsPathItem):
 
 
 class NestedEditorMixin:
+    def custom_catalog_signature(self):
+        from .custom_blocks import definitions, returns_value
+        return tuple((owner, ref, tuple(tuple(p.items()) for p in stack.event.parts),
+                      stack.event.global_scope, returns_value(stack))
+                     for ref, (owner, stack) in definitions(self.window.project).items())
+
+    def refresh_custom_palette(self):
+        from .custom_blocks import available_definitions, make_call, signature
+        from .custom_block_ui import CustomPaletteBlock
+        sid = self.window.project.active_track.sprite.id
+        current = (id(self.window.project), sid, self.custom_catalog_signature())
+        if current == getattr(self, "_custom_palette_signature", None):
+            return
+        self._custom_palette_signature = current
+        row = self.palette_rows["Custom"]
+        for token in list(self.palette_blocks):
+            if token.startswith("custom:"):
+                widget = self.palette_blocks.pop(token)
+                row.removeWidget(widget)
+                widget.hide()
+                widget.deleteLater()
+        for ref, stack in available_definitions(self.window.project, sid).items():
+            token = "custom:" + ref
+            widget = CustomPaletteBlock(self, token, make_call(stack), signature(stack.event), stack.event.parts)
+            self.palette_blocks[token] = widget
+            row.insertWidget(row.count() - 1, widget)
+        self.refresh_block_tray()
+
+    def palette_kind(self, token):
+        return self.default_block(token).kind if token.startswith(("custom:", "arg:")) else token
+
+    def _commit_custom_project(self, change):
+        checkpoint = self.window._sprite_state()
+        self.window.stop_playback()
+        self.window.canvas.commit_floating()
+        self._commit_depth += 1
+        try:
+            change(self.window.project)
+            self.window.project.validate()
+            self.window._sprite_checkpoint = checkpoint
+            self.window._sprite_edited()
+        except ValueError as error:
+            self.window.project.restore(checkpoint)
+            QMessageBox.warning(self, "Custom block could not be changed", str(error))
+        finally:
+            self._commit_depth -= 1
+            self._sync_deferred = False
+            self.sync()
+
+    def open_custom_editor(self, ref=None):
+        from .custom_block_ui import CustomBlockDialog
+        from .custom_blocks import definitions, normalize_calls, delete_definition
+        hat = definitions(self.window.project)[ref][1].event if ref else None
+        editor = CustomBlockDialog(self.window.settings, hat, self)
+        if editor.exec() != QDialog.DialogCode.Accepted:
+            return
+        draft = editor.draft
+
+        def change(project):
+            if ref:
+                target = definitions(project)[ref][1].event
+                removed = {p["id"] for p in target.parts} - {p["id"] for p in draft.parts}
+                target.parts, target.global_scope = deepcopy(draft.parts), draft.global_scope
+                normalize_calls(project)
+                if removed:
+                    delete_definition(project, ref, parameters=removed)
+            else:
+                stack = CodeStack(new_id(), 40, 60 + len(self.program.stacks) * 45, draft)
+                self.program.stacks.append(stack)
+                self.program.execution_order.append(stack.id)
+            self.selected_id = draft.id
+
+        self._commit_custom_project(change)
+
+    def delete_custom_definition(self, ref):
+        from .custom_blocks import uses, delete_definition
+        count, sprites = uses(self.window.project, ref)
+        message = (f"Deleting this custom block will also delete all {count} uses across {sprites} sprites "
+                   "in this project. Delete the definition and its uses?")
+        result = QMessageBox.warning(self, "Delete custom block", message,
+                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                                     QMessageBox.StandardButton.Cancel)
+        if result == QMessageBox.StandardButton.Yes:
+            self.selected_id = None
+            self._commit_custom_project(lambda project: delete_definition(project, ref))
+
     def build_execution_controls(self, layout):
         footer = QHBoxLayout()
         self.seed_button = QPushButton("Set seed")
@@ -608,7 +724,11 @@ class NestedEditorMixin:
         for stack in self.program.stacks if stacks is None else stacks:
             y = stack.y
             if stack.event:
-                item = simple_item(stack, stack.event, "event", -1)
+                if isinstance(stack.event, CustomHat):
+                    from .custom_block_ui import CustomDefinitionItem
+                    item = CustomDefinitionItem(self, stack)
+                else:
+                    item = simple_item(stack, stack.event, "event", -1)
                 if item.scene() is None:
                     scene.addItem(item)
                 item.setPos(stack.x, y)
@@ -706,6 +826,7 @@ class NestedEditorMixin:
         self.insertion.setZValue(1001)
 
     def palette_insertion(self, point, kind):
+        kind = self.palette_kind(kind)
         if kind in REPORTERS:
             self.hide_insertion()
             target = self.socket_target(point, BLOCKS[kind].result)
@@ -716,6 +837,17 @@ class NestedEditorMixin:
             self.show_insertion(point, kind == "event")
 
     def default_block(self, kind):
+        if kind.startswith("custom:"):
+            from .custom_blocks import available_definitions, make_call
+            catalog = available_definitions(self.window.project, self.window.project.active_track.sprite.id)
+            return make_call(catalog[kind[7:]])
+        if kind.startswith("arg:"):
+            from .custom_blocks import available_definitions
+            _, ref, parameter = kind.split(":")
+            catalog = available_definitions(self.window.project, self.window.project.active_track.sprite.id)
+            part = next(p for p in catalog[ref].event.parts if p["id"] == parameter)
+            return Block(new_id(), "custom_boolean" if part["kind"] == "boolean" else "custom_argument",
+                         {"definition": ref, "parameter": parameter})
         if kind == "event":
             return EventHat(new_id())
         if kind in MOTION_KINDS:
@@ -745,10 +877,12 @@ class NestedEditorMixin:
         set_input(node, name, replacement)
 
     def create_block(self, kind, point):
+        token = kind
+        kind = self.palette_kind(kind)
         if kind not in BLOCKS:
             return
         try:
-            node = self.default_block(kind)
+            node = self.default_block(token)
         except ValueError as error:
             self.diagnostic.setText(str(error))
             return
@@ -977,6 +1111,10 @@ class NestedEditorMixin:
         self.drop_reporter(node_id, QPointF(60, 80 + len(self.program.stacks) * 60))
 
     def delete_node(self, node_id):
+        found = locate_node(self.program, node_id)
+        if found and isinstance(found[3], CustomHat):
+            self.delete_custom_definition(node_id)
+            return
         program = deepcopy(self.program)
         self.remove_node(program, node_id)
         self.commit(program)
@@ -987,6 +1125,9 @@ class NestedEditorMixin:
             return
         found = locate_node(self.program, self.selected_id)
         if found:
+            if isinstance(found[3], CustomHat) or whole_stack and isinstance(found[0].event, CustomHat):
+                self.delete_custom_definition(found[0].event.id)
+                return
             program = deepcopy(self.program)
             if whole_stack:
                 self.remove_stack(program, next(s for s in program.stacks if s.id == found[0].id))
@@ -1141,6 +1282,9 @@ class NestedEditorMixin:
         target = self.snap_target(position, isinstance(node, EventHat) or reporter, drag["positions"])
         self.cancel_move()
         if not drag["moved"]:
+            return
+        if deleting and isinstance(node, CustomHat):
+            self.delete_custom_definition(node.id)
             return
         if reporter and not deleting:
             self.drop_reporter(node.id, point, position=position)

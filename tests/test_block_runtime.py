@@ -857,7 +857,7 @@ def test_every_registry_node_roundtrips(tmp_path):
     refs = {"costume_id": s.active_costume_id}
     statements, detached = [], []
     for kind, definition in BLOCKS.items():
-        if kind in ("event", "receive"):
+        if kind in ("event", "custom_define", "custom_call", "custom_reporter", "custom_argument", "custom_boolean", "return"):
             continue
         node = b(kind, **{i.name: refs[i.name] for i in definition.inputs if i.name in refs})
         if kind in REPORTERS:

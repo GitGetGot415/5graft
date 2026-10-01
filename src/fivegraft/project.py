@@ -207,6 +207,8 @@ class Project:
             audio_bytes += sum(len(sound.data) for sound in track.sprite.sounds)
         if sum(t.sprite.program.byte_size() for t in self.visual_tracks) > MAX_PROJECT_CODE_BYTES:
             raise ValueError("Project code exceeds the manifest code limit")
+        from .custom_blocks import validate_custom_blocks
+        validate_custom_blocks(self)
         if len(ids) != len(set(ids)):
             raise ValueError("Duplicate project ID")
         visual_ids = [t.id for t in self.visual_tracks]
@@ -289,6 +291,12 @@ class Project:
         if len(self.visual_tracks) == 1:
             raise ValueError("The final visual track cannot be removed")
         index = self._visual_index(track_id)
+        from .code import CustomHat
+        from .custom_blocks import delete_definition
+        definition_ids = [stack.event.id for stack in self.visual_tracks[index].sprite.program.stacks
+                          if isinstance(stack.event, CustomHat)]
+        for ref in definition_ids:
+            delete_definition(self, ref)
         removed = self.visual_tracks.pop(index)
         for track in self.visual_tracks:
             for node in track.sprite.program.nodes():

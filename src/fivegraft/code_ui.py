@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMenu, QFrame, QLayout,
     QMessageBox, QScrollArea, QSpinBox, QComboBox, QStyle, QStyleOptionComboBox,
     QStyleOptionFrame, QStyleOptionGraphicsItem, QStyleOptionSpinBox, QStyledItemDelegate,
-    QStyleOptionViewItem, QToolButton, QVBoxLayout, QWidget,
+    QStyleOptionViewItem, QToolButton, QVBoxLayout, QWidget, QPushButton,
 )
 
 from .canvas import image_for
@@ -58,6 +58,8 @@ TICK_HELP = ("Absolute, zero-based timeline tick: 120 ticks per second. "
 
 
 def category(kind):
+    if kind.startswith(("custom:", "arg:")):
+        return "Custom"
     return BLOCKS[kind].category
 
 
@@ -66,7 +68,7 @@ def category_color(name, settings):
         entry = settings.custom_block_colors[name]
         value = entry["color"] if entry["source"] == "custom" else getattr(settings, f"custom_{entry['source']}")
         return color_from_hex(value)
-    return color_from_hex(settings.accent if name in ("Animation", "Sound") else settings.secondary)
+    return color_from_hex(settings.accent if name in ("Animation", "Sound", "Variables", "Custom") else settings.secondary)
 
 
 def block_font():
@@ -817,6 +819,7 @@ class PaletteBlock(QWidget):
     def __init__(self, editor, kind):
         super().__init__()
         self.editor, self.kind, self.press = editor, kind, None
+        self.drag_kind = kind
         definition = BLOCKS[kind]
         self.hat = False
         self.label_padding = 18 if definition.result else BLOCK_PADDING
@@ -898,7 +901,7 @@ class PaletteBlock(QWidget):
                 and (event.position().toPoint() - self.press).manhattanLength() >= QApplication.startDragDistance()):
             self.press = None
             mime = QMimeData()
-            mime.setData(MIME_BLOCK, self.kind.encode())
+            mime.setData(MIME_BLOCK, self.drag_kind.encode())
             drag = QDrag(self)
             drag.setMimeData(mime)
             # The scene draws the full block at workspace scale. A native
@@ -918,7 +921,7 @@ class PaletteBlock(QWidget):
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            self.editor.create_block(self.kind, self.editor.view.mapToScene(30, 30))
+            self.editor.create_block(self.drag_kind, self.editor.view.mapToScene(30, 30))
             event.accept()
         else:
             super().keyPressEvent(event)
@@ -1196,6 +1199,9 @@ class _CodeEditorBase(QWidget):
         palette_layout.setContentsMargins(4, 4, 4, 4)
         palette_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         self.palette_blocks = {kind: PaletteBlock(self, kind) for kind in PALETTE_KINDS}
+        from .custom_block_ui import CustomPaletteBlock
+        self.palette_blocks["return"] = CustomPaletteBlock(self, "return", Block(new_id(), "return", {"value": 0}),
+            "return", [{"kind": "label", "text": "return"}, {"kind": "value", "text": ""}])
         self.palette_headers = {}
         self.palette_dividers = []
         self.palette_rows = {}
@@ -1217,6 +1223,12 @@ class _CodeEditorBase(QWidget):
             row.setSpacing(palette_layout.spacing())
             if self.window.settings.block_tray == "Full":
                 row.setDirection(QHBoxLayout.Direction.TopToBottom)
+            if name == "Custom":
+                row.setDirection(QHBoxLayout.Direction.TopToBottom)
+                self.make_block_button = QPushButton("Make a Block")
+                self.make_block_button.setAccessibleName("Make a custom block")
+                self.make_block_button.clicked.connect(lambda: self.open_custom_editor())
+                row.addWidget(self.make_block_button)
             if name == "Control":
                 kinds = ("event", "wait", "if", "broadcast")
             else:
@@ -1360,8 +1372,8 @@ class _CodeEditorBase(QWidget):
 
     def refresh_block_tray(self):
         full = self.window.settings.block_tray == "Full"
-        for row in self.palette_rows.values():
-            row.setDirection(QHBoxLayout.Direction.TopToBottom if full else QHBoxLayout.Direction.LeftToRight)
+        for name, row in self.palette_rows.items():
+            row.setDirection(QHBoxLayout.Direction.TopToBottom if full or name == "Custom" else QHBoxLayout.Direction.LeftToRight)
         for block in self.palette_blocks.values():
             block.refresh_font()
         layout = self.palette_scroll.widget().layout()
@@ -1421,12 +1433,13 @@ class _CodeEditorBase(QWidget):
                 (tuple((t.name, t.sprite.id) for t in self.window.project.visual_tracks)
                  if any(node.kind == "get" for node in self.program.nodes()) else ()),
                 tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes),
-                tuple((s.id, s.name) for s in track.sprite.sounds))
+                tuple((s.id, s.name) for s in track.sprite.sounds), self.custom_catalog_signature())
 
     def sync(self, *, rebuild_now=False):
         if self._commit_depth:
             self._sync_deferred = True
             return
+        self.refresh_custom_palette()
         self.refresh_diagnostic()
         track = self.window.project.active_track
         self.name_label.setText(f"Code: {track.name}")
@@ -1669,6 +1682,7 @@ class _CodeEditorBase(QWidget):
              if any(node.kind == "get" for node in self.program.nodes()) else ()),
             tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes),
             tuple((s.id, s.name) for s in track.sprite.sounds))
+        layout_signature += (self.custom_catalog_signature(),)
         if not self.program.is_static:
             layout_signature += (self.program.content(),)
         if self._layout_signature == layout_signature:
@@ -1767,11 +1781,12 @@ class _CodeEditorBase(QWidget):
         checkpoint = self.window._sprite_state()
         try:
             sprite.program = program
+            from .custom_blocks import normalize_calls
+            normalize_calls(self.window.project)
             self.window.project.playhead_tick = min(old_tick, self.window.project.duration_ticks)
             self.window.project.validate()
         except ValueError as error:
-            sprite.program = old
-            self.window.project.playhead_tick = old_tick
+            self.window.project.restore(checkpoint)
             QMessageBox.warning(self, "Code could not be changed", str(error))
             self.rebuild()
             return

@@ -15,11 +15,12 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 - `src/fivegraft/tools.py`: ordered tool IDs, labels, icons, and fallbacks.
 - `src/fivegraft/animation.py`: independent RGBA costumes, costume browser order, sprites, and sprite-owned sound assets. Each visual timeline row owns one editable sprite.
 - `src/fivegraft/media_io.py`: MP4 import and export.
-- `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: multitrack project state, compositing, and the schema 22 PNG/audio archive.
+- `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: multitrack project state, compositing, and the schema 24 PNG/audio archive.
 - `src/fivegraft/code.py`, `src/fivegraft/block_registry.py`, and `src/fivegraft/values.py`: nested program nodes, block definitions, and finite values.
 - `src/fivegraft/runtime.py`: shared deterministic project evaluation, tweens, timeline scheduling, and bounded checkpoints.
 - `src/fivegraft/easing.py`: Qt-free tween curves shared by preview and export through the evaluator.
 - `src/fivegraft/code_ui.py` and `src/fivegraft/nested_code_ui.py`: native block workspace, nested sockets/bodies, and diagnostics.
+- `src/fivegraft/custom_blocks.py` and `src/fivegraft/custom_block_ui.py`: custom definitions, sprite scope, call signatures, definition editor, and project-wide deletion.
 - `src/fivegraft/main_window.py` and `src/fivegraft/timeline_ui.py`: tool rail, timeline, playback, labels, tool icons, dialogs, appearance, and shortcuts.
 - `src/fivegraft/sound_ui.py`: sprite sound browser, waveform decoding, preview, trim, and volume.
 - `src/fivegraft/settings.py`: settings schema and shortcut names.

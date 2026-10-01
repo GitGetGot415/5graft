@@ -71,8 +71,8 @@ def shortcut_conflict(shortcuts: dict[str, str]) -> tuple[str, str] | None:
 
 
 def default_block_colors() -> dict[str, dict[str, str]]:
-    return {name: {"source": "primary" if name in ("Animation", "Sound") else "secondary",
-                   "color": "#AA7FFF" if name in ("Animation", "Sound") else "#D47FFF"}
+    return {name: {"source": "primary" if name in ("Animation", "Sound", "Variables", "Custom") else "secondary",
+                   "color": "#AA7FFF" if name in ("Animation", "Sound", "Variables", "Custom") else "#D47FFF"}
             for name in CATEGORIES}
 
 

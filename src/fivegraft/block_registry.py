@@ -156,9 +156,16 @@ define("var", "Variables", "var", [N("mode", "variable_mode", "set"), N("variabl
        help="Set, change, or tween a project variable. Tween waits for the chosen number of ticks.")
 define("broadcast", "Control", "broadcast", [N("broadcast", "broadcast", "")],
        help="Start every matching receive stack, including stacks on this sprite.")
-CATEGORIES = ("Animation", "Sound", "Control", "Booleans", "Reporters", "Variables")
+define("custom_define", "Custom", "define")
+define("custom_call", "Custom", "custom block")
+define("custom_reporter", "Custom", "custom block", result="value")
+define("custom_argument", "Custom", "input", result="value")
+define("custom_boolean", "Custom", "input", result="boolean")
+define("return", "Custom", "return", [N("value", "value", 0)],
+       help="Return a value from this custom block and stop its invocation.")
+CATEGORIES = ("Animation", "Sound", "Control", "Booleans", "Reporters", "Variables", "Custom")
 REPORTERS = tuple(k for k, d in BLOCKS.items() if d.result)
-STATEMENTS = tuple(k for k, d in BLOCKS.items() if not d.result and k != "event")
+STATEMENTS = tuple(k for k, d in BLOCKS.items() if not d.result and k not in ("event", "custom_define"))
 
 # Shared UI families; the chosen operation remains the node's executable kind.
 OPERATOR_FAMILIES = (("calculate", CALCULATE_KINDS),)
@@ -167,7 +174,8 @@ OPERATOR_LABELS = {kind: label for label, kinds in OPERATOR_FAMILIES for kind in
 CONDITIONALS = ("if", "if_else")
 PALETTE_KINDS = tuple(k for k in BLOCKS if k not in (
                       "if_else", "set_x", "set_y", "change_x", "change_y",
-                      "repeat", "repeat_until", "forever", "wait_until") and
+                      "repeat", "repeat_until", "forever", "wait_until", "custom_define", "custom_call",
+                      "custom_reporter", "custom_argument", "custom_boolean") and
                       (k not in OPERATOR_CHOICES or k == OPERATOR_CHOICES[k][0]))
 
 

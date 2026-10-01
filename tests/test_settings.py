@@ -68,7 +68,7 @@ class SettingsTests(unittest.TestCase):
         defaults = AppSettings().custom_block_colors
         for name in CATEGORIES:
             self.assertEqual(defaults[name]["source"],
-                             "primary" if name in ("Animation", "Sound") else "secondary")
+                             "primary" if name in ("Animation", "Sound", "Variables", "Custom") else "secondary")
         settings = AppSettings(appearance="Custom")
         settings.custom_block_colors["Sound"] = {"source": "custom", "color": "#12345680"}
         settings.custom_block_colors["Control"]["source"] = "primary"

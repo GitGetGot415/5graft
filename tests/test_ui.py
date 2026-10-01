@@ -287,7 +287,7 @@ class EditorSmokeTests(unittest.TestCase):
             options = {button.property("color_source"): button for button in group.buttons()}
             self.assertEqual(set(options), {"primary", "secondary", "custom"})
             self.assertEqual(group.checkedButton(),
-                             options["primary" if name in ("Animation", "Sound") else "secondary"])
+                             options["primary" if name in ("Animation", "Sound", "Variables", "Custom") else "secondary"])
             color_button = editor.category_color_buttons[name]
             self.assertTrue(color_button.isHidden())
             options["custom"].click()
@@ -318,6 +318,8 @@ class EditorSmokeTests(unittest.TestCase):
                 self.window.settings.font = filename
                 apply_app_font(self.app, filename)
                 self.window._apply_appearance(font_changed=True)
+                self.app.processEvents()
+                # Font changes post another layout request after the first pass.
                 self.app.processEvents()
                 for name, group in editor.category_groups.items():
                     self.assertEqual(group.checkedButton().property("color_source"), "custom")

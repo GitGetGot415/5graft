@@ -9,12 +9,13 @@ import operator
 import pickle
 import random
 
-from .code import (Block, SpriteState, MAX_PROJECT_TICK, integer, node_inputs,
+from .code import (Block, CustomHat, SpriteState, MAX_PROJECT_TICK, integer, node_inputs,
                    sprite_evaluator, conditional_branches, resolve_costume, ALL_SOUNDS)
 from .values import number, boolean, whole, rounded, comparable, value
 from .easing import eased_progress
 from .block_registry import CALCULATE_KINDS, CALCULATE_SYMBOLS
 from .audio_effects import SoundEffects, SoundChange, sound_changes, MAX_SOUND_CHANGES
+from .custom_blocks import argument_specs
 
 MAX_INSTRUCTIONS = 100_000
 MAX_INVOCATIONS = 2048
@@ -52,6 +53,10 @@ class EvaluationCancelled(ValueError):
     pass
 
 
+class CustomPending(Exception):
+    """Suspend an expression until its custom invocation returns."""
+
+
 @dataclass
 class Frame:
     body: tuple
@@ -70,6 +75,16 @@ class Invocation:
     due: int
     condition: str | None = None
     waiting_sounds: tuple[int, ...] = ()
+    parameters: dict = field(default_factory=dict)
+    parent: int | None = None
+    return_expression: str | None = None
+    waiting_custom: int | None = None
+    call_depth: int = 0
+    expression_values: dict = field(default_factory=dict)
+    read_context: tuple | None = None
+    resume_context: tuple | None = None
+    retry_frame: Frame | None = None
+    definition_owner: str | None = None
 
 
 @dataclass
@@ -114,8 +129,11 @@ class ProjectEvaluator:
         self.costume_order = {sid: tuple(costumes) for sid, costumes in self.costumes.items()}
         self.sounds = {sid: {s.id: max(0, s.duration_ms - s.trim_ms)
                              for s in sprites[sid].sounds} for sid in self.order}
+        self.sound_names = {sid: {s.id: s.name for s in sprites[sid].sounds} for sid in self.order}
         self.nodes = {n.id: n for p in self.programs.values() for n in p.nodes()}
         self.stacks = {s.id: s for p in self.programs.values() for s in p.stacks}
+        self.custom_definitions = {s.event.id: (sid, s) for sid, p in self.programs.items()
+                                   for s in p.stacks if isinstance(s.event, CustomHat)}
         self.priority = {(sid, st): (i, j) for i, sid in enumerate(self.order)
                          for j, st in enumerate(self.programs[sid].execution_order)}
         self.hats = []
@@ -123,7 +141,7 @@ class ProjectEvaluator:
         for sid in self.order:
             for st in self.programs[sid].execution_order:
                 stack = self.stacks[st]
-                if stack.event is None:
+                if stack.event is None or isinstance(stack.event, CustomHat):
                     continue
                 if stack.event.mode == "receive":
                     self.receivers.setdefault(stack.event.broadcast, []).append((self.priority[sid, st], sid, st))
@@ -170,6 +188,14 @@ class ProjectEvaluator:
             raise ValueError("Instruction limit (100000 per tick) exceeded")
 
     def expression(self, expr, task):
+        if isinstance(expr, Block) and expr.id in task.expression_values:
+            return task.expression_values[expr.id]
+        result = self._expression(expr, task)
+        if isinstance(expr, Block):
+            task.expression_values[expr.id] = result
+        return result
+
+    def _expression(self, expr, task):
         if not isinstance(expr, Block):
             return value(expr)
         self._charge(expr, task)
@@ -178,7 +204,15 @@ class ProjectEvaluator:
         read = lambda k: self.expression(args[k], task)
         num = lambda k: number(read(k))
         state = self.state.sprites[task.sprite]
-        if kind == "get":
+        if kind in ("custom_argument", "custom_boolean"):
+            key = args["definition"], args["parameter"]
+            if key not in task.parameters:
+                raise ValueError("Custom input is outside its invocation")
+            result = task.parameters[key]
+        elif kind == "custom_reporter":
+            self._call_custom(expr, task, expression=expr.id)
+            raise CustomPending()
+        elif kind == "get":
             property_name = args["property"]
             source = args.get("sprite_id", "@self")
             source = task.sprite if source == "@self" else source
@@ -334,21 +368,84 @@ class ProjectEvaluator:
             self.state.sound_tweens.pop((sid, sound_id, effect), None)
         self._sound_effect(sid, sound_id, replace(effects, **updates))
 
+    def _call_custom(self, node, task, *, expression=None):
+        owner, stack = self.custom_definitions[node.inputs["definition"]]
+        if owner not in (task.sprite, task.definition_owner) and not stack.event.global_scope:
+            raise ValueError("This custom block is local to another sprite")
+        if task.call_depth >= 32:
+            raise ValueError("Custom block call depth exceeds 32 levels")
+        arguments = {(stack.event.id, spec.name[4:]): self.expression(node.inputs[spec.name], task)
+                     for spec in argument_specs(stack.event)}
+        for spec in argument_specs(stack.event):
+            if spec.type == "boolean":
+                boolean(arguments[stack.event.id, spec.name[4:]])
+        if len(self.state.tasks) >= MAX_INVOCATIONS:
+            raise ValueError("Concurrent invocation limit (2048) exceeded")
+        self.state.serial += 1
+        child = Invocation(self.state.serial, task.sprite, task.stack,
+                           [Frame(tuple(n.id for n in stack.commands))], self.state.tick,
+                           parameters=arguments, parent=task.id, return_expression=expression,
+                           call_depth=task.call_depth + 1, definition_owner=owner)
+        self.state.tasks[child.id] = child
+        task.waiting_custom = child.id
+        task.due = MAX_PROJECT_TICK
+
+    def _finish_task(self, task, result=0):
+        self.state.tasks.pop(task.id, None)
+        parent = self.state.tasks.get(task.parent)
+        if parent is not None:
+            if task.return_expression is not None:
+                parent.expression_values[task.return_expression] = value(result)
+            parent.waiting_custom = None
+            parent.due = self.state.tick
+            self._processed.discard(parent.id)
+
+    def _custom_asset(self, ref, task, assets, label):
+        owner = task.definition_owner
+        if owner is None or owner == task.sprite or ref.startswith("@") or ref in assets[task.sprite] or not ref:
+            return ref
+        name = assets[owner].get(ref)
+        target = next((key for key, candidate in assets[task.sprite].items() if candidate == name), None)
+        if target is None:
+            raise ValueError(f"This sprite has no {label} named {name!r} required by the custom block")
+        return target
+
+    @staticmethod
+    def _prepare_read(task, context):
+        if task.resume_context != context:
+            task.expression_values.clear()
+        task.read_context = context
+        task.resume_context = None
+
     def _run(self, task):
+        task.retry_frame = None
+        try:
+            self._run_inner(task)
+        except CustomPending:
+            if task.retry_frame is not None:
+                task.retry_frame.index -= 1
+            task.resume_context = task.read_context
+        finally:
+            task.retry_frame = None
+
+    def _run_inner(self, task):
         tick = self.state.tick
         task.waiting_sounds = ()
         if task.condition:
             node = self.nodes[task.condition]
+            self._prepare_read(task, ("condition", node.id))
             self._charge(node, task)
             if not boolean(self.expression(node.inputs["condition"], task)):
                 task.due = tick + 1
                 return
             task.condition = None
         while task.frames:
+            task.retry_frame = None
             frame = task.frames[-1]
             if frame.index == len(frame.body):
                 if frame.loop:
                     node = self.nodes[frame.loop]
+                    self._prepare_read(task, ("loop", node.id))
                     self._charge(node, task)
                     if not frame.yielded:
                         frame.yielded = True
@@ -364,12 +461,23 @@ class ProjectEvaluator:
                 continue
             node = self.nodes[frame.body[frame.index]]
             frame.index += 1
+            task.retry_frame = frame
+            self._prepare_read(task, ("statement", node.id))
             self._charge(node, task)
             args, kind = node_inputs(node), node.kind
             read = lambda k: self.expression(args[k], task)
             num = lambda k: number(read(k))
             state = self.state.sprites[task.sprite]
-            if kind in ("set_x", "set_y", "change_x", "change_y"):
+            if kind == "custom_call":
+                self._call_custom(node, task)
+                return
+            elif kind == "return":
+                if task.parent is None:
+                    raise ValueError("Return is outside a custom block invocation")
+                result = read("value")
+                self._finish_task(task, result)
+                return
+            elif kind in ("set_x", "set_y", "change_x", "change_y"):
                 axis, v = kind[-1], num("value")
                 if kind.startswith("change"):
                     v += getattr(state, axis)
@@ -391,9 +499,9 @@ class ProjectEvaluator:
                 amount = num("value")
                 if args["mode"] == "change":
                     amount = number(state.rotation + amount)
-                self.state.tweens.pop((task.sprite, "rotation"), None)
                 duration = (whole(read("ticks"), "Tween ticks", 0, MAX_PROJECT_TICK)
                             if args["mode"] == "tween" else 0)
+                self.state.tweens.pop((task.sprite, "rotation"), None)
                 if duration:
                     self.state.tweens[task.sprite, "rotation"] = (
                         tick, tick + duration, state.rotation, amount,
@@ -402,7 +510,8 @@ class ProjectEvaluator:
                     return
                 self.state.sprites[task.sprite] = replace(state, rotation=amount % 360)
             elif kind == "switch_costume":
-                costume_id = resolve_costume(args["costume_id"], state.costume_id, self.costume_order[task.sprite])
+                target = self._custom_asset(args["costume_id"], task, self.costumes, "costume")
+                costume_id = resolve_costume(target, state.costume_id, self.costume_order[task.sprite])
                 self.state.sprites[task.sprite] = replace(state, costume_id=costume_id)
             elif kind == "graphics":
                 if args["mode"] in ("show", "hide"):
@@ -438,9 +547,9 @@ class ProjectEvaluator:
                 amount = num("value")
                 if args["mode"] == "change":
                     amount = number(self.state.variables[name] + amount)
-                self.state.variable_tweens.pop(name, None)
                 duration = (whole(read("ticks"), "Tween ticks", 0, MAX_PROJECT_TICK)
                             if args["mode"] == "tween" else 0)
+                self.state.variable_tweens.pop(name, None)
                 if duration:
                     self.state.variable_tweens[name] = (tick, tick + duration, self.state.variables[name],
                                                         amount, node.id, args.get("curve", "linear"),
@@ -454,7 +563,8 @@ class ProjectEvaluator:
                     for _, sid, stack_id in self.receivers.get(signal, ()):
                         self._spawn(sid, stack_id, tick)
             elif kind == "sound":
-                sound_ids = self._sound_targets(task.sprite, args["sound_id"])
+                target = self._custom_asset(args["sound_id"], task, self.sound_names, "sound")
+                sound_ids = self._sound_targets(task.sprite, target)
                 if args["mode"] == "stop":
                     stopped = {s.id for s in self.state.sounds
                                if s.sprite_id == task.sprite and s.sound_id in sound_ids and s.end_tick > tick}
@@ -487,7 +597,8 @@ class ProjectEvaluator:
                     task.due = max(self.state.sounds[i].end_tick for i in started)
                     return
             elif kind in ("sound_effect", "sound_filter"):
-                sound_ids = self._sound_targets(task.sprite, args["sound_id"])
+                target = self._custom_asset(args["sound_id"], task, self.sound_names, "sound")
+                sound_ids = self._sound_targets(task.sprite, target)
                 mode = args["mode"]
                 duration = (whole(self.expression(args.get("ticks", 120), task), "Tween ticks", 0, MAX_PROJECT_TICK)
                             if mode == "tween" else 0)
@@ -529,10 +640,10 @@ class ProjectEvaluator:
                     return
             else:
                 raise ValueError("Reporter cannot execute as a statement")
-        del self.state.tasks[task.id]
+        self._finish_task(task)
 
     def _next_tick(self):
-        due = [t.due for t in self.state.tasks.values()]
+        due = [t.due for t in self.state.tasks.values() if t.waiting_custom is None]
         if self.state.starts < len(self.hats):
             due.append(self.hats[self.state.starts][0])
         if self.state.sound_tweens:
@@ -623,8 +734,10 @@ class ProjectEvaluator:
                     self._spawn(sid, stack, due)
                     self.state.starts += 1
                 processed = set()
+                self._processed = processed
                 while True:
-                    ready = sorted((t for t in self.state.tasks.values() if t.due <= due and t.id not in processed),
+                    ready = sorted((t for t in self.state.tasks.values() if t.due <= due and t.id not in processed
+                                    and t.waiting_custom is None),
                                    key=lambda t: (*self.priority[t.sprite, t.stack], t.id))
                     if not ready:
                         break

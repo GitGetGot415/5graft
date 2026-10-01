@@ -746,10 +746,10 @@ def test_simplified_categories_and_control_timeline_hat(window):
     window.settings.block_tray = "Compact"
     e.refresh_block_tray()
     assert [e.categories.item(i).text() for i in range(e.categories.count())] == [
-        "Animation", "Sound", "Control", "Booleans", "Reporters", "Variables"]
+        "Animation", "Sound", "Control", "Booleans", "Reporters", "Variables", "Custom"]
     assert not hasattr(window.settings, "block_colors")
     assert all(definition.category == ("Booleans" if definition.result == "boolean" else "Reporters")
-               for definition in BLOCKS.values() if definition.result and definition.category != "Variables")
+               for definition in BLOCKS.values() if definition.result and definition.category not in ("Variables", "Custom"))
     assert e.palette_blocks["compare"].accessibleName() == "compare palette block"
     assert e.palette_blocks["logic"].accessibleName() == "logic palette block"
     assert e.palette_blocks["switch_costume"].label == "costume"

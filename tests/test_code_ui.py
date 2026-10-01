@@ -60,7 +60,7 @@ def test_category_colors_follow_presets_and_custom_sources(window):
         colors, _ = appearance_colors(settings)
         for name in CATEGORIES:
             assert category_color(name, settings) == QColor(
-                colors["primary" if name in ("Animation", "Sound") else "secondary"])
+                colors["primary" if name in ("Animation", "Sound", "Variables", "Custom") else "secondary"])
     settings.appearance = "Custom"
     settings.custom_block_colors["Sound"]["source"] = "secondary"
     settings.custom_block_colors["Control"]["source"] = "primary"
