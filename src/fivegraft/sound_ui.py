@@ -97,7 +97,7 @@ class SoundsPanel(QWidget):
         self.setAccessibleName("Sprite sounds editor")
         outer = QHBoxLayout(self)
         sidebar = QVBoxLayout()
-        self.add_button = QPushButton("Add sound")
+        self.add_button = QPushButton("Import Sound")
         self.add_button.setAccessibleName("Import sound into this sprite")
         self.add_button.clicked.connect(editor.import_audio)
         self.browser = QListWidget()
