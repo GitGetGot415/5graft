@@ -5,7 +5,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QPointF
 from PySide6.QtWidgets import QApplication
-from fivegraft.code_ui import OperandInput, ReferenceInput
+from fivegraft.code_ui import EventModeInput, OperandInput, ReferenceInput
 
 from fivegraft.animation import Sprite, new_id
 from fivegraft.code import CodeStack, EventHat, Program, make_block
@@ -112,8 +112,11 @@ def test_receive_hat_and_variable_dropdowns_in_code_workspace():
         editor = window.code_panel
         tick_hat = editor.items[tick_stack.event.id]
         assert isinstance(tick_hat.input, OperandInput)
-        assert tick_hat.mode_input is None
-        assert editor.palette_blocks["receive"].label == "receive"
+        assert isinstance(tick_hat.mode_input, EventModeInput)
+        assert tick_hat.mode_input.currentData() == "tick"
+        assert editor.items[receiver.event.id].mode_input.currentData() == "receive"
+        assert editor.palette_blocks["event"].label == "when"
+        assert "receive" not in editor.palette_blocks
         signal = editor.items[receiver.event.id].input
         assert isinstance(signal, ReferenceInput)
         signal.setCurrentIndex(signal.findData("go"))
@@ -128,9 +131,13 @@ def test_receive_hat_and_variable_dropdowns_in_code_workspace():
                       if control.input_name == "sprite_id")
         assert source.itemText(source.findData(other.id)) == "Other"
         count = len(editor.program.stacks)
-        editor.create_block("receive", QPointF(600, 600))
+        editor.create_block("event", QPointF(600, 600))
         app.processEvents()
         assert len(editor.program.stacks) == count + 1
+        mode = editor.items[editor.program.stacks[-1].event.id].mode_input
+        mode.setCurrentIndex(mode.findData("receive"))
+        mode.activated.emit(mode.currentIndex())
+        app.processEvents()
         assert editor.program.stacks[-1].event.mode == "receive"
     finally:
         with patch.object(window, "_confirm_unsaved", return_value=True):
@@ -161,5 +168,102 @@ def test_receive_dropdown_updates_when_broadcast_is_created_later():
         app.processEvents()
         assert editor.program.stacks[0].event.broadcast == "go"
     finally:
+        with patch.object(window, "_confirm_unsaved", return_value=True):
+            window.close()
+
+
+def test_when_modes_preserve_inputs_nested_commands_undo_and_save(tmp_path):
+    from copy import deepcopy
+    from fivegraft.app import apply_app_font
+    from fivegraft.code_ui import LABELS
+
+    app = QApplication.instance() or QApplication([])
+    project = Project.create(width=2, height=2, initially_saved=True)
+    project.broadcasts = ["go"]
+    conditional = make_block("if", condition=True)
+    conditional.bodies["body"] = [make_block("set_x", value=9)]
+    receiver = stack(12, conditional)
+    receiver.x, receiver.y = 300, 160
+    sender = stack(0, make_block("broadcast", broadcast="go"))
+    project.active_track.sprite.program = program(sender, receiver)
+    commands = deepcopy(receiver.commands)
+    original_font = app.font()
+    with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
+        window = MainWindow(project)
+    try:
+        window.show()
+        window.editor_tabs.setCurrentWidget(window.code_panel)
+        app.processEvents()
+        editor = window.code_panel
+
+        def current_stack():
+            return next(s for s in editor.program.stacks if s.id == receiver.id)
+
+        def switch(mode):
+            control = editor.items[receiver.event.id].mode_input
+            assert [control.itemText(i) for i in range(control.count())] == ["tick", "receive"]
+            before = len(window._sprite_undo)
+            control.setCurrentIndex(control.findData(mode))
+            control.activated.emit(control.currentIndex())
+            app.processEvents()
+            assert len(window._sprite_undo) == before + 1
+            assert current_stack().event.mode == mode
+            assert current_stack().commands == commands
+            assert (current_stack().x, current_stack().y) == (300, 160)
+            assert editor.selected_id == receiver.event.id
+
+        numeric = editor.items[receiver.event.id].input
+        numeric.setValue(34)
+        numeric.editingFinished.emit()
+        app.processEvents()
+        switch("receive")
+        selector = editor.items[receiver.event.id].input
+        assert isinstance(selector, ReferenceInput)
+        selector.setCurrentIndex(selector.findData("go"))
+        selector.activated.emit(selector.currentIndex())
+        app.processEvents()
+        assert current_stack().event.broadcast == "go"
+        assert current_stack().event.tick == 34
+        assert project.evaluator().evaluate(0).sprites[project.active_track.sprite.id].x == 9
+
+        for font in ("Roboto-Regular.ttf", "W95F.otf"):
+            window.settings.font = font
+            apply_app_font(app, font)
+            window._apply_appearance(font_changed=True)
+            app.processEvents()
+            for mode in ("tick", "receive"):
+                switch(mode)
+                hat = editor.items[receiver.event.id]
+                assert LABELS[hat.kind] == "when"
+                assert hat.mode_input.graphicsProxyWidget().pos().x() > hat.label_rect.right()
+                assert hat.input.graphicsProxyWidget().pos().x() > (
+                    hat.mode_input.graphicsProxyWidget().pos().x() + hat.mode_input.width())
+                assert hat.width > hat.input.graphicsProxyWidget().pos().x() + hat.input.width()
+                assert current_stack().event.tick == 34
+                assert current_stack().event.broadcast == "go"
+                if mode == "tick":
+                    assert isinstance(hat.input, OperandInput)
+                    assert hat.input.value() == 34
+                    assert project.evaluator().evaluate(0).sprites[project.active_track.sprite.id].x == 0
+                    assert project.evaluator().evaluate(34).sprites[project.active_track.sprite.id].x == 9
+                else:
+                    assert isinstance(hat.input, ReferenceInput)
+                    assert hat.input.currentData() == "go"
+                window.undo()
+                app.processEvents()
+                assert current_stack().event.mode == ("receive" if mode == "tick" else "tick")
+                assert current_stack().commands == commands
+                window.redo()
+                app.processEvents()
+                assert current_stack().event.mode == mode
+        path = tmp_path / "when.5graft"
+        save_project(path, project)
+        loaded = load_project(path)
+        restored = next(s for s in loaded.active_track.sprite.program.stacks if s.id == receiver.id)
+        assert restored == current_stack()
+        assert restored.event.mode == "receive"
+        assert loaded.evaluator().evaluate(0).sprites[loaded.active_track.sprite.id].x == 9
+    finally:
+        app.setFont(original_font)
         with patch.object(window, "_confirm_unsaved", return_value=True):
             window.close()

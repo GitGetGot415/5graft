@@ -50,7 +50,7 @@ MAX_CACHED_BLOCKS = 12000
 ASYNC_LAYOUT_BLOCKS = 200
 LABELS = {"set_x": "set x to", "set_y": "set y to",
           "change_x": "change x by", "change_y": "change y by",
-          "event": "when tick", "receive": "receive", "wait": "wait",
+          "event": "when", "wait": "wait",
           "switch_costume": "costume"}
 LABELS.update({k: d.label for k, d in BLOCKS.items()})
 TICK_HELP = ("Absolute, zero-based timeline tick: 120 ticks per second. "
@@ -475,6 +475,21 @@ class ReferenceInput(CostumeInput):
             self.editor.edit_input(self.block_id, self.input_name, value)
 
 
+class EventModeInput(ReferenceInput):
+    """Choose whether a when hat starts on a timeline tick or a broadcast."""
+
+    def __init__(self, editor, node):
+        super().__init__(editor, Block(node.id, "event", {}),
+                         Input("mode", "event_mode", "tick"), node.mode)
+        self.setAccessibleName("When mode")
+
+    def commit(self, _index):
+        mode = self.currentData()
+        if mode != self.saved_value:
+            self.saved_value = mode
+            self.editor.edit_event_mode(self.block_id, mode)
+
+
 class MathInput(CostumeInput):
     """Choose a math function while keeping its single numeric input."""
 
@@ -594,9 +609,7 @@ def block_path(width, hat=False):
 
 def tooltip(kind):
     if kind == "event":
-        return TICK_HELP
-    if kind == "receive":
-        return "Start this stack when its selected broadcast is sent."
+        return "Start this stack at a selected timeline tick or when its selected broadcast is sent."
     if kind == "wait":
         return BLOCKS[kind].help
     if kind not in (*MOTION_KINDS, "switch_costume"):
@@ -624,7 +637,8 @@ class OperandInput(QSpinBox):
         self.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
         self.setFixedHeight(INPUT_HEIGHT)
         self.setAccessibleName("Timeline tick" if kind == "event" else LABELS[kind] + " operand")
-        self.setToolTip(tooltip(kind) + " Enter or leave the field to commit; Escape cancels.")
+        self.setToolTip((TICK_HELP if kind == "event" else tooltip(kind)) +
+                        " Enter or leave the field to commit; Escape cancels.")
         apply_input_palette(self)
         self.editingFinished.connect(self.commit)
 
@@ -691,15 +705,16 @@ class BlockItem(QGraphicsPathItem):
     def __init__(self, editor, stack, block, kind, index):
         self.editor, self.stack_id, self.block_id = editor, stack.id, block.id
         self.kind, self.index = kind, index
-        self.hat = kind in ("event", "receive")
+        self.hat = kind == "event"
+        self.event_mode = block.mode if self.hat else None
         self.height = HAT_HEIGHT if self.hat else BLOCK_HEIGHT
         super().__init__()
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.setToolTip(tooltip(kind))
         self.input = None
-        if kind == "receive":
-            self.input = ReferenceInput(editor, Block(block.id, "receive", {}),
+        if self.hat and block.mode == "receive":
+            self.input = ReferenceInput(editor, Block(block.id, "event", {}),
                                         Input("broadcast", "broadcast", ""), block.broadcast)
         elif kind == "event":
             self.input = OperandInput(editor, block.id, kind, block.tick)
@@ -714,8 +729,8 @@ class BlockItem(QGraphicsPathItem):
                        else self.input.lineEdit().textChanged)
             changed.connect(self.layout_contents)
         self.mode_input = None
-        if kind == "wait":
-            self.mode_input = WaitModeInput(editor, block)
+        if self.hat or kind == "wait":
+            self.mode_input = EventModeInput(editor, block) if self.hat else WaitModeInput(editor, block)
             QGraphicsProxyWidget(self).setWidget(self.mode_input)
             self.mode_input.currentTextChanged.connect(self.layout_contents)
         self.layout_contents()
@@ -730,6 +745,7 @@ class BlockItem(QGraphicsPathItem):
                                  text_width(LABELS[kind], block_font()), BLOCK_HEIGHT)
         right = self.label_rect.right()
         if self.mode_input is not None:
+            self.mode_input.fit_width()
             proxy = self.mode_input.graphicsProxyWidget()
             proxy.setPos(right + CONTENT_GAP, text_y + (BLOCK_HEIGHT - INPUT_HEIGHT) / 2)
             right = proxy.pos().x() + self.mode_input.width()
@@ -807,7 +823,7 @@ class PaletteBlock(QWidget):
         self.has_animation_icon = definition.category == "Animation"
         self.icon_space = (SOUND_ICON_WIDTH + SOUND_ICON_GAP if self.has_sound_icon else
                            ANIMATION_ICON_WIDTH + ANIMATION_ICON_GAP if self.has_animation_icon else 0)
-        if kind in ("event", "receive"):
+        if kind == "event":
             self.label = palette_label(kind)
         elif kind not in MOTION_KINDS:
             self.label = palette_label(kind)
@@ -825,7 +841,7 @@ class PaletteBlock(QWidget):
         self.setFont(block_font())
         definition = BLOCKS[self.kind]
         full = self.editor.window.settings.block_tray == "Full"
-        self.hat = full and self.kind in ("event", "receive")
+        self.hat = full and self.kind == "event"
         c_block = full and self.kind == "if"
         self.block_height = (BLOCK_HEIGHT * 2 + CONTROL_FOOTER_HEIGHT if c_block else
                              HAT_HEIGHT if self.hat else BLOCK_HEIGHT)
@@ -1201,9 +1217,7 @@ class _CodeEditorBase(QWidget):
             if self.window.settings.block_tray == "Full":
                 row.setDirection(QHBoxLayout.Direction.TopToBottom)
             if name == "Control":
-                kinds = ("event", "wait", "if")
-            elif name == "Broadcast":
-                kinds = ("receive", "broadcast")
+                kinds = ("event", "wait", "if", "broadcast")
             else:
                 kinds = (kind for kind in self.palette_blocks if category(kind) == name)
             for kind in kinds:

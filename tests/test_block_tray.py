@@ -26,7 +26,8 @@ def test_block_tray_setting_switches_shapes_and_layout_while_visible():
         assert c_block.block_height == BLOCK_HEIGHT
         assert c_block.y() == tick.y() == wait.y()
         assert tick.x() < wait.x() < c_block.x()
-        assert editor.palette_blocks["receive"].x() < editor.palette_blocks["broadcast"].x()
+        assert "receive" not in editor.palette_blocks
+        assert c_block.x() < editor.palette_blocks["broadcast"].x()
 
         def choose(mode):
             def save(dialog):
@@ -44,8 +45,7 @@ def test_block_tray_setting_switches_shapes_and_layout_while_visible():
         assert c_block.block_height > BLOCK_HEIGHT
         assert not c_block.outline.contains(cavity)
         assert tick.y() < wait.y() < c_block.y()
-        assert editor.palette_blocks["receive"].hat
-        assert editor.palette_blocks["receive"].y() < editor.palette_blocks["broadcast"].y()
+        assert c_block.y() < editor.palette_blocks["broadcast"].y()
 
         choose("Compact")
         assert window.settings.block_tray == "Compact"
@@ -53,7 +53,7 @@ def test_block_tray_setting_switches_shapes_and_layout_while_visible():
         assert c_block.block_height == BLOCK_HEIGHT
         assert c_block.y() == tick.y() == wait.y()
         assert tick.x() < wait.x() < c_block.x()
-        assert editor.palette_blocks["receive"].x() < editor.palette_blocks["broadcast"].x()
+        assert c_block.x() < editor.palette_blocks["broadcast"].x()
     finally:
         with patch.object(window, "_confirm_unsaved", return_value=True):
             window.close()

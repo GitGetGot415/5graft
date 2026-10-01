@@ -526,13 +526,14 @@ class NestedEditorMixin:
 
         def simple_item(stack, node, kind, index):
             item = previous.get(node.id)
-            if type(item) is BlockItem and item.kind == kind:
+            if (type(item) is BlockItem and item.kind == kind and
+                    (kind != "event" or item.event_mode == node.mode)):
                 previous.pop(node.id)
                 item.stack_id, item.index = stack.id, index
                 if item.input is not None:
-                    if kind == "receive":
+                    if kind == "event" and node.mode == "receive":
                         item.input.refresh_broadcasts()
-                    value = node.tick if kind == "event" else node.broadcast if kind == "receive" else operand(node)
+                    value = (node.broadcast if node.mode == "receive" else node.tick) if kind == "event" else operand(node)
                     if type(item.input) is CostumeInput and item.input.model() is not self.costume_model:
                         item.input.setModel(self.costume_model)
                         item.input.setValue(value)
@@ -607,8 +608,7 @@ class NestedEditorMixin:
         for stack in self.program.stacks if stacks is None else stacks:
             y = stack.y
             if stack.event:
-                item = simple_item(stack, stack.event,
-                                   "receive" if stack.event.mode == "receive" else "event", -1)
+                item = simple_item(stack, stack.event, "event", -1)
                 if item.scene() is None:
                     scene.addItem(item)
                 item.setPos(stack.x, y)
@@ -713,11 +713,11 @@ class NestedEditorMixin:
                 self.show_socket_insertion(target)
                 self.insertion.setZValue(1000)
         else:
-            self.show_insertion(point, kind in ("event", "receive"))
+            self.show_insertion(point, kind == "event")
 
     def default_block(self, kind):
-        if kind in ("event", "receive"):
-            return EventHat(new_id(), mode="receive" if kind == "receive" else "tick")
+        if kind == "event":
+            return EventHat(new_id())
         if kind in MOTION_KINDS:
             return MotionCommand(new_id(), kind, 10 if kind.startswith("change") else 0)
         if kind == "wait":
@@ -853,6 +853,18 @@ class NestedEditorMixin:
                 point += QPointF(0, max(60, 32 * len(body)))
         node.kind, node.inputs = replacement.kind, replacement.inputs
         node.bodies = {"body": node.bodies["body"]}
+        self.selected_id = node_id
+        self.commit(program)
+
+    def edit_event_mode(self, node_id, mode):
+        program = deepcopy(self.program)
+        found = locate_node(program, node_id)
+        if found is None or not isinstance(found[3], EventHat) or mode not in INPUT_CHOICES["event_mode"]:
+            return
+        node = found[3]
+        if mode == node.mode:
+            return
+        node.mode = mode
         self.selected_id = node_id
         self.commit(program)
 
