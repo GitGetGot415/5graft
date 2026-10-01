@@ -656,7 +656,7 @@ def test_recursive_validation_and_costume_references():
 
 
 @pytest.mark.parametrize("kind", ["variable", "set_variable", "change_variable", "list_add",
-                                  "list_length", "broadcast", "broadcast_wait", "receive",
+                                  "list_length", "broadcast_wait", "receive",
                                   "stage_width", "stage_height", "random", "x_position", "y_position", "costume_name"])
 def test_removed_block_kinds_are_rejected(kind):
     p, s = setup()

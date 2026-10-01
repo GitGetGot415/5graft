@@ -42,8 +42,8 @@ define("go_to", "Animation", "position", [N("mode", "position_mode", "set"), N("
             "Back and elastic can overshoot. "
             "Later coordinate writes cancel that axis. The stack resumes at completion.")
 GET_PROPERTIES = ("x position", "y position", "costume name", "color", "brightness", "opacity", "tick")
-define("get", "Reporters", "get", [N("property", "sprite_property", "x position")], result="value",
-       help="Read this sprite's current position, costume name, or graphics effect amount. "
+define("get", "Reporters", "get", [N("property", "sprite_property", "x position"), N("sprite_id", "sprite", "@self")], result="value",
+       help="Read a sprite's current position, costume name, or graphics effect amount. "
             "Tick returns the current timeline tick (120 ticks per second), starting at 0.")
 define("switch_costume", "Animation", "costume", [N("costume_id", "costume", "")])
 define("graphics", "Animation", "graphics", [N("mode", "graphics_mode", "set"),
@@ -88,7 +88,7 @@ define("sound_filter", "Sound", "filter", [N("mode", "sound_effect_mode", "set")
             "Change adds the frequency and peak amounts. Glide reaches both targets over ticks using "
             "type and easing, then resumes the stack. Later filter writes cancel that filter's glide.")
 
-define("event", "Control", "when tick", [N("tick")])
+define("event", "Control", "when", [N("mode", "event_mode", "tick"), N("tick"), N("broadcast", "broadcast", "")])
 define("wait", "Control", "wait", [N("ticks", default=30)],
        help="Wait in ticks (120 per second). Zero continues immediately. The End bar sets project length.")
 WAIT_MODES = (("ticks", "wait"), ("until", "wait_until"))
@@ -127,6 +127,7 @@ for kind, socket, default, operation in (("compare", "value", 0, "<"),
 define("not", "Booleans", "not", [N("value", "boolean", False)], result="boolean")
 MATH_FUNCTIONS = ("abs", "floor", "ceiling", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log", "random")
 INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide_easing": EASING_DIRECTIONS,
+                 "event_mode": ("tick", "receive"), "variable_mode": ("set", "change", "glide"),
                  "position_mode": ("set", "change", "glide"),
                  "sound_effect_mode": ("set", "change", "glide"),
                  "coordinate_mode": ("set", "change"), "sprite_property": GET_PROPERTIES,
@@ -140,7 +141,15 @@ define("math", "Reporters", "math", [N("function", "function", "abs"), N("value"
        help="Random chooses between 0 and the input: inclusive whole numbers for integer bounds, "
             "decimals for fractional bounds. Negative bounds work too. Set seed below the code "
             "workspace to reproduce the same sequence in playback, scrubbing, and export.")
-CATEGORIES = ("Animation", "Sound", "Control", "Booleans", "Reporters")
+define("get_var", "Variables", "get var", [N("variable", "variable", "")], result="number",
+       help="Read a project variable. Variables start at zero each playback.")
+define("var", "Variables", "var", [N("mode", "variable_mode", "set"), N("variable", "variable", ""),
+       N("value"), N("ticks", default=120, optional=True), N("curve", "glide_curve", "linear", optional=True),
+       N("easing", "glide_easing", "in out", optional=True)],
+       help="Set, change, or glide a project variable. Glide waits for the chosen number of ticks.")
+define("broadcast", "Variables", "broadcast", [N("broadcast", "broadcast", "")],
+       help="Start every matching receive stack, including stacks on this sprite.")
+CATEGORIES = ("Animation", "Sound", "Control", "Booleans", "Reporters", "Variables")
 REPORTERS = tuple(k for k, d in BLOCKS.items() if d.result)
 STATEMENTS = tuple(k for k, d in BLOCKS.items() if not d.result and k != "event")
 

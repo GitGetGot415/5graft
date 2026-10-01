@@ -286,7 +286,7 @@ class InputRow(QWidget):
         for spec in specs:
             if node.kind == "graphics" and node.inputs["mode"] in ("reset", "show", "hide") and spec.name != "mode":
                 continue
-            if (node.kind in ("go_to", "graphics", "sound_effect", "sound_filter") and
+            if (node.kind in ("go_to", "graphics", "sound_effect", "sound_filter", "var") and
                     spec.name in ("ticks", "curve", "easing") and node.inputs["mode"] != "glide"):
                 continue
             if node.kind == "sound" and spec.name == "start_time":
@@ -299,7 +299,8 @@ class InputRow(QWidget):
                 from .code_ui import OperatorInput
                 row.addWidget(OperatorInput(editor, node))
             elif (len(specs) > 1 and node.kind not in OPERATOR_CHOICES and
-                  node.kind not in (*CHAIN_KINDS, "math", "graphics", "sound", "sound_effect", "sound_filter") and spec.name != "mode"):
+                  node.kind not in (*CHAIN_KINDS, "math", "graphics", "sound", "sound_effect", "sound_filter",
+                                    "var", "get") and spec.name != "mode"):
                 row.addWidget(QLabel("costume" if spec.type == "costume" else
                                      "type" if spec.name == "curve" else spec.name.replace("_id", "")))
             if node.kind == "graphics" and spec.name == "value":
@@ -313,10 +314,16 @@ class InputRow(QWidget):
                          "ticks": "ticks", "curve": "type", "easing": "easing"}.get(spec.name)
                 if label:
                     row.addWidget(QLabel(label))
+            if node.kind == "var" and spec.name == "value":
+                row.addWidget(QLabel("by" if node.inputs["mode"] == "change" else "to"))
+            if node.kind == "var" and spec.name in ("ticks", "curve", "easing"):
+                row.addWidget(QLabel("type" if spec.name == "curve" else spec.name))
+            if node.kind == "get" and spec.name == "sprite_id":
+                row.addWidget(QLabel("of"))
             v = node.inputs.get(spec.name, spec.default)
             if isinstance(v, Block):
                 widget = InputRow(editor, v, reporter=True)
-            elif spec.type in ("costume", "sound") or spec.type in INPUT_CHOICES:
+            elif spec.type in ("costume", "sound", "sprite", "variable", "broadcast") or spec.type in INPUT_CHOICES:
                 from .code_ui import ReferenceInput
                 widget = ReferenceInput(editor, node, spec, v)
             else:
@@ -514,11 +521,12 @@ class NestedEditorMixin:
 
         def simple_item(stack, node, kind, index):
             item = previous.get(node.id)
-            if type(item) is BlockItem and item.kind == kind:
+            if (type(item) is BlockItem and item.kind == kind and
+                    (kind != "event" or item.event_mode == node.mode)):
                 previous.pop(node.id)
                 item.stack_id, item.index = stack.id, index
                 if item.input is not None:
-                    value = node.tick if kind == "event" else operand(node)
+                    value = (node.tick if node.mode == "tick" else node.broadcast) if kind == "event" else operand(node)
                     if isinstance(item.input, CostumeInput) and item.input.model() is not self.costume_model:
                         item.input.setModel(self.costume_model)
                         item.input.setValue(value)

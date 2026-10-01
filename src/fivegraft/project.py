@@ -106,7 +106,8 @@ class Project:
                  created_at: str | None = None, modified_at: str | None = None,
                  *, initially_saved: bool = False, timeline_order: list[str] | None = None,
                  duration_ticks: int = 5 * TICKS_PER_SECOND,
-                 execution_order=None, random_seed: int = 0):
+                 execution_order=None, random_seed: int = 0,
+                 variables: list[str] | None = None, broadcasts: list[str] | None = None):
         self.name = _name(name, "Project")
         PixelDocument._validate_size(width, height)
         self.width, self.height = width, height
@@ -120,6 +121,8 @@ class Project:
         self.playhead_tick = playhead_tick
         self._duration_ticks = duration_ticks
         self.random_seed = random_seed
+        self.variables = list(variables) if variables is not None else []
+        self.broadcasts = list(broadcasts) if broadcasts is not None else []
         self.created_at = created_at or utc_timestamp()
         self.modified_at = modified_at or self.created_at
         self._saved_content = None
@@ -162,6 +165,11 @@ class Project:
         return True
 
     def validate(self) -> None:
+        for label, names in (("Variable", self.variables), ("Broadcast", self.broadcasts)):
+            if (type(names) is not list or len(names) > 256 or
+                    any(type(name) is not str or name != name.strip() or not name or len(name) > MAX_NAME_LENGTH
+                        for name in names) or len(set(names)) != len(names)):
+                raise ValueError(f"Invalid {label.lower()} names")
         if type(self.random_seed) is not int or not -(2 ** 31) <= self.random_seed < 2 ** 31:
             raise ValueError("Random seed must be an integer from -2147483648 to 2147483647")
         sprite_ids = {t.sprite.id for t in self.visual_tracks}
@@ -181,6 +189,17 @@ class Project:
         rgba_bytes = audio_bytes = 0
         for track in self.visual_tracks:
             track.__post_init__()
+            for stack in track.sprite.program.stacks:
+                if (stack.event is not None and stack.event.mode == "receive" and
+                        stack.event.broadcast not in ("", *self.broadcasts)):
+                    raise ValueError("Receive hat references a missing broadcast")
+            for node in track.sprite.program.nodes():
+                if node.kind in ("var", "get_var") and node.inputs["variable"] not in ("", *self.variables):
+                    raise ValueError("Block references a missing variable")
+                if node.kind == "broadcast" and node.inputs["broadcast"] not in ("", *self.broadcasts):
+                    raise ValueError("Block references a missing broadcast")
+                if node.kind == "get" and node.inputs["sprite_id"] not in ("@self", *sprite_ids):
+                    raise ValueError("Get reporter references a missing sprite")
             rgba_bytes += track.sprite.costume_count * track.sprite.width * track.sprite.height * 4
             ids.extend([track.id, track.sprite.id, *(costume.id for costume in track.sprite.costumes)])
             ids.extend(track.sprite.program.ids())
@@ -271,6 +290,10 @@ class Project:
             raise ValueError("The final visual track cannot be removed")
         index = self._visual_index(track_id)
         removed = self.visual_tracks.pop(index)
+        for track in self.visual_tracks:
+            for node in track.sprite.program.nodes():
+                if node.kind == "get" and node.inputs["sprite_id"] == removed.sprite.id:
+                    node.inputs["sprite_id"] = "@self"
         self.execution_order.remove(removed.sprite.id)
         self.timeline_order.remove(track_id)
         if self.active_visual_track_id == track_id:
@@ -398,7 +421,8 @@ class Project:
         return [*boundaries, self.duration_ticks]
 
     def evaluation_key(self):
-        return (self.width, self.height, self.duration_ticks, self.random_seed, tuple(self.execution_order),
+        return (self.width, self.height, self.duration_ticks, self.random_seed,
+                tuple(self.variables), tuple(self.broadcasts), tuple(self.execution_order),
                 tuple((t.sprite.id, t.sprite.program.evaluation_content(),
                        tuple((c.id, c.name) for c in t.sprite.costumes),
                        tuple((s.id, s.name, s.duration_ms, s.trim_ms, s.volume, id(s.data))
@@ -532,6 +556,7 @@ class Project:
 
     def _content(self):
         return (self.name, self.width, self.height, self.duration_ticks, self.random_seed,
+                tuple(self.variables), tuple(self.broadcasts),
                 tuple((t.id, t.name, t.enabled,
                        t.sprite.id,
                        t.sprite.width, t.sprite.height,
@@ -555,11 +580,13 @@ class Project:
     def snapshot(self):
         return deepcopy((self.width, self.height, self.visual_tracks,
                          self.active_visual_track_id, self.playhead_tick, self.timeline_order,
-                         self._duration_ticks, self.execution_order, self.random_seed))
+                         self._duration_ticks, self.execution_order, self.random_seed,
+                         self.variables, self.broadcasts))
 
     def restore(self, snapshot) -> None:
         (self.width, self.height, self.visual_tracks,
          self.active_visual_track_id, self.playhead_tick, self.timeline_order,
-         self._duration_ticks, self.execution_order, self.random_seed) = deepcopy(snapshot)
+         self._duration_ticks, self.execution_order, self.random_seed,
+         self.variables, self.broadcasts) = deepcopy(snapshot)
         self._evaluation_cache = None
         self.validate()

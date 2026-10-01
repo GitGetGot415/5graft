@@ -275,6 +275,8 @@ def command_payload(command):
 class EventHat:
     id: str
     tick: int = 0
+    mode: str = "tick"
+    broadcast: str = ""
 
 
 @dataclass
@@ -297,7 +299,7 @@ class Program:
 
     @property
     def is_static(self):
-        return all(not isinstance(n, Block) or
+        return all(s.event is None or s.event.mode == "tick" for s in self.stacks) and all(not isinstance(n, Block) or
                    n.kind == "graphics" and n.inputs.get("mode") in ("show", "hide") for n in self.nodes())
 
     def ids(self):
@@ -321,6 +323,9 @@ class Program:
                 if not isinstance(stack.event, EventHat):
                     raise ValueError("Invalid timeline event")
                 integer(stack.event.tick, "Timeline tick", 0, MAX_PROJECT_TICK - 1)
+                if (stack.event.mode not in ("tick", "receive") or
+                        not isinstance(stack.event.broadcast, str) or len(stack.event.broadcast) > 255):
+                    raise ValueError("Invalid event mode or broadcast")
             elif not stack.commands:
                 raise ValueError("A disconnected stack needs a block")
             scheduled_tick = stack.event.tick if stack.event else 0
@@ -373,7 +378,8 @@ class Program:
     def payload(self):
         return {"execution_order": list(self.execution_order), "stacks": [
             {"id": stack.id, "x": stack.x, "y": stack.y,
-             "event": None if stack.event is None else {"id": stack.event.id, "tick": stack.event.tick},
+             "event": None if stack.event is None else {"id": stack.event.id, "tick": stack.event.tick,
+                                                         "mode": stack.event.mode, "broadcast": stack.event.broadcast},
              "commands": [command_payload(c) for c in stack.commands]}
             for stack in self.stacks]}
 
@@ -385,7 +391,8 @@ class Program:
 
     def evaluation_content(self):
         """Execution cache key without workspace positions or disconnected code."""
-        stacks = [{"id": s.id, "event": {"id": s.event.id, "tick": s.event.tick},
+        stacks = [{"id": s.id, "event": {"id": s.event.id, "tick": s.event.tick,
+                                         "mode": s.event.mode, "broadcast": s.event.broadcast},
                    "commands": [command_payload(c) for c in s.commands]}
                   for s in self.stacks if s.event is not None]
         ids = {s["id"] for s in stacks}
@@ -395,7 +402,7 @@ class Program:
 
     def static_content(self):
         return (tuple(self.execution_order), tuple(
-            (s.id, s.x, s.y, None if s.event is None else (s.event.id, s.event.tick),
+            (s.id, s.x, s.y, None if s.event is None else (s.event.id, s.event.tick, s.event.mode, s.event.broadcast),
              tuple((c.id, c.kind, operand(c)) for c in s.commands)) for s in self.stacks))
 
     @classmethod
@@ -413,7 +420,7 @@ class Program:
             fields(value, ("id", "x", "y", "event", "commands"))
             event = value["event"]
             if event is not None:
-                fields(event, ("id", "tick"))
+                fields(event, ("id", "tick", "mode", "broadcast"))
                 event = EventHat(**event)
             if type(value["commands"]) is not list:
                 raise ValueError("Invalid saved code blocks")
@@ -468,7 +475,7 @@ class Program:
 
     def event_ticks(self):
         return ({action[0] for action in self.schedule().actions} if self.is_static else
-                {s.event.tick for s in self.stacks if s.event})
+                {s.event.tick for s in self.stacks if s.event and s.event.mode == "tick"})
 
     def costume_references(self, costume_id):
         return [c.id for c in self.nodes() if node_inputs(c).get("costume_id") == costume_id]
@@ -635,6 +642,9 @@ def validate_socket(v, socket):
         number(v)
     elif socket == "sound" and v in ("", ALL_SOUNDS):
         return
+    elif socket in ("sprite", "variable", "broadcast"):
+        if not isinstance(v, str) or len(v) > 255:
+            raise ValueError(f"Invalid {socket} reference")
     elif socket in ("costume", "sound"):
         if not isinstance(v, str) or (not ID_PATTERN.fullmatch(v)
                                      and not (socket == "costume" and v in RELATIVE_COSTUMES)):

@@ -1071,6 +1071,7 @@ class TimelineMixin:
                             f"{track.name} / costume {track.sprite.costume_index(track.sprite.active_costume_id) + 1} - 5graft")
 
     def _refresh(self, *, preserve_view=False):
+        self.variables_panel.refresh()
         self._play_tick = min(self._play_tick, self.project.duration_ticks)
         self.project.playhead_tick = self._play_tick
         self._update_window_title()

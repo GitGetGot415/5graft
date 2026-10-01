@@ -30,6 +30,7 @@ def manifest(**updates):
         "stage": {"width": 2, "height": 2}, "active_visual_track_id": "track_one",
         "timeline_order": ["track_one"], "playhead_tick": 0, "duration_ticks": 600,
         "execution_order": ["sprite_one"], "random_seed": 0,
+        "variables": [], "broadcasts": [],
         "visual_tracks": [{"id": "track_one", "name": "One",
                            "enabled": True, "sprite_id": "sprite_one", "active_costume_id": "costume_one",
                            "width": 2, "height": 2,

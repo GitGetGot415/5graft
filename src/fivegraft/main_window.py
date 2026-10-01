@@ -951,7 +951,7 @@ class _BaseMainWindow(QMainWindow):
         self.editor_tabs = QTabWidget()
         self.editor_tabs.setObjectName("editorTabs")
         self.editor_tabs.setAccessibleName("Editor mode")
-        self.editor_tabs.tabBar().setAccessibleName("Code, Costumes, and Sound")
+        self.editor_tabs.tabBar().setAccessibleName("Code, Costumes, Sound, and Variables")
         from .code_ui import CodeEditor
         self.code_panel = CodeEditor(self)
         self.editor_tabs.addTab(self.code_panel, "Code")
@@ -959,6 +959,9 @@ class _BaseMainWindow(QMainWindow):
         from .sound_ui import SoundsPanel
         self.sounds_panel = SoundsPanel(self)
         self.editor_tabs.addTab(self.sounds_panel, "Sound")
+        from .variables_ui import VariablesPanel
+        self.variables_panel = VariablesPanel(self)
+        self.editor_tabs.addTab(self.variables_panel, "Variables")
         self.editor_tabs.currentChanged.connect(lambda: self.sounds_panel.stop_preview())
         self.editor_tabs.setCurrentWidget(self.code_panel)
         self.editor_tabs.setStyleSheet("""

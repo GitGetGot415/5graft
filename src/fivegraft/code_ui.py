@@ -27,7 +27,7 @@ from .loading_ui import LoadingOverlay
 from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeCommand,
                    operand, COMMAND_KINDS, MOTION_KINDS, MAX_POSITION,
                    MIN_POSITION, MAX_PROJECT_TICK, MAX_WORKSPACE_COORDINATE, new_id, Block, COSTUME_CHOICES, ALL_SOUNDS)
-from .block_registry import (BLOCKS, REPORTERS, CATEGORIES, OPERATOR_CHOICES, OPERATOR_LABELS,
+from .block_registry import (BLOCKS, REPORTERS, CATEGORIES, OPERATOR_CHOICES, OPERATOR_LABELS, Input,
                              PALETTE_KINDS, palette_label, MATH_FUNCTIONS, C_BLOCK_CHOICES, WAIT_MODES)
 
 MIME_BLOCK = "application/x-fivegraft-block"
@@ -50,7 +50,7 @@ MAX_CACHED_BLOCKS = 12000
 ASYNC_LAYOUT_BLOCKS = 200
 LABELS = {"set_x": "set x to", "set_y": "set y to",
           "change_x": "change x by", "change_y": "change y by",
-          "event": "when tick", "wait": "wait",
+          "event": "when", "wait": "wait",
           "switch_costume": "costume"}
 LABELS.update({k: d.label for k, d in BLOCKS.items()})
 TICK_HELP = ("Absolute, zero-based timeline tick: 120 ticks per second. "
@@ -418,12 +418,18 @@ class ReferenceInput(CostumeInput):
                                 "type" if spec.name == "curve" else spec.name.replace("_id", "")))
         from .block_registry import INPUT_CHOICES
         options = ([(v, v) for v in INPUT_CHOICES[spec.type]] if spec.type in INPUT_CHOICES else
+                   [("this sprite", "@self"), *((t.name, t.sprite.id) for t in editor.window.project.visual_tracks)]
+                   if spec.type == "sprite" else
+                   [(name, name) for name in editor.window.project.variables] if spec.type == "variable" else
+                   [(name, name) for name in editor.window.project.broadcasts] if spec.type == "broadcast" else
                    [(s.name, s.id) for s in editor.window.project.active_track.sprite.sounds] if spec.type == "sound" else
                    [(c.name, c.id) for c in editor.window.project.active_track.sprite.costumes])
         if spec.type == "sound":
             options[:0] = [("Choose sound", ""), ("All sounds", ALL_SOUNDS)]
         elif spec.type == "costume":
             options[:0] = COSTUME_CHOICES
+        elif spec.type in ("variable", "broadcast"):
+            options[:0] = [("Choose " + spec.type, "")]
         for label, ref in options:
             if spec.type == "sound_mode" and ref == "play until done":
                 label = "play"
@@ -656,13 +662,22 @@ class BlockItem(QGraphicsPathItem):
         self.editor, self.stack_id, self.block_id = editor, stack.id, block.id
         self.kind, self.index = kind, index
         self.hat = kind == "event"
+        self.event_mode = block.mode if self.hat else None
         self.height = HAT_HEIGHT if self.hat else BLOCK_HEIGHT
         super().__init__()
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.setToolTip(tooltip(kind))
         self.input = None
-        if kind == "switch_costume":
+        if kind == "event":
+            self.mode_input = ReferenceInput(editor, Block(block.id, "event", {}),
+                                             Input("mode", "event_mode", "tick"), block.mode)
+            QGraphicsProxyWidget(self).setWidget(self.mode_input)
+            self.mode_input.currentTextChanged.connect(self.layout_contents)
+            self.input = (OperandInput(editor, block.id, kind, block.tick) if block.mode == "tick" else
+                          ReferenceInput(editor, Block(block.id, "event", {}),
+                                         Input("broadcast", "broadcast", ""), block.broadcast))
+        elif kind == "switch_costume":
             self.input = CostumeInput(editor, block.id, block.costume_id)
         else:
             self.input = OperandInput(editor, block.id, kind, block.tick if self.hat else operand(block))
@@ -672,7 +687,8 @@ class BlockItem(QGraphicsPathItem):
             changed = (self.input.currentTextChanged if isinstance(self.input, CostumeInput)
                        else self.input.lineEdit().textChanged)
             changed.connect(self.layout_contents)
-        self.mode_input = None
+        if kind != "event":
+            self.mode_input = None
         if kind == "wait":
             self.mode_input = WaitModeInput(editor, block)
             QGraphicsProxyWidget(self).setWidget(self.mode_input)
@@ -1330,6 +1346,9 @@ class _CodeEditorBase(QWidget):
     def _workspace_signature(self):
         track = self.window.project.active_track
         return (id(self.window.project), track.id, self.program.content(), self.window.project.duration_ticks,
+                tuple(self.window.project.variables), tuple(self.window.project.broadcasts),
+                (tuple((t.name, t.sprite.id) for t in self.window.project.visual_tracks)
+                 if any(node.kind == "get" for node in self.program.nodes()) else ()),
                 tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes),
                 tuple((s.id, s.name) for s in track.sprite.sounds))
 
@@ -1571,8 +1590,12 @@ class _CodeEditorBase(QWidget):
                 return
         self._sync_costume_model()
         layout_signature = (id(self.window.project), track.id, tuple(
-            (s.id, s.x, s.y, s.event.id if s.event else None, tuple((c.id, c.kind) for c in s.commands))
+            (s.id, s.x, s.y, (s.event.id, s.event.mode, s.event.broadcast) if s.event else None,
+             tuple((c.id, c.kind) for c in s.commands))
             for s in self.program.stacks),
+            tuple(self.window.project.variables), tuple(self.window.project.broadcasts),
+            (tuple((t.name, t.sprite.id) for t in self.window.project.visual_tracks)
+             if any(node.kind == "get" for node in self.program.nodes()) else ()),
             tuple((c.id, c.name, (id(c.drawing), c.drawing.revision)) for c in track.sprite.costumes),
             tuple((s.id, s.name) for s in track.sprite.sounds))
         if not self.program.is_static:

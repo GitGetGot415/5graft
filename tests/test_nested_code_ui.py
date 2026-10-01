@@ -708,10 +708,10 @@ def test_simplified_categories_and_control_timeline_hat(window):
     reset(window)
     e = window.code_panel
     assert [e.categories.item(i).text() for i in range(e.categories.count())] == [
-        "Animation", "Sound", "Control", "Booleans", "Reporters"]
+        "Animation", "Sound", "Control", "Booleans", "Reporters", "Variables"]
     assert not hasattr(window.settings, "block_colors")
     assert all(definition.category == ("Booleans" if definition.result == "boolean" else "Reporters")
-               for definition in BLOCKS.values() if definition.result)
+               for definition in BLOCKS.values() if definition.result and definition.category != "Variables")
     assert e.palette_blocks["compare"].accessibleName() == "compare palette block"
     assert e.palette_blocks["logic"].accessibleName() == "logic palette block"
     assert e.palette_blocks["switch_costume"].label == "costume"
@@ -720,7 +720,7 @@ def test_simplified_categories_and_control_timeline_hat(window):
     assert e.palette_blocks["switch_costume"].accessibleName() == "costume palette block"
     assert window.editor_tabs.tabText(window.editor_tabs.indexOf(e)) == "Code"
     assert window.editor_tabs.tabText(window.editor_tabs.indexOf(window.editor_panel)) == "Costumes"
-    assert not {"variable", "list_add", "broadcast", "broadcast_wait", "receive"} & set(e.palette_blocks)
+    assert {"get_var", "var", "broadcast"} <= set(e.palette_blocks)
     assert not any("Variables" in button.text() for button in e.findChildren(QPushButton))
     assert not hasattr(e, "inspector")
     e.categories.setCurrentRow(2)
@@ -737,7 +737,7 @@ def test_simplified_categories_and_control_timeline_hat(window):
     e.create_block("event", QPointF(40, 40))
     flush()
     hat = e.items[e.program.stacks[0].event.id]
-    assert LABELS["event"] == "when tick"
+    assert LABELS["event"] == "when"
     assert hat.hat and hat.height > preview.block_height
     assert hat.input is not None and not hasattr(hat, "suffix")
     assert hat.brush().color().name().upper() == window.settings.secondary
@@ -1445,7 +1445,7 @@ def test_get_dropdown_changes_property_undo_and_save(window, tmp_path):
         selector.activated.emit(selector.currentIndex())
         flush()
         saved = locate_node(e.program, reporter.id)[3]
-        assert saved.kind == "get" and saved.inputs == {"property": property_name}
+        assert saved.kind == "get" and saved.inputs == {"property": property_name, "sprite_id": "@self"}
         assert window.project.state_at(sprite, 0).x == expected
         if previous != property_name:
             after = e.program.content()

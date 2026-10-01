@@ -110,7 +110,7 @@ def test_sound_icons_match_block_text_in_palette_workspace_and_drag_preview(wind
 def test_sound_import_waveform_and_undo_are_sprite_local(window, tmp_path):
     path = wav_file(tmp_path)
     panel = window.sounds_panel
-    assert [window.editor_tabs.tabText(i) for i in range(window.editor_tabs.count())] == ["Code", "Costumes", "Sound"]
+    assert [window.editor_tabs.tabText(i) for i in range(window.editor_tabs.count())] == ["Code", "Costumes", "Sound", "Variables"]
     assert "Audio" not in [a.text() for a in window.add_row_button.menu().actions()]
     window.editor_tabs.setCurrentWidget(panel)
     with patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName", return_value=(str(path), "")):

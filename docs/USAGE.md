@@ -9,7 +9,7 @@ APNG imports likewise become costumes with editable playback code; APNG has no a
 
 5graft opens directly in a blank, unsaved project on the Code tab. A new project contains one visual row with one transparent costume, a 512 x 512 stage, and a five-second timeline. Opening a `.5graft` file with the Windows app starts 5graft with that project open. Use **Projects > New Project** to start over, **Open Project** to choose an existing `.5graft` file, or **Save Project** to choose a filename for the current project. **Save As** saves another copy. The title shows the project name and a leading `*` while content has unsaved edits. Opening another project or closing prompts to save, discard, or cancel when necessary. Resize the stage from its controls in the editor; dimensions can be 1 to 4096 pixels in either direction.
 
-A `.5graft` file is self-contained: it stores ordered sprites with their sound assets, each costume as a lossless 8-bit RGBA PNG, and embedded audio bytes. It can be moved as one file. Saves are written to a temporary sibling and replace the prior file only after the complete archive is closed and flushed. The app writes strict schema 22 projects with sprite dimensions, costume IDs/names/order, nested code, workspace layouts, execution order, editor selections, layer order, audio, the random seed, and the manually chosen End. Earlier schemas are rejected; there is no migration. Runtime state and checkpoints are never saved.
+A `.5graft` file is self-contained: it stores ordered sprites with their sound assets, each costume as a lossless 8-bit RGBA PNG, and embedded audio bytes. It can be moved as one file. Saves are written to a temporary sibling and replace the prior file only after the complete archive is closed and flushed. The app writes strict schema 23 projects with sprite dimensions, costume IDs/names/order, nested code, workspace layouts, execution order, editor selections, layer order, project variables and broadcasts, audio, the random seed, and the manually chosen End. Earlier schemas are rejected; there is no migration. Runtime state and checkpoints are never saved.
 
 
 ## Error logs
@@ -18,7 +18,7 @@ For unexpected failures, use **Projects > Open error logs**. On Windows the file
 
 ## Editor panels
 
-Click a section header or focus it and press Space to expand or collapse its controls. The triangle points down when open and right when closed. The drawing tools and sprite timeline start open; alignment, onion skins, selection actions, stage settings and Export start collapsed. Scroll the side panels or tool rail if expanded controls exceed the window height. Panel choices are remembered in local application settings and do not change project pixels.
+Click a section header or focus it and press Space to expand or collapse its controls. The triangle points down when open and right when closed. The drawing tools start open; the sprite timeline, alignment, onion skins, selection actions, stage settings and Export start collapsed. Scroll the side panels or tool rail if expanded controls exceed the window height. Panel choices are remembered in local application settings and do not change project pixels.
 
 ## Timeline, sprites, and costumes
 
@@ -47,6 +47,10 @@ In **Code > Sound**, **sound [start / play] from [start time] [sound name]** pla
 **Filter [set / change / glide] [highpass / lowpass] of sound [name] to/by frequency [Hz] peak (Q) [value]** removes frequencies below the cutoff (highpass) or above it (lowpass). Frequency runs from 0–20000 Hz; 0 disables that filter. Both filters may be active together. **Change** adds the frequency and peak amounts to their current values; **glide** transitions both to the target configuration over ticks, using type and easing, and waits for completion. Later writes to that filter replace its glide; the other filter and volume/pitch remain independent. Glides start from the current frequency and peak. When lowpass is off, glide starts from an open 20000 Hz cutoff; gliding lowpass to 0 opens it toward 20000 Hz and disables it at completion. Highpass glides to or from off use 0 Hz. Peak controls resonance around the cutoff, using Q from 0.1–30: start with 0.707 for a smooth response, then increase it for a stronger peak. **Sound [reset] [name]** restores volume to 100%, pitch to 0, and disables both filters. Values are clamped to their ranges. Effects reset at timeline start, remain local to the selected sound and sprite, and leave the embedded audio unchanged. Timeline preview and sprite/timeline MP4 exports use the same processing; the Sound browser's Play previews the original trimmed asset. Playback or explicit seeking may show **Preparing sound effects** while processed audio is cached locally. Editing paused code does not prepare audio.
 
 Scheduled sounds appear below costume spans within their owning sprite's timeline row, with overlapping sounds on separate lines. Click a sound span to open it in Sound. Timing comes from code, so spans cannot be dragged. Sound code blocks and category labels use the primary interface color.
+
+### Variables and broadcasts
+
+Open the **Variables** tab to create named variables and broadcasts for the whole project. Variables start at zero each playback and hold finite numbers. In **Code > Variables**, **get var** reads one, **var [set/change/glide]** writes one, and **broadcast** sends a named signal. Glide shows its duration, curve, and easing controls and resumes the stack when it finishes. A **when** hat can choose **tick** or **receive**. Receive runs when another stack broadcasts its selected signal, including from the same sprite. **Get** also has an **of** dropdown to read another sprite's playback state.
 
 ## Code and project length
 

@@ -80,6 +80,8 @@ class Execution:
     starts: int = 0
     serial: int = 0
     glides: dict = field(default_factory=dict)
+    variables: dict = field(default_factory=dict)
+    variable_glides: dict = field(default_factory=dict)
     sounds: list = field(default_factory=list)
     sound_effects: dict = field(default_factory=dict)
     sound_glides: dict = field(default_factory=dict)
@@ -90,6 +92,7 @@ class Execution:
 @dataclass(frozen=True)
 class Evaluation:
     sprites: dict
+    variables: dict = field(default_factory=dict)
 
 
 class ProjectEvaluator:
@@ -103,6 +106,8 @@ class ProjectEvaluator:
         self.progress = getattr(project, "evaluation_progress", None)
         self.end = project.duration_ticks
         self.order = list(project.execution_order)
+        self.variable_names = tuple(getattr(project, "variables", ()))
+        self.broadcast_names = tuple(getattr(project, "broadcasts", ()))
         sprites = {t.sprite.id: t.sprite for t in project.visual_tracks}
         self.programs = {sid: deepcopy(sprites[sid].program) for sid in self.order}
         self.costumes = {sid: {c.id: c.name for c in sprites[sid].costumes} for sid in self.order}
@@ -114,16 +119,23 @@ class ProjectEvaluator:
         self.priority = {(sid, st): (i, j) for i, sid in enumerate(self.order)
                          for j, st in enumerate(self.programs[sid].execution_order)}
         self.hats = []
+        self.receivers = {}
         for sid in self.order:
             for st in self.programs[sid].execution_order:
                 stack = self.stacks[st]
                 if stack.event is None:
                     continue
-                self.hats.append((stack.event.tick, self.priority[sid, st], sid, st))
+                if stack.event.mode == "receive":
+                    self.receivers.setdefault(stack.event.broadcast, []).append((self.priority[sid, st], sid, st))
+                else:
+                    self.hats.append((stack.event.tick, self.priority[sid, st], sid, st))
         self.hats.sort()
+        for listeners in self.receivers.values():
+            listeners.sort()
         self.initial = Execution(-1, {
             sid: SpriteState(0, 0, self.costume_order[sid][0], True)
-            for sid in self.order}, rng=random.Random(project.random_seed))
+            for sid in self.order}, variables={name: 0 for name in self.variable_names},
+            rng=random.Random(project.random_seed))
         self.state = deepcopy(self.initial)
         self.checkpoints = OrderedDict()
         self.checkpoint_bytes = 0
@@ -138,6 +150,7 @@ class ProjectEvaluator:
         from types import SimpleNamespace
         return cls(SimpleNamespace(duration_ticks=duration,
                                    random_seed=0,
+                                   variables=[], broadcasts=[],
                                    execution_order=[sprite.id],
                                    visual_tracks=[SimpleNamespace(sprite=sprite)]))
 
@@ -167,14 +180,21 @@ class ProjectEvaluator:
         state = self.state.sprites[task.sprite]
         if kind == "get":
             property_name = args["property"]
+            source = args.get("sprite_id", "@self")
+            source = task.sprite if source == "@self" else source
+            state = self.state.sprites.get(source)
+            if state is None:
+                return 0
             if property_name == "costume name":
-                result = self.costumes[task.sprite].get(state.costume_id, "")
+                result = self.costumes[source].get(state.costume_id, "")
             elif property_name == "tick":
                 result = self.state.tick
             elif property_name in ("x position", "y position"):
                 result = getattr(state, property_name[0])
             else:
                 result = getattr(state, property_name + "_effect")
+        elif kind == "get_var":
+            result = self.state.variables.get(args["variable"], 0)
         elif kind == "compare":
             left = read("value_0")
             result = True
@@ -397,6 +417,28 @@ class ProjectEvaluator:
                 if duration:
                     task.due = tick + duration
                     return
+            elif kind == "var":
+                name = args["variable"]
+                if name not in self.state.variables:
+                    continue
+                amount = num("value")
+                if args["mode"] == "change":
+                    amount = number(self.state.variables[name] + amount)
+                self.state.variable_glides.pop(name, None)
+                duration = (whole(read("ticks"), "Glide ticks", 0, MAX_PROJECT_TICK)
+                            if args["mode"] == "glide" else 0)
+                if duration:
+                    self.state.variable_glides[name] = (tick, tick + duration, self.state.variables[name],
+                                                        amount, node.id, args.get("curve", "linear"),
+                                                        args.get("easing", "in out"))
+                    task.due = tick + duration
+                    return
+                self.state.variables[name] = amount
+            elif kind == "broadcast":
+                signal = args["broadcast"]
+                if signal in self.broadcast_names:
+                    for _, sid, stack_id in self.receivers.get(signal, ()):
+                        self._spawn(sid, stack_id, tick)
             elif kind == "sound":
                 sound_ids = self._sound_targets(task.sprite, args["sound_id"])
                 if args["mode"] == "stop":
@@ -487,9 +529,17 @@ class ProjectEvaluator:
             if any(sound.end_tick > self.state.tick and (sound.sprite_id, sound.sound_id) in targets
                    for sound in self.state.sounds):
                 due.append(self.state.tick + 1)
+        if self.state.variable_glides:
+            due.append(min(glide[1] for glide in self.state.variable_glides.values()))
         return min(due, default=None)
 
     def _glides(self, tick):
+        for name, (start, end, a, b, node_id, curve, easing) in list(self.state.variable_glides.items()):
+            self.context = "project", node_id
+            self.state.variables[name] = value(b if tick >= end else
+                a + (b - a) * eased_progress((tick - start) / (end - start), curve, easing))
+            if tick >= end:
+                del self.state.variable_glides[name]
         for (sid, axis), (start, end, a, b, node_id, curve, easing) in list(self.state.glides.items()):
             self.context = sid, node_id
             v = b if tick >= end else a + (b - a) * eased_progress((tick - start) / (end - start), curve, easing)
@@ -538,7 +588,8 @@ class ProjectEvaluator:
         integer(tick, "Evaluation tick", 0, MAX_PROJECT_TICK)
         tick = min(tick, self.end - 1)
         if self.static is not None:
-            return Evaluation({sid: evaluate(tick) for sid, evaluate in self.static.items()})
+            return Evaluation({sid: evaluate(tick) for sid, evaluate in self.static.items()},
+                              {name: 0 for name in self.variable_names})
         if tick < self.state.tick:
             prior = max((t for t in self.checkpoints if t <= tick), default=None)
             self.state = pickle.loads(self.checkpoints[prior]) if prior is not None else deepcopy(self.initial)
@@ -555,9 +606,14 @@ class ProjectEvaluator:
                     self.context = sid, self.stacks[stack].event.id
                     self._spawn(sid, stack, due)
                     self.state.starts += 1
-                ready = sorted((t for t in self.state.tasks.values() if t.due <= due),
-                               key=lambda t: (*self.priority[t.sprite, t.stack], t.id))
-                for task in ready:
+                processed = set()
+                while True:
+                    ready = sorted((t for t in self.state.tasks.values() if t.due <= due and t.id not in processed),
+                                   key=lambda t: (*self.priority[t.sprite, t.stack], t.id))
+                    if not ready:
+                        break
+                    task = ready[0]
+                    processed.add(task.id)
                     self._run(task)
                 self.steps += 1
                 if self.steps % 128 == 0:
@@ -571,7 +627,7 @@ class ProjectEvaluator:
             diagnostic = RuntimeDiagnostic(*self.context, self.state.tick, str(error))
             self.state = deepcopy(self.initial)
             raise diagnostic from error
-        return Evaluation(dict(self.state.sprites))
+        return Evaluation(dict(self.state.sprites), dict(self.state.variables))
 
     def change_ticks(self, *, cancel=None):
         with self.progress() if self.progress and cancel is None else nullcontext(cancel) as cancel:
