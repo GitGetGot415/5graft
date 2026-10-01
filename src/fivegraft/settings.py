@@ -15,6 +15,7 @@ from PySide6.QtCore import QStandardPaths
 from PySide6.QtGui import QKeySequence
 
 from .tools import TOOL_INFO
+from .block_registry import CATEGORIES
 
 SETTING_VERSION = 1
 RECENT_COLOR_LIMIT = 8
@@ -69,6 +70,28 @@ def shortcut_conflict(shortcuts: dict[str, str]) -> tuple[str, str] | None:
     return None
 
 
+def default_block_colors() -> dict[str, dict[str, str]]:
+    return {name: {"source": "primary" if name in ("Animation", "Sound") else "secondary",
+                   "color": "#AA7FFF" if name in ("Animation", "Sound") else "#D47FFF"}
+            for name in CATEGORIES}
+
+
+def validated_block_colors(value: object) -> dict[str, dict[str, str]] | None:
+    """Validate a complete category palette, preserving custom colors and opacity."""
+    if not isinstance(value, dict) or set(value) != set(CATEGORIES):
+        return None
+    result = {}
+    for name in CATEGORIES:
+        entry = value[name]
+        if (not isinstance(entry, dict) or set(entry) != {"source", "color"} or
+                entry["source"] not in ("primary", "secondary", "custom") or
+                not isinstance(entry["color"], str) or
+                not re.fullmatch(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?", entry["color"])):
+            return None
+        result[name] = {"source": entry["source"], "color": entry["color"].upper()}
+    return result
+
+
 @dataclass
 class AppSettings:
     version: int = SETTING_VERSION
@@ -82,6 +105,7 @@ class AppSettings:
     custom_secondary: str = "#D47FFF"
     custom_text: str = "#202026"
     custom_block_text: str = "#000000"
+    custom_block_colors: dict[str, dict[str, str]] = field(default_factory=default_block_colors)
     grid_enabled: bool = True
     canvas_checker_dark: bool = False
     stage_checker_dark: bool = False
@@ -118,6 +142,9 @@ class AppSettings:
             value = data.get(key)
             if isinstance(value, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?", value):
                 setattr(settings, key, value.upper())
+        block_colors = validated_block_colors(data.get("custom_block_colors"))
+        if block_colors is not None:
+            settings.custom_block_colors = block_colors
         settings.grid_enabled = data.get("grid_enabled") if isinstance(data.get("grid_enabled"), bool) else True
         for key in ("canvas_checker_dark", "stage_checker_dark"):
             if isinstance(data.get(key), bool):

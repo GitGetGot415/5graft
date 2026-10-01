@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QMessageBox, QPushButton, QDoubleSpinBox, QSpinBox, QToolButton, QVBoxLayout, QWidget,
     QInputDialog, QLineEdit, QSlider, QStyleFactory,
     QMenu, QScrollArea, QSplitter, QTabWidget,
-    QColorDialog, QSizePolicy,
+    QColorDialog, QSizePolicy, QRadioButton,
 )
 
 from .canvas import CanvasWidget, StagePreviewWidget, GRID_ZOOM_THRESHOLD, image_for
@@ -24,6 +24,7 @@ from .sprite_browser import SpriteBrowser
 from .appearance import (appearance_colors, appearance_options, apply_palette, apply_window_icon,
                          color_from_hex, css_color, contrast_text, surface_colors)
 from .color_picker import ColorPicker, color_to_hex, parse_hex
+from .block_registry import CATEGORIES
 from .model import DEFAULT_SIZE, DEFAULT_STAGE_SIZE, MAX_SIZE, PixelDocument, RGBA
 from .menu_button import MenuButton
 from .loading_ui import LoadingDialog, loading_screen, run_loading
@@ -33,7 +34,8 @@ from .timeline_ui import TimelineMixin
 from .project_io import ProjectError, load_project, save_project
 from .resources import accent_asset_pixmap, asset_path, recolor_accent_pixels
 from .settings import (ACTION_LABELS, DEFAULT_TOOL_SHORTCUTS, MAX_ROTATION_SNAP_RANGE, RECENT_COLOR_LIMIT,
-                       AppSettings, default_shortcuts, load_settings, save_settings, shortcut_conflict)
+                       AppSettings, default_block_colors, default_shortcuts, load_settings, save_settings,
+                       shortcut_conflict, validated_block_colors)
 from .tools import TOOL_INFO, TOOLS
 from .text_ui import TextDialog
 
@@ -269,7 +271,7 @@ class CanvasResizeDialog(CanvasSizeDialog):
 
 
 class CustomAppearanceDialog(QDialog):
-    """Edit a draft of the five Custom appearance colors."""
+    """Edit a draft of the Custom interface and block category colors."""
 
     COLOR_LABELS = (("background", "Background color"), ("primary", "Primary color"),
                     ("secondary", "Secondary color"), ("text", "Text color"),
@@ -278,10 +280,16 @@ class CustomAppearanceDialog(QDialog):
     def __init__(self, settings: AppSettings, parent: QWidget | None = None):
         super().__init__(parent)
         self.setWindowTitle("Custom appearance")
-        self.setMinimumWidth(390)
+        self.setMinimumWidth(650)
+        self.resize(680, 620)
         self.draft = deepcopy(settings)
         layout = QVBoxLayout(self)
-        form = QFormLayout()
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        content = QWidget()
+        form = QFormLayout(content)
+        scroll.setWidget(content)
+        layout.addWidget(scroll, 1)
         self.color_buttons: dict[str, QPushButton] = {}
         for name, label in self.COLOR_LABELS:
             button = QPushButton()
@@ -289,7 +297,30 @@ class CustomAppearanceDialog(QDialog):
             button.clicked.connect(lambda checked=False, key=name: self._choose_interface_color(key))
             self.color_buttons[name] = button
             form.addRow(label, button)
-        layout.addLayout(form)
+        self.category_groups: dict[str, QButtonGroup] = {}
+        self.category_color_buttons: dict[str, QPushButton] = {}
+        for name in CATEGORIES:
+            row = QWidget()
+            row_layout = QHBoxLayout(row)
+            row_layout.setContentsMargins(0, 0, 0, 0)
+            group = QButtonGroup(row)
+            self.category_groups[name] = group
+            for source, label in (("primary", "Primary color"), ("secondary", "Secondary color"),
+                                  ("custom", "Custom")):
+                option = QRadioButton(label)
+                option.setAccessibleName(f"{name} blocks: {label.lower()}")
+                option.setProperty("color_source", source)
+                group.addButton(option)
+                row_layout.addWidget(option)
+                option.toggled.connect(lambda checked, key=name, value=source:
+                                       self._category_source_changed(key, value) if checked else None)
+            button = QPushButton()
+            button.setAccessibleName(f"Choose {name.lower()} block color")
+            button.clicked.connect(lambda checked=False, key=name: self._choose_category_color(key))
+            self.category_color_buttons[name] = button
+            row_layout.addWidget(button)
+            row_layout.addStretch()
+            form.addRow(f"{name} blocks", row)
         transfer = QHBoxLayout()
         self.import_colors = QPushButton("Import custom colors")
         self.export_colors = QPushButton("Export custom colors")
@@ -305,13 +336,36 @@ class CustomAppearanceDialog(QDialog):
         self._refresh_colors()
 
     def _refresh_colors(self) -> None:
-        for name, button in self.color_buttons.items():
-            value = getattr(self.draft, f"custom_{name}")
+        swatches = [(button, getattr(self.draft, f"custom_{name}"))
+                    for name, button in self.color_buttons.items()]
+        for name, group in self.category_groups.items():
+            entry = self.draft.custom_block_colors[name]
+            for option in group.buttons():
+                with QSignalBlocker(option):
+                    option.setChecked(option.property("color_source") == entry["source"])
+            button = self.category_color_buttons[name]
+            button.setVisible(entry["source"] == "custom")
+            swatches.append((button, entry["color"]))
+        for button, value in swatches:
             color = color_from_hex(value)
             button.setText(value)
             button.setStyleSheet(f"background-color: {css_color(color)}; "
                                  f"color: {contrast_text(color, self.palette().color(QPalette.ColorRole.Window)).name()}; "
                                  "font-weight: bold;")
+
+    def _category_source_changed(self, name: str, source: str) -> None:
+        self.draft.custom_block_colors[name]["source"] = source
+        self.category_color_buttons[name].setVisible(source == "custom")
+
+    def _choose_category_color(self, name: str) -> None:
+        chosen = parse_hex(self.draft.custom_block_colors[name]["color"], 255)
+        assert chosen is not None
+        picker = ColorPicker(chosen, self.draft.recent_colors, self)
+        result = picker.exec()
+        self.draft.recent_colors = picker.recent_colors
+        if result == QDialog.DialogCode.Accepted:
+            self.draft.custom_block_colors[name]["color"] = color_to_hex(picker.current)
+            self._refresh_colors()
 
     def _choose_interface_color(self, name: str) -> None:
         chosen = parse_hex(getattr(self.draft, f"custom_{name}"), 255)
@@ -330,14 +384,18 @@ class CustomAppearanceDialog(QDialog):
         try:
             data = json.loads(Path(path).read_text(encoding="utf-8"))
             names = tuple(name for name, _ in self.COLOR_LABELS)
-            if not isinstance(data, dict) or set(data) != set(names) or any(
+            if not isinstance(data, dict) or set(data) != {*names, "block_colors"} or any(
                     not isinstance(data[name], str) or parse_hex(data[name], 255) is None for name in names):
-                raise ValueError("Expected background, primary, secondary, text, and block_text hex colors.")
+                raise ValueError("Expected interface hex colors and block_colors category choices.")
+            block_colors = validated_block_colors(data["block_colors"])
+            if block_colors is None:
+                raise ValueError("Expected a primary, secondary, or custom source and hex color for every block category.")
         except (OSError, UnicodeError, ValueError, TypeError) as error:
             QMessageBox.warning(self, "Could not import custom colors", str(error))
             return
         for name in names:
             setattr(self.draft, f"custom_{name}", data[name].upper())
+        self.draft.custom_block_colors = block_colors
         self._refresh_colors()
 
     def _export_custom_colors(self) -> None:
@@ -345,6 +403,7 @@ class CustomAppearanceDialog(QDialog):
         if not path:
             return
         colors = {name: getattr(self.draft, f"custom_{name}") for name, _ in self.COLOR_LABELS}
+        colors["block_colors"] = self.draft.custom_block_colors
         try:
             Path(path).write_text(json.dumps(colors, indent=2) + "\n", encoding="utf-8")
         except OSError as error:
@@ -454,6 +513,7 @@ class SettingsDialog(QDialog):
             colors, _ = appearance_colors(self.draft)
             for name, value in colors.items():
                 setattr(self.draft, f"custom_{name}", value)
+            self.draft.custom_block_colors = default_block_colors()
         self.draft.appearance = appearance
         self.edit_custom_button.setVisible(appearance == "Custom")
 
@@ -466,6 +526,7 @@ class SettingsDialog(QDialog):
         if editor.exec() == QDialog.DialogCode.Accepted:
             for name, _ in CustomAppearanceDialog.COLOR_LABELS:
                 setattr(self.draft, f"custom_{name}", getattr(editor.draft, f"custom_{name}"))
+            self.draft.custom_block_colors = deepcopy(editor.draft.custom_block_colors)
             self.draft.recent_colors = editor.draft.recent_colors
 
     def _restore_defaults(self) -> None:

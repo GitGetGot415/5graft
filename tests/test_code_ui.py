@@ -49,6 +49,27 @@ def reset(window):
     window.code_panel.rebuild()
 
 
+def test_category_colors_follow_presets_and_custom_sources(window):
+    from fivegraft.block_registry import CATEGORIES
+    from fivegraft.appearance import appearance_colors
+    settings = window.settings
+    settings.custom_block_colors["Animation"] = {"source": "custom", "color": "#12345680"}
+    for preset in ("Light", "Dark", "Midnight"):
+        settings.appearance = preset
+        window._apply_appearance()
+        colors, _ = appearance_colors(settings)
+        for name in CATEGORIES:
+            assert category_color(name, settings) == QColor(
+                colors["primary" if name in ("Animation", "Sound") else "secondary"])
+    settings.appearance = "Custom"
+    settings.custom_block_colors["Sound"]["source"] = "secondary"
+    settings.custom_block_colors["Control"]["source"] = "primary"
+    window._apply_appearance()
+    assert category_color("Animation", settings) == QColor(18, 52, 86, 128)
+    assert category_color("Sound", settings) == QColor(settings.custom_secondary)
+    assert category_color("Control", settings) == QColor(settings.custom_primary)
+
+
 def test_font_switch_updates_existing_palette_and_workspace_block_fonts(window):
     editor = window.code_panel
     editor.rebuild()

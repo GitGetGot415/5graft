@@ -910,13 +910,19 @@ def test_custom_block_colors_refresh_palette_workspace_and_nested_reporters(wind
     for primary, secondary in (("#654321", "#AB3456"), ("#55CC66", "#889922")):
         window.settings.appearance = "Custom"
         window.settings.custom_primary, window.settings.custom_secondary = primary, secondary
-        colors = {name: primary if name in ("Animation", "Sound") else secondary
-                  for name in ("Animation", "Sound", "Control", "Booleans", "Reporters")}
+        window.settings.custom_block_colors["Animation"]["source"] = "secondary"
+        window.settings.custom_block_colors["Sound"]["source"] = "primary"
+        window.settings.custom_block_colors["Control"]["source"] = "primary"
+        window.settings.custom_block_colors["Booleans"] = {"source": "custom", "color": "#227788"}
+        window.settings.custom_block_colors["Reporters"] = {"source": "custom", "color": "#338844"}
+        colors = {"Animation": secondary, "Sound": primary, "Control": primary,
+                  "Booleans": "#227788", "Reporters": "#338844"}
         window._apply_appearance()
         flush()
-        for index, (category_name, kind) in enumerate(zip(colors, ("go_to", "sound", "if", "logic", "add"))):
+        from fivegraft.block_registry import CATEGORIES
+        for category_name, kind in zip(colors, ("go_to", "sound", "if", "logic", "add")):
             expected = QColor(colors[category_name])
-            assert e.categories.item(index).foreground().color() == expected
+            assert e.categories.item(CATEGORIES.index(category_name)).foreground().color() == expected
             block = e.palette_blocks[kind]
             point = QPoint(12, 16) if category_name == "Booleans" else QPoint(8, 10)
             assert block.grab().toImage().pixelColor(point) == expected

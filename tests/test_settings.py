@@ -62,9 +62,28 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(AppSettings.from_json({"version": 1, "appearance": "Dawn"}).appearance,
                              "Dawn")
 
-    def test_block_colors_are_not_stored_in_preferences(self):
-        from dataclasses import asdict
-        self.assertNotIn("block_colors", asdict(AppSettings()))
+    def test_category_colors_validate_and_persist(self):
+        from copy import deepcopy
+        from fivegraft.block_registry import CATEGORIES
+        defaults = AppSettings().custom_block_colors
+        for name in CATEGORIES:
+            self.assertEqual(defaults[name]["source"],
+                             "primary" if name in ("Animation", "Sound") else "secondary")
+        settings = AppSettings(appearance="Custom")
+        settings.custom_block_colors["Sound"] = {"source": "custom", "color": "#12345680"}
+        settings.custom_block_colors["Control"]["source"] = "primary"
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "settings.json"
+            save_settings(settings, path)
+            self.assertEqual(load_settings(path).custom_block_colors, settings.custom_block_colors)
+        for entry in ({"source": "unknown", "color": "#123456"},
+                      {"source": "custom", "color": "invalid"},
+                      {"source": [], "color": "#123456"}, None):
+            invalid = deepcopy(defaults)
+            invalid["Sound"] = entry
+            loaded = AppSettings.from_json({"version": 1, "custom_block_colors": invalid})
+            self.assertEqual(loaded.custom_block_colors, defaults)
+        self.assertEqual(AppSettings().custom_block_colors, defaults)
 
     def test_secondary_color_defaults_for_existing_settings_and_rejects_invalid_values(self):
         self.assertEqual(AppSettings().accent, "#AA7FFF")

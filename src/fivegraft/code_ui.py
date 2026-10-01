@@ -62,6 +62,10 @@ def category(kind):
 
 
 def category_color(name, settings):
+    if settings.appearance == "Custom":
+        entry = settings.custom_block_colors[name]
+        value = entry["color"] if entry["source"] == "custom" else getattr(settings, f"custom_{entry['source']}")
+        return color_from_hex(value)
     return color_from_hex(settings.accent if name in ("Animation", "Sound") else settings.secondary)
 
 

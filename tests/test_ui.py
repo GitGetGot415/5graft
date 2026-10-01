@@ -259,15 +259,75 @@ class EditorSmokeTests(unittest.TestCase):
 
         def edit(editor):
             editor.draft.custom_primary = "#12345678"
+            editor.draft.custom_block_colors["Sound"] = {"source": "custom", "color": "#FEDCBA80"}
             return QDialog.DialogCode.Accepted
 
         with patch.object(CustomAppearanceDialog, "exec", edit):
             dialog._edit_custom_colors()
         self.assertEqual(dialog.draft.custom_primary, "#12345678")
-        with patch.object(CustomAppearanceDialog, "exec", return_value=QDialog.DialogCode.Rejected):
+        self.assertEqual(dialog.draft.custom_block_colors["Sound"], {"source": "custom", "color": "#FEDCBA80"})
+
+        def cancel(editor):
+            editor.draft.custom_block_colors["Sound"]["color"] = "#000000"
+            return QDialog.DialogCode.Rejected
+
+        with patch.object(CustomAppearanceDialog, "exec", cancel):
             dialog._edit_custom_colors()
         self.assertEqual(dialog.draft.custom_primary, "#12345678")
+        self.assertEqual(dialog.draft.custom_block_colors["Sound"]["color"], "#FEDCBA80")
         dialog.close()
+
+    def test_category_color_rows_select_one_source_and_preserve_custom_color(self):
+        from fivegraft.block_registry import CATEGORIES
+        editor = CustomAppearanceDialog(self.window.settings, self.window)
+        editor.show()
+        self.app.processEvents()
+        self.assertEqual(tuple(editor.category_groups), CATEGORIES)
+        for name, group in editor.category_groups.items():
+            options = {button.property("color_source"): button for button in group.buttons()}
+            self.assertEqual(set(options), {"primary", "secondary", "custom"})
+            self.assertEqual(group.checkedButton(),
+                             options["primary" if name in ("Animation", "Sound") else "secondary"])
+            color_button = editor.category_color_buttons[name]
+            self.assertTrue(color_button.isHidden())
+            options["custom"].click()
+            self.assertFalse(color_button.isHidden())
+            self.assertEqual(sum(button.isChecked() for button in options.values()), 1)
+
+            def choose_color(picker):
+                picker.current = (18, 52, 86, 128)
+                return QDialog.DialogCode.Accepted
+
+            with patch.object(ColorPicker, "exec", choose_color):
+                color_button.click()
+            self.assertEqual(color_button.text(), "#12345680")
+            options["primary"].click()
+            self.assertTrue(color_button.isHidden())
+            options["secondary"].click()
+            self.assertTrue(color_button.isHidden())
+            options["custom"].click()
+            self.assertFalse(color_button.isHidden())
+            self.assertEqual(color_button.text(), "#12345680")
+            self.assertNotEqual(self.window.settings.custom_block_colors[name],
+                                editor.draft.custom_block_colors[name])
+        original_font = self.app.font()
+        original_palette = self.app.palette()
+        try:
+            for appearance, filename in (("Dark", "Roboto-Regular.ttf"), ("Light", "W95F.otf")):
+                self.window.settings.appearance = appearance
+                self.window.settings.font = filename
+                apply_app_font(self.app, filename)
+                self.window._apply_appearance(font_changed=True)
+                self.app.processEvents()
+                for name, group in editor.category_groups.items():
+                    self.assertEqual(group.checkedButton().property("color_source"), "custom")
+                    for button in (*group.buttons(), editor.category_color_buttons[name]):
+                        self.assertGreaterEqual(button.width(), button.minimumSizeHint().width())
+                        self.assertGreaterEqual(button.height(), button.minimumSizeHint().height())
+        finally:
+            self.app.setFont(original_font)
+            self.app.setPalette(original_palette)
+        editor.close()
 
     def test_shortcut_heading_has_compact_spacing(self):
         dialog = SettingsDialog(self.window.settings, self.window)
@@ -330,6 +390,10 @@ class EditorSmokeTests(unittest.TestCase):
         colors = {"background": "#10203000", "primary": "#00FF0080",
                   "secondary": "#11223300", "text": "#ABCDEF80",
                   "block_text": "#DEADBE00"}
+        editor.draft.custom_block_colors["Control"] = {"source": "custom", "color": "#65432180"}
+        editor.draft.custom_block_colors["Sound"]["source"] = "secondary"
+        from copy import deepcopy
+        block_colors = deepcopy(editor.draft.custom_block_colors)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "colors.json"
             for name, value in colors.items():
@@ -337,16 +401,21 @@ class EditorSmokeTests(unittest.TestCase):
             editor._refresh_colors()
             with patch("fivegraft.main_window.QFileDialog.getSaveFileName", return_value=(str(path), "")):
                 editor._export_custom_colors()
-            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), colors)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), colors | {"block_colors": block_colors})
             for name in colors:
                 setattr(editor.draft, f"custom_{name}", "#FFFFFF")
+            editor.draft.custom_block_colors["Control"]["color"] = "#000000"
             with patch("fivegraft.main_window.QFileDialog.getOpenFileName", return_value=(str(path), "")):
                 editor._import_custom_colors()
             self.assertEqual({name: getattr(editor.draft, f"custom_{name}") for name in colors}, colors)
+            self.assertEqual(editor.draft.custom_block_colors, block_colors)
+            self.assertEqual(editor.category_groups["Control"].checkedButton().property("color_source"), "custom")
+            self.assertFalse(editor.category_color_buttons["Control"].isHidden())
             settings_path = Path(folder) / "settings.json"
             save_settings(editor.draft, settings_path)
             loaded = load_settings(settings_path)
             self.assertEqual({name: getattr(loaded, f"custom_{name}") for name in colors}, colors)
+            self.assertEqual(loaded.custom_block_colors, block_colors)
             apply_palette(loaded)
             self.assertEqual(self.app.palette().color(QPalette.ColorRole.Window).alpha(), 0)
             self.assertEqual(self.app.palette().color(QPalette.ColorRole.Highlight).alpha(), 128)
