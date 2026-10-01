@@ -326,7 +326,7 @@ def test_sound_effect_controls_edit_filter_values_with_undo_and_default_target(w
 
 
 @pytest.mark.parametrize("kind", ["sound_effect", "sound_filter"])
-def test_sound_glide_controls_toggle_retain_values_and_support_undo_save(window, tmp_path, kind):
+def test_sound_tween_controls_toggle_retain_values_and_support_undo_save(window, tmp_path, kind):
     from fivegraft.code import locate_node
     from fivegraft.project_io import load_project, save_project
 
@@ -341,10 +341,10 @@ def test_sound_glide_controls_toggle_retain_values_and_support_undo_save(window,
     editor = window.code_panel
     before = editor.program.content()
     width = editor.items[node.id].width
-    for mode in ("glide", "change", "set"):
+    for mode in ("tween", "change", "set"):
         header = editor.items[node.id].header
         selector = next(w for w in header.findChildren(ReferenceInput) if w.input_name == "mode")
-        assert [selector.itemText(i) for i in range(selector.count())] == ["set", "change", "glide"]
+        assert [selector.itemText(i) for i in range(selector.count())] == ["set", "change", "tween"]
         history = len(window._sprite_undo)
         selector.setCurrentIndex(selector.findData(mode))
         selector.activated.emit(selector.currentIndex())
@@ -353,10 +353,10 @@ def test_sound_glide_controls_toggle_retain_values_and_support_undo_save(window,
         header = editor.items[node.id].header
         labels = [w.text() for w in header.findChildren(QLabel)]
         assert labels[0] == ("effect" if kind == "sound_effect" else "filter")
-        assert ("ticks" in labels) == (mode == "glide")
-        assert ("type" in labels) == (mode == "glide")
-        assert ("easing" in labels) == (mode == "glide")
-        if mode == "glide":
+        assert ("ticks" in labels) == (mode == "tween")
+        assert ("type" in labels) == (mode == "tween")
+        assert ("easing" in labels) == (mode == "tween")
+        if mode == "tween":
             expanded_width = editor.items[node.id].width
             assert expanded_width > width
         else:
@@ -365,7 +365,7 @@ def test_sound_glide_controls_toggle_retain_values_and_support_undo_save(window,
             assert ("by" if mode == "change" else "to") in labels
         else:
             assert ("by frequency" if mode == "change" else "to frequency") in labels
-        if mode == "glide":
+        if mode == "tween":
             duration = next(w for w in header.findChildren(LiteralInput) if w.spec.name == "ticks")
             assert duration.text() == "8"
             for name, choice in (("curve", "quad"), ("easing", "in")):
@@ -378,13 +378,13 @@ def test_sound_glide_controls_toggle_retain_values_and_support_undo_save(window,
     assert locate_node(editor.program, node.id)[3].inputs["mode"] == "change"
     window.undo()
     flush()
-    assert locate_node(editor.program, node.id)[3].inputs["mode"] == "glide"
+    assert locate_node(editor.program, node.id)[3].inputs["mode"] == "tween"
     after = editor.program.content()
     window.redo()
     window.redo()
     flush()
     assert editor.program.content() == before
-    editor.edit_input(node.id, "mode", "glide")
+    editor.edit_input(node.id, "mode", "tween")
     flush()
     assert editor.program.content() == after
     path = tmp_path / (kind + ".5graft")

@@ -1,11 +1,11 @@
-"""Finite glide progress using the standard easing families, independent of Qt.
+"""Finite tween progress using the standard easing families, independent of Qt.
 
 Curve reference: https://easings.net/
 """
 
 import math
 
-GLIDE_CURVES = ("linear", "sine", "quad", "cubic", "quart", "quint", "expo", "circ", "back", "elastic", "bounce")
+TWEEN_CURVES = ("linear", "sine", "quad", "cubic", "quart", "quint", "expo", "circ", "back", "elastic", "bounce")
 EASING_DIRECTIONS = ("in", "out", "in out")
 
 
@@ -41,8 +41,8 @@ def eased_progress(progress, curve="linear", direction="in out"):
 
     Endpoints are exact, including exponential and elastic curves.
     """
-    if curve not in GLIDE_CURVES or direction not in EASING_DIRECTIONS:
-        raise ValueError("Unknown glide curve or easing direction")
+    if curve not in TWEEN_CURVES or direction not in EASING_DIRECTIONS:
+        raise ValueError("Unknown tween curve or easing direction")
     if progress <= 0:
         return 0.0
     if progress >= 1:

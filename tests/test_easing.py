@@ -2,10 +2,10 @@ import math
 
 import pytest
 
-from fivegraft.easing import GLIDE_CURVES, EASING_DIRECTIONS, eased_progress
+from fivegraft.easing import TWEEN_CURVES, EASING_DIRECTIONS, eased_progress
 
 
-@pytest.mark.parametrize("curve", GLIDE_CURVES)
+@pytest.mark.parametrize("curve", TWEEN_CURVES)
 @pytest.mark.parametrize("direction", EASING_DIRECTIONS)
 def test_endpoints_and_finite_samples(curve, direction):
     assert eased_progress(0, curve, direction) == 0
@@ -36,5 +36,5 @@ def test_overshoot_and_bounce_are_not_clipped_or_flattened():
 
 @pytest.mark.parametrize("curve, direction", [("unknown", "in"), ("sine", "unknown")])
 def test_unknown_options_are_rejected(curve, direction):
-    with pytest.raises(ValueError, match="Unknown glide"):
+    with pytest.raises(ValueError, match="Unknown tween"):
         eased_progress(0.5, curve, direction)

@@ -21,7 +21,7 @@ def test_block_selectors_and_literals_fit_their_contents(window):
 
     reset(window)
     editor = window.code_panel
-    node = make_block("go_to", mode="glide", x=make_block("math", value=1))
+    node = make_block("go_to", mode="tween", x=make_block("math", value=1))
     stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[node])
     editor.commit(Program([stack], [stack.id]))
     flush()
@@ -104,7 +104,7 @@ def test_graphics_dropdowns_numeric_socket_reset_undo_and_save(window, tmp_path)
     assert "reset_graphics" not in editor.palette_blocks
     assert any(node == graphics.id and spec.name == "value" and spec.type == "number"
                for node, spec, _ in editor.sockets)
-    for name, choices, selection in (("mode", ["change", "set", "glide", "reset", "show", "hide"], "change"),
+    for name, choices, selection in (("mode", ["change", "set", "tween", "reset", "show", "hide"], "change"),
                                       ("effect", ["color", "opacity", "brightness"], "opacity")):
         combo = next(c for c in editor.items[graphics.id].header.findChildren(ReferenceInput)
                      if c.input_name == name)
@@ -157,13 +157,13 @@ def test_rotation_palette_and_workspace_modes(window):
 
     labels, mode = controls()
     assert labels == ["rotation", "to"]
-    assert [mode.itemText(i) for i in range(mode.count())] == ["set", "change", "glide"]
+    assert [mode.itemText(i) for i in range(mode.count())] == ["set", "change", "tween"]
     mode.setCurrentIndex(mode.findData("change"))
     mode.activated.emit(mode.currentIndex())
     flush()
     assert controls()[0] == ["rotation", "by"]
     mode = controls()[1]
-    mode.setCurrentIndex(mode.findData("glide"))
+    mode.setCurrentIndex(mode.findData("tween"))
     mode.activated.emit(mode.currentIndex())
     flush()
     assert controls()[0] == ["rotation", "to", "ticks", "type", "easing"]
@@ -1268,7 +1268,7 @@ def test_go_to_mode_input_order_undo_and_save(window, tmp_path):
     assert [w.text() for w in controls if isinstance(w, QLabel)] == ["position", "x", "y"]
     combo = controls[1]
     assert combo.accessibleName() == "position: mode"
-    assert [combo.itemText(i) for i in range(combo.count())] == ["set", "change", "glide"]
+    assert [combo.itemText(i) for i in range(combo.count())] == ["set", "change", "tween"]
     assert combo.currentData() == "set"
     sprite = window.project.active_track.sprite
     state = window.project.state_at(sprite, 0)
@@ -1309,7 +1309,7 @@ def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom,
 
     reset(window)
     e = window.code_panel
-    selector_node = make_block(kind, mode="glide") if choice == "sine" else make_block(kind)
+    selector_node = make_block(kind, mode="tween") if choice == "sine" else make_block(kind)
     # Exercise an extra QWidget parent for selectors inside reporter sockets.
     node = (make_block("go_to", x=selector_node) if kind in ("math", "add", "get") else
             make_block("if", condition=selector_node) if kind == "logic" else selector_node)
@@ -1500,7 +1500,7 @@ def test_get_dropdown_changes_property_undo_and_save(window, tmp_path):
     assert loaded.state_at(loaded.active_track.sprite, 0).x == 0
 
 
-def test_position_glide_choices_input_order_undo_and_save(window, tmp_path):
+def test_position_tween_choices_input_order_undo_and_save(window, tmp_path):
     from PySide6.QtWidgets import QLabel
     from fivegraft.block_registry import INPUT_CHOICES
     from fivegraft.code import Program, CodeStack, EventHat, new_id
@@ -1508,22 +1508,22 @@ def test_position_glide_choices_input_order_undo_and_save(window, tmp_path):
     from fivegraft.project_io import load_project, save_project
     reset(window)
     e = window.code_panel
-    glide = make_block("go_to", mode="glide", x=40, y=20, ticks=8)
+    tween = make_block("go_to", mode="tween", x=40, y=20, ticks=8)
     window.project.active_track.sprite.set_position(0, 0)
-    stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[glide])
+    stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[tween])
     e.commit(Program([stack], [stack.id]))
     flush()
-    header = e.items[glide.id].header
+    header = e.items[tween.id].header
     assert [w.text() for w in header.findChildren(QLabel)] == ["position", "x", "y", "ticks", "type", "easing"]
     before = e.program.content()
-    for name, choice, input_type in (("curve", "quad", "glide_curve"), ("easing", "in", "glide_easing")):
-        combo = next(c for c in e.items[glide.id].header.findChildren(ReferenceInput) if c.input_name == name)
+    for name, choice, input_type in (("curve", "quad", "tween_curve"), ("easing", "in", "tween_easing")):
+        combo = next(c for c in e.items[tween.id].header.findChildren(ReferenceInput) if c.input_name == name)
         assert tuple(combo.itemText(i) for i in range(combo.count())) == INPUT_CHOICES[input_type]
         history = len(window._sprite_undo)
         combo.setCurrentIndex(combo.findData(choice))
         combo.activated.emit(combo.currentIndex())
         flush()
-        assert locate_node(e.program, glide.id)[3].inputs[name] == choice
+        assert locate_node(e.program, tween.id)[3].inputs[name] == choice
         assert len(window._sprite_undo) == history + 1
     sprite = window.project.active_track.sprite
     state = window.project.state_at(sprite, 4)
@@ -1537,14 +1537,14 @@ def test_position_glide_choices_input_order_undo_and_save(window, tmp_path):
     window.redo()
     flush()
     assert e.program.content() == after
-    path = tmp_path / "eased-glide.5graft"
+    path = tmp_path / "eased-tween.5graft"
     save_project(path, window.project)
     loaded = load_project(path)
     assert loaded.active_track.sprite.program.content() == after
     assert loaded.state_at(loaded.active_track.sprite, 4) == state
 
 
-def test_position_glide_controls_toggle_and_retain_inputs(window, tmp_path):
+def test_position_tween_controls_toggle_and_retain_inputs(window, tmp_path):
     from PySide6.QtWidgets import QLabel
     from fivegraft.code import Program, CodeStack, EventHat, new_id
     from fivegraft.code_ui import ReferenceInput
@@ -1552,7 +1552,7 @@ def test_position_glide_controls_toggle_and_retain_inputs(window, tmp_path):
 
     reset(window)
     e = window.code_panel
-    assert "glide" not in e.palette_blocks
+    assert "tween" not in e.palette_blocks
     motion = make_block("go_to", x=40, y=20, ticks=8, curve="quad", easing="in")
     stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[motion, make_block("change_x", value=1)])
     e.commit(Program([stack], [stack.id]))
@@ -1560,7 +1560,7 @@ def test_position_glide_controls_toggle_and_retain_inputs(window, tmp_path):
     initial = e.program.content()
     compact_width = e.items[motion.id].width
 
-    for mode in ("glide", "change", "set", "glide"):
+    for mode in ("tween", "change", "set", "tween"):
         combo = next(c for c in e.items[motion.id].header.findChildren(ReferenceInput) if c.input_name == "mode")
         history = len(window._sprite_undo)
         combo.setCurrentIndex(combo.findData(mode))
@@ -1569,18 +1569,18 @@ def test_position_glide_controls_toggle_and_retain_inputs(window, tmp_path):
         assert len(window._sprite_undo) == history + 1
         header = e.items[motion.id].header
         labels = [w.text() for w in header.findChildren(QLabel)]
-        assert labels == (["position", "x", "y", "ticks", "type", "easing"] if mode == "glide"
+        assert labels == (["position", "x", "y", "ticks", "type", "easing"] if mode == "tween"
                           else ["position", "x", "y"])
-        if mode == "glide":
-            glide_width = e.items[motion.id].width
-            assert glide_width > compact_width
+        if mode == "tween":
+            tween_width = e.items[motion.id].width
+            assert tween_width > compact_width
         else:
-            assert e.items[motion.id].width < glide_width
+            assert e.items[motion.id].width < tween_width
             if mode == "set":
                 assert e.items[motion.id].width == compact_width
         node = locate_node(e.program, motion.id)[3]
         assert node.inputs == {**motion.inputs, "mode": mode}
-        if mode == "glide":
+        if mode == "tween":
             sprite = window.project.active_track.sprite
             assert window.project.state_at(sprite, 4).x == 10
             assert window.project.state_at(sprite, 8).x == 41
@@ -1601,7 +1601,7 @@ def test_position_glide_controls_toggle_and_retain_inputs(window, tmp_path):
     loaded = load_project(path)
     saved = locate_node(loaded.active_track.sprite.program, motion.id)[3]
     assert saved.inputs == motion.inputs
-    saved.inputs["mode"] = "glide"
+    saved.inputs["mode"] = "tween"
     assert loaded.state_at(loaded.active_track.sprite, 4).x == 10
 
 
@@ -1818,7 +1818,7 @@ def test_graphics_actions_hide_inputs_and_restore_them_on_mode_change(window, tm
     reset(window)
     editor = window.code_panel
     value = make_block("add", a=30, b=50) if nested_value else 80
-    node = make_block("graphics", mode="glide", effect="opacity", value=value,
+    node = make_block("graphics", mode="tween", effect="opacity", value=value,
                       ticks=8, curve="quad", easing="in")
     stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[node])
     editor.commit(Program([stack], [stack.id]))
@@ -1852,11 +1852,11 @@ def test_graphics_actions_hide_inputs_and_restore_them_on_mode_change(window, tm
 
     window.undo()
     flush()
-    assert locate_node(editor.program, node.id)[3].inputs["mode"] == "glide"
+    assert locate_node(editor.program, node.id)[3].inputs["mode"] == "tween"
     window.redo()
     flush()
     assert locate_node(editor.program, node.id)[3].inputs["mode"] == mode
-    choose("glide")
+    choose("tween")
     assert locate_node(editor.program, node.id)[3].inputs == node.inputs
     header = editor.items[node.id].header
     assert [w.text() for w in header.findChildren(QLabel, options=Qt.FindChildOption.FindDirectChildrenOnly)] == [
@@ -1868,7 +1868,7 @@ def test_graphics_actions_hide_inputs_and_restore_them_on_mode_change(window, tm
     assert window.project.state_at(window.project.active_track.sprite, 4).opacity_effect == 20
 
 
-def test_graphics_glide_controls_toggle_retain_values_and_undo_save(window, tmp_path):
+def test_graphics_tween_controls_toggle_retain_values_and_undo_save(window, tmp_path):
     from PySide6.QtWidgets import QLabel
     from fivegraft.code import Program, CodeStack, EventHat, new_id
     from fivegraft.code_ui import ReferenceInput
@@ -1881,7 +1881,7 @@ def test_graphics_glide_controls_toggle_retain_values_and_undo_save(window, tmp_
     editor.commit(Program([stack], [stack.id]))
     flush()
     before = editor.program.content()
-    for mode in ("glide", "change", "set"):
+    for mode in ("tween", "change", "set"):
         control = next(w for w in editor.items[node.id].header.findChildren(ReferenceInput) if w.input_name == "mode")
         history = len(window._sprite_undo)
         control.setCurrentIndex(control.findData(mode))
@@ -1890,10 +1890,10 @@ def test_graphics_glide_controls_toggle_retain_values_and_undo_save(window, tmp_
         assert len(window._sprite_undo) == history + 1
         header = editor.items[node.id].header
         labels = [w.text() for w in header.findChildren(QLabel)]
-        assert labels == (["graphics", "effect to", "ticks", "type", "easing"] if mode == "glide"
+        assert labels == (["graphics", "effect to", "ticks", "type", "easing"] if mode == "tween"
                           else ["graphics", "effect to"])
         assert locate_node(editor.program, node.id)[3].inputs == {**node.inputs, "mode": mode}
-        if mode == "glide":
+        if mode == "tween":
             ticks = next(w for w in header.findChildren(LiteralInput) if w.spec.name == "ticks")
             assert ticks.text() == "8"
             assert window.project.state_at(window.project.active_track.sprite, 4).opacity_effect == 20
@@ -1901,8 +1901,8 @@ def test_graphics_glide_controls_toggle_retain_values_and_undo_save(window, tmp_
     window.undo()
     window.undo()
     flush()
-    assert locate_node(editor.program, node.id)[3].inputs["mode"] == "glide"
-    path = tmp_path / "graphics-glide.5graft"
+    assert locate_node(editor.program, node.id)[3].inputs["mode"] == "tween"
+    path = tmp_path / "graphics-tween.5graft"
     save_project(path, window.project)
     loaded = load_project(path)
     assert loaded.active_track.sprite.program.content() == editor.program.content()

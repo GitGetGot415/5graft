@@ -287,7 +287,7 @@ class InputRow(QWidget):
             if node.kind == "graphics" and node.inputs["mode"] in ("reset", "show", "hide") and spec.name != "mode":
                 continue
             if (node.kind in ("go_to", "rotation", "graphics", "sound_effect", "sound_filter", "var") and
-                    spec.name in ("ticks", "curve", "easing") and node.inputs["mode"] != "glide"):
+                    spec.name in ("ticks", "curve", "easing") and node.inputs["mode"] != "tween"):
                 continue
             if node.kind == "sound" and spec.name == "start_time":
                 if node.inputs.get("mode") in ("stop", "reset"):

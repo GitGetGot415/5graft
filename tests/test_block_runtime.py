@@ -11,7 +11,7 @@ from fivegraft.project import Project, SpriteTrack
 from fivegraft.project_io import save_project, load_project
 from fivegraft.runtime import ProjectEvaluator, RuntimeDiagnostic, EvaluationCancelled, pixel_position
 from fivegraft.values import rounded, equal
-from fivegraft.easing import GLIDE_CURVES, EASING_DIRECTIONS, eased_progress
+from fivegraft.easing import TWEEN_CURVES, EASING_DIRECTIONS, eased_progress
 
 
 def script(*nodes, tick=0):
@@ -30,10 +30,10 @@ def setup():
     return p, p.active_track.sprite
 
 
-def test_rotation_wraps_signed_changes_and_glides_through_full_turn(tmp_path):
+def test_rotation_wraps_signed_changes_and_tweens_through_full_turn(tmp_path):
     p, sprite = setup()
     install(sprite, script(b("rotation", mode="set", value=350),
-                           b("rotation", mode="glide", value=370, ticks=4),
+                           b("rotation", mode="tween", value=370, ticks=4),
                            b("rotation", mode="change", value=-10)))
     assert [p.state_at(sprite, tick).rotation for tick in range(6)] == [350, 355, 0, 5, 0, 0]
     assert p.state_at(sprite, 2).rotation == p.evaluator(fresh=True).evaluate(2).sprites[sprite.id].rotation
@@ -171,9 +171,9 @@ def test_translate_path_preserves_go_to_change_amounts():
         assert (current.x, current.y) == (old.x + 10, old.y - 5)
 
 
-def test_go_to_change_interrupts_glide_at_current_position():
+def test_go_to_change_interrupts_tween_at_current_position():
     p, s = setup()
-    install(s, script(b("go_to", mode="glide", ticks=4, x=8, y=12)),
+    install(s, script(b("go_to", mode="tween", ticks=4, x=8, y=12)),
             script(b("go_to", mode="change", x=-1, y=0), tick=2))
     for tick in (2, 4, 19, 2):
         state = p.state_at(s, tick)
@@ -207,7 +207,7 @@ def test_invalid_go_to_mode_is_rejected(mode):
 
 
 @pytest.mark.parametrize("mode", ["set", "change"])
-def test_position_ignores_hidden_glide_duration(mode):
+def test_position_ignores_hidden_tween_duration(mode):
     p, s = setup()
     install(s, script(b("go_to", mode=mode, x=8, y=-4, ticks=b("divide", a=1, b=0)),
                       b("change_x", value=1)))
@@ -290,9 +290,9 @@ def test_if_chain_rejects_incomplete_branch_structure(invalid):
         p.validate()
 
 
-def test_glide_fractional_pixels_competing_writes_and_exact_finish():
+def test_tween_fractional_pixels_competing_writes_and_exact_finish():
     p, s = setup()
-    install(s, script(b("go_to", mode="glide", ticks=4, x=6, y=-6), b("change_y", value=1)),
+    install(s, script(b("go_to", mode="tween", ticks=4, x=6, y=-6), b("change_y", value=1)),
             script(b("set_x", value=9), tick=2))
     assert pixel_position(p.state_at(s, 1)) == (2, -2)
     assert (p.state_at(s, 1).x, p.state_at(s, 1).y) == (1.5, -1.5)
@@ -306,9 +306,9 @@ def test_glide_fractional_pixels_competing_writes_and_exact_finish():
         assert (v.x, v.y) == (a.x + 2, a.y + 3)
 
 
-def test_repeated_stage_moves_reuse_offset_code_and_preserve_glides():
+def test_repeated_stage_moves_reuse_offset_code_and_preserve_tweens():
     p, s = setup()
-    install(s, script(b("go_to", mode="glide", ticks=4, x=6, y=-6)))
+    install(s, script(b("go_to", mode="tween", ticks=4, x=6, y=-6)))
     before = [p.state_at(s, tick) for tick in range(5)]
     for _ in range(70):
         translate_path(s, 1, 1)
@@ -318,12 +318,12 @@ def test_repeated_stage_moves_reuse_offset_code_and_preserve_glides():
         assert (current.x, current.y) == (previous.x + 70, previous.y + 70)
 
 
-@pytest.mark.parametrize("curve", GLIDE_CURVES)
+@pytest.mark.parametrize("curve", TWEEN_CURVES)
 @pytest.mark.parametrize("direction", EASING_DIRECTIONS)
-def test_glide_easing_seek_checkpoint_and_exact_completion(curve, direction):
+def test_tween_easing_seek_checkpoint_and_exact_completion(curve, direction):
     p, s = setup()
     p.set_duration_ticks(30)
-    install(s, script(b("go_to", x=-10, y=8), b("go_to", mode="glide", x=80, y=-40, ticks=20, curve=curve, easing=direction),
+    install(s, script(b("go_to", x=-10, y=8), b("go_to", mode="tween", x=80, y=-40, ticks=20, curve=curve, easing=direction),
                       b("change_y", value=1)))
     p.validate()
     evaluator = p.evaluator()
@@ -338,30 +338,30 @@ def test_glide_easing_seek_checkpoint_and_exact_completion(curve, direction):
             assert (state.x, state.y) == (80, -39)
 
 
-def test_eased_glide_axis_override_and_zero_duration():
+def test_eased_tween_axis_override_and_zero_duration():
     p, s = setup()
-    install(s, script(b("go_to", mode="glide", ticks=4, x=20, y=40, curve="quad", easing="in"), b("change_y", value=1)),
+    install(s, script(b("go_to", mode="tween", ticks=4, x=20, y=40, curve="quad", easing="in"), b("change_y", value=1)),
             script(b("set_x", value=9), tick=2))
     assert pixel_position(p.state_at(s, 2)) == (9, 10)
     assert pixel_position(p.state_at(s, 4)) == (9, 41)
-    install(s, script(b("go_to", mode="glide", ticks=0, x=20, y=40, curve="elastic", easing="out"), b("change_y", value=1)))
+    install(s, script(b("go_to", mode="tween", ticks=0, x=20, y=40, curve="elastic", easing="out"), b("change_y", value=1)))
     assert pixel_position(p.state_at(s, 0)) == (20, 41)
 
 
-def test_glide_without_explicit_curve_uses_linear_defaults():
+def test_tween_without_explicit_curve_uses_linear_defaults():
     p, s = setup()
-    glide = Block(new_id(), "go_to", {"mode": "glide", "x": 8, "y": -4, "ticks": 4})
-    install(s, script(glide))
+    tween = Block(new_id(), "go_to", {"mode": "tween", "x": 8, "y": -4, "ticks": 4})
+    install(s, script(tween))
     s.program = Program.from_payload(s.program.payload())
     assert pixel_position(p.state_at(s, 2)) == (4, -2)
 
 
 @pytest.mark.parametrize("field, invalid", [("curve", "unknown"), ("easing", "sideways"), ("curve", b("get", property="x position"))])
-def test_invalid_glide_choices_are_rejected(field, invalid):
+def test_invalid_tween_choices_are_rejected(field, invalid):
     p, s = setup()
-    glide = b("go_to", mode="glide")
-    glide.inputs[field] = invalid
-    install(s, script(glide))
+    tween = b("go_to", mode="tween")
+    tween.inputs[field] = invalid
+    install(s, script(tween))
     with pytest.raises(ValueError):
         p.validate()
 
@@ -726,12 +726,12 @@ def test_math_rejects_removed_binary_functions(function):
 
 
 @pytest.mark.parametrize("curve, direction", [("linear", "in"), ("sine", "in out"), ("bounce", "out")])
-def test_glide_mp4_matches_preview_and_preserves_destination_on_failure(tmp_path, monkeypatch, curve, direction):
+def test_tween_mp4_matches_preview_and_preserves_destination_on_failure(tmp_path, monkeypatch, curve, direction):
     from fivegraft.timeline_export import save_timeline_mp4
     p, s = setup()
     p.set_duration_ticks(6)
     install(s, script(b("graphics", mode="show"), b("switch_costume", costume_id=s.active_costume_id),
-                      b("go_to", mode="glide", ticks=4, x=4, y=0, curve=curve, easing=direction)))
+                      b("go_to", mode="tween", ticks=4, x=4, y=0, curve=curve, easing=direction)))
     path = tmp_path / "output.mp4"
     frames = []
     def capture(_path, _width, _height, _fps, _count, drawings, *_args, **_kwargs):
@@ -759,7 +759,7 @@ def test_selected_row_export_uses_timeline_tick(tmp_path):
     assert all(abs(a - b) < 20 for a, b in zip(decoded.costumes[3].drawing.pixel(0, 0)[:3], (1, 2, 3)))
 
 
-def test_zero_repeat_zero_glide_zero_wait_and_get_costume_name():
+def test_zero_repeat_zero_tween_zero_wait_and_get_costume_name():
     p, s = setup()
     first = s.costumes[0]
     second = s.add_costume()
@@ -768,7 +768,7 @@ def test_zero_repeat_zero_glide_zero_wait_and_get_costume_name():
     branch = b("if", condition=b("compare", value_0=b("get", property="costume name"),
                                  value_1=first.name, operator_0='='))
     branch.bodies["body"] = [b("set_y", value=9)]
-    install(s, script(repeat, b("go_to", mode="glide", ticks=0, x=3, y=4), b("wait", ticks=0), branch))
+    install(s, script(repeat, b("go_to", mode="tween", ticks=0, x=3, y=4), b("wait", ticks=0), branch))
     assert pixel_position(p.state_at(s, 0)) == (3, 9)
     s.program.stacks[0].commands.insert(0, b("switch_costume", costume_id=second.id))
     assert pixel_position(p.state_at(s, 0)) == (3, 4)
@@ -839,11 +839,11 @@ def test_malformed_nested_payloads_rejected_before_png_decode(tmp_path, monkeypa
 
 
 @pytest.mark.parametrize("curve, direction", [("linear", "in"), ("back", "in out"), ("elastic", "out")])
-def test_mp4_preencoding_frames_match_glide_preview(monkeypatch, tmp_path, curve, direction):
+def test_mp4_preencoding_frames_match_tween_preview(monkeypatch, tmp_path, curve, direction):
     from fivegraft.timeline_export import save_timeline_mp4
     p, s = setup()
     install(s, script(b("graphics", mode="show"), b("switch_costume", costume_id=s.active_costume_id),
-                      b("go_to", mode="glide", ticks=10, x=10, y=0, curve=curve, easing=direction)))
+                      b("go_to", mode="tween", ticks=10, x=10, y=0, curve=curve, easing=direction)))
     frames = []
     monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames", lambda path, w, h, fps, count, drawings, *args, **kwargs:
                         frames.extend(bytes(d.pixels) for d in drawings))

@@ -17,8 +17,8 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 - `src/fivegraft/media_io.py`: MP4 import and export.
 - `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: multitrack project state, compositing, and the schema 22 PNG/audio archive.
 - `src/fivegraft/code.py`, `src/fivegraft/block_registry.py`, and `src/fivegraft/values.py`: nested program nodes, block definitions, and finite values.
-- `src/fivegraft/runtime.py`: shared deterministic project evaluation, glides, timeline scheduling, and bounded checkpoints.
-- `src/fivegraft/easing.py`: Qt-free glide curves shared by preview and export through the evaluator.
+- `src/fivegraft/runtime.py`: shared deterministic project evaluation, tweens, timeline scheduling, and bounded checkpoints.
+- `src/fivegraft/easing.py`: Qt-free tween curves shared by preview and export through the evaluator.
 - `src/fivegraft/code_ui.py` and `src/fivegraft/nested_code_ui.py`: native block workspace, nested sockets/bodies, and diagnostics.
 - `src/fivegraft/main_window.py` and `src/fivegraft/timeline_ui.py`: tool rail, timeline, playback, labels, tool icons, dialogs, appearance, and shortcuts.
 - `src/fivegraft/sound_ui.py`: sprite sound browser, waveform decoding, preview, trim, and volume.

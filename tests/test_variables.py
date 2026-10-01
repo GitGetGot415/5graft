@@ -23,13 +23,13 @@ def stack(tick, *commands, mode="tick", broadcast=""):
     return CodeStack(new_id(), event=EventHat(new_id(), tick, mode, broadcast), commands=list(commands))
 
 
-def test_variables_set_change_glide_and_seek(tmp_path):
+def test_variables_set_change_tween_and_seek(tmp_path):
     project = Project.create(width=2, height=2)
     project.variables = ["score"]
     sprite = project.active_track.sprite
     sprite.program = program(stack(0, make_block("var", mode="set", variable="score", value=4),
                                    make_block("var", mode="change", variable="score", value=2),
-                                   make_block("var", mode="glide", variable="score", value=14, ticks=8)))
+                                   make_block("var", mode="tween", variable="score", value=14, ticks=8)))
     project.validate()
     evaluator = project.evaluator()
     assert evaluator.evaluate(0).variables["score"] == 6

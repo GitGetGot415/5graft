@@ -79,12 +79,12 @@ class Execution:
     tasks: dict = field(default_factory=dict)
     starts: int = 0
     serial: int = 0
-    glides: dict = field(default_factory=dict)
+    tweens: dict = field(default_factory=dict)
     variables: dict = field(default_factory=dict)
-    variable_glides: dict = field(default_factory=dict)
+    variable_tweens: dict = field(default_factory=dict)
     sounds: list = field(default_factory=list)
     sound_effects: dict = field(default_factory=dict)
-    sound_glides: dict = field(default_factory=dict)
+    sound_tweens: dict = field(default_factory=dict)
     sound_change_count: int = 0
     rng: random.Random = field(default_factory=lambda: random.Random(0))
 
@@ -262,7 +262,7 @@ class ProjectEvaluator:
     def _write_position(self, sid, **axes):
         for axis, v in axes.items():
             value(v)
-            self.state.glides.pop((sid, axis), None)
+            self.state.tweens.pop((sid, axis), None)
         self.state.sprites[sid] = replace(self.state.sprites[sid], **axes)
 
     @staticmethod
@@ -275,7 +275,7 @@ class ProjectEvaluator:
         return amount
 
     def _write_graphics(self, sid, effect, amount):
-        self.state.glides.pop((sid, effect), None)
+        self.state.tweens.pop((sid, effect), None)
         self.state.sprites[sid] = replace(self.state.sprites[sid], **{effect: self._graphics_amount(effect, amount)})
 
     @staticmethod
@@ -331,7 +331,7 @@ class ProjectEvaluator:
     def _write_sound_effects(self, sid, sound_id, updates):
         effects = self.state.sound_effects.get((sid, sound_id), SoundEffects())
         for effect in updates:
-            self.state.sound_glides.pop((sid, sound_id, effect), None)
+            self.state.sound_tweens.pop((sid, sound_id, effect), None)
         self._sound_effect(sid, sound_id, replace(effects, **updates))
 
     def _run(self, task):
@@ -375,15 +375,15 @@ class ProjectEvaluator:
                     v += getattr(state, axis)
                 self._write_position(task.sprite, **{axis: v})
             elif kind == "go_to":
-                duration = (whole(self.expression(args.get("ticks", 120), task), "Glide ticks", 0, MAX_PROJECT_TICK)
-                            if args["mode"] == "glide" else 0)
+                duration = (whole(self.expression(args.get("ticks", 120), task), "Tween ticks", 0, MAX_PROJECT_TICK)
+                            if args["mode"] == "tween" else 0)
                 x, y = num("x"), num("y")
                 if args["mode"] == "change":
                     x, y = state.x + x, state.y + y
                 self._write_position(task.sprite, x=x if duration == 0 else state.x, y=y if duration == 0 else state.y)
                 if duration:
                     for axis, target in (("x", x), ("y", y)):
-                        self.state.glides[task.sprite, axis] = (tick, tick + duration, getattr(state, axis), target,
+                        self.state.tweens[task.sprite, axis] = (tick, tick + duration, getattr(state, axis), target,
                                                               node.id, args.get("curve", "linear"), args.get("easing", "in out"))
                     task.due = tick + duration
                     return
@@ -391,11 +391,11 @@ class ProjectEvaluator:
                 amount = num("value")
                 if args["mode"] == "change":
                     amount = number(state.rotation + amount)
-                self.state.glides.pop((task.sprite, "rotation"), None)
-                duration = (whole(read("ticks"), "Glide ticks", 0, MAX_PROJECT_TICK)
-                            if args["mode"] == "glide" else 0)
+                self.state.tweens.pop((task.sprite, "rotation"), None)
+                duration = (whole(read("ticks"), "Tween ticks", 0, MAX_PROJECT_TICK)
+                            if args["mode"] == "tween" else 0)
                 if duration:
-                    self.state.glides[task.sprite, "rotation"] = (
+                    self.state.tweens[task.sprite, "rotation"] = (
                         tick, tick + duration, state.rotation, amount,
                         node.id, args.get("curve", "linear"), args.get("easing", "in out"))
                     task.due = tick + duration
@@ -417,10 +417,10 @@ class ProjectEvaluator:
                 if args["mode"] == "change":
                     amount = number(getattr(state, effect) + amount)
                 amount = self._graphics_amount(effect, amount)
-                duration = (whole(self.expression(args.get("ticks", 120), task), "Glide ticks", 0, MAX_PROJECT_TICK)
-                            if args["mode"] == "glide" else 0)
+                duration = (whole(self.expression(args.get("ticks", 120), task), "Tween ticks", 0, MAX_PROJECT_TICK)
+                            if args["mode"] == "tween" else 0)
                 if duration:
-                    self.state.glides[task.sprite, effect] = (
+                    self.state.tweens[task.sprite, effect] = (
                         tick, tick + duration, getattr(state, effect), amount,
                         node.id, args.get("curve", "linear"), args.get("easing", "in out"))
                     task.due = tick + duration
@@ -438,11 +438,11 @@ class ProjectEvaluator:
                 amount = num("value")
                 if args["mode"] == "change":
                     amount = number(self.state.variables[name] + amount)
-                self.state.variable_glides.pop(name, None)
-                duration = (whole(read("ticks"), "Glide ticks", 0, MAX_PROJECT_TICK)
-                            if args["mode"] == "glide" else 0)
+                self.state.variable_tweens.pop(name, None)
+                duration = (whole(read("ticks"), "Tween ticks", 0, MAX_PROJECT_TICK)
+                            if args["mode"] == "tween" else 0)
                 if duration:
-                    self.state.variable_glides[name] = (tick, tick + duration, self.state.variables[name],
+                    self.state.variable_tweens[name] = (tick, tick + duration, self.state.variables[name],
                                                         amount, node.id, args.get("curve", "linear"),
                                                         args.get("easing", "in out"))
                     task.due = tick + duration
@@ -489,8 +489,8 @@ class ProjectEvaluator:
             elif kind in ("sound_effect", "sound_filter"):
                 sound_ids = self._sound_targets(task.sprite, args["sound_id"])
                 mode = args["mode"]
-                duration = (whole(self.expression(args.get("ticks", 120), task), "Glide ticks", 0, MAX_PROJECT_TICK)
-                            if mode == "glide" else 0)
+                duration = (whole(self.expression(args.get("ticks", 120), task), "Tween ticks", 0, MAX_PROJECT_TICK)
+                            if mode == "tween" else 0)
                 if kind == "sound_effect":
                     amounts = {args["effect"]: num("value")}
                 else:
@@ -502,7 +502,7 @@ class ProjectEvaluator:
                                if mode == "change" else amount) for effect, amount in amounts.items()}
                     if duration:
                         for effect, target in targets.items():
-                            self.state.sound_glides[task.sprite, sound_id, effect] = (
+                            self.state.sound_tweens[task.sprite, sound_id, effect] = (
                                 tick, tick + duration, getattr(effects, effect), target,
                                 node.id, args.get("curve", "linear"), args.get("easing", "in out"))
                     else:
@@ -535,26 +535,26 @@ class ProjectEvaluator:
         due = [t.due for t in self.state.tasks.values()]
         if self.state.starts < len(self.hats):
             due.append(self.hats[self.state.starts][0])
-        if self.state.sound_glides:
-            due.append(min(glide[1] for glide in self.state.sound_glides.values()))
+        if self.state.sound_tweens:
+            due.append(min(tween[1] for tween in self.state.sound_tweens.values()))
             # Audio automation needs every tick while a targeted voice is active.
             # With no active voice, interpolate only at the next event or query.
-            targets = {(sid, sound_id) for sid, sound_id, _ in self.state.sound_glides}
+            targets = {(sid, sound_id) for sid, sound_id, _ in self.state.sound_tweens}
             if any(sound.end_tick > self.state.tick and (sound.sprite_id, sound.sound_id) in targets
                    for sound in self.state.sounds):
                 due.append(self.state.tick + 1)
-        if self.state.variable_glides:
-            due.append(min(glide[1] for glide in self.state.variable_glides.values()))
+        if self.state.variable_tweens:
+            due.append(min(tween[1] for tween in self.state.variable_tweens.values()))
         return min(due, default=None)
 
-    def _glides(self, tick):
-        for name, (start, end, a, b, node_id, curve, easing) in list(self.state.variable_glides.items()):
+    def _tweens(self, tick):
+        for name, (start, end, a, b, node_id, curve, easing) in list(self.state.variable_tweens.items()):
             self.context = "project", node_id
             self.state.variables[name] = value(b if tick >= end else
                 a + (b - a) * eased_progress((tick - start) / (end - start), curve, easing))
             if tick >= end:
-                del self.state.variable_glides[name]
-        for (sid, axis), (start, end, a, b, node_id, curve, easing) in list(self.state.glides.items()):
+                del self.state.variable_tweens[name]
+        for (sid, axis), (start, end, a, b, node_id, curve, easing) in list(self.state.tweens.items()):
             self.context = sid, node_id
             v = b if tick >= end else a + (b - a) * eased_progress((tick - start) / (end - start), curve, easing)
             if axis.endswith("_effect"):
@@ -563,9 +563,9 @@ class ProjectEvaluator:
                 v %= 360
             self.state.sprites[sid] = replace(self.state.sprites[sid], **{axis: value(v)})
             if tick >= end:
-                del self.state.glides[sid, axis]
+                del self.state.tweens[sid, axis]
         updates = {}
-        for (sid, sound_id, effect), (start, end, a, b, node_id, curve, easing) in list(self.state.sound_glides.items()):
+        for (sid, sound_id, effect), (start, end, a, b, node_id, curve, easing) in list(self.state.sound_tweens.items()):
             self.context = sid, node_id
             if tick <= start or a == b:
                 amount = a
@@ -579,7 +579,7 @@ class ProjectEvaluator:
                 amount = first + (last - first) * eased_progress((tick - start) / (end - start), curve, easing)
             updates.setdefault((sid, sound_id), {})[effect] = self._clamp_sound_effect(effect, amount)
             if tick >= end:
-                del self.state.sound_glides[sid, sound_id, effect]
+                del self.state.sound_tweens[sid, sound_id, effect]
         for (sid, sound_id), fields in updates.items():
             effects = self.state.sound_effects.get((sid, sound_id), SoundEffects())
             self._sound_effect(sid, sound_id, replace(effects, **fields))
@@ -616,7 +616,7 @@ class ProjectEvaluator:
                 self.state.tick = due
                 self.budget = MAX_INSTRUCTIONS
                 self.context = ("project", "scheduler")
-                self._glides(due)
+                self._tweens(due)
                 while self.state.starts < len(self.hats) and self.hats[self.state.starts][0] == due:
                     _, _, sid, stack = self.hats[self.state.starts]
                     self.context = sid, self.stacks[stack].event.id
@@ -635,7 +635,7 @@ class ProjectEvaluator:
                 if self.steps % 128 == 0:
                     self._checkpoint()
             self.state.tick = tick
-            self._glides(tick)
+            self._tweens(tick)
         except EvaluationCancelled:
             self.state = deepcopy(self.initial)
             raise
@@ -660,7 +660,7 @@ class ProjectEvaluator:
             self.evaluate(tick, cancel=cancel)
             yield tick
             due = self._next_tick()
-            if self.state.glides:
+            if self.state.tweens:
                 tick += 1
             elif due is None:
                 break

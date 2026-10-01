@@ -180,11 +180,11 @@ def test_sprite_and_timeline_mp4_include_all_graphics_effects(tmp_path):
 
 @pytest.mark.parametrize("effect, first, target", [("color", 32, 128), ("opacity", 10, 80), ("brightness", 20, -40)])
 @pytest.mark.parametrize("curve", ["linear", "quad", "elastic"])
-def test_graphics_glide_uses_current_value_easing_and_exact_completion(effect, first, target, curve):
+def test_graphics_tween_uses_current_value_easing_and_exact_completion(effect, first, target, curve):
     project, sprite = graphics_project()
     original = sprite.active_costume.drawing.pixel_bytes()
     add_stack(sprite, make_block("graphics", effect=effect, value=first), make_block("wait", ticks=2),
-              make_block("graphics", mode="glide", effect=effect, value=target, ticks=8, curve=curve, easing="out"),
+              make_block("graphics", mode="tween", effect=effect, value=target, ticks=8, curve=curve, easing="out"),
               make_block("set_x", value=9))
     evaluator = ProjectEvaluator(project)
     for tick in (0, 2, 6, 10, 3, 9, 10):
@@ -202,12 +202,12 @@ def test_graphics_glide_uses_current_value_easing_and_exact_completion(effect, f
 
 
 @pytest.mark.parametrize("reset", [False, True])
-def test_graphics_glides_are_independent_and_later_writes_cancel_interpolation(reset):
+def test_graphics_tweens_are_independent_and_later_writes_cancel_interpolation(reset):
     project, sprite = graphics_project()
     for effect, amount in (("color", 128), ("brightness", 80), ("opacity", 80)):
-        add_stack(sprite, make_block("graphics", mode="glide", effect=effect, value=amount, ticks=8),
+        add_stack(sprite, make_block("graphics", mode="tween", effect=effect, value=amount, ticks=8),
                   make_block("change_x", value=1))
-    add_stack(sprite, make_block("go_to", mode="glide", x=8, y=8, ticks=8))
+    add_stack(sprite, make_block("go_to", mode="tween", x=8, y=8, ticks=8))
     add_stack(sprite, make_block("graphics", mode="reset") if reset else
               make_block("graphics", mode="change", effect="opacity", value=10), tick=4)
     state = project.state_at(sprite, 6)
@@ -218,9 +218,9 @@ def test_graphics_glides_are_independent_and_later_writes_cancel_interpolation(r
     assert (state.x, state.y) == (11, 8)
 
 
-def test_zero_graphics_glide_is_instantaneous_and_hidden_duration_is_ignored():
+def test_zero_graphics_tween_is_instantaneous_and_hidden_duration_is_ignored():
     project, sprite = graphics_project()
-    add_stack(sprite, make_block("graphics", mode="glide", effect="opacity", value=200, ticks=0),
+    add_stack(sprite, make_block("graphics", mode="tween", effect="opacity", value=200, ticks=0),
               make_block("graphics", mode="set", effect="brightness", value=200,
                          ticks=make_block("divide", a=1, b=0)),
               make_block("set_x", value=9))
@@ -241,9 +241,9 @@ def test_graphics_reset_ignores_inactive_reporters_and_continues_immediately():
     assert (state.color_effect, state.opacity_effect, state.brightness_effect, state.x) == (0, 0, 0, 9)
 
 
-def test_graphics_show_hide_ignore_inactive_inputs_and_preserve_effect_glides():
+def test_graphics_show_hide_ignore_inactive_inputs_and_preserve_effect_tweens():
     project, sprite = graphics_project()
-    add_stack(sprite, make_block("graphics", mode="glide", effect="opacity", value=80, ticks=8))
+    add_stack(sprite, make_block("graphics", mode="tween", effect="opacity", value=80, ticks=8))
     for tick, mode in ((2, "hide"), (4, "show")):
         add_stack(sprite, make_block("graphics", mode=mode, effect="brightness",
                                      value=make_block("divide", a=1, b=0),
@@ -261,10 +261,10 @@ def test_graphics_show_hide_ignore_inactive_inputs_and_preserve_effect_glides():
 
 
 @pytest.mark.parametrize("effect", ["color", "opacity", "brightness"])
-def test_graphics_glide_preview_and_export_share_frames_and_save(tmp_path, monkeypatch, effect):
+def test_graphics_tween_preview_and_export_share_frames_and_save(tmp_path, monkeypatch, effect):
     project, sprite = graphics_project()
     project.set_duration_ticks(9)
-    add_stack(sprite, make_block("graphics", mode="glide", effect=effect, value=80, ticks=8))
+    add_stack(sprite, make_block("graphics", mode="tween", effect=effect, value=80, ticks=8))
     expected = [project.composite(tick).pixel_bytes() for tick in range(9)]
     assert expected[0] != expected[4] != expected[8]
     frames = []
@@ -273,7 +273,7 @@ def test_graphics_glide_preview_and_export_share_frames_and_save(tmp_path, monke
                         frames.extend(d.pixel_bytes() for d in drawings))
     save_timeline_mp4(tmp_path / "graphics.mp4", project)
     assert frames == expected
-    path = tmp_path / "graphics-glide.5graft"
+    path = tmp_path / "graphics-tween.5graft"
     save_project(path, project)
     loaded = load_project(path)
     assert [loaded.composite(tick).pixel_bytes() for tick in range(9)] == expected

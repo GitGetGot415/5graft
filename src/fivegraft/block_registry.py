@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from .easing import GLIDE_CURVES, EASING_DIRECTIONS
+from .easing import TWEEN_CURVES, EASING_DIRECTIONS
 
 
 @dataclass(frozen=True)
@@ -36,17 +36,17 @@ for kind, label in (("set_x", "set x to"), ("set_y", "set y to"),
     define(kind, "Animation", label, [N("value", default=10 if kind.startswith("change") else 0)])
 define("go_to", "Animation", "position", [N("mode", "position_mode", "set"), N("x"), N("y"),
        N("ticks", default=120, optional=True),
-       N("curve", "glide_curve", "linear", optional=True), N("easing", "glide_easing", "in out", optional=True)],
-       help="Set X/Y to absolute coordinates, change X/Y by signed amounts, or glide to X/Y over ticks. "
-            "Both coordinates are evaluated before either changes. Glide uses a curve and easing direction. "
+       N("curve", "tween_curve", "linear", optional=True), N("easing", "tween_easing", "in out", optional=True)],
+       help="Set X/Y to absolute coordinates, change X/Y by signed amounts, or tween to X/Y over ticks. "
+            "Both coordinates are evaluated before either changes. Tween uses a curve and easing direction. "
             "Back and elastic can overshoot. "
             "Later coordinate writes cancel that axis. The stack resumes at completion.")
 define("rotation", "Animation", "rotation", [N("mode", "position_mode", "set"), N("value"),
-       N("ticks", default=120, optional=True), N("curve", "glide_curve", "linear", optional=True),
-       N("easing", "glide_easing", "in out", optional=True)],
-       help="Set rotation clockwise in degrees, change it by a signed amount, or glide to an angle over ticks. "
+       N("ticks", default=120, optional=True), N("curve", "tween_curve", "linear", optional=True),
+       N("easing", "tween_easing", "in out", optional=True)],
+       help="Set rotation clockwise in degrees, change it by a signed amount, or tween to an angle over ticks. "
             "Displayed rotation wraps to 0–359 degrees. A negative change turns counterclockwise. "
-            "Glide uses type and easing, and the stack resumes at completion. Later rotation writes cancel its glide.")
+            "Tween uses type and easing, and the stack resumes at completion. Later rotation writes cancel its tween.")
 GET_PROPERTIES = ("x position", "y position", "costume name", "color", "brightness", "opacity", "tick")
 define("get", "Reporters", "get", [N("property", "sprite_property", "x position"), N("sprite_id", "sprite", "@self")], result="value",
        help="Read a sprite's current position, costume name, or graphics effect amount. "
@@ -54,15 +54,15 @@ define("get", "Reporters", "get", [N("property", "sprite_property", "x position"
 define("switch_costume", "Animation", "costume", [N("costume_id", "costume", "")])
 define("graphics", "Animation", "graphics", [N("mode", "graphics_mode", "set"),
        N("effect", "graphics_effect", "color"), N("value"), N("ticks", default=120, optional=True),
-       N("curve", "glide_curve", "linear", optional=True), N("easing", "glide_easing", "in out", optional=True)],
+       N("curve", "tween_curve", "linear", optional=True), N("easing", "tween_easing", "in out", optional=True)],
        help="Set or change a sprite effect. Color shifts hue on a 0–255 scale (256 is one full turn). "
             "Opacity increases transparency from 0 (unchanged) to 100 (invisible). "
             "Brightness runs from -100 (black) through 0 (unchanged) to 100 (white). Stored costume pixels stay unchanged. "
-            "Glide reaches the target over ticks using type and easing, then resumes the stack. "
-            "Later writes replace that effect's glide. Reset cancels every graphics glide and restores all "
+            "Tween reaches the target over ticks using type and easing, then resumes the stack. "
+            "Later writes replace that effect's tween. Reset cancels every graphics tween and restores all "
             "three effects to zero, ignoring the other inputs and leaving stored costume pixels unchanged. "
             "Show and hide change visibility immediately, ignoring the other inputs and preserving the costume, "
-            "position, and effects, including active glides.")
+            "position, and effects, including active tweens.")
 define("sound", "Sound", "sound", [N("mode", "sound_mode", "start"), N("start_time"),
        N("sound_id", "sound", "")],
        help="Play a sound from a position in seconds after its trimmed beginning. "
@@ -74,25 +74,25 @@ define("sound", "Sound", "sound", [N("mode", "sound_mode", "start"), N("start_ti
             "play starts them together and waits for them all.")
 define("sound_effect", "Sound", "effect", [N("mode", "sound_effect_mode", "set"),
        N("effect", "sound_effect", "volume"), N("sound_id", "sound", ""), N("value", default=100),
-       N("ticks", default=120, optional=True), N("curve", "glide_curve", "linear", optional=True),
-       N("easing", "glide_easing", "in out", optional=True)],
+       N("ticks", default=120, optional=True), N("curve", "tween_curve", "linear", optional=True),
+       N("easing", "tween_easing", "in out", optional=True)],
        help="Set or change the selected sound's volume (0–200%, multiplying its asset volume) or pitch "
             "(-36 to 36 semitones). Pitch changes speed too: +12 doubles it. Applies to active and future "
             "plays, including overlaps; play follows pitch changes. Values are clamped. "
             "All sounds applies the effect to every sound in this sprite. "
-            "Glide reaches the target over ticks using type and easing, then resumes the stack. "
-            "Later writes cancel the glide for that effect; reset cancels every sound glide.")
+            "Tween reaches the target over ticks using type and easing, then resumes the stack. "
+            "Later writes cancel the tween for that effect; reset cancels every sound tween.")
 define("sound_filter", "Sound", "filter", [N("mode", "sound_effect_mode", "set"),
        N("filter", "sound_filter", "highpass"), N("sound_id", "sound", ""),
        N("frequency", default=400), N("peak", default=.707), N("ticks", default=120, optional=True),
-       N("curve", "glide_curve", "linear", optional=True), N("easing", "glide_easing", "in out", optional=True)],
-       help="Set, change, or glide a sound's highpass or lowpass cutoff in Hz (0–20000; 0 turns that filter off). "
+       N("curve", "tween_curve", "linear", optional=True), N("easing", "tween_easing", "in out", optional=True)],
+       help="Set, change, or tween a sound's highpass or lowpass cutoff in Hz (0–20000; 0 turns that filter off). "
             "Highpass removes low frequencies; lowpass removes high frequencies. Peak is resonance "
             "(Q, 0.1–30); 0.707 is smooth and larger values emphasize the cutoff. Applies to active and "
             "future plays. Both filters can be used together. Values are clamped. "
             "All sounds applies the filter to every sound in this sprite. "
-            "Change adds the frequency and peak amounts. Glide reaches both targets over ticks using "
-            "type and easing, then resumes the stack. Later filter writes cancel that filter's glide.")
+            "Change adds the frequency and peak amounts. Tween reaches both targets over ticks using "
+            "type and easing, then resumes the stack. Later filter writes cancel that filter's tween.")
 
 define("event", "Control", "when tick", [N("tick")])
 define("wait", "Control", "wait", [N("ticks", default=30)],
@@ -132,12 +132,12 @@ for kind, socket, default, operation in (("compare", "value", 0, "<"),
                  if kind == "compare" else "Combine booleans with AND before OR, skipping inputs that cannot affect the result."))
 define("not", "Booleans", "not", [N("value", "boolean", False)], result="boolean")
 MATH_FUNCTIONS = ("abs", "floor", "ceiling", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log", "random")
-INPUT_CHOICES = {"function": MATH_FUNCTIONS, "glide_curve": GLIDE_CURVES, "glide_easing": EASING_DIRECTIONS,
-                 "variable_mode": ("set", "change", "glide"),
-                 "position_mode": ("set", "change", "glide"),
-                 "sound_effect_mode": ("set", "change", "glide"),
+INPUT_CHOICES = {"function": MATH_FUNCTIONS, "tween_curve": TWEEN_CURVES, "tween_easing": EASING_DIRECTIONS,
+                 "variable_mode": ("set", "change", "tween"),
+                 "position_mode": ("set", "change", "tween"),
+                 "sound_effect_mode": ("set", "change", "tween"),
                  "coordinate_mode": ("set", "change"), "sprite_property": GET_PROPERTIES,
-                 "graphics_mode": ("change", "set", "glide", "reset", "show", "hide"),
+                 "graphics_mode": ("change", "set", "tween", "reset", "show", "hide"),
                  "graphics_effect": ("color", "opacity", "brightness"),
                  "sound_mode": ("start", "play until done", "stop", "reset"),
                  "sound_effect": ("volume", "pitch"), "sound_filter": ("highpass", "lowpass"),
@@ -150,9 +150,9 @@ define("math", "Reporters", "math", [N("function", "function", "abs"), N("value"
 define("get_var", "Variables", "get var", [N("variable", "variable", "")], result="number",
        help="Read a project variable. Variables start at zero each playback.")
 define("var", "Variables", "var", [N("mode", "variable_mode", "set"), N("variable", "variable", ""),
-       N("value"), N("ticks", default=120, optional=True), N("curve", "glide_curve", "linear", optional=True),
-       N("easing", "glide_easing", "in out", optional=True)],
-       help="Set, change, or glide a project variable. Glide waits for the chosen number of ticks.")
+       N("value"), N("ticks", default=120, optional=True), N("curve", "tween_curve", "linear", optional=True),
+       N("easing", "tween_easing", "in out", optional=True)],
+       help="Set, change, or tween a project variable. Tween waits for the chosen number of ticks.")
 define("broadcast", "Broadcast", "broadcast", [N("broadcast", "broadcast", "")],
        help="Start every matching receive stack, including stacks on this sprite.")
 define("receive", "Broadcast", "receive", [N("broadcast", "broadcast", "")],
