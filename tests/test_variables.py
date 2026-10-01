@@ -201,7 +201,7 @@ def test_when_modes_preserve_inputs_nested_commands_undo_and_save(tmp_path):
 
         def switch(mode):
             control = editor.items[receiver.event.id].mode_input
-            assert [control.itemText(i) for i in range(control.count())] == ["tick", "receive"]
+            assert [control.itemText(i) for i in range(control.count())] == ["tick", "broadcast"]
             before = len(window._sprite_undo)
             control.setCurrentIndex(control.findData(mode))
             control.activated.emit(control.currentIndex())

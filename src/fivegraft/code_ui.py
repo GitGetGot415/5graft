@@ -481,6 +481,7 @@ class EventModeInput(ReferenceInput):
     def __init__(self, editor, node):
         super().__init__(editor, Block(node.id, "event", {}),
                          Input("mode", "event_mode", "tick"), node.mode)
+        self.setItemText(self.findData("receive"), "broadcast")
         self.setAccessibleName("When mode")
 
     def commit(self, _index):
