@@ -30,6 +30,45 @@ def setup():
     return p, p.active_track.sprite
 
 
+def test_rotation_wraps_signed_changes_and_glides_through_full_turn(tmp_path):
+    p, sprite = setup()
+    install(sprite, script(b("rotation", mode="set", value=350),
+                           b("rotation", mode="glide", value=370, ticks=4),
+                           b("rotation", mode="change", value=-10)))
+    assert [p.state_at(sprite, tick).rotation for tick in range(6)] == [350, 355, 0, 5, 0, 0]
+    assert p.state_at(sprite, 2).rotation == p.evaluator(fresh=True).evaluate(2).sprites[sprite.id].rotation
+    path = tmp_path / "rotation.5graft"
+    save_project(path, p)
+    loaded = load_project(path)
+    assert [loaded.state_at(loaded.active_track.sprite, tick).rotation for tick in range(6)] == [350, 355, 0, 5, 0, 0]
+
+    install(sprite, script(b("rotation", mode="set", value=720),
+                           b("rotation", mode="change", value=-10)))
+    assert p.state_at(sprite, 0).rotation == 350
+    install(sprite, script(b("rotation", mode="set", value=370)))
+    assert p.state_at(sprite, 0).rotation == 10
+
+
+def test_rotation_turns_clockwise_and_preserves_expanded_stage_artwork():
+    p = Project.create(width=8, height=8)
+    sprite = p.active_track.sprite
+    sprite.resize_canvas(3, 3)
+    sprite.active_costume.drawing.set_pixel(1, 0, (255, 0, 0, 255))
+    original = sprite.active_costume.drawing.pixel_bytes()
+    install(sprite, script(b("rotation", mode="set", value=90)))
+    assert p.composite(0).pixel(2, 1) == (255, 0, 0, 255)
+    install(sprite, script(b("rotation", mode="change", value=-90)))
+    assert p.composite(0).pixel(0, 1) == (255, 0, 0, 255)
+    assert sprite.active_costume.drawing.pixel_bytes() == original
+
+    sprite.resize_canvas(2, 3)
+    for y in range(3):
+        for x in range(2):
+            sprite.active_costume.drawing.set_pixel(x, y, (255, 0, 0, 255))
+    install(sprite, script(b("rotation", mode="set", value=90)))
+    assert sum(p.composite(0).pixel(x, y)[3] > 0 for y in range(8) for x in range(8)) == 6
+
+
 def test_random_seed_replays_through_checkpoints_save_and_export(monkeypatch, tmp_path):
     from fivegraft.timeline_export import save_timeline_mp4
 

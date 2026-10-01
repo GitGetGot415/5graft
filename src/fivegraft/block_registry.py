@@ -41,6 +41,12 @@ define("go_to", "Animation", "position", [N("mode", "position_mode", "set"), N("
             "Both coordinates are evaluated before either changes. Glide uses a curve and easing direction. "
             "Back and elastic can overshoot. "
             "Later coordinate writes cancel that axis. The stack resumes at completion.")
+define("rotation", "Animation", "rotation", [N("mode", "position_mode", "set"), N("value"),
+       N("ticks", default=120, optional=True), N("curve", "glide_curve", "linear", optional=True),
+       N("easing", "glide_easing", "in out", optional=True)],
+       help="Set rotation clockwise in degrees, change it by a signed amount, or glide to an angle over ticks. "
+            "Displayed rotation wraps to 0–359 degrees. A negative change turns counterclockwise. "
+            "Glide uses type and easing, and the stack resumes at completion. Later rotation writes cancel its glide.")
 GET_PROPERTIES = ("x position", "y position", "costume name", "color", "brightness", "opacity", "tick")
 define("get", "Reporters", "get", [N("property", "sprite_property", "x position"), N("sprite_id", "sprite", "@self")], result="value",
        help="Read a sprite's current position, costume name, or graphics effect amount. "
@@ -169,6 +175,8 @@ PALETTE_KINDS = tuple(k for k in BLOCKS if k not in (
 def palette_label(kind):
     if kind in C_BLOCK_KINDS:
         return "c-block"
+    if kind == "rotation":
+        return "rotate"
     return OPERATOR_LABELS.get(kind, BLOCKS[kind].label)
 
 

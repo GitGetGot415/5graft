@@ -125,16 +125,16 @@ class TimelineEndMarker(QWidget):
         viewport = self.parentWidget().parentWidget()
         pointer_x = viewport.mapFromGlobal(self._pointer).x()
         scroll = editor._timeline_scrolls[0].horizontalScrollBar()
-        if pointer_x < 20:
-            scroll.setValue(scroll.value() - 20)
-        elif pointer_x > viewport.width() - 20:
-            scroll.setValue(scroll.value() + 20)
         pixels = self._pointer.x() - self._press.x() + editor._timeline_offset - self._scroll_start
         editor._duration_preview_tick = min(MAX_PROJECT_TICK, max(
             1, self._start_tick + round(pixels / editor._tick_scale)))
         needed = min(16_777_215, round(editor._duration_preview_tick * editor._tick_scale) + 180)
         for lane in editor._timeline_lanes:
             lane.setMinimumWidth(max(lane.minimumWidth(), needed))
+        if pointer_x < 20:
+            scroll.setValue(scroll.value() - 20)
+        elif pointer_x > viewport.width() - 20:
+            scroll.setValue(scroll.value() + 20)
         editor._position_end_markers()
         editor._update_time_label()
 
@@ -293,19 +293,17 @@ class TimelineMixin:
         zoom_controls.setSpacing(6)
         zoom_controls.addWidget(QLabel("Zoom"))
         self.timeline_zoom = QSlider(Qt.Orientation.Horizontal)
-        self.timeline_zoom.setFixedWidth(56)
         self.timeline_zoom.setAccessibleName("Time zoom")
-        self.timeline_zoom.setToolTip("Zoom the timeline ruler and costumes")
+        self.timeline_zoom.setToolTip("Zoom the timeline ruler and costumes; the left end shows the whole timeline")
         self.timeline_zoom.setRange(1, 16)
         self.timeline_zoom.setValue(4)
         self.timeline_zoom.valueChanged.connect(self._timeline_zoom_changed)
-        zoom_controls.addWidget(self.timeline_zoom)
-        zoom_controls.addStretch()
+        zoom_controls.addWidget(self.timeline_zoom, 1)
         self.timeline_end_button = QPushButton("End")
         self.timeline_end_button.setFixedWidth(44)
-        self.timeline_end_button.setAccessibleName("Scroll to timeline end")
-        self.timeline_end_button.setToolTip("Scroll to the draggable project End bar")
-        self.timeline_end_button.clicked.connect(self._reveal_timeline_end)
+        self.timeline_end_button.setAccessibleName("Set timeline end tick")
+        self.timeline_end_button.setToolTip("Enter the project End tick")
+        self.timeline_end_button.clicked.connect(self._set_timeline_end)
         commands.addWidget(self.timeline_end_button)
         commands.addStretch()
         controls_layout.addWidget(command_row)
@@ -368,12 +366,28 @@ class TimelineMixin:
 
     def _timeline_zoom_changed(self, scale):
         self._zoom_requested = scale
+        if scale == 1:
+            self._timeline_offset = 0
+            if self._timeline_scrolls:
+                self._timeline_scrolls[0].horizontalScrollBar().setValue(0)
         self._refresh_sprite_ui()
 
-    def _reveal_timeline_end(self):
-        self._timeline_scrolls[0].ensureVisible(
-            round(self.project.duration_ticks * self._tick_scale), 0, 80, 0)
-        self._end_markers[0].setFocus()
+    def _set_timeline_end(self):
+        self.stop_playback()
+        tick, accepted = QInputDialog.getInt(
+            self, "Set timeline End", "End tick:", self.project.duration_ticks, 1, MAX_PROJECT_TICK, 1)
+        if accepted and self.project.set_duration_ticks(tick):
+            self._sprite_edited()
+
+    def _timeline_scale(self):
+        scale = min(self._zoom_requested,
+                    16_000_000 / max(1, self.project.duration_ticks + TICKS_PER_SECOND))
+        if self._zoom_requested == 1:
+            viewport = getattr(self, "_timeline_ruler_viewport", None)
+            width = (viewport.width() if viewport is not None else
+                     self.track_scroll.viewport().width() - self._timeline_header_width)
+            scale = min(scale, max(1, width - 50) / self.project.duration_ticks)
+        return scale
 
     def _make_scroll(self, lane):
         scroll = QScrollArea()
@@ -383,6 +397,9 @@ class TimelineMixin:
                                             else Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(lane)
+        if lane.ruler:
+            self._timeline_ruler_viewport = scroll.viewport()
+            self._timeline_ruler_viewport.installEventFilter(self)
         scroll.horizontalScrollBar().setValue(self._timeline_offset)
         scroll.horizontalScrollBar().valueChanged.connect(
             lambda value, source=scroll: self._sync_timeline_scroll(source, value))
@@ -492,8 +509,7 @@ class TimelineMixin:
             self.sounds_panel.refresh()
             self.costume_browser.refresh(self.project.active_track)
             self.sprite_browser.refresh(self.project)
-            self._tick_scale = min(self._zoom_requested,
-                                   16_000_000 / max(1, self.project.duration_ticks + TICKS_PER_SECOND))
+            self._tick_scale = self._timeline_scale()
             length = max(600, self.track_scroll.viewport().width() - self._timeline_header_width,
                          round((self.project.duration_ticks + TICKS_PER_SECOND) * self._tick_scale),
                          round(self.project.duration_ticks * self._tick_scale) + 180)
@@ -842,6 +858,10 @@ class TimelineMixin:
         self.canvas.update()
 
     def eventFilter(self, watched, event):
+        if (watched is getattr(self, "_timeline_ruler_viewport", None)
+                and event.type() == QEvent.Type.Resize and self._zoom_requested == 1
+                and self._timeline_scale() != self._tick_scale):
+            QTimer.singleShot(0, self._refresh_sprite_ui)
         if (watched in getattr(self, "_costume_hover_ticks", {}) and event.type() == QEvent.Type.Enter
                 and not QApplication.mouseButtons() & Qt.MouseButton.LeftButton):
             self._hover_tick = self._costume_hover_ticks[watched]

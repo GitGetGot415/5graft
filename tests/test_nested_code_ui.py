@@ -134,6 +134,42 @@ def test_graphics_dropdowns_numeric_socket_reset_undo_and_save(window, tmp_path)
     assert loaded.state_at(loaded.active_track.sprite, 0).opacity_effect == 25
 
 
+def test_rotation_palette_and_workspace_modes(window):
+    from PySide6.QtWidgets import QLabel
+    from fivegraft.code import Program, CodeStack, EventHat, new_id
+    from fivegraft.code_ui import ReferenceInput
+    from fivegraft.block_registry import palette_label
+
+    reset(window)
+    editor = window.code_panel
+    assert palette_label("rotation") == "rotate"
+    assert "rotation" in editor.palette_blocks
+    node = make_block("rotation", value=-10)
+    stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[node])
+    editor.commit(Program([stack], [stack.id]))
+    flush()
+
+    def controls():
+        header = editor.items[node.id].header
+        labels = [label.text() for label in header.findChildren(QLabel)]
+        mode = next(combo for combo in header.findChildren(ReferenceInput) if combo.input_name == "mode")
+        return labels, mode
+
+    labels, mode = controls()
+    assert labels == ["rotation", "to"]
+    assert [mode.itemText(i) for i in range(mode.count())] == ["set", "change", "glide"]
+    mode.setCurrentIndex(mode.findData("change"))
+    mode.activated.emit(mode.currentIndex())
+    flush()
+    assert controls()[0] == ["rotation", "by"]
+    mode = controls()[1]
+    mode.setCurrentIndex(mode.findData("glide"))
+    mode.activated.emit(mode.currentIndex())
+    flush()
+    assert controls()[0] == ["rotation", "to", "ticks", "type", "easing"]
+    assert locate_node(editor.program, node.id)[3].inputs["value"] == -10
+
+
 @pytest.mark.parametrize("input_name", ["effect", "mode", "value"])
 @pytest.mark.parametrize("queued_rebuild", [False, True])
 def test_graphics_edit_keeps_active_controls_alive_during_nested_qt_events(window, input_name, queued_rebuild):
@@ -707,6 +743,8 @@ def test_simplified_categories_and_control_timeline_hat(window):
     from fivegraft.code_ui import BLOCK_HEIGHT, LABELS, category
     reset(window)
     e = window.code_panel
+    window.settings.block_tray = "Compact"
+    e.refresh_block_tray()
     assert [e.categories.item(i).text() for i in range(e.categories.count())] == [
         "Animation", "Sound", "Control", "Broadcast", "Booleans", "Reporters", "Variables"]
     assert not hasattr(window.settings, "block_colors")

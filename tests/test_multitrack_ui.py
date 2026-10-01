@@ -504,6 +504,53 @@ class MultitrackUiTests(unittest.TestCase):
         finally:
             self.close_window(window)
 
+    def test_timeline_minimum_zoom_fits_end_at_any_duration_and_resize(self):
+        window = self.make_window()
+        try:
+            window.timeline_section.set_expanded(True)
+            window.show()
+            self.app.processEvents()
+            self.assertGreater(window.timeline_zoom.width(), 56)
+            for duration in (600, 120_000, 2_147_483_647):
+                window.project.set_duration_ticks(duration)
+                window._refresh()
+                window.timeline_zoom.setValue(8)
+                window._timeline_scrolls[0].horizontalScrollBar().setValue(120)
+                window.timeline_zoom.setValue(1)
+                for width in (320, 460):
+                    window.stage_editor_splitter.setSizes([width, 750])
+                    self.app.processEvents()
+                    viewport = window._timeline_scrolls[0].viewport()
+                    marker = window._end_markers[0]
+                    end_x = marker.mapTo(viewport, QPoint(4, 0)).x()
+                    self.assertEqual(window._timeline_scrolls[0].horizontalScrollBar().value(), 0)
+                    self.assertGreaterEqual(end_x, 0)
+                    self.assertLess(end_x + marker.width() - 4, viewport.width())
+        finally:
+            self.close_window(window)
+
+    def test_end_button_sets_exact_tick_with_undo_and_cancel(self):
+        window = self.make_window()
+        try:
+            window.show()
+            self.app.processEvents()
+            before = len(window._sprite_undo)
+            with patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(120_345, False)):
+                window.timeline_end_button.click()
+            self.assertEqual(window.project.duration_ticks, 600)
+            self.assertEqual(len(window._sprite_undo), before)
+            with patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(120_345, True)) as dialog:
+                window.timeline_end_button.click()
+            self.assertEqual(dialog.call_args.args[3:6], (600, 1, 2_147_483_647))
+            self.assertEqual(window.project.duration_ticks, 120_345)
+            self.assertEqual(len(window._sprite_undo), before + 1)
+            window.undo()
+            self.assertEqual(window.project.duration_ticks, 600)
+            window.redo()
+            self.assertEqual(window.project.duration_ticks, 120_345)
+        finally:
+            self.close_window(window)
+
     def test_costume_browser_add_button_appends_and_supports_undo(self):
         window = self.make_window()
         try:

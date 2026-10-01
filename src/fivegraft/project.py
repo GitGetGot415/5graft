@@ -393,12 +393,14 @@ class Project:
                     continue
                 costume = costumes[state.costume_id]
                 x, y = pixel_position(state)
+                image = graphics_image(costume.drawing, state, expand_rotation=True)
+                x += round((sprite.width - image.width) / 2)
+                y += round((sprite.height - image.height) / 2)
                 left, top = max(0, x), max(0, y)
-                right = min(self.width, x + sprite.width)
-                bottom = min(self.height, y + sprite.height)
+                right = min(self.width, x + image.width)
+                bottom = min(self.height, y + image.height)
                 if left >= right or top >= bottom:
                     continue
-                image = graphics_image(costume.drawing, state)
                 alpha = image.getchannel("A").crop((left - x, top - y, right - x, bottom - y))
                 bound = alpha.getbbox()
                 if bound is not None:
@@ -448,7 +450,8 @@ class Project:
             for sid, state in states.items():
                 spans, markers = result[sid]
                 appearance = state.costume_id, state.visible
-                visual = (*pixel_position(state), *appearance, state.color_effect, state.opacity_effect, state.brightness_effect)
+                visual = (*pixel_position(state), *appearance, state.color_effect, state.opacity_effect,
+                          state.brightness_effect, state.rotation)
                 if not spans or spans[-1][2:] != appearance:
                     if spans:
                         spans[-1] = (spans[-1][0], tick, *spans[-1][2:])
@@ -544,12 +547,14 @@ class Project:
                        sprite.costumes[sprite.costume_index(state.costume_id)])
             x, y = ((position_overrides or {}).get(track.id)
                     or pixel_position(state))
+            source = graphics_image(costume.drawing, state, expand_rotation=True)
+            x += round((sprite.width - source.width) / 2)
+            y += round((sprite.height - source.height) / 2)
             left, top = max(0, x), max(0, y)
-            right = min(self.width, x + sprite.width)
-            bottom = min(self.height, y + sprite.height)
+            right = min(self.width, x + source.width)
+            bottom = min(self.height, y + source.height)
             if left >= right or top >= bottom:
                 continue
-            source = graphics_image(costume.drawing, state)
             source = source.crop((left - x, top - y, right - x, bottom - y))
             output.alpha_composite(source, (left, top))
         return PixelDocument(self.width, self.height, output.tobytes())

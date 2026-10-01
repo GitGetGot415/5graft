@@ -14,7 +14,7 @@ from fivegraft.settings import AppSettings
 
 def test_block_tray_setting_switches_shapes_and_layout_while_visible():
     app = QApplication.instance() or QApplication([])
-    with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
+    with patch("fivegraft.main_window.load_settings", return_value=AppSettings(block_tray="Compact")):
         window = MainWindow(Project.create(initially_saved=True))
     try:
         window.show()

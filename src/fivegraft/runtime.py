@@ -387,6 +387,20 @@ class ProjectEvaluator:
                                                               node.id, args.get("curve", "linear"), args.get("easing", "in out"))
                     task.due = tick + duration
                     return
+            elif kind == "rotation":
+                amount = num("value")
+                if args["mode"] == "change":
+                    amount = number(state.rotation + amount)
+                self.state.glides.pop((task.sprite, "rotation"), None)
+                duration = (whole(read("ticks"), "Glide ticks", 0, MAX_PROJECT_TICK)
+                            if args["mode"] == "glide" else 0)
+                if duration:
+                    self.state.glides[task.sprite, "rotation"] = (
+                        tick, tick + duration, state.rotation, amount,
+                        node.id, args.get("curve", "linear"), args.get("easing", "in out"))
+                    task.due = tick + duration
+                    return
+                self.state.sprites[task.sprite] = replace(state, rotation=amount % 360)
             elif kind == "switch_costume":
                 costume_id = resolve_costume(args["costume_id"], state.costume_id, self.costume_order[task.sprite])
                 self.state.sprites[task.sprite] = replace(state, costume_id=costume_id)
@@ -545,6 +559,8 @@ class ProjectEvaluator:
             v = b if tick >= end else a + (b - a) * eased_progress((tick - start) / (end - start), curve, easing)
             if axis.endswith("_effect"):
                 v = self._graphics_amount(axis, v)
+            elif axis == "rotation":
+                v %= 360
             self.state.sprites[sid] = replace(self.state.sprites[sid], **{axis: value(v)})
             if tick >= end:
                 del self.state.glides[sid, axis]

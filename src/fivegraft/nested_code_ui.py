@@ -286,7 +286,7 @@ class InputRow(QWidget):
         for spec in specs:
             if node.kind == "graphics" and node.inputs["mode"] in ("reset", "show", "hide") and spec.name != "mode":
                 continue
-            if (node.kind in ("go_to", "graphics", "sound_effect", "sound_filter", "var") and
+            if (node.kind in ("go_to", "rotation", "graphics", "sound_effect", "sound_filter", "var") and
                     spec.name in ("ticks", "curve", "easing") and node.inputs["mode"] != "glide"):
                 continue
             if node.kind == "sound" and spec.name == "start_time":
@@ -299,7 +299,7 @@ class InputRow(QWidget):
                 from .code_ui import OperatorInput
                 row.addWidget(OperatorInput(editor, node))
             elif (len(specs) > 1 and node.kind not in OPERATOR_CHOICES and
-                  node.kind not in (*CHAIN_KINDS, "math", "graphics", "sound", "sound_effect", "sound_filter",
+                  node.kind not in (*CHAIN_KINDS, "math", "graphics", "rotation", "sound", "sound_effect", "sound_filter",
                                     "var", "get") and spec.name != "mode"):
                 row.addWidget(QLabel("costume" if spec.type == "costume" else
                                      "type" if spec.name == "curve" else spec.name.replace("_id", "")))
@@ -318,6 +318,11 @@ class InputRow(QWidget):
                 row.addWidget(QLabel("by" if node.inputs["mode"] == "change" else "to"))
             if node.kind == "var" and spec.name in ("ticks", "curve", "easing"):
                 row.addWidget(QLabel("type" if spec.name == "curve" else spec.name))
+            if node.kind == "rotation":
+                label = {"value": "by" if node.inputs["mode"] == "change" else "to",
+                         "ticks": "ticks", "curve": "type", "easing": "easing"}.get(spec.name)
+                if label:
+                    row.addWidget(QLabel(label))
             if node.kind == "get" and spec.name == "sprite_id":
                 row.addWidget(QLabel("of"))
             v = node.inputs.get(spec.name, spec.default)

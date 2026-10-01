@@ -125,9 +125,10 @@ def test_end_drag_extends_and_scrolls_all_lanes(window):
     window.timeline_zoom.setValue(8)
     assert all(m.x() == round(window.project.duration_ticks * window._tick_scale) - 5
                for m in window._end_markers)
-    window.timeline_end_button.click()
-    marker = window._end_markers[0]
-    assert 0 <= marker.x() - window._timeline_offset < scroll.viewport().width()
+    new_end = window.project.duration_ticks + 12
+    with patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(new_end, True)):
+        window.timeline_end_button.click()
+    assert window.project.duration_ticks == new_end
 
 
 def test_end_keyboard_and_playback_use_manual_endpoint(window):
