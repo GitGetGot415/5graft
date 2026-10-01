@@ -199,10 +199,10 @@ define("var", "Variables", "var", [N("mode", "variable_mode", "set"), N("variabl
        N("easing", "tween_easing", "in out", optional=True)],
        help="Set, change, or tween a project variable. Tween waits for the chosen number of ticks.")
 
-define("get_temp_var", "Variables", "get temp var", [N("variable", "temp_variable", "temp")], result="number",
+define("get_temp_var", "Temporary", "get temp var", [N("variable", "temp_variable", "temp")], result="number",
        help="Read a temporary variable by typing its name. Unset names read as zero. "
             "Values exist only in this execution of this stack, including across waits and loops.")
-define("temp_var", "Variables", "temp var", [N("mode", "variable_mode", "set"),
+define("temp_var", "Temporary", "temp var", [N("mode", "variable_mode", "set"),
        N("variable", "temp_variable", "temp"), N("value"), N("ticks", default=120, optional=True),
        N("curve", "tween_curve", "linear", optional=True), N("easing", "tween_easing", "in out", optional=True)],
        help="Set, change, or tween a temporary variable by typing its name. Values start at zero and are local "
@@ -217,7 +217,7 @@ define("custom_argument", "Custom", "input", result="value")
 define("custom_boolean", "Custom", "input", result="boolean")
 define("return", "Custom", "return", [N("value", "value", 0)],
        help="Return a value from this custom block and stop its invocation.")
-CATEGORIES = ("Animation", "Sound", "Control", "Booleans", "Reporters", "Variables", "Custom")
+CATEGORIES = ("Animation", "Sound", "Control", "Booleans", "Reporters", "Variables", "Temporary", "Custom")
 REPORTERS = tuple(k for k, d in BLOCKS.items() if d.result)
 STATEMENTS = tuple(k for k, d in BLOCKS.items() if not d.result and k not in ("event", "custom_define"))
 
