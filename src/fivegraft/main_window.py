@@ -28,7 +28,7 @@ from .block_registry import CATEGORIES
 from .model import DEFAULT_SIZE, DEFAULT_STAGE_SIZE, MAX_SIZE, PixelDocument, RGBA
 from .menu_button import MenuButton
 from .loading_ui import LoadingDialog, loading_screen, run_loading
-from .png_io import PngError, load_png, save_png
+from .png_io import PngError, save_png
 from .project import Project
 from .timeline_ui import TimelineMixin
 from .project_io import ProjectError, load_project, save_project
@@ -472,6 +472,11 @@ class SettingsDialog(QDialog):
         self.block_tray.setCurrentText(self.draft.block_tray)
         self.block_tray.setAccessibleName("Block Tray display")
         form.addRow("Block Tray", self.block_tray)
+        self.block_icons = QComboBox()
+        self.block_icons.addItems(("Show", "Hide"))
+        self.block_icons.setCurrentIndex(0 if self.draft.block_icons else 1)
+        self.block_icons.setAccessibleName("Block Icons")
+        form.addRow("Block Icons", self.block_icons)
         from .app import available_fonts
         self.font = QComboBox()
         for label, filename in available_fonts():
@@ -538,9 +543,9 @@ class SettingsDialog(QDialog):
     def _appearance_changed(self, appearance: str) -> None:
         if appearance == "Custom" and self.draft.appearance != "Custom":
             colors, _ = appearance_colors(self.draft)
-            for name, value in colors.items():
-                setattr(self.draft, f"custom_{name}", value)
-            self.draft.custom_block_colors = default_block_colors()
+            for name, _ in CustomAppearanceDialog.COLOR_LABELS:
+                setattr(self.draft, f"custom_{name}", colors[name])
+            self.draft.custom_block_colors = default_block_colors(colors)
         self.draft.appearance = appearance
         self.edit_custom_button.setVisible(appearance == "Custom")
 
@@ -561,6 +566,7 @@ class SettingsDialog(QDialog):
         with QSignalBlocker(self.appearance):
             self.appearance.setCurrentText(self.draft.appearance)
         self.block_tray.setCurrentText(self.draft.block_tray)
+        self.block_icons.setCurrentIndex(0 if self.draft.block_icons else 1)
         self.font.setCurrentIndex(max(0, self.font.findData(self.draft.font)))
         self.grid.setChecked(self.draft.grid_enabled)
         self.rotation_snap_enabled.setChecked(self.draft.rotation_snap_enabled)
@@ -574,6 +580,7 @@ class SettingsDialog(QDialog):
     def _save(self) -> None:
         self.draft.appearance = self.appearance.currentText()
         self.draft.block_tray = self.block_tray.currentText()
+        self.draft.block_icons = self.block_icons.currentText() == "Show"
         self.draft.font = self.font.currentData() or "W95F.otf"
         self.draft.grid_enabled = self.grid.isChecked()
         self.draft.rotation_snap_enabled = self.rotation_snap_enabled.isChecked()
@@ -704,6 +711,7 @@ class _BaseMainWindow(QMainWindow):
         export_menu = QMenu(self.export_button)
         export_menu.addAction("MP4").triggered.connect(self.export_timeline_mp4)
         export_menu.addAction("APNG").triggered.connect(self.export_timeline_apng)
+        export_menu.addAction("GIF").triggered.connect(self.export_timeline_gif)
         self.export_button.setMenu(export_menu)
         top.addWidget(self.export_button)
         top.addSpacing(8)
@@ -839,7 +847,8 @@ class _BaseMainWindow(QMainWindow):
         add_menu = QMenu(self.add_row_button)
         for label, callback in (("Sprite", self.add_sprite_track),
                                 ("MP4", self.import_mp4),
-                                ("APNG", self.import_apng)):
+                                ("APNG", self.import_apng),
+                                ("GIF", self.import_gif)):
             add_menu.addAction(label).triggered.connect(callback)
         self.add_row_button.setMenu(add_menu)
         sprite_commands.addWidget(self.add_row_button)
@@ -1026,16 +1035,16 @@ class _BaseMainWindow(QMainWindow):
         costume_browser_layout = QVBoxLayout(self.costume_browser_panel)
         costume_browser_layout.setContentsMargins(0, 0, 0, 0)
         costume_browser_layout.addWidget(self.costume_browser, 1)
-        self.add_preview_costume_button = QPushButton("+ Add costume")
+        self.add_preview_costume_button = QPushButton("Add Costume")
         self.add_preview_costume_button.setAccessibleName("Append costume to selected sprite")
         self.add_preview_costume_button.setToolTip("Append a blank costume to the selected sprite")
         self.add_preview_costume_button.clicked.connect(lambda: self.add_costume(at_end=True))
         costume_browser_layout.addWidget(self.add_preview_costume_button)
-        self.add_preview_png_button = QPushButton("+ Add PNG")
-        self.add_preview_png_button.setAccessibleName("Import PNG costumes into selected sprite")
-        self.add_preview_png_button.setToolTip("Add PNG images as costumes after the selected costume")
-        self.add_preview_png_button.clicked.connect(self.import_png_costumes)
-        costume_browser_layout.addWidget(self.add_preview_png_button)
+        self.import_costume_button = QPushButton("Import Costume")
+        self.import_costume_button.setAccessibleName("Import images as costumes into selected sprite")
+        self.import_costume_button.setToolTip("Import images as costumes after the selected costume; SVGs become pixels")
+        self.import_costume_button.clicked.connect(self.import_costumes)
+        costume_browser_layout.addWidget(self.import_costume_button)
         self.editor_panel = QWidget()
         editor_layout = QHBoxLayout(self.editor_panel)
         editor_layout.setContentsMargins(0, 0, 0, 0)
@@ -1747,7 +1756,8 @@ class _BaseMainWindow(QMainWindow):
     def open_settings(self) -> None:
         dialog = SettingsDialog(self.settings, self)
         if dialog.exec() == QDialog.DialogCode.Accepted:
-            font_changed = self.settings.font != dialog.draft.font
+            font_changed = (self.settings.font != dialog.draft.font or
+                            self.settings.block_icons != dialog.draft.block_icons)
             self.settings = dialog.draft
             self.code_panel.refresh_block_tray()
             from .app import apply_app_font

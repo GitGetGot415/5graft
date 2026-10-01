@@ -74,7 +74,9 @@ def category_color(name, settings):
         entry = settings.custom_block_colors[name]
         value = entry["color"] if entry["source"] == "custom" else getattr(settings, f"custom_{entry['source']}")
         return color_from_hex(value)
-    return color_from_hex(settings.accent if name in ("Animation", "Sound", "Variables", "Custom") else settings.secondary)
+    colors, _ = appearance_colors(settings)
+    value = colors["block_colors"][name]
+    return color_from_hex(colors[value] if value in ("primary", "secondary") else value)
 
 
 def block_font():
@@ -783,7 +785,7 @@ class BlockItem(QGraphicsPathItem):
     def layout_contents(self):
         kind = self.kind
         text_y = HAT_RISE if self.hat else 0
-        self.has_animation_icon = category(kind) == "Animation"
+        self.has_animation_icon = self.editor.window.settings.block_icons and category(kind) == "Animation"
         self.icon_space = ANIMATION_ICON_WIDTH + ANIMATION_ICON_GAP if self.has_animation_icon else 0
         self.label_rect = QRectF(BLOCK_PADDING + self.icon_space, text_y,
                                  text_width(LABELS[kind], block_font()), BLOCK_HEIGHT)
@@ -882,9 +884,10 @@ class PaletteBlock(QWidget):
         self.setFont(block_font())
         definition = BLOCKS[self.kind]
         full = self.editor.window.settings.block_tray == "Full"
-        self.has_sound_icon = full and definition.category == "Sound"
-        self.has_animation_icon = full and definition.category == "Animation"
-        self.has_variable_icon = full and definition.category == "Variables"
+        show_icons = full and self.editor.window.settings.block_icons
+        self.has_sound_icon = show_icons and definition.category == "Sound"
+        self.has_animation_icon = show_icons and definition.category == "Animation"
+        self.has_variable_icon = show_icons and definition.category == "Variables"
         self.icon_space = (SOUND_ICON_WIDTH + SOUND_ICON_GAP if self.has_sound_icon else
                            ANIMATION_ICON_WIDTH + ANIMATION_ICON_GAP if self.has_animation_icon else
                            VARIABLE_ICON_WIDTH + VARIABLE_ICON_GAP if self.has_variable_icon else 0)

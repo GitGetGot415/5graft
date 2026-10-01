@@ -12,12 +12,22 @@ from .resources import asset_path, recolor_accent_pixels
 from .settings import AppSettings
 
 
+# Each block_colors entry accepts primary, secondary, or a hex color.
 LIGHT_COLORS = {"background": "#EEEEEE", "primary": "#AA7FFF", "secondary": "#D47FFF",
-                "text": "#000000", "block_text": "#FFFFFF"}
+                "text": "#000000", "block_text": "#FFFFFF",
+                "block_colors": {"Animation": "primary", "Sound": "primary", "Control": "secondary",
+                                 "Booleans": "secondary", "Reporters": "secondary", "Variables": "secondary",
+                                 "Custom": "#FF4BA5"}}
 DARK_COLORS = {"background": "#242424", "primary": "#9B69FF", "secondary": "#CD69FF",
-               "text": "#F5F5F7", "block_text": "#FFFFFF"}
+               "text": "#F5F5F7", "block_text": "#FFFFFF",
+               "block_colors": {"Animation": "primary", "Sound": "primary", "Control": "secondary",
+                                "Booleans": "secondary", "Reporters": "secondary", "Variables": "secondary",
+                                "Custom": "#FF4BA5"}}
 MIDNIGHT_COLORS = {"background": "#120020", "primary": "#865BDC", "secondary": "#A152C8",
-               "text": "#F5F5F7", "block_text": "#FFFFFF"}
+                   "text": "#F5F5F7", "block_text": "#FFFFFF",
+                   "block_colors": {"Animation": "primary", "Sound": "primary", "Control": "secondary",
+                                    "Booleans": "secondary", "Reporters": "secondary", "Variables": "secondary",
+                                    "Custom": "#FF4BA5"}}
 
 # Add or remove a named appearance here. System and Custom are always available.
 APPEARANCE_PRESETS = {"Light": LIGHT_COLORS, "Dark": DARK_COLORS, "Midnight": MIDNIGHT_COLORS}
@@ -26,7 +36,7 @@ APPEARANCE_PRESETS = {"Light": LIGHT_COLORS, "Dark": DARK_COLORS, "Midnight": MI
 def appearance_options() -> tuple[str, ...]:
     return ("System", *APPEARANCE_PRESETS, "Custom")
 
-def appearance_colors(settings: AppSettings) -> tuple[dict[str, str], bool]:
+def appearance_colors(settings: AppSettings) -> tuple[dict[str, str | dict[str, str]], bool]:
     if settings.appearance == "Custom":
         colors = {name: getattr(settings, f"custom_{name}")
                   for name in ("background", "primary", "secondary", "text", "block_text")}

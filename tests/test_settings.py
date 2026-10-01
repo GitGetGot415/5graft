@@ -68,7 +68,8 @@ class SettingsTests(unittest.TestCase):
         defaults = AppSettings().custom_block_colors
         for name in CATEGORIES:
             self.assertEqual(defaults[name]["source"],
-                             "primary" if name in ("Animation", "Sound", "Variables", "Custom") else "secondary")
+                             "custom" if name == "Custom" else "primary" if name in ("Animation", "Sound") else "secondary")
+        self.assertEqual(defaults["Custom"]["color"], "#FF4BA5")
         settings = AppSettings(appearance="Custom")
         settings.custom_block_colors["Sound"] = {"source": "custom", "color": "#12345680"}
         settings.custom_block_colors["Control"]["source"] = "primary"
@@ -84,6 +85,15 @@ class SettingsTests(unittest.TestCase):
             loaded = AppSettings.from_json({"version": 1, "custom_block_colors": invalid})
             self.assertEqual(loaded.custom_block_colors, defaults)
         self.assertEqual(AppSettings().custom_block_colors, defaults)
+
+    def test_block_icons_default_validate_and_persist(self):
+        self.assertTrue(AppSettings().block_icons)
+        for invalid in ("Hide", None, 1, []):
+            self.assertTrue(AppSettings.from_json({"version": 1, "block_icons": invalid}).block_icons)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "settings.json"
+            save_settings(AppSettings(block_icons=False), path)
+            self.assertFalse(load_settings(path).block_icons)
 
     def test_secondary_color_defaults_for_existing_settings_and_rejects_invalid_values(self):
         self.assertEqual(AppSettings().accent, "#AA7FFF")

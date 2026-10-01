@@ -27,10 +27,10 @@ In VS Code, select **Run 5graft from source** and press **F5** after setup. This
 ## Getting started
 
 1. 5graft opens a blank project. Use **Projects > Open Project** to edit an existing `.5graft` file.
-2. Select a sprite beneath the Stage, then draw or import PNGs in **Costumes**. Use **Add row** for more sprites, MP4 imports, or APNG imports; add audio in the sprite's **Sound** tab and trigger it with **Sound** blocks.
+2. Select a sprite beneath the Stage, then draw or import images in **Costumes** (SVGs become pixels). Use **Add row** for more sprites or MP4, APNG, and GIF imports; add audio in the sprite's **Sound** tab and trigger it with **Sound** blocks.
 3. In **Code > Control**, add **when [tick] [0]** and attach **costume [costume]** and **graphics [show]** to make the sprite appear. Use the block categories to animate sprites; create reusable commands and reporters in **Custom**.
 4. Preview with **Play/Pause** or scrub the ruler. Drag the timeline's **End** bar to set playback and export length; new projects start at five seconds.
-5. Save the project, export a costume as PNG from its context menu, or export a selected sprite or the entire timeline as MP4 or APNG.
+5. Save the project, export a costume as PNG from its context menu, or export a selected sprite or the entire timeline as MP4, APNG, or GIF.
 
 Animation runs at **120 ticks per second**. Costume order does not control playback, and code or audio edits do not change project duration. MP4 exports can include timeline audio; APNG exports preserve RGBA pixels and contain no audio.
 

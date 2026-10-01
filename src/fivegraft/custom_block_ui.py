@@ -186,19 +186,20 @@ class CustomPaletteBlock(PaletteBlock):
     def __init__(self, editor, token, node, label, parts=None):
         self.signature_parts = parts
         self.result = editor.block_result(node)
-        self.has_cloud_icon = False
+        self.global_scope = False
         if node.kind in ("custom_call", "custom_reporter"):
             from .custom_blocks import definitions
-            self.has_cloud_icon = definitions(editor.window.project)[node.inputs["definition"]][1].event.global_scope
+            self.global_scope = definitions(editor.window.project)[node.inputs["definition"]][1].event.global_scope
         super().__init__(editor, node.kind)
         self.label = label
         self.drag_kind = token
         self.refresh_font()
-        self.setAccessibleName(("Global " if self.has_cloud_icon else "") + label + " custom block")
+        self.setAccessibleName(("Global " if self.global_scope else "") + label + " custom block")
         self.setToolTip("Drag into the workspace, or press Enter to add.")
 
     def refresh_font(self):
         super().refresh_font()
+        self.has_cloud_icon = self.global_scope and self.editor.window.settings.block_icons
         if self.signature_parts is None:
             return
         padding = 16 if self.result == "boolean" else 10

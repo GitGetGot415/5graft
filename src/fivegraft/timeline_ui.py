@@ -25,7 +25,7 @@ from .audio_effects import needs_processing
 from .model import DEFAULT_SIZE, PixelDocument
 from .graphics import render_graphics
 from .loading_ui import run_loading
-from .png_io import PngError, load_png
+from .image_io import IMAGE_FILTER, ImageError, load_image
 from .project import (SpriteTrack, TICKS_PER_SECOND, MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_RGBA_BYTES)
 from .resources import accent_asset_pixmap
 
@@ -964,6 +964,7 @@ class TimelineMixin:
         delete.triggered.connect(lambda: self._remove_visual(track_id))
         menu.addAction("Export MP4").triggered.connect(lambda: self.export_sprite_mp4(track_id))
         menu.addAction("Export APNG").triggered.connect(lambda: self.export_sprite_apng(track_id))
+        menu.addAction("Export GIF").triggered.connect(lambda: self.export_sprite_gif(track_id))
         return menu
 
     def _rename_sprite(self, track_id):
@@ -1483,49 +1484,55 @@ class TimelineMixin:
 
     def import_apng(self):
         from .apng_io import load_apng, probe_apng
+        self._import_animation("APNG", "Animated PNG (*.png *.apng)", probe_apng, load_apng)
+
+    def import_gif(self):
+        from .gif_io import load_gif, probe_gif
+        self._import_animation("GIF", "GIF animation (*.gif)", probe_gif, load_gif)
+
+    def _import_animation(self, format, file_filter, probe, load):
         self.stop_playback()
-        path, _ = QFileDialog.getOpenFileName(self, "Import APNG", self.last_folder, "Animated PNG (*.png *.apng)")
+        path, _ = QFileDialog.getOpenFileName(self, f"Import {format}", self.last_folder, file_filter)
         if not path:
             return
         try:
-            info = run_loading(self, "Reading APNG…", lambda: probe_apng(path))
+            info = run_loading(self, f"Reading {format}…", lambda: probe(path))
         except (MediaError, ValueError) as error:
-            QMessageBox.warning(self, "APNG could not be imported", str(error))
+            QMessageBox.warning(self, f"{format} could not be imported", str(error))
             return
-        sample_ticks, accepted = QInputDialog.getInt(self, "APNG sampling", "Sample every N ticks (120 ticks/second)",
+        sample_ticks, accepted = QInputDialog.getInt(self, f"{format} sampling", "Sample every N ticks (120 ticks/second)",
                                                       max(1, min(120, round(120 / info["fps"]))), 1, 120)
         if not accepted:
             return
-        progress, update = self._progress_callback("Decoding APNG", min(4096, round(info["duration"] * 120 / sample_ticks)))
+        progress, update = self._progress_callback(f"Decoding {format}", min(4096, round(info["duration"] * 120 / sample_ticks)))
         try:
-            sprite = load_apng(path, sample_ticks=sample_ticks, start_tick=self._play_tick, progress=update)
+            sprite = load(path, sample_ticks=sample_ticks, start_tick=self._play_tick, progress=update)
             self._append_import(sprite, f"{Path(path).stem} animation", None)
         except (MediaError, ValueError) as error:
-            QMessageBox.warning(self, "APNG could not be imported", str(error))
+            QMessageBox.warning(self, f"{format} could not be imported", str(error))
             return
         finally:
             progress.close()
         self.last_folder = str(Path(path).parent)
-        self.statusBar().showMessage(f"APNG sampled every {sample_ticks} ticks; source changes are approximated to that grid", 8000)
+        self.statusBar().showMessage(f"{format} sampled every {sample_ticks} ticks; source changes are approximated to that grid", 8000)
 
-    def import_png_costumes(self, *, track_id=None):
+    def import_costumes(self, *, track_id=None):
         from .main_window import _fit_costume
         track = self.project.active_track if track_id is None else self._visual_track(track_id)
         sprite = track.sprite
-        paths, _ = QFileDialog.getOpenFileNames(self, "Import PNG costumes", self.last_folder,
-                                                 "PNG images (*.png)")
+        paths, _ = QFileDialog.getOpenFileNames(self, "Import costumes", self.last_folder, IMAGE_FILTER)
         if not paths:
             return
         try:
             count = sprite.costume_count + len(paths)
             if count > MAX_COSTUMES or count * sprite.width * sprite.height * 4 > MAX_SPRITE_RGBA_BYTES:
-                raise ValueError("Selected PNGs exceed the sprite costume or 512 MiB limit")
+                raise ValueError("Selected images exceed the sprite costume or 512 MiB limit")
             self._check_new_costumes(len(paths), sprite)
             documents = run_loading(self, "Importing costumes…", lambda: [
-                _fit_costume(load_png(path), sprite.width, sprite.height)
+                _fit_costume(load_image(path), sprite.width, sprite.height)
                 for path in sorted(paths, key=str.lower)])
-        except (PngError, ValueError) as error:
-            QMessageBox.warning(self, "Cannot import PNG costumes", str(error))
+        except (ImageError, ValueError) as error:
+            QMessageBox.warning(self, "Cannot import costumes", str(error))
             return
         self.stop_playback()
         self.canvas.commit_floating()
@@ -1567,23 +1574,30 @@ class TimelineMixin:
 
     def export_sprite_apng(self, track_id):
         from .apng_io import save_apng
+        self._export_sprite_animation(track_id, "APNG", ".png", save_apng)
+
+    def export_sprite_gif(self, track_id):
+        from .gif_io import save_gif
+        self._export_sprite_animation(track_id, "GIF", ".gif", save_gif)
+
+    def _export_sprite_animation(self, track_id, format, suffix, save):
         sprite = self._visual_track(track_id).sprite
-        options = SpriteMp4ExportDialog(sprite.name, self, format="APNG")
+        options = SpriteMp4ExportDialog(sprite.name, self, format=format)
         if options.exec() != QDialog.DialogCode.Accepted:
             return
-        destination = self._choose_sprite_export("Export sprite APNG", ".png", name=sprite.name)
+        destination = self._choose_sprite_export(f"Export sprite {format}", suffix, name=sprite.name)
         if destination is None:
             return
         self.stop_playback()
         self.canvas.commit_floating()
-        progress, update = self._progress_callback("Exporting sprite APNG", self.project.duration_ticks)
+        progress, update = self._progress_callback(f"Exporting sprite {format}", self.project.duration_ticks)
         try:
-            save_apng(destination, sprite, project=self.project,
+            save(destination, sprite, project=self.project,
                       duration_ticks=self.project.duration_ticks, enlarge=options.enlarge_spin.value(),
                       trim_visible=options.trim_visible_check.isChecked(), progress=update)
             self.last_folder = str(destination.parent)
         except (MediaError, RuntimeDiagnostic, EvaluationCancelled) as error:
-            QMessageBox.warning(self, "APNG could not be exported", str(error))
+            QMessageBox.warning(self, f"{format} could not be exported", str(error))
         finally:
             progress.close()
 
@@ -1621,26 +1635,33 @@ class TimelineMixin:
 
     def export_timeline_apng(self):
         from .apng_io import save_timeline_apng
+        self._export_timeline_animation("APNG", ".png", save_timeline_apng)
+
+    def export_timeline_gif(self):
+        from .gif_io import save_timeline_gif
+        self._export_timeline_animation("GIF", ".gif", save_timeline_gif)
+
+    def _export_timeline_animation(self, format, suffix, save):
         count = self.project.duration_ticks
         if not 1 <= count <= 432000:
-            QMessageBox.warning(self, "APNG could not be exported", "APNG export is limited to one hour (432000 ticks)")
+            QMessageBox.warning(self, f"{format} could not be exported", f"{format} export is limited to one hour (432000 ticks)")
             return
-        enlarge, accepted = QInputDialog.getInt(self, "Timeline APNG enlargement",
+        enlarge, accepted = QInputDialog.getInt(self, f"Timeline {format} enlargement",
                                                 "Nearest-neighbor scale (1–8)", 1, 1, 8)
         if not accepted:
             return
-        destination = self._choose_sprite_export("Export entire timeline APNG", ".png",
+        destination = self._choose_sprite_export(f"Export entire timeline {format}", suffix,
                                                  name=self.project.name)
         if destination is None:
             return
         self.stop_playback()
         self.canvas.commit_floating()
-        progress, update = self._progress_callback("Exporting entire timeline APNG", count)
+        progress, update = self._progress_callback(f"Exporting entire timeline {format}", count)
         try:
-            save_timeline_apng(destination, self.project, enlarge=enlarge, progress=update)
+            save(destination, self.project, enlarge=enlarge, progress=update)
             self.last_folder = str(destination.parent)
         except (MediaError, RuntimeDiagnostic, EvaluationCancelled) as error:
-            QMessageBox.warning(self, "APNG could not be exported", str(error))
+            QMessageBox.warning(self, f"{format} could not be exported", str(error))
         finally:
             progress.close()
 

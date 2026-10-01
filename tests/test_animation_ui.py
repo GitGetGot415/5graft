@@ -413,7 +413,7 @@ class SpriteUiTests(unittest.TestCase):
                 # 80 bytes in the original row plus two 8-byte small costumes.
                 with patch("fivegraft.timeline_ui.MAX_PROJECT_RGBA_BYTES", 96), patch(
                         "fivegraft.timeline_ui.QFileDialog.getOpenFileNames", return_value=([str(path)], "")):
-                    window.import_png_costumes(track_id=small.id)
+                    window.import_costumes(track_id=small.id)
                 self.assertEqual(project.active_visual_track_id, original.id)
                 self.assertEqual((sprite.costumes[-1].drawing.width, sprite.costumes[-1].drawing.height), (2, 1))
                 self.assertEqual(bytes(sprite.costumes[-1].drawing.pixels), bytes((1, 2, 3, 0)) * 2)
@@ -506,7 +506,7 @@ class SpriteUiTests(unittest.TestCase):
                 Image.new("RGBA", (2, 2), (5, 6, 7, 8)).save(b)
                 with patch("fivegraft.main_window.QFileDialog.getOpenFileNames",
                            return_value=([str(b), str(a)], "")):
-                    window.import_png_costumes()
+                    window.import_costumes()
                 self.assertEqual(project.active_track.sprite.costume_count, 3)
                 self.assertEqual(project.active_track.sprite.costumes[1].drawing.pixel(0, 0), (1, 2, 3, 4))
                 self.assertEqual(project.active_track.sprite.costumes[2].drawing.pixel(0, 0), (5, 6, 7, 8))

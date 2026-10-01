@@ -70,10 +70,12 @@ def shortcut_conflict(shortcuts: dict[str, str]) -> tuple[str, str] | None:
     return None
 
 
-def default_block_colors() -> dict[str, dict[str, str]]:
-    return {name: {"source": "primary" if name in ("Animation", "Sound", "Variables", "Custom") else "secondary",
-                   "color": "#AA7FFF" if name in ("Animation", "Sound", "Variables", "Custom") else "#D47FFF"}
-            for name in CATEGORIES}
+def default_block_colors(colors=None) -> dict[str, dict[str, str]]:
+    from .appearance import LIGHT_COLORS
+    colors = LIGHT_COLORS if colors is None else colors
+    return {name: {"source": value if value in ("primary", "secondary") else "custom",
+                   "color": colors[value] if value in ("primary", "secondary") else value}
+            for name, value in colors["block_colors"].items()}
 
 
 def validated_block_colors(value: object) -> dict[str, dict[str, str]] | None:
@@ -97,6 +99,7 @@ class AppSettings:
     version: int = SETTING_VERSION
     appearance: str = "System"
     block_tray: str = "Full"
+    block_icons: bool = True
     font: str = "W95F.otf"
     accent: str = "#AA7FFF"
     secondary: str = "#D47FFF"
@@ -129,6 +132,8 @@ class AppSettings:
             settings.appearance = appearance
         if data.get("block_tray") in ("Compact", "Full"):
             settings.block_tray = data["block_tray"]
+        if type(data.get("block_icons")) is bool:
+            settings.block_icons = data["block_icons"]
         font = data.get("font")
         if isinstance(font, str) and Path(font).name == font and Path(font).suffix.lower() in (".otf", ".ttf", ".ttc"):
             settings.font = font

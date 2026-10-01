@@ -137,3 +137,45 @@ def test_tray_divider_drag_preserves_width_until_display_mode_changes(window):
     assert splitter.sizes()[0] < initial - 40
     assert editor.palette_scroll.horizontalScrollBar().maximum() > 0 or \
         editor.palette_scroll.widget().width() <= editor.palette_scroll.viewport().width()
+
+
+def test_block_icons_setting_updates_tray_workspace_custom_blocks_and_drag_previews(window):
+    from fivegraft.code import CodeStack, CustomHat, EventHat, Program, make_block, new_id
+    from fivegraft.custom_blocks import make_call
+    from fivegraft.nested_code_ui import BlockLabel
+    from PySide6.QtWidgets import QDialog
+    editor = window.code_panel
+    custom = CodeStack(new_id(), 40, 40, CustomHat(new_id(),
+        [{"id": new_id(), "kind": "label", "text": "global"}], True))
+    nodes = [make_block("go_to"), make_block("sound"), make_block("var", value=make_block("get_var")),
+             make_call(custom)]
+    event = CodeStack(new_id(), 40, 140, EventHat(new_id()), nodes)
+    window.project.active_track.sprite.program = Program([custom, event], [custom.id, event.id])
+    editor.sync(rebuild_now=True)
+    flush()
+    token = "custom:" + custom.event.id
+    full_width = editor.palette_blocks[token].width()
+    preview_width = editor.palette_drag_pixmap("go_to")[0].width()
+    for text in ("Hide", "Show"):
+        def save(dialog):
+            dialog.show()
+            flush()
+            assert dialog.block_icons.y() > dialog.block_tray.y()
+            dialog.block_icons.setCurrentText(text)
+            dialog._save()
+            return QDialog.DialogCode.Accepted
+        with patch.object(SettingsDialog, "exec", save), patch("fivegraft.main_window.save_settings"):
+            window.open_settings()
+        flush()
+        show = text == "Show"
+        assert window.settings.block_icons is show
+        icons = [label for item in editor.items.values() if hasattr(item, "header")
+                 for label in item.header.findChildren(BlockLabel)
+                 if any(getattr(label, "has_" + kind + "_icon", False)
+                        for kind in ("animation", "sound", "variable", "cloud"))]
+        assert len(icons) == (6 if show else 0)
+        assert editor.palette_blocks[token].has_cloud_icon is show
+        assert editor.palette_blocks[token].accessibleName().startswith("Global")
+        assert editor.palette_blocks[token].width() == full_width if show else editor.palette_blocks[token].width() < full_width
+        preview = editor.palette_drag_pixmap("go_to")[0]
+        assert preview.width() == preview_width if show else preview.width() < preview_width

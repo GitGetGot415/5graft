@@ -285,8 +285,8 @@ def test_custom_editor_creates_hat_palette_inputs_and_return(window):
     token = "custom:" + custom.event.id
     assert token in editor.palette_blocks
     assert editor.make_block_button.y() < editor.palette_blocks["return"].y() < editor.palette_blocks[token].y()
-    assert category_color("Custom", window.settings).name().upper() == window.settings.accent
-    assert category_color("Variables", window.settings).name().upper() == window.settings.accent
+    assert category_color("Custom", window.settings).name().upper() == "#FF4BA5"
+    assert category_color("Variables", window.settings).name().upper() == window.settings.secondary
     item = editor.items[custom.event.id]
     editor.create_block("return", item.pos() + QPointF(15, item.height + 2))
     flush()
@@ -412,7 +412,8 @@ def test_custom_dialog_and_existing_blocks_follow_fonts_and_appearance(window):
                 assert button.height() >= button.sizeHint().height()
                 assert not button.grab().isNull()
             assert not dialog.grab().isNull()
-            assert category_color("Variables", window.settings) == category_color("Custom", window.settings)
+            assert category_color("Variables", window.settings).name().upper() == window.settings.secondary
+            assert category_color("Custom", window.settings).name().upper() == "#FF4BA5"
     finally:
         dialog.close()
         app.setFont(original_font)

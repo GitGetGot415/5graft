@@ -287,9 +287,9 @@ class EditorSmokeTests(unittest.TestCase):
             options = {button.property("color_source"): button for button in group.buttons()}
             self.assertEqual(set(options), {"primary", "secondary", "custom"})
             self.assertEqual(group.checkedButton(),
-                             options["primary" if name in ("Animation", "Sound", "Variables", "Custom") else "secondary"])
+                             options["custom" if name == "Custom" else "primary" if name in ("Animation", "Sound") else "secondary"])
             color_button = editor.category_color_buttons[name]
-            self.assertTrue(color_button.isHidden())
+            self.assertEqual(color_button.isHidden(), name != "Custom")
             options["custom"].click()
             self.assertFalse(color_button.isHidden())
             self.assertEqual(sum(button.isChecked() for button in options.values()), 1)
@@ -382,7 +382,8 @@ class EditorSmokeTests(unittest.TestCase):
             dialog = SettingsDialog(self.window.settings, self.window)
             dialog.appearance.setCurrentText("Custom")
             editor = CustomAppearanceDialog(dialog.draft, dialog)
-            self.assertEqual({name: button.text() for name, button in editor.color_buttons.items()}, expected)
+            self.assertEqual({name: button.text() for name, button in editor.color_buttons.items()},
+                             {name: expected[name] for name, _ in CustomAppearanceDialog.COLOR_LABELS})
             from fivegraft.appearance import apply_palette
             apply_palette(dialog.draft)
             for role in (QPalette.ColorRole.Window, QPalette.ColorRole.WindowText,
@@ -657,7 +658,7 @@ class EditorSmokeTests(unittest.TestCase):
             before = self.window.document
             with patch("fivegraft.main_window.QFileDialog.getOpenFileNames", return_value=([str(path)], "")), \
                  patch("fivegraft.main_window.QMessageBox.warning"):
-                self.window.import_png_costumes()
+                self.window.import_costumes()
             self.assertIs(self.window.document, before)
 
     def test_outlined_rectangle_tool_preview_and_icons(self):

@@ -21,6 +21,27 @@ from test_code_ui import window, flush, reset
 from test_sound_runtime import add_stack
 
 
+def test_sound_add_button_is_below_browser_and_play_button_is_wider_with_each_font(window):
+    from fivegraft.app import apply_app_font
+    from PySide6.QtWidgets import QApplication
+    panel = window.sounds_panel
+    window.editor_tabs.setCurrentWidget(panel)
+    app = QApplication.instance()
+    original = app.font()
+    try:
+        for font in ("W95F.otf", "Roboto-Regular.ttf"):
+            apply_app_font(app, font)
+            window._apply_appearance(font_changed=True)
+            flush()
+            assert panel.add_button.y() >= panel.browser.y() + panel.browser.height()
+            assert panel.play_button.width() == panel.play_button.sizeHint().width() * 2
+            width = panel.play_button.width()
+            panel.refresh_play_icon()
+            assert panel.play_button.width() == width
+    finally:
+        app.setFont(original)
+
+
 def wav_file(tmp_path):
     path = tmp_path / "Chime.wav"
     with wave.open(str(path), "wb") as output:

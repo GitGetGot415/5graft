@@ -49,6 +49,21 @@ def reset(window):
     window.code_panel.rebuild()
 
 
+def test_theme_dictionary_controls_category_sources_and_custom_color(window):
+    from fivegraft.appearance import DARK_COLORS
+    from fivegraft.main_window import SettingsDialog
+    window.settings.appearance = "Dark"
+    with patch.dict(DARK_COLORS["block_colors"], {"Variables": "primary", "Custom": "#123456"}):
+        window._apply_appearance()
+        assert category_color("Variables", window.settings) == QColor(DARK_COLORS["primary"])
+        assert category_color("Custom", window.settings) == QColor("#123456")
+        dialog = SettingsDialog(window.settings, window)
+        dialog.appearance.setCurrentText("Custom")
+        assert dialog.draft.custom_block_colors["Variables"]["source"] == "primary"
+        assert dialog.draft.custom_block_colors["Custom"] == {"source": "custom", "color": "#123456"}
+        dialog.close()
+
+
 def test_category_colors_follow_presets_and_custom_sources(window):
     from fivegraft.block_registry import CATEGORIES
     from fivegraft.appearance import appearance_colors
@@ -59,8 +74,8 @@ def test_category_colors_follow_presets_and_custom_sources(window):
         window._apply_appearance()
         colors, _ = appearance_colors(settings)
         for name in CATEGORIES:
-            assert category_color(name, settings) == QColor(
-                colors["primary" if name in ("Animation", "Sound", "Variables", "Custom") else "secondary"])
+            assert category_color(name, settings) == QColor("#FF4BA5" if name == "Custom" else
+                colors["primary" if name in ("Animation", "Sound") else "secondary"])
     settings.appearance = "Custom"
     settings.custom_block_colors["Sound"]["source"] = "secondary"
     settings.custom_block_colors["Control"]["source"] = "primary"

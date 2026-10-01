@@ -100,7 +100,6 @@ class SoundsPanel(QWidget):
         self.add_button = QPushButton("Add sound")
         self.add_button.setAccessibleName("Import sound into this sprite")
         self.add_button.clicked.connect(editor.import_audio)
-        sidebar.addWidget(self.add_button)
         self.browser = QListWidget()
         self.browser.setFixedWidth(140)
         self.browser.setIconSize(QSize(18, 16))
@@ -109,6 +108,7 @@ class SoundsPanel(QWidget):
         self.browser.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.browser.customContextMenuRequested.connect(self._show_sound_menu)
         sidebar.addWidget(self.browser, 1)
+        sidebar.addWidget(self.add_button)
         outer.addLayout(sidebar)
         main = QVBoxLayout()
         self.name = QLineEdit()
@@ -303,6 +303,7 @@ class SoundsPanel(QWidget):
         self.play_button.setIconSize(QSize(16, 16))
         self.play_button.setText(("Pause" if playing else "Play") if icon.isNull() else "")
         self.play_button.setAccessibleName(f"{'Pause' if playing else 'Play'} selected sound")
+        self.play_button.setFixedWidth(self.play_button.sizeHint().width() * 2)
 
     def _seek(self, value):
         if self._clip:

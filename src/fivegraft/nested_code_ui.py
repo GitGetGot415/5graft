@@ -156,14 +156,14 @@ def widget_scene_point(widget, point):
 class BlockLabel(QLabel):
     def set_variable_icon(self):
         from .code_ui import VARIABLE_ICON_WIDTH, VARIABLE_ICON_GAP
-        self.has_variable_icon = True
-        self.setContentsMargins(VARIABLE_ICON_WIDTH + VARIABLE_ICON_GAP, 0, 0, 0)
+        self.has_variable_icon = self.editor.window.settings.block_icons
+        self.setContentsMargins(VARIABLE_ICON_WIDTH + VARIABLE_ICON_GAP if self.has_variable_icon else 0, 0, 0, 0)
         self.setAccessibleName("Variables: " + self.accessibleName())
 
     def set_global_icon(self):
         from .code_ui import CLOUD_ICON_WIDTH, CLOUD_ICON_GAP
-        self.has_cloud_icon = True
-        self.setContentsMargins(CLOUD_ICON_WIDTH + CLOUD_ICON_GAP, 0, 0, 0)
+        self.has_cloud_icon = self.editor.window.settings.block_icons
+        self.setContentsMargins(CLOUD_ICON_WIDTH + CLOUD_ICON_GAP if self.has_cloud_icon else 0, 0, 0, 0)
         self.setAccessibleName("Global custom block: " + self.text())
 
     def paintEvent(self, event):
@@ -231,8 +231,8 @@ class StatementLabel(BlockLabel):
         super().__init__(BLOCKS[node.kind].label)
         self.editor, self.node = editor, node
         self.setCursor(Qt.CursorShape.OpenHandCursor)
-        self.has_sound_icon = BLOCKS[node.kind].category == "Sound"
-        self.has_animation_icon = BLOCKS[node.kind].category == "Animation"
+        self.has_sound_icon = editor.window.settings.block_icons and BLOCKS[node.kind].category == "Sound"
+        self.has_animation_icon = editor.window.settings.block_icons and BLOCKS[node.kind].category == "Animation"
         if BLOCKS[node.kind].category == "Variables":
             self.setAccessibleName(self.text() + " block")
             self.set_variable_icon()
@@ -405,7 +405,7 @@ class InputRow(QWidget):
             row.addWidget(label)
             return
         specs = {spec.name: spec for spec in argument_specs(target)}
-        if target.global_scope and target.parts[0]["kind"] != "label":
+        if target.global_scope and self.editor.window.settings.block_icons and target.parts[0]["kind"] != "label":
             badge = label_type(self.editor, node)
             badge.setText("")
             badge.set_global_icon()

@@ -635,7 +635,7 @@ class MultitrackUiTests(unittest.TestCase):
             buttons = window.timeline_panel.findChildren(QPushButton)
             add_row = window.add_row_button
             self.assertEqual([action.text() for action in add_row.menu().actions()],
-                             ["Sprite", "MP4", "APNG"])
+                             ["Sprite", "MP4", "APNG", "GIF"])
             self.assertIs(add_row.parentWidget(), window.sprites_panel)
             self.assertTrue(add_row.isVisible())
             self.assertFalse(any(button.text() == "Add row" for button in buttons))
@@ -701,7 +701,7 @@ class MultitrackUiTests(unittest.TestCase):
             window.add_sprite_track()
             second_id = window.project.active_visual_track_id
             menu = window._sprite_menu(first_id)
-            self.assertEqual([action.text() for action in menu.actions()], ["Rename", "Duplicate", "Delete", "Export MP4", "Export APNG"])
+            self.assertEqual([action.text() for action in menu.actions()], ["Rename", "Duplicate", "Delete", "Export MP4", "Export APNG", "Export GIF"])
             with patch("fivegraft.timeline_ui.QInputDialog.getText", return_value=("Hero", True)):
                 menu.actions()[0].trigger()
             self.assertEqual(window.project.track(first_id).name, "Hero")
@@ -941,8 +941,8 @@ class MultitrackUiTests(unittest.TestCase):
         try:
             image = PixelDocument(2, 2, bytes((17, 23, 41, 59)) * 4)
             with (patch("fivegraft.timeline_ui.QFileDialog.getOpenFileNames", return_value=(["image.png"], "")),
-                  patch("fivegraft.timeline_ui.load_png", return_value=image)):
-                window.add_preview_png_button.click()
+                  patch("fivegraft.timeline_ui.load_image", return_value=image)):
+                window.import_costume_button.click()
             self.assertEqual(window.project.active_track.sprite.costume_count, 2)
             self.assertEqual(window.document.pixel(0, 0), (17, 23, 41, 59))
             window.undo()
@@ -1133,7 +1133,7 @@ class MultitrackUiTests(unittest.TestCase):
         window = self.make_window(project)
         try:
             actions = window.export_button.menu().actions()
-            self.assertEqual([action.text() for action in actions], ["MP4", "APNG"])
+            self.assertEqual([action.text() for action in actions], ["MP4", "APNG", "GIF"])
             top = window.centralWidget().layout().itemAt(0).layout()
             self.assertLess(top.indexOf(window.projects_button), top.indexOf(window.export_button))
             self.assertLess(top.indexOf(window.export_button), top.indexOf(window.history_controls))
