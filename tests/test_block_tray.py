@@ -1,6 +1,8 @@
 import os
 from unittest.mock import patch
 
+import pytest
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QPointF
@@ -11,6 +13,46 @@ from fivegraft.main_window import MainWindow, SettingsDialog
 from fivegraft.project import Project
 from fivegraft.settings import AppSettings
 from test_code_ui import window, flush
+
+
+@pytest.mark.parametrize("mode", ["Full", "Lite", "Compact"])
+def test_make_block_button_follows_visible_tray_width_and_still_opens_editor(window, mode):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    editor = window.code_panel
+    window.settings.block_tray = mode
+    editor.refresh_block_tray()
+    flush()
+    flush()
+    button = editor.make_block_button
+    handle = editor.tray_splitter.handle(1)
+
+    def drag(dx):
+        point = handle.rect().center()
+        QTest.mousePress(handle, Qt.MouseButton.LeftButton, pos=point)
+        QTest.mouseMove(handle, point + QPoint(dx, 0))
+        QTest.mouseRelease(handle, Qt.MouseButton.LeftButton, pos=point + QPoint(dx, 0))
+        flush()
+        flush()
+        assert button.width() == editor.palette_scroll.viewport().width() - 8
+        assert button.x() == 4
+
+    initial = button.width()
+    drag(100)
+    assert button.width() > initial + 40
+    wide = button.width()
+    drag(-160)
+    assert button.width() < wide - 80
+    if mode == "Full":
+        assert editor.palette_scroll.widget().width() > editor.palette_scroll.viewport().width()
+    editor.set_category(editor.categories.count() - 1)
+    flush()
+    with patch.object(editor, "open_custom_editor") as open_editor:
+        QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+    open_editor.assert_called_once()
+    window._apply_appearance(font_changed=True)
+    flush()
+    assert button.width() == editor.palette_scroll.viewport().width() - 8
 
 
 def test_block_tray_setting_switches_shapes_and_layout_while_visible():

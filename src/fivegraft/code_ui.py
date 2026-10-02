@@ -1440,7 +1440,7 @@ class _CodeEditorBase(QWidget):
                 self.make_block_button = QPushButton("Make a Block")
                 self.make_block_button.setAccessibleName("Make a custom block")
                 self.make_block_button.clicked.connect(lambda: self.open_custom_editor())
-                palette_layout.addWidget(self.make_block_button)
+                palette_layout.addWidget(self.make_block_button, alignment=Qt.AlignmentFlag.AlignLeft)
             if name == "Control":
                 kinds = ("event", "wait", "if", "broadcast")
             else:
@@ -1614,6 +1614,8 @@ class _CodeEditorBase(QWidget):
     def _reflow_palette(self):
         self._palette_reflow_pending = False
         self._palette_flow_width = self.palette_scroll.viewport().width()
+        left, top, right, bottom = self.palette_scroll.widget().layout().getContentsMargins()
+        self.make_block_button.setFixedWidth(max(1, self._palette_flow_width - left - right))
         for row in self.palette_rows.values():
             row.invalidate()
         layout = self.palette_scroll.widget().layout()
@@ -1629,7 +1631,13 @@ class _CodeEditorBase(QWidget):
         if self._tray_user_sized:
             return
         layout = self.palette_scroll.widget().layout()
-        width = max(242, layout.minimumSize().width() + 2 * self.palette_scroll.frameWidth()
+        left, top, right, bottom = layout.getContentsMargins()
+        # The button follows the viewport; it must not preserve a previous
+        # user-resized width when a new tray mode chooses its default width.
+        content_width = max(self.make_block_button.sizeHint().width(),
+                            *(block.width() for block in self.palette_blocks.values()),
+                            *(heading.minimumSizeHint().width() for heading in self.palette_headers.values()))
+        width = max(242, content_width + left + right + 2 * self.palette_scroll.frameWidth()
                     + self.palette_scroll.verticalScrollBar().sizeHint().width())
         available = self.tray_splitter.width() - self.tray_splitter.handleWidth()
         # Long full previews can scroll; leave room to work with the code.
