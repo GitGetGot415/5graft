@@ -4,6 +4,16 @@
 
 `src/fivegraft/version.txt` is the single source of the app version. The initial version is `1`; subsequent releases use `2`, `3`, etc. Python package metadata, the Projects menu, application metadata, and startup logs use this file. GitHub release tags must match it, with an optional `v` prefix (prefer `v1`, `v2`, etc.). Decimal versions and prerelease suffixes are not supported by this numbering policy.
 
+On Windows, after setting the version, run this from the repository folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\release_windows.ps1
+```
+
+This creates `.venv` if needed using the Python 3.13 launcher, installs `.[dev]`, runs the test suite and frozen smoke checks, builds the production application, and packages the entire folder as `dist\5graft-v<version>-windows-x64.zip`. Python 3.13 x64 must be installed. It stops on any failure, restores the original working directory and Qt platform setting, and does not commit, push, or publish anything. Extract and try the resulting ZIP before uploading it to the GitHub release.
+
+Use `-SkipInstall` for an existing environment with development dependencies already installed; otherwise installation needs internet access. Existing ZIPs are preserved by default. Use `-ReplaceArchive` to rebuild the same version; the prior ZIP is replaced only after all checks and packaging succeed. The existing `build_windows.ps1` remains available for a build without release checks or packaging. Signing and corresponding-source/dependency notices still need to be completed for public distribution.
+
 For each release:
 
 1. Increment `src/fivegraft/version.txt` before building. Do not change the project format for a bug fix or feature that leaves saved project data unchanged.

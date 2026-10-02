@@ -52,6 +52,8 @@ After installing `.[dev]`, build on Windows with:
 
 Or run `powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1`. Launch `dist\5graft\5graft.exe`.
 
+For a tested Windows release ZIP, run `powershell -ExecutionPolicy Bypass -File scripts\release_windows.ps1`. It installs dependencies, runs tests and frozen smoke checks, builds the app, and creates `dist\5graft-v<version>-windows-x64.zip`; see [releasing updates](docs/RELEASING.md) for options.
+
 On macOS, install Xcode Command Line Tools and run:
 
 ```sh
