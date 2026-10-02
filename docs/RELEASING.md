@@ -14,6 +14,8 @@ This creates `.venv` if needed using the Python 3.13 launcher, installs `.[dev]`
 
 Use `-SkipInstall` for an existing environment with development dependencies already installed; otherwise installation needs internet access. Existing ZIPs are preserved by default. Use `-ReplaceArchive` to rebuild the same version; the prior ZIP is replaced only after all checks and packaging succeed. The existing `build_windows.ps1` remains available for a build without release checks or packaging. Signing and corresponding-source/dependency notices still need to be completed for public distribution.
 
+For a double-click launch, use `scripts\release_windows.cmd`; it keeps the window open until you press a key. Every run saves complete output and the failing step to `build\release-runs\<run-id>\release.log`, including installation and build output. Test temporary files use a fresh directory within that run folder instead of the shared Windows pytest temp folder, avoiding permission conflicts with other accounts or sandbox runs. If the script fails, inspect the log's final error rather than assuming normal PyInstaller INFO/WARNING messages are failures. Tests must pass before a ZIP is created; they are never skipped to work around an error.
+
 On macOS, after setting the version, run this from the repository folder:
 
 ```sh
