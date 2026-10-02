@@ -724,7 +724,7 @@ def test_removed_block_kinds_are_rejected(kind):
         Program.from_payload(s.program.payload())
 
 
-@pytest.mark.parametrize("property_name", ["width", "costume", "", 0, b("get")])
+@pytest.mark.parametrize("property_name", ["width", "costume", "tick", "", 0, b("get")])
 def test_get_property_requires_a_known_literal_choice(property_name):
     p, s = setup()
     install(s, script(b("set_x", value=b("get", property=property_name))))
@@ -946,15 +946,15 @@ def test_get_graphics_effects_follow_set_change_reset_and_sprite_ownership(effec
             assert states[other.id].x == 0
 
 
-def test_get_tick_uses_execution_time_through_waits_conditions_and_seeking(tmp_path):
+def test_tick_uses_execution_time_through_waits_conditions_and_seeking(tmp_path):
     p, s = setup()
-    install(s, script(b("set_x", value=b("get", property="tick")), b("wait", ticks=5),
-                      b("set_y", value=b("get", property="tick")),
-                      b("wait_until", condition=b("compare", value_0=b("get", property="tick"),
+    install(s, script(b("set_x", value=b("tick")), b("wait", ticks=5),
+                      b("set_y", value=b("tick")),
+                      b("wait_until", condition=b("compare", value_0=b("tick"),
                                                    operator_0="≥", value_1=12)),
-                      b("set_x", value=b("get", property="tick"))))
+                      b("set_x", value=b("tick"))))
     other = Sprite(new_id(), "Other", 1, 1)
-    install(other, script(b("set_x", value=b("get", property="tick")), tick=12))
+    install(other, script(b("set_x", value=b("tick")), tick=12))
     p.add_visual_track(SpriteTrack(new_id(), "Other", other))
     path = tmp_path / "get-tick.5graft"
     save_project(path, p)

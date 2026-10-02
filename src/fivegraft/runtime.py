@@ -276,6 +276,8 @@ class ProjectEvaluator:
         elif kind == "custom_reporter":
             self._call_custom(expr, task, expression=expr.id)
             raise CustomPending()
+        elif kind == "tick":
+            result = self.state.tick
         elif kind == "get":
             property_name = args["property"]
             source = args.get("sprite_id", "@self")
@@ -285,8 +287,6 @@ class ProjectEvaluator:
                 return 0
             if property_name == "costume name":
                 result = self.costumes[source].get(state.costume_id, "")
-            elif property_name == "tick":
-                result = self.state.tick
             elif property_name in ("x position", "y position"):
                 result = getattr(state, property_name[0])
             elif property_name == "layer":

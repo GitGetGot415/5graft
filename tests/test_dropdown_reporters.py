@@ -59,7 +59,7 @@ def test_loop_and_wait_mode_reporters_keep_inputs_and_body():
     loop = b("if", _selector=choice("loop"), count=3)
     loop.bodies["body"] = [b("go_to", mode="change", x=2, y=0)]
     install(sprite, script(loop, b("wait", _selector=choice("until"),
-                                  condition=b("compare", value_0=b("get", property="tick"), operator_0=">", value_1=3)),
+                                  condition=b("compare", value_0=b("tick"), operator_0=">", value_1=3)),
                            b("set_y", value=9)))
     project.validate()
     assert project.state_at(sprite, 3).y == 0

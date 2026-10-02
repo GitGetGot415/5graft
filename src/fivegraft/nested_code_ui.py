@@ -393,7 +393,7 @@ class InputRow(QWidget):
                 row.addWidget(QLabel("costume" if spec.type == "costume" else
                                      "type" if spec.name == "curve" else spec.name.replace("_id", "")))
             if node.kind == "graphics" and spec.name == "value":
-                row.addWidget(QLabel("effect to"))
+                row.addWidget(QLabel("effect by" if node.inputs["mode"] == "change" else "effect to"))
             if node.kind == "graphics" and spec.name in ("ticks", "curve", "easing"):
                 row.addWidget(QLabel("type" if spec.name == "curve" else spec.name))
             if node.kind in ("sound_effect", "sound_filter"):

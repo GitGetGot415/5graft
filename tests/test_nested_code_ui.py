@@ -1556,7 +1556,7 @@ def test_get_dropdown_changes_property_undo_and_save(window, tmp_path):
     flush()
     assert window.project.random_seed == 0
     assert e.seed_button in e.findChildren(QPushButton)
-    for property_name, expected in zip(GET_PROPERTIES, (10, 20, 1, 42, 64, 0, 0, 0, 0, -25, 30, 0), strict=True):
+    for property_name, expected in zip(GET_PROPERTIES, (10, 20, 1, 42, 64, 0, 0, 0, 0, -25, 30), strict=True):
         header = e.items[command.id].header
         selector = next(control for control in header.findChildren(ReferenceInput)
                         if control.block_id == reporter.id)
@@ -1583,7 +1583,29 @@ def test_get_dropdown_changes_property_undo_and_save(window, tmp_path):
     save_project(path, window.project)
     loaded = load_project(path)
     assert loaded.active_track.sprite.program.content() == e.program.content()
-    assert loaded.state_at(loaded.active_track.sprite, 0).x == 0
+    assert loaded.state_at(loaded.active_track.sprite, 0).x == 30
+
+
+def test_tick_reporter_is_above_get_and_has_no_inputs(window):
+    from PySide6.QtWidgets import QLabel
+    from fivegraft.block_registry import PALETTE_KINDS, GET_PROPERTIES
+    from fivegraft.code import Program, CodeStack, EventHat, new_id
+    from fivegraft.code_ui import full_preview_parts
+
+    reset(window)
+    editor = window.code_panel
+    assert PALETTE_KINDS.index("tick") + 1 == PALETTE_KINDS.index("get")
+    assert "tick" not in GET_PROPERTIES
+    assert full_preview_parts("tick") == [("label", "tick")]
+    node = make_block("tick")
+    stack = CodeStack(new_id(), event=EventHat(new_id(), 5), commands=[make_block("set_x", value=node)])
+    editor.commit(Program([stack], [stack.id]))
+    flush()
+    assert node.inputs == {}
+    assert not any(node_id == node.id for node_id, _spec, _widget in editor.sockets)
+    header = editor.items[stack.commands[0].id].header
+    assert any(label.text() == "tick" for label in header.findChildren(QLabel))
+    assert window.project.state_at(window.project.active_track.sprite, 5).x == 5
 
 
 def test_position_tween_choices_input_order_undo_and_save(window, tmp_path):
@@ -1977,7 +1999,7 @@ def test_graphics_tween_controls_toggle_retain_values_and_undo_save(window, tmp_
         header = editor.items[node.id].header
         labels = [w.text() for w in header.findChildren(QLabel)]
         assert labels == (["graphics", "effect to", "ticks", "type", "easing"] if mode == "tween"
-                          else ["graphics", "effect to"])
+                          else ["graphics", "effect by" if mode == "change" else "effect to"])
         assert locate_node(editor.program, node.id)[3].inputs == {**node.inputs, "mode": mode}
         if mode == "tween":
             ticks = next(w for w in header.findChildren(LiteralInput) if w.spec.name == "ticks")
