@@ -47,7 +47,8 @@ define("rotation", "Animation", "rotation", [N("mode", "position_mode", "set"), 
        help="Set rotation clockwise in degrees, change it by a signed amount, or tween to an angle over ticks. "
             "Displayed rotation wraps to 0–359 degrees. A negative change turns counterclockwise. "
             "Tween uses type and easing, and the stack resumes at completion. Later rotation writes cancel its tween.")
-GET_PROPERTIES = ("x position", "y position", "layer", "costume name", "color", "brightness", "opacity", "tick")
+GRAPHICS_EFFECTS = ("color", "fisheye", "whirl", "pixelate", "mosaic", "brightness", "opacity")
+GET_PROPERTIES = ("x position", "y position", "layer", "costume name", *GRAPHICS_EFFECTS, "tick")
 define("get", "Reporters", "get", [N("property", "sprite_property", "x position"), N("sprite_id", "sprite", "@self")], result="value",
        help="Read a sprite's current position, layer, costume name, or graphics effect amount. "
             "Tick returns the current timeline tick (120 ticks per second), starting at 0.")
@@ -55,12 +56,15 @@ define("switch_costume", "Animation", "costume", [N("costume_id", "costume", "")
 define("graphics", "Animation", "graphics", [N("mode", "graphics_mode", "set"),
        N("effect", "graphics_effect", "color"), N("value"), N("ticks", default=120, optional=True),
        N("curve", "tween_curve", "linear", optional=True), N("easing", "tween_easing", "in out", optional=True)],
-       help="Set or change a sprite effect. Color shifts hue on a 0–255 scale (256 is one full turn). "
+       help="Set, change, or tween a sprite effect. Color shifts hue on a 0–255 scale (256 is one full turn). "
+            "Fisheye bulges with positive amounts and pinches with negative amounts. Whirl twists the center in degrees. "
+            "Pixelate uses the absolute amount / 10 as the pixel block size; mosaic repeats the costume in tiles, "
+            "adding one tile per axis for each 10 effect units. Zero restores the original appearance. "
             "Opacity increases transparency from 0 (unchanged) to 100 (invisible). "
             "Brightness runs from -100 (black) through 0 (unchanged) to 100 (white). Stored costume pixels stay unchanged. "
             "Tween reaches the target over ticks using type and easing, then resumes the stack. "
             "Later writes replace that effect's tween. Reset cancels every graphics tween and restores all "
-            "three effects to zero, ignoring the other inputs and leaving stored costume pixels unchanged. "
+            "seven effects to zero, ignoring the other inputs and leaving stored costume pixels unchanged. "
             "Show and hide change visibility immediately, ignoring the other inputs and preserving the costume, "
             "position, and effects, including active tweens.")
 define("layering", "Animation", "layer", [N("mode", "position_mode", "set"), N("value", default=1),
@@ -148,7 +152,7 @@ INPUT_CHOICES = {"function": MATH_FUNCTIONS, "tween_curve": TWEEN_CURVES, "tween
                  "sound_effect_mode": ("set", "change", "tween"),
                  "coordinate_mode": ("set", "change"), "sprite_property": GET_PROPERTIES,
                  "graphics_mode": ("change", "set", "tween", "reset", "show", "hide"),
-                 "graphics_effect": ("color", "opacity", "brightness"),
+                 "graphics_effect": GRAPHICS_EFFECTS,
                  "sound_mode": ("start", "play until done", "stop", "reset"),
                  "sound_effect": ("volume", "pitch"), "sound_filter": ("highpass", "lowpass"),
                  "compare_operator": COMPARISON_OPERATORS, "logic_operator": LOGIC_OPERATORS,

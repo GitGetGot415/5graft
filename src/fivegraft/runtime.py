@@ -15,7 +15,7 @@ from .code import (Block, CustomHat, SpriteState, MAX_PROJECT_TICK, integer, nod
 from .values import number, boolean, whole, rounded, comparable, value, text, join_text, replace_text, text_item, text_test
 from .array_values import array_reporter
 from .easing import eased_progress
-from .block_registry import (BLOCKS, CALCULATE_KINDS, CALCULATE_SYMBOLS, INPUT_CHOICES, DROPDOWN_TYPES,
+from .block_registry import (BLOCKS, CALCULATE_KINDS, CALCULATE_SYMBOLS, INPUT_CHOICES, DROPDOWN_TYPES, GRAPHICS_EFFECTS,
                              C_BLOCK_CHOICES, WAIT_MODES)
 from .audio_effects import SoundEffects, SoundChange, sound_changes, MAX_SOUND_CHANGES
 from .custom_blocks import argument_specs
@@ -655,8 +655,8 @@ class ProjectEvaluator:
                     self.state.sprites[task.sprite] = replace(state, visible=args["mode"] == "show")
                     continue
                 if args["mode"] == "reset":
-                    for effect in ("color_effect", "opacity_effect", "brightness_effect"):
-                        self._write_graphics(task.sprite, effect, 0)
+                    for effect in GRAPHICS_EFFECTS:
+                        self._write_graphics(task.sprite, effect + "_effect", 0)
                     continue
                 effect = args["effect"] + "_effect"
                 amount = num("value")

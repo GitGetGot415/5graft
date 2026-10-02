@@ -147,7 +147,7 @@ def test_graphics_dropdowns_numeric_socket_reset_undo_and_save(window, tmp_path)
     assert any(node == graphics.id and spec.name == "value" and spec.type == "number"
                for node, spec, _ in editor.sockets)
     for name, choices, selection in (("mode", ["change", "set", "tween", "reset", "show", "hide"], "change"),
-                                      ("effect", ["color", "opacity", "brightness"], "opacity")):
+                                      ("effect", ["color", "fisheye", "whirl", "pixelate", "mosaic", "brightness", "opacity"], "opacity")):
         combo = next(c for c in editor.items[graphics.id].header.findChildren(ReferenceInput)
                      if c.input_name == name)
         assert [combo.itemText(i) for i in range(combo.count())] == choices
@@ -1556,7 +1556,7 @@ def test_get_dropdown_changes_property_undo_and_save(window, tmp_path):
     flush()
     assert window.project.random_seed == 0
     assert e.seed_button in e.findChildren(QPushButton)
-    for property_name, expected in zip(GET_PROPERTIES, (10, 20, 1, 42, 64, -25, 30, 0), strict=True):
+    for property_name, expected in zip(GET_PROPERTIES, (10, 20, 1, 42, 64, 0, 0, 0, 0, -25, 30, 0), strict=True):
         header = e.items[command.id].header
         selector = next(control for control in header.findChildren(ReferenceInput)
                         if control.block_id == reporter.id)

@@ -13,6 +13,7 @@ from .code import (Block, TICKS_PER_SECOND, MAX_START_TICK, MAX_PROJECT_TICK, MA
                    evaluate_sprite, clamp_translation, translate_path)
 from .runtime import ProjectEvaluator, pixel_position
 from .graphics import graphics_image, render_graphics
+from .block_registry import GRAPHICS_EFFECTS
 
 MAX_NAME_LENGTH = 255
 MAX_VISUAL_TRACKS = 64
@@ -460,8 +461,8 @@ class Project:
             for sid, state in states.items():
                 spans, markers = result[sid]
                 appearance = state.costume_id, state.visible
-                visual = (*pixel_position(state), *appearance, state.color_effect, state.opacity_effect,
-                          state.brightness_effect, state.rotation)
+                visual = (*pixel_position(state), *appearance,
+                          *(getattr(state, effect + "_effect") for effect in GRAPHICS_EFFECTS), state.rotation)
                 if state.layer != previous_layers[sid]:
                     if len(layer_keyframes[sid]) >= 4096:
                         raise ValueError("Timeline exceeds 4096 layer keyframes")

@@ -628,6 +628,10 @@ class SpriteState:
     brightness_effect: int | float = 0
     rotation: int | float = 0
     layer: int = 1
+    fisheye_effect: int | float = 0
+    whirl_effect: int | float = 0
+    pixelate_effect: int | float = 0
+    mosaic_effect: int | float = 0
 
 
 @lru_cache(maxsize=128)
