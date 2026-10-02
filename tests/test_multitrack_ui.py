@@ -402,7 +402,7 @@ class MultitrackUiTests(unittest.TestCase):
             window.show()
             self.app.processEvents()
             panel = window.sprites_panel
-            self.assertIs(panel.parentWidget(), window.stage_panel)
+            self.assertIs(panel.parentWidget(), window.stage_sprites_splitter)
             self.assertGreater(panel.y(), window.preview.geometry().bottom())
             self.assertNotIn("sprites", window.sections)
             self.assertNotIn("sprites", window.settings.section_expanded)
@@ -419,7 +419,7 @@ class MultitrackUiTests(unittest.TestCase):
             self.app.processEvents()
             panel = window.stage_timeline_panel
             self.assertIs(panel.parentWidget(), window.stage_panel)
-            self.assertLess(panel.geometry().bottom(), window.preview.y())
+            self.assertLess(panel.geometry().bottom(), window.stage_sprites_splitter.y())
             with patch("fivegraft.main_window.save_settings"):
                 window.sections["timeline"].set_expanded(False)
             ruler = window.stage_timeline_ruler

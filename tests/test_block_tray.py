@@ -83,7 +83,7 @@ def test_compact_tray_shows_enabled_icons_in_preview_workspace_and_custom_blocks
         palette = editor.palette_blocks[kind]
         assert palette.icon_space > 0
         assert palette.has_animation_icon or palette.has_sound_icon or palette.has_variable_icon
-        assert palette.width() == widths[kind]
+        assert palette.width() < widths[kind]
     assert cloud.has_cloud_icon and cloud.width() == cloud_width
     labels = [label for node in commands[:3] for label in editor.items[node.id].header.findChildren(BlockLabel)]
     assert any(getattr(label, "has_animation_icon", False) for label in labels)

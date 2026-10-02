@@ -28,7 +28,8 @@ from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeComma
                    operand, COMMAND_KINDS, MOTION_KINDS, MAX_POSITION,
                    MIN_POSITION, MAX_PROJECT_TICK, MAX_WORKSPACE_COORDINATE, new_id, Block, COSTUME_CHOICES, ALL_SOUNDS)
 from .block_registry import (BLOCKS, REPORTERS, CATEGORIES, OPERATOR_CHOICES, OPERATOR_LABELS, Input,
-                             PALETTE_KINDS, palette_label, MATH_FUNCTIONS, C_BLOCK_CHOICES, WAIT_MODES)
+                             PALETTE_KINDS, palette_label, MATH_FUNCTIONS, C_BLOCK_CHOICES, WAIT_MODES,
+                             TEXT_BLOCK_LAYOUTS, DROPDOWN_TYPES)
 
 MIME_BLOCK = "application/x-fivegraft-block"
 BLOCK_HEIGHT = 26
@@ -868,6 +869,49 @@ class BlockItem(QGraphicsPathItem):
         event.accept()
 
 
+def full_preview_parts(kind):
+    """The default workspace header, with empty display-only input sockets."""
+    definition = BLOCKS[kind]
+    inputs = {spec.name: spec for spec in definition.inputs}
+    label = OPERATOR_LABELS.get(kind, definition.label)
+    if kind in TEXT_BLOCK_LAYOUTS:
+        layout = TEXT_BLOCK_LAYOUTS[kind]
+        if kind == "join":
+            layout += tuple(inputs)
+    else:
+        layouts = {
+            "event": ("@label", "mode", "tick"),
+            "wait": ("@label", Input("mode", "wait_mode"), "ticks"),
+            "if": (Input("mode", "c_block_mode"), "condition"),
+            "go_to": ("@label", "mode", "x", "y"),
+            "rotation": ("@label", "mode", "to", "value"),
+            "graphics": ("@label", "mode", "effect", "effect to", "value"),
+            "sound": ("@label", "mode", "from", "start_time", "sound_id"),
+            "sound_effect": ("@label", "mode", "effect", "of sound", "sound_id", "to", "value", "%"),
+            "sound_filter": ("@label", "mode", "filter", "of sound", "sound_id",
+                             "to frequency", "frequency", "Hz peak (Q)", "peak"),
+            "var": ("@label", "mode", "variable", "to", "value"),
+            "temp_var": ("@label", "mode", "variable", "to", "value"),
+            "get": ("@label", "property", "of", "sprite_id"),
+        }
+        layout = layouts.get(kind, ("@label", *(spec for spec in definition.inputs if not spec.optional)))
+        if kind in OPERATOR_CHOICES:
+            layout = ("@label", "a", Input("operator", "calculate_operator"), "b")
+    parts = []
+    for token in layout:
+        if isinstance(token, Input):
+            parts.append(("input", token.type))
+        elif token == "@label":
+            parts.append(("label", label))
+        elif token in inputs:
+            if kind == "go_to" and token in ("x", "y"):
+                parts.append(("label", token))
+            parts.append(("input", inputs[token].type))
+        else:
+            parts.append(("label", token))
+    return parts
+
+
 class PaletteBlock(QWidget):
     def __init__(self, editor, kind):
         super().__init__()
@@ -902,11 +946,16 @@ class PaletteBlock(QWidget):
                            ANIMATION_ICON_WIDTH + ANIMATION_ICON_GAP if self.has_animation_icon else
                            VARIABLE_ICON_WIDTH + VARIABLE_ICON_GAP if self.has_variable_icon else 0)
         self.hat = full and self.kind == "event"
+        self.preview_parts = (full_preview_parts(self.kind) if full and definition.category != "Custom" else [])
+        self.preview_widths = [text_width(value, self.font()) if part == "label" else
+                               44 if value in DROPDOWN_TYPES else 30 for part, value in self.preview_parts]
         c_block = full and self.kind == "if"
         self.block_height = (BLOCK_HEIGHT * 2 + CONTROL_FOOTER_HEIGHT if c_block else
                              HAT_HEIGHT if self.hat else BLOCK_HEIGHT)
+        content_width = (sum(self.preview_widths) + 8 * (len(self.preview_parts) - 1)
+                         if self.preview_parts else text_width(self.label, self.font()))
         self.block_width = max(48 if definition.result else 0,
-                               block_width(text_width(self.label, self.font()) + self.icon_space, self.hat)
+                               block_width(content_width + self.icon_space, self.hat)
                                + 2 * (self.label_padding - BLOCK_PADDING))
         self.outline = QPainterPath()
         if definition.result == "boolean":
@@ -946,9 +995,31 @@ class PaletteBlock(QWidget):
         elif self.has_variable_icon:
             paint_variable_icon(painter, QRectF(self.label_padding, (BLOCK_HEIGHT - VARIABLE_ICON_HEIGHT) // 2,
                                                VARIABLE_ICON_WIDTH, VARIABLE_ICON_HEIGHT), painter.pen().color())
-        painter.drawText(QRectF(self.label_padding + self.icon_space, HAT_RISE if self.hat else 0,
-                               self.block_width - 2 * self.label_padding - self.icon_space, BLOCK_HEIGHT),
-                         Qt.AlignmentFlag.AlignVCenter, "if" if self.kind == "if_else" else self.label)
+        if self.preview_parts:
+            x, y = self.label_padding + self.icon_space, HAT_RISE if self.hat else 0
+            for (part, value), width in zip(self.preview_parts, self.preview_widths):
+                if part == "label":
+                    painter.setPen(block_text_color(self.editor.window.settings))
+                    painter.drawText(QRectF(x, y, width, BLOCK_HEIGHT), Qt.AlignmentFlag.AlignVCenter, value)
+                else:
+                    rect = QRectF(x, y + 4, width, BLOCK_HEIGHT - 8)
+                    painter.setPen(QPen(color.darker(140), 1))
+                    painter.setBrush(color.lighter(165))
+                    if value in DROPDOWN_TYPES:
+                        painter.drawRoundedRect(rect, 3, 3)
+                        arrow = QPainterPath()
+                        arrow.moveTo(rect.right() - 12, rect.center().y() - 2)
+                        arrow.lineTo(rect.right() - 4, rect.center().y() - 2)
+                        arrow.lineTo(rect.right() - 8, rect.center().y() + 3)
+                        arrow.closeSubpath()
+                        painter.fillPath(arrow, color.darker(180))
+                    else:
+                        painter.drawPath(socket_path(rect, value == "boolean"))
+                x += width + 8
+        else:
+            painter.drawText(QRectF(self.label_padding + self.icon_space, HAT_RISE if self.hat else 0,
+                                   self.block_width - 2 * self.label_padding - self.icon_space, BLOCK_HEIGHT),
+                             Qt.AlignmentFlag.AlignVCenter, "if" if self.kind == "if_else" else self.label)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -1057,6 +1128,8 @@ class WorkspaceView(QGraphicsView):
             super().contextMenuEvent(event)
             return
         menu = QMenu(self)
+        action = menu.addAction("Clean up", self.editor.clean_up)
+        action.setEnabled(bool(self.editor.program.stacks))
         self.editor.add_paste_action(menu, self.mapToScene(event.pos()))
         menu.exec(event.globalPos())
         event.accept()
@@ -1485,6 +1558,9 @@ class _CodeEditorBase(QWidget):
         width = max(242, layout.minimumSize().width() + 2 * self.palette_scroll.frameWidth()
                     + self.palette_scroll.verticalScrollBar().sizeHint().width())
         available = self.tray_splitter.width() - self.tray_splitter.handleWidth()
+        # Long full previews can scroll; leave room to work with the code.
+        if self.window.settings.block_tray == "Full":
+            width = min(width, max(242, available // 2))
         self.tray_splitter.setSizes([width, max(160, available - width)])
 
     @property
@@ -1950,6 +2026,28 @@ class _CodeEditorBase(QWidget):
     def add_paste_action(self, menu, point):
         action = menu.addAction("Paste", lambda: self.paste_blocks(point))
         action.setEnabled(self._block_clipboard is not None)
+
+    def clean_up(self):
+        if self.drag is not None or self._building is not None or not self.program.stacks:
+            return
+        bounds = {}
+        for item in self.items.values():
+            rect = item.sceneBoundingRect()
+            previous = bounds.get(item.stack_id)
+            bounds[item.stack_id] = rect if previous is None else previous.united(rect)
+        program = deepcopy(self.program)
+        column_height = max(360, self.view.viewport().height() / self.view.zoom)
+        x, y, width = 24, 24, 0
+        for stack in sorted(program.stacks, key=lambda stack: (stack.x, stack.y)):
+            rect = bounds.get(stack.id, QRectF(0, 0, 160, BLOCK_HEIGHT))
+            height = math.ceil((rect.height() + 48) / 24) * 24
+            if y > 24 and y + rect.height() > column_height:
+                x += math.ceil((width + 48) / 24) * 24
+                y, width = 24, 0
+            stack.x, stack.y = self.workspace_position(QPointF(x, y))
+            width = max(width, rect.width())
+            y += height
+        self.commit(program)
 
     def paste_blocks(self, point):
         if self._block_clipboard is not None:
