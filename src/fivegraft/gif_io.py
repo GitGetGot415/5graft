@@ -7,10 +7,10 @@ import tempfile
 
 from PIL import GifImagePlugin, Image, UnidentifiedImageError
 
-from .animation import Costume, Sprite, new_id
-from .media_io import (MAX_EXPORT_TICKS, MAX_VIDEO_FILE_BYTES, MediaError,
-                       _check_decoded_limits, _sprite_visible_range, import_mp4_timing)
+from .animation import Sprite
+from .media_io import MAX_EXPORT_TICKS, MAX_VIDEO_FILE_BYTES, MediaError, _sprite_visible_range
 from .model import PixelDocument
+from .animation_sampling import animation_info, sample_costumes, validate_sampling
 from .project import TICKS_PER_SECOND
 
 GIF_FPS = 50  # Use 20 ms frames; common GIF readers stretch shorter delays.
@@ -41,45 +41,20 @@ def _frames(image):
 def probe_gif(path):
     try:
         with _open_gif(path) as image:
-            duration = sum((delay for _, delay in _frames(image)), Fraction())
-            if not 0 < duration <= 256:
-                raise MediaError("GIF duration must be between 0 and 256 seconds")
-            return {"width": image.width, "height": image.height, "duration": float(duration),
-                    "fps": min(120, max(1, round(image.n_frames / float(duration))))}
+            return animation_info(image, _frames(image), format="GIF", frame_count=image.n_frames)
     except (OSError, UnidentifiedImageError, Image.DecompressionBombError, ValueError) as error:
         raise MediaError(f"Could not read GIF: {error}") from error
 
 
 def load_gif(path, *, sample_ticks=1, start_tick=0, progress=None):
-    if type(sample_ticks) is not int or not 1 <= sample_ticks <= 120:
-        raise MediaError("Sampling interval must be 1–120 ticks")
+    validate_sampling(sample_ticks)
     info = probe_gif(path)
-    width, height = info["width"], info["height"]
-    estimated = (Fraction(str(info["duration"])) * TICKS_PER_SECOND / sample_ticks).__ceil__()
-    _check_decoded_limits(estimated, width, height, estimated=True, format="GIF")
-    sprite = Sprite(new_id(), Path(path).stem or "Imported GIF", width, height)
-    sprite.costumes.clear()
-    elapsed = sample = Fraction()
-    step = Fraction(sample_ticks, TICKS_PER_SECOND)
     try:
         with _open_gif(path) as image:
-            for frame, duration in _frames(image):
-                end = elapsed + duration
-                if sample < end:
-                    payload = frame.convert("RGBA").tobytes()
-                    while sample < end:
-                        _check_decoded_limits(len(sprite.costumes) + 1, width, height, format="GIF")
-                        sprite.costumes.append(Costume(new_id(), PixelDocument(width, height, payload),
-                                                      f"Costume {len(sprite.costumes) + 1}"))
-                        if progress is not None and not progress(len(sprite.costumes), estimated):
-                            raise MediaError("GIF import was canceled")
-                        sample += step
-                elapsed = end
+            return sample_costumes(path, info, _frames(image), format="GIF",
+                                   sample_ticks=sample_ticks, start_tick=start_tick, progress=progress)
     except (OSError, UnidentifiedImageError, ValueError) as error:
         raise MediaError(f"Could not decode GIF: {error}") from error
-    sprite.active_costume_id = sprite.costumes[0].id
-    import_mp4_timing(sprite, sample_ticks, elapsed, start_tick=start_tick)
-    return sprite
 
 
 def _palette_frame(payload, size, enlarge):

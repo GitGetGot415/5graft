@@ -10,7 +10,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QComboBox, QGraphicsDropShadowEffect
 import pytest
 
-from fivegraft.code import (CostumeCommand, Block, WaitCommand, evaluate_sprite,
+from fivegraft.code import (Block, evaluate_sprite,
                             new_id)
 from fivegraft.main_window import MainWindow
 from fivegraft.animation import AudioClip
@@ -75,7 +75,7 @@ def test_costume_dropdown_opens_from_workspace_click(editor_window, click_arrow,
     QTest.mouseClick(editor.view.viewport(), Qt.MouseButton.LeftButton, pos=choice)
     flush()
     assert not selector.view().isVisible()
-    assert editor.program.stacks[0].commands[0].costume_id == selector.itemData(index.row())
+    assert editor.program.stacks[0].commands[0].inputs["costume_id"] == selector.itemData(index.row())
     assert len(window._sprite_undo) == history + 1
     QTest.mouseClick(editor.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
     flush()
@@ -116,7 +116,7 @@ def test_costume_popup_covers_other_blocks_and_restores_layer(editor_window, dis
     assert not selector.view().isVisible()
     assert block.zValue() == original_z
     expected = original_costume if dismiss == "escape" else selector.itemData(1)
-    assert editor.program.stacks[0].commands[0].costume_id == expected
+    assert editor.program.stacks[0].commands[0].inputs["costume_id"] == expected
 
 
 def test_costume_popup_is_painted_when_style_adds_a_shadow(editor_window):
@@ -155,7 +155,7 @@ def test_costume_popup_is_painted_when_style_adds_a_shadow(editor_window):
     QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=choice)
     flush()
     assert not selector.view().isVisible()
-    assert editor.program.stacks[0].commands[0].costume_id == choice_id
+    assert editor.program.stacks[0].commands[0].inputs["costume_id"] == choice_id
 
 
 @pytest.mark.parametrize("edge", ["bottom", "right"])
@@ -210,14 +210,14 @@ def test_costume_popup_stays_reachable_at_workspace_edges(editor_window, edge, m
     flush()
     expected = selector.itemData(index.row())
     assert not selector.view().isVisible()
-    assert editor.program.stacks[0].commands[0].costume_id == expected
+    assert editor.program.stacks[0].commands[0].inputs["costume_id"] == expected
     assert len(window._sprite_undo) == history + 1
     window.undo()
     flush()
-    assert editor.program.stacks[0].commands[0].costume_id == original
+    assert editor.program.stacks[0].commands[0].inputs["costume_id"] == original
     window.redo()
     flush()
-    assert editor.program.stacks[0].commands[0].costume_id == expected
+    assert editor.program.stacks[0].commands[0].inputs["costume_id"] == expected
 
 
 def test_looks_wait_palette_selectors_names_and_undo(editor_window):
@@ -297,13 +297,13 @@ def test_new_block_variants_snap_detach_cancel_and_do_not_extend_when_detached(e
     editor = window.code_panel
     window.editor_tabs.setCurrentWidget(editor)
     flush()
-    for kind, cls in (("wait", WaitCommand), ("graphics", Block), ("switch_costume", CostumeCommand)):
+    for kind in ("wait", "graphics", "switch_costume"):
         duration = window.project.duration_ticks
         editor.create_block(kind, QPointF(650, 600))
         flush()
         detached = editor.program.stacks[-1]
         command = detached.commands[0]
-        assert isinstance(command, cls) and detached.event is None
+        assert isinstance(command, Block) and command.kind == kind and detached.event is None
         assert window.project.duration_ticks == duration
         point = editor.items[command.id].pos()
         before = editor.program.content()
@@ -332,13 +332,13 @@ def test_playback_scrub_hover_end_and_hidden_hit_testing_keep_edit_selection(edi
     window.seek(40)
     assert not window._pick_stage_sprite(0, 0)
     assert window.preview.selection_bounds is None
-    cell = next(c for c, tick in window._costume_hover_ticks.items() if tick == 60)
-    window.eventFilter(cell, QEvent(QEvent.Type.Enter))
+    cell = next(c for c, tick in window.timeline._costume_hover_ticks.items() if tick == 60)
+    window.timeline.eventFilter(cell, QEvent(QEvent.Type.Enter))
     assert window._stage_display().pixel(0, 0) == (0, 0, 255, 255)
-    window.eventFilter(cell, QEvent(QEvent.Type.Leave))
+    window.timeline.eventFilter(cell, QEvent(QEvent.Type.Leave))
     assert not project.dirty
     # An explicit span click is allowed to change the editing costume.
-    cell = next(c for c, tick in window._costume_hover_ticks.items() if tick == 0)
+    cell = next(c for c, tick in window.timeline._costume_hover_ticks.items() if tick == 0)
     cell.click()
     assert sprite.active_costume_id == sprite.costumes[0].id
     assert not project.dirty

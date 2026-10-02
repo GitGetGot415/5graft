@@ -9,7 +9,7 @@ from PIL import Image
 
 from .animation import AudioClip, Costume, ID_PATTERN, Sprite, new_id
 from .model import DEFAULT_SIZE, DEFAULT_STAGE_SIZE, PixelDocument
-from .code import (Block, TICKS_PER_SECOND, MAX_START_TICK, MAX_PROJECT_TICK, MAX_PROJECT_CODE_BYTES,
+from .code import (Block, TICKS_PER_SECOND, MAX_PROJECT_TICK, MAX_PROJECT_CODE_BYTES,
                    evaluate_sprite, clamp_translation, translate_path)
 from .runtime import ProjectEvaluator, pixel_position
 from .graphics import graphics_image, render_graphics
@@ -66,7 +66,7 @@ class SpriteTrack:
         """Merge adjacent equal costume/visibility states without expanding ticks."""
         if project is not None:
             return project.timeline_data()[self.sprite.id][0]
-        evaluator = project.evaluator() if project is not None else ProjectEvaluator.for_sprite(self.sprite, duration)
+        evaluator = ProjectEvaluator.for_sprite(self.sprite, duration)
         boundaries = evaluator.change_ticks()
         spans = []
         for start in boundaries:
@@ -515,8 +515,7 @@ class Project:
                                event.changes)
                 for event in self._sound_cache[1] if event.end_tick > event.start_tick]
 
-    def state_at(self, sprite_or_track, tick, *, cancel=None):
-        sprite = getattr(sprite_or_track, "sprite", sprite_or_track)
+    def state_at(self, sprite, tick, *, cancel=None):
         return self.evaluator().evaluate(tick, cancel=cancel).sprites[sprite.id]
 
     def render_sprite_ticks(self, sprite, ticks):

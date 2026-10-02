@@ -14,6 +14,7 @@ import tempfile
 from PySide6.QtCore import QStandardPaths
 from PySide6.QtGui import QKeySequence
 
+from .appearance import LIGHT_COLORS, appearance_options
 from .tools import TOOL_INFO
 from .block_registry import CATEGORIES
 
@@ -72,7 +73,6 @@ def shortcut_conflict(shortcuts: dict[str, str]) -> tuple[str, str] | None:
 
 
 def default_block_colors(colors=None) -> dict[str, dict[str, str]]:
-    from .appearance import LIGHT_COLORS
     colors = LIGHT_COLORS if colors is None else colors
     return {name: {"source": value if value in ("primary", "secondary") else "custom",
                    "color": colors[value] if value in ("primary", "secondary") else value}
@@ -102,8 +102,6 @@ class AppSettings:
     block_tray: str = "Full"
     block_icons: bool = True
     font: str = "W95F.otf"
-    accent: str = "#AA7FFF"
-    secondary: str = "#D47FFF"
     custom_background: str = "#F3F3F6"
     custom_primary: str = "#AA7FFF"
     custom_secondary: str = "#D47FFF"
@@ -128,7 +126,6 @@ class AppSettings:
             return cls()
         settings = cls()
         appearance = data.get("appearance")
-        from .appearance import appearance_options
         if appearance in appearance_options():
             settings.appearance = appearance
         if data.get("block_tray") in BLOCK_TRAY_MODES:
@@ -138,12 +135,6 @@ class AppSettings:
         font = data.get("font")
         if isinstance(font, str) and Path(font).name == font and Path(font).suffix.lower() in (".otf", ".ttf", ".ttc"):
             settings.font = font
-        accent = data.get("accent")
-        if isinstance(accent, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", accent):
-            settings.accent = accent.upper()
-        secondary = data.get("secondary")
-        if isinstance(secondary, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", secondary):
-            settings.secondary = secondary.upper()
         for key in ("custom_background", "custom_primary", "custom_secondary", "custom_text", "custom_block_text"):
             value = data.get(key)
             if isinstance(value, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?", value):

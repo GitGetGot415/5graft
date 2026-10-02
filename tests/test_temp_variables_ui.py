@@ -6,8 +6,9 @@ from PySide6.QtWidgets import QApplication
 
 from fivegraft.app import apply_app_font
 from fivegraft.code import CodeStack, EventHat, Program, locate_node, make_block, new_id
-from fivegraft.code_ui import ReferenceInput
-from fivegraft.nested_code_ui import LiteralInput, BlockLabel
+from fivegraft.block_inputs import ReferenceInput
+from fivegraft.block_inputs import LiteralInput
+from fivegraft.block_rows import BlockLabel
 from fivegraft.project_io import load_project, save_project
 from test_code_ui import window, flush, reset
 

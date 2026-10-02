@@ -148,28 +148,28 @@ def test_timeline_reuses_rows_for_selection_and_pixels_but_rebuilds_for_code(app
         window.show()
         app.processEvents()
         window._refresh()
-        rows = window.track_scroll.widget()
-        button = next(b for b, tick in window._costume_hover_ticks.items() if tick == 12)
+        rows = window.timeline.track_scroll.widget()
+        button = next(b for b, tick in window.timeline._costume_hover_ticks.items() if tick == 12)
         previous_icon = button.icon().cacheKey()
         window._select_costume(project.active_track.id, sprite.costumes[0].id)
-        assert window.track_scroll.widget() is rows
+        assert window.timeline.track_scroll.widget() is rows
         assert not button._costume_selected
         window._select_costume(project.active_track.id, second.id)
-        assert window.track_scroll.widget() is rows
+        assert window.timeline.track_scroll.widget() is rows
         assert button._costume_selected
         assert button.icon().cacheKey() == previous_icon
         second.drawing.set_pixel(0, 0, (255, 0, 0, 255))
         window._sprite_edited()
-        assert window.track_scroll.widget() is rows
+        assert window.timeline.track_scroll.widget() is rows
         assert button.icon().cacheKey() != previous_icon
         window._restore_sprite_history(window._sprite_undo, window._sprite_redo)
-        assert window.track_scroll.widget() is rows
+        assert window.timeline.track_scroll.widget() is rows
         assert window.project.active_document.pixel(0, 0) == (0, 0, 0, 0)
         assert button.icon().cacheKey() != previous_icon
         script_costumes(project.active_track.sprite, [24, 24])
         window._sprite_edited()
-        assert window.track_scroll.widget() is not rows
-        assert 24 in window._costume_hover_ticks.values()
+        assert window.timeline.track_scroll.widget() is not rows
+        assert 24 in window.timeline._costume_hover_ticks.values()
     finally:
         with patch.object(window, "_confirm_unsaved", return_value=True):
             window.close()
@@ -391,7 +391,7 @@ def test_cached_workspace_invalidates_after_inactive_sprite_changes(code_window,
     code_window._select_sprite(other.id)
     finish_code_load(editor, app)
     if change == "code":
-        command.costume_id = original.sprite.costumes[1].id
+        command.inputs["costume_id"] = original.sprite.costumes[1].id
     elif change == "name":
         costume.name = "Renamed offscreen"
     elif change == "pixels":
@@ -402,7 +402,7 @@ def test_cached_workspace_invalidates_after_inactive_sprite_changes(code_window,
     finish_code_load(editor, app)
     assert not isValid(old_item)
     selector = editor.items[command.id].input
-    assert selector.currentData() == command.costume_id
+    assert selector.currentData() == command.inputs["costume_id"]
     if change == "name":
         assert selector.currentText() == costume.name
     if change == "pixels":

@@ -172,10 +172,9 @@ def test_custom_event_selector_is_validated_updated_and_deleted():
     project.validate()
 
 
-def test_legacy_costume_dropdown_reporter_can_be_duplicated():
-    from fivegraft.code import CostumeCommand
+def test_costume_dropdown_reporter_can_be_duplicated():
     project, sprite = setup()
-    install(sprite, script(CostumeCommand(new_id(), choice(sprite.active_costume.name))))
+    install(sprite, script(Block(new_id(), "switch_costume", {"costume_id": choice(sprite.active_costume.name)})))
     duplicate = sprite.program.duplicate()
     duplicate.validate({sprite.active_costume_id})
     assert not set(sprite.program.ids()) & set(duplicate.ids())

@@ -17,7 +17,6 @@ ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
 MIN_POSITION = -(2 ** 31)
 MAX_POSITION = 2 ** 31 - 1
 TICKS_PER_SECOND = 120
-MAX_START_TICK = TICKS_PER_SECOND * 24 * 60 * 60
 # Explicit finite bounds, independent of costume count or media sampling.
 MAX_PROJECT_TICK = 2 ** 31 - 1
 MAX_STACKS = 128
@@ -32,7 +31,6 @@ PREVIOUS_COSTUME = "@previous"
 COSTUME_CHOICES = (("Next costume", NEXT_COSTUME), ("Prev costume", PREVIOUS_COSTUME))
 RELATIVE_COSTUMES = (NEXT_COSTUME, PREVIOUS_COSTUME)
 ALL_SOUNDS = "@all"
-COMMAND_KINDS = STATEMENTS
 MAX_DEPTH = 32
 
 
@@ -61,12 +59,6 @@ def make_block(kind, **inputs):
 def node_inputs(node):
     if isinstance(node, Block):
         return node.inputs
-    if isinstance(node, MotionCommand):
-        return {"value": node.value}
-    if isinstance(node, WaitCommand):
-        return {"ticks": node.ticks}
-    if isinstance(node, CostumeCommand):
-        return {"costume_id": node.costume_id}
     if isinstance(node, EventHat) and not isinstance(node, CustomHat):
         return {"mode": node.mode, "tick": node.tick, "broadcast": node.broadcast}
     return {}
@@ -206,10 +198,10 @@ def remove_conditional_branch(node):
 
 
 def set_input(node, name, v):
-    if isinstance(node, Block):
-        node.inputs[name] = v
-    else:
+    if isinstance(node, EventHat):
         setattr(node, name, v)
+    else:
+        node.inputs[name] = v
 
 
 def walk_nodes(nodes, depth=0):
@@ -270,38 +262,14 @@ def integer(value, label, low, high):
         raise ValueError(f"{label} must be an integer from {low} to {high}")
 
 
-@dataclass
-class MotionCommand:
-    id: str
-    kind: str
-    value: int | Block
-
-
-@dataclass
-class WaitCommand:
-    id: str
-    ticks: int | Block = 0
-    kind: str = field(default="wait", init=False)
-
-
-@dataclass
-class CostumeCommand:
-    id: str
-    costume_id: str
-    kind: str = field(default="switch_costume", init=False)
-
-
-Command = MotionCommand | WaitCommand | CostumeCommand | Block
-
-
 def operand(command):
-    if isinstance(command, MotionCommand):
-        return command.value
-    if isinstance(command, WaitCommand):
-        return command.ticks
-    if isinstance(command, CostumeCommand):
-        return command.costume_id
-    if isinstance(command, Block) and command.kind == "graphics" and command.inputs["mode"] in ("show", "hide"):
+    if command.kind in MOTION_KINDS:
+        return command.inputs["value"]
+    if command.kind == "wait":
+        return command.inputs["ticks"]
+    if command.kind == "switch_costume":
+        return command.inputs["costume_id"]
+    if command.kind == "graphics" and command.inputs["mode"] in ("show", "hide"):
         return command.inputs["mode"]
     return None
 
@@ -310,15 +278,8 @@ def command_payload(command):
     result = {"id": command.id, "kind": command.kind}
     def saved(v):
         return command_payload(v) if isinstance(v, Block) else v
-    if isinstance(command, Block):
-        result["inputs"] = {k: saved(v) for k, v in command.inputs.items()}
-        result["bodies"] = {k: [command_payload(c) for c in v] for k, v in command.bodies.items()}
-    elif isinstance(command, MotionCommand):
-        result["value"] = saved(command.value)
-    elif isinstance(command, WaitCommand):
-        result["ticks"] = saved(command.ticks)
-    elif isinstance(command, CostumeCommand):
-        result["costume_id"] = saved(command.costume_id)
+    result["inputs"] = {k: saved(v) for k, v in command.inputs.items()}
+    result["bodies"] = {k: [command_payload(c) for c in v] for k, v in command.bodies.items()}
     return result
 
 
@@ -370,7 +331,7 @@ class CodeStack:
     x: int = 30
     y: int = 30
     event: EventHat | None = None
-    commands: list[Command] = field(default_factory=list)
+    commands: list[Block] = field(default_factory=list)
 
 
 @dataclass
@@ -385,8 +346,11 @@ class Program:
 
     @property
     def is_static(self):
-        return all(s.event is None or s.event.mode == "tick" for s in self.stacks) and all(not isinstance(n, Block) or
-                   n.kind == "graphics" and n.inputs.get("mode") in ("show", "hide") for n in self.nodes())
+        return (all(s.event is None or s.event.mode == "tick" for s in self.stacks) and
+                all((n.kind in (*MOTION_KINDS, "wait", "switch_costume") and
+                     "_selector" not in n.inputs and
+                     (type(operand(n)) is int if n.kind != "switch_costume" else isinstance(operand(n), str))) or
+                    n.kind == "graphics" and n.inputs.get("mode") in ("show", "hide") for n in self.nodes()))
 
     def ids(self):
         for stack in self.stacks:
@@ -428,32 +392,13 @@ class Program:
                 count += 1
                 if count > MAX_COMMANDS:
                     raise ValueError(f"Code exceeds {MAX_COMMANDS} blocks")
-                if isinstance(command, Block):
-                    validate_block(command, costume_ids, sound_ids)
-                elif isinstance(command, MotionCommand) and command.kind in MOTION_KINDS:
-                    if not isinstance(command.value, Block):
-                        integer(command.value, "Motion operand", MIN_POSITION, MAX_POSITION)
-                    else:
-                        validate_socket(command.value, "number")
-                elif isinstance(command, WaitCommand) and command.kind == "wait":
-                    if not isinstance(command.ticks, Block):
-                        integer(command.ticks, "Wait ticks", 0, MAX_PROJECT_TICK)
-                        if static:
-                            scheduled_tick += command.ticks
-                    else:
-                        validate_socket(command.ticks, "number")
-                elif isinstance(command, CostumeCommand) and command.kind == "switch_costume":
-                    if isinstance(command.costume_id, Block):
-                        validate_socket(command.costume_id, "costume")
-                    elif (not isinstance(command.costume_id, str)
-                            or command.costume_id not in RELATIVE_COSTUMES and (
-                                not ID_PATTERN.fullmatch(command.costume_id)
-                                or costume_ids is not None and command.costume_id not in costume_ids)):
-                        raise ValueError("Costume references a missing costume in this sprite")
-                else:
+                if not isinstance(command, Block):
                     raise ValueError("Unknown code block")
+                validate_block(command, costume_ids, sound_ids)
+                if static and command.kind == "wait":
+                    scheduled_tick += command.inputs["ticks"]
                 integer(scheduled_tick, "Cumulative scheduled tick", 0,
-                        MAX_PROJECT_TICK if isinstance(command, WaitCommand) else MAX_PROJECT_TICK - 1)
+                        MAX_PROJECT_TICK if command.kind == "wait" else MAX_PROJECT_TICK - 1)
             for command in stack.commands:
                 if isinstance(command, Block) and command.kind in REPORTERS and (stack.event or len(stack.commands) != 1):
                     raise ValueError("Reporters belong in sockets or in a detached single-block stack")
@@ -527,23 +472,7 @@ class Program:
             count += len(value["commands"])
             if count > MAX_COMMANDS:
                 raise ValueError("Too many saved code blocks")
-            commands = []
-            for command in value["commands"]:
-                if type(command) is dict and "inputs" in command:
-                    commands.append(node_from_payload(command))
-                    continue
-                kind = command.get("kind") if type(command) is dict else None
-                if kind in MOTION_KINDS:
-                    fields(command, ("id", "kind", "value"))
-                    commands.append(MotionCommand(command["id"], kind, input_from_payload(command["value"])))
-                elif kind == "wait":
-                    fields(command, ("id", "kind", "ticks"))
-                    commands.append(WaitCommand(command["id"], input_from_payload(command["ticks"])))
-                elif kind == "switch_costume":
-                    fields(command, ("id", "kind", "costume_id"))
-                    commands.append(CostumeCommand(command["id"], input_from_payload(command["costume_id"])))
-                else:
-                    raise ValueError("Unknown saved code block")
+            commands = [node_from_payload(command) for command in value["commands"]]
             stacks.append(CodeStack(value["id"], value["x"], value["y"], event, commands))
         result = cls(stacks, data["execution_order"])
         result.validate()
@@ -566,8 +495,6 @@ class Program:
                     command.inputs = {("arg_" + mapping.get(key[4:], key[4:]) if key.startswith("arg_") else key):
                                       mapping.get(v, v) if key in ("definition", "parameter") else v
                                       for key, v in command.inputs.items()}
-                if isinstance(command, CostumeCommand) and not isinstance(command.costume_id, Block):
-                    command.costume_id = (costume_mapping or {}).get(command.costume_id, command.costume_id)
                 for name, v in node_inputs(command).items():
                     if name == "costume_id":
                         if not isinstance(v, Block):
@@ -668,17 +595,16 @@ def resolve_costume(target, current, costume_order):
     return costume_order[(index + step) % len(costume_order)]
 
 
-def evaluate_sprite(sprite_or_track, tick: int) -> SpriteState:
-    return sprite_evaluator(sprite_or_track)(tick)
+def evaluate_sprite(sprite, tick: int) -> SpriteState:
+    return sprite_evaluator(sprite)(tick)
 
 
-def sprite_evaluator(sprite_or_track):
+def sprite_evaluator(sprite):
     """Capture a pure schedule for a rendering batch; later edits use a new capture.
 
     Direct evaluation keys caches by saved content, so edits and restoration
     cannot reuse stale schedules. Batch consumers avoid rehashing code per tick.
     """
-    sprite = getattr(sprite_or_track, "sprite", sprite_or_track)
     if not sprite.program.is_static:
         from .runtime import ProjectEvaluator
         evaluator = ProjectEvaluator.for_sprite(sprite)
@@ -692,9 +618,9 @@ def sprite_evaluator(sprite_or_track):
     return evaluate
 
 
-def evaluate_position(sprite_or_track, tick: int) -> tuple[int | float, int | float]:
+def evaluate_position(sprite, tick: int) -> tuple[int | float, int | float]:
     """Reconstruct from saved code, even when timer callbacks skip events."""
-    state = evaluate_sprite(sprite_or_track, tick)
+    state = evaluate_sprite(sprite, tick)
     return state.x, state.y
 
 
@@ -733,14 +659,14 @@ def translate_path(sprite, dx, dy):
     # Apply the origin shift before tick-zero code, so tweens capture it too.
     first = next((s for s in sprite.program.stacks if s.id == sprite.program.execution_order[0]), None) if sprite.program.execution_order else None
     if (first is not None and first.event is not None and first.event.tick == 0 and
-            len(first.commands) == 2 and all(isinstance(c, MotionCommand) for c in first.commands) and
+            len(first.commands) == 2 and all(c.kind in MOTION_KINDS for c in first.commands) and
             [c.kind for c in first.commands] == ["change_x", "change_y"]):
-        first.commands[0].value += dx
-        first.commands[1].value += dy
+        first.commands[0].inputs["value"] += dx
+        first.commands[1].inputs["value"] += dy
     else:
         workspace_x = min(MAX_POSITION, max((s.x for s in sprite.program.stacks), default=-570) + 600)
         offset = CodeStack(new_id(), x=workspace_x, event=EventHat(new_id()), commands=[
-            MotionCommand(new_id(), "change_x", dx), MotionCommand(new_id(), "change_y", dy)])
+            Block(new_id(), "change_x", {"value": dx}), Block(new_id(), "change_y", {"value": dy})])
         sprite.program.stacks.insert(0, offset)
         sprite.program.execution_order.insert(0, offset.id)
     sprite.program.validate({c.id for c in sprite.costumes}, {s.id for s in sprite.sounds})
@@ -835,23 +761,6 @@ def node_from_payload(data, depth=0):
         raise ValueError("Code nesting exceeds 32 levels")
     if type(data) is not dict:
         raise ValueError("Invalid saved code node")
-    if "inputs" not in data:
-        kind = data.get("kind")
-        fields = {"id", "kind"}
-        if kind in MOTION_KINDS:
-            fields.add("value")
-            result = MotionCommand(data.get("id"), kind, input_from_payload(data.get("value"), depth + 1))
-        elif kind == "wait":
-            fields.add("ticks")
-            result = WaitCommand(data.get("id"), input_from_payload(data.get("ticks"), depth + 1))
-        elif kind == "switch_costume":
-            fields.add("costume_id")
-            result = CostumeCommand(data.get("id"), input_from_payload(data.get("costume_id"), depth + 1))
-        else:
-            raise ValueError("Unknown saved code block")
-        if set(data) != fields:
-            raise ValueError("Invalid saved code fields")
-        return result
     if set(data) != {"id", "kind", "inputs", "bodies"} or type(data["inputs"]) is not dict or type(data["bodies"]) is not dict:
         raise ValueError("Invalid saved block fields")
     if any(type(body) is not list for body in data["bodies"].values()):

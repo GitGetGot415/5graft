@@ -6,7 +6,7 @@ import pytest
 from fivegraft.animation import Sprite
 from fivegraft.block_registry import BLOCKS
 from fivegraft.code import (Block, CodeStack, EventHat, Program, make_block as b, new_id,
-                            translate_path, MAX_DEPTH, MotionCommand, WaitCommand, add_conditional_branch)
+                            translate_path, MAX_DEPTH, add_conditional_branch)
 from fivegraft.project import Project, SpriteTrack
 from fivegraft.project_io import save_project, load_project
 from fivegraft.runtime import ProjectEvaluator, RuntimeDiagnostic, EvaluationCancelled, pixel_position
@@ -169,6 +169,16 @@ def test_translate_path_preserves_go_to_change_amounts():
         old = ProjectEvaluator.for_sprite(before).evaluate(tick).sprites[s.id]
         current = p.state_at(s, tick)
         assert (current.x, current.y) == (old.x + 10, old.y - 5)
+
+
+def test_set_position_keeps_expression_driven_position_code():
+    p, s = setup()
+    install(s, script(b("set_x", value=b("add", a=2, b=3)), b("set_y", value=7)))
+    before = deepcopy(s.program.stacks[0])
+    assert s.set_position(10, 20)
+    assert s.program.stacks[0] == before
+    assert len(s.program.stacks) == 2
+    assert pixel_position(p.state_at(s, 0)) == (10, 20)
 
 
 def test_go_to_change_interrupts_tween_at_current_position():
@@ -654,9 +664,9 @@ def test_invalid_dynamic_arithmetic_has_context(expr):
 
 def test_static_optimization_matches_reference():
     p, s = setup()
-    install(s, script(MotionCommand(new_id(), "set_x", 4), WaitCommand(new_id(), 2),
-                      MotionCommand(new_id(), "change_y", 3)),
-            script(MotionCommand(new_id(), "set_y", 12), tick=2))
+    install(s, script(Block(new_id(), "set_x", {"value": 4}), Block(new_id(), "wait", {"ticks": 2}),
+                      Block(new_id(), "change_y", {"value": 3})),
+            script(Block(new_id(), "set_y", {"value": 12}), tick=2))
     fast, slow = ProjectEvaluator(p), ProjectEvaluator(p, reference=True)
     for tick in (0, 1, 2, 10, 1, 2):
         assert fast.evaluate(tick) == slow.evaluate(tick)
@@ -666,7 +676,7 @@ def test_empty_forever_cancellation_long_wait_and_checkpoint_bounds():
     p, s = setup()
     p.set_duration_ticks(2_000_000_000)
     install(s, script(b("wait", ticks=1_900_000_000), b("set_x", value=2)))
-    ev = p.evaluator()
+    ev = ProjectEvaluator(p, reference=True)
     assert ev.evaluate(1_900_000_001).sprites[s.id].x == 2
     assert ev.steps == 2
     install(s, script(b("forever")))

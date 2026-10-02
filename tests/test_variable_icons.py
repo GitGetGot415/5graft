@@ -5,8 +5,8 @@ import pytest
 from PySide6.QtGui import QColor
 
 from fivegraft.code import CodeStack, EventHat, Program, make_block, new_id
-from fivegraft.code_ui import VARIABLE_ICON_HEIGHT, VARIABLE_ICON_WIDTH, variable_block_pixmap
-from fivegraft.nested_code_ui import BlockLabel
+from fivegraft.block_style import VARIABLE_ICON_HEIGHT, VARIABLE_ICON_WIDTH, variable_block_pixmap
+from fivegraft.block_rows import BlockLabel
 from fivegraft.resources import asset_path
 from test_code_ui import window, reset, flush
 

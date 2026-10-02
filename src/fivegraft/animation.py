@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .model import PixelDocument
-from .code import ID_PATTERN, MIN_POSITION, MAX_POSITION, Program, CodeStack, EventHat, MotionCommand, new_id, node_inputs, sprite_evaluator
+from .code import Block, ID_PATTERN, MIN_POSITION, MAX_POSITION, MOTION_KINDS, Program, CodeStack, EventHat, new_id, node_inputs, sprite_evaluator
 
 MAX_COSTUMES = 4096
 MAX_AUDIO_BYTES = 64 * 1024 * 1024
@@ -225,14 +225,16 @@ class Sprite:
         if (x, y) == (self.x, self.y):
             return False
         stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[
-            MotionCommand(new_id(), "set_x", x), MotionCommand(new_id(), "set_y", y)])
+            Block(new_id(), "set_x", {"value": x}), Block(new_id(), "set_y", {"value": y})])
         from copy import deepcopy
         program = deepcopy(self.program)
         last = next((s for s in program.stacks if s.id == program.execution_order[-1]), None) if program.execution_order else None
         if (last is not None and last.event is not None and last.event.tick == 0 and
-                len(last.commands) == 2 and all(isinstance(c, MotionCommand) for c in last.commands) and
+                len(last.commands) == 2 and
+                all(c.kind in MOTION_KINDS and "_selector" not in c.inputs and
+                    type(c.inputs["value"]) is int for c in last.commands) and
                 [c.kind for c in last.commands] == ["set_x", "set_y"]):
-            last.commands[0].value, last.commands[1].value = x, y
+            last.commands[0].inputs["value"], last.commands[1].inputs["value"] = x, y
         else:
             program.stacks.append(stack)
             program.execution_order.append(stack.id)

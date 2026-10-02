@@ -15,16 +15,18 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 - `src/fivegraft/tools.py`: ordered tool IDs, labels, icons, and fallbacks.
 - `src/fivegraft/animation.py`: independent RGBA costumes, costume browser order, sprites, and sprite-owned sound assets. Each visual timeline row owns one editable sprite.
 - `src/fivegraft/media_io.py`: MP4 import and export.
+- `src/fivegraft/animation_sampling.py`: shared bounded APNG/GIF sampling; their decoders and encoders stay in `apng_io.py` and `gif_io.py`.
 - `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: multitrack project state, compositing, and the schema 24 PNG/audio archive.
 - `src/fivegraft/code.py`, `src/fivegraft/block_registry.py`, and `src/fivegraft/values.py`: nested program nodes, block definitions, and finite values.
 - `src/fivegraft/runtime.py`: shared deterministic project evaluation, tweens, timeline scheduling, and bounded checkpoints.
 - `src/fivegraft/easing.py`: Qt-free tween curves shared by preview and export through the evaluator.
-- `src/fivegraft/code_ui.py` and `src/fivegraft/nested_code_ui.py`: native block workspace, nested sockets/bodies, and diagnostics.
+- `src/fivegraft/code_ui.py`: block workspace, scene cache, and tray; `nested_code_ui.py` subclasses that workspace for editing, nested insertion, and diagnostics. Shared geometry/painting, inputs, simple items, and nested rows live in `block_style.py`, `block_inputs.py`, `block_items.py`, and `block_rows.py`.
 - `src/fivegraft/custom_blocks.py` and `src/fivegraft/custom_block_ui.py`: custom definitions, sprite scope, call signatures, definition editor, and project-wide deletion.
-- `src/fivegraft/main_window.py` and `src/fivegraft/timeline_ui.py`: tool rail, timeline, playback, labels, tool icons, dialogs, appearance, and shortcuts.
+- `src/fivegraft/main_window.py`: project/editor state, playback and audio, tool rail, dialogs, and shortcuts. `timeline_ui.py` owns timeline widgets/display state through `TimelineController` and requests editor actions through signals. `media_ui.py` owns native media import/export workflows through `MediaController`.
 - `src/fivegraft/sound_ui.py`: sprite sound browser, waveform decoding, preview, trim, and volume.
 - `src/fivegraft/settings.py`: settings schema and shortcut names.
-- `src/fivegraft/resources.py`: development and PyInstaller resource paths. `assets/` contains app and tool icons; `W95F.otf` is at the repository root.
+- `src/fivegraft/appearance.py`: pure preference-to-theme resolution; palette application and visible-widget refresh are separate operations.
+- `src/fivegraft/resources.py`: development/PyInstaller paths and shared cached icon recoloring/scaling/painting. `assets/` contains app and tool icons; `fonts/` contains interface fonts.
 - `src/fivegraft/app.py`: application startup and font registration.
 - `scripts/5graft.spec`: resources bundled by PyInstaller. Include new runtime assets here when their location is outside `assets/`.
 - `.vscode/launch.json`: launches the source app from VS Code with the project virtual environment; keep its entry point aligned with `src/fivegraft/__main__.py`.

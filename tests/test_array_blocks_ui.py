@@ -5,7 +5,8 @@ from PySide6.QtWidgets import QApplication, QLabel
 from fivegraft.app import apply_app_font
 from fivegraft.block_registry import BLOCKS, CATEGORIES, PALETTE_KINDS
 from fivegraft.code import CodeStack, Program, make_block, new_id
-from fivegraft.nested_code_ui import LiteralInput, ReporterLabel
+from fivegraft.block_inputs import LiteralInput
+from fivegraft.block_rows import ReporterLabel
 from test_code_ui import window, flush, reset
 
 

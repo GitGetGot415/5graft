@@ -1,16 +1,20 @@
-"""Shared application palette and window icon for browser and editor."""
+"""Pure appearance resolution and explicit Qt palette/window-icon application."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Mapping
 import re
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPalette, QPixmap
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPalette
 from PySide6.QtWidgets import QApplication, QWidget
 
-from .resources import asset_path, recolor_accent_pixels
-from .settings import AppSettings
+from .resources import accent_asset_pixmap
 
+if TYPE_CHECKING:
+    from .settings import AppSettings
 
 # Each block_colors entry accepts primary, secondary, or a hex color.
 LIGHT_COLORS = {"background": "#EEEEEE", "primary": "#AA7FFF", "secondary": "#D47FFF",
@@ -33,20 +37,11 @@ MIDNIGHT_COLORS = {"background": "#240024", "primary": "#865BDC", "secondary": "
 APPEARANCE_PRESETS = {"Light": LIGHT_COLORS, "Dark": DARK_COLORS, "Midnight": MIDNIGHT_COLORS}
 
 
+
+
 def appearance_options() -> tuple[str, ...]:
     return ("System", *APPEARANCE_PRESETS, "Custom")
 
-def appearance_colors(settings: AppSettings) -> tuple[dict[str, str | dict[str, str]], bool]:
-    if settings.appearance == "Custom":
-        colors = {name: getattr(settings, f"custom_{name}")
-                  for name in ("background", "primary", "secondary", "text", "block_text")}
-    elif settings.appearance == "System":
-        colors = DARK_COLORS if QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark else LIGHT_COLORS
-    else:
-        colors = APPEARANCE_PRESETS.get(settings.appearance, LIGHT_COLORS)
-    background = color_from_hex(colors["background"])
-    dark = contrast_text(QColor(background.red(), background.green(), background.blue())) == QColor("white")
-    return dict(colors), dark
 
 
 def shifted(color: QColor, red: int, green: int | None = None, blue: int | None = None) -> QColor:
@@ -57,29 +52,6 @@ def shifted(color: QColor, red: int, green: int | None = None, blue: int | None 
                     zip(color.getRgb()[:3], (red, green, blue))), color.alpha())
 
 
-def surface_colors(settings: AppSettings) -> dict[str, QColor]:
-    """Derive controls and panels from the chosen appearance background."""
-    colors, dark = appearance_colors(settings)
-    background = color_from_hex(colors["background"])
-    offsets = ({"base": (-9, -9, -9), "alternate": (12, 12, 13),
-                "button": (17, 17, 19), "border": (49, 49, 54),
-                "hover": (34, 34, 39), "pressed": (1, 1, 2),
-                "section": (29, 29, 30), "section_border": (55, 55, 59)} if dark else
-               {"base": (12, 12, 9), "alternate": (-11, -11, -8),
-                "button": (-11, -11, -8), "border": (-52, -51, -45),
-                "hover": (2, 2, 2), "pressed": (-30, -30, -24),
-                "section": (-2, -2, -1), "section_border": (-52, -51, -45)})
-    return {name: shifted(background, *offset) for name, offset in offsets.items()}
-
-
-def code_background(settings: AppSettings) -> QColor:
-    """The code workspace follows the selected background with a small shade shift."""
-    return shifted(color_from_hex(appearance_colors(settings)[0]["background"]), -12)
-
-
-def block_text_color(settings: AppSettings) -> QColor:
-    return color_from_hex(appearance_colors(settings)[0]["block_text"])
-
 
 def color_from_hex(value: str) -> QColor:
     if re.fullmatch(r"#[0-9A-Fa-f]{8}", value):
@@ -87,9 +59,11 @@ def color_from_hex(value: str) -> QColor:
     return QColor(value)
 
 
+
 def css_color(value: str | QColor) -> str:
     color = color_from_hex(value) if isinstance(value, str) else value
     return f"rgba({color.red()}, {color.green()}, {color.blue()}, {color.alpha()})"
+
 
 
 def contrast_text(background: QColor, backdrop: QColor | None = None) -> QColor:
@@ -108,17 +82,71 @@ def contrast_text(background: QColor, backdrop: QColor | None = None) -> QColor:
     return QColor("black" if luminance > .179 else "white")
 
 
-def apply_palette(settings: AppSettings) -> bool:
-    """Apply interface colors and return whether the effective appearance is dark."""
-    colors, dark = appearance_colors(settings)
-    settings.accent = colors["primary"]
-    settings.secondary = colors["secondary"]
+
+@dataclass(frozen=True)
+class Theme:
+    colors: Mapping[str, str]
+    block_colors: Mapping[str, str]
+    block_sources: Mapping[str, str]
+    surfaces: Mapping[str, QColor]
+    dark: bool
+    code_background: QColor
+    block_text: QColor
+
+    @property
+    def accent(self) -> str:
+        return self.colors["primary"]
+
+    @property
+    def secondary(self) -> str:
+        return self.colors["secondary"]
+
+
+def system_is_dark() -> bool:
+    return QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark
+
+
+def resolve_theme(settings: AppSettings, *, system_dark: bool = False) -> Theme:
+    """Resolve preferences and an explicit system appearance, with no Qt or settings side effects."""
+    if settings.appearance == "Custom":
+        colors = {name: getattr(settings, f"custom_{name}")
+                  for name in ("background", "primary", "secondary", "text", "block_text")}
+        blocks = {name: entry["color"] if entry["source"] == "custom" else colors[entry["source"]]
+                  for name, entry in settings.custom_block_colors.items()}
+        sources = {name: entry["source"] for name, entry in settings.custom_block_colors.items()}
+    else:
+        preset = (DARK_COLORS if system_dark else LIGHT_COLORS) if settings.appearance == "System" else APPEARANCE_PRESETS[settings.appearance]
+        colors = {name: value for name, value in preset.items() if name != "block_colors"}
+        blocks = {name: colors[value] if value in ("primary", "secondary") else value
+                  for name, value in preset["block_colors"].items()}
+        sources = {name: value if value in ("primary", "secondary") else "custom"
+                   for name, value in preset["block_colors"].items()}
+    background = color_from_hex(colors["background"])
+    dark = contrast_text(QColor(background.red(), background.green(), background.blue())) == QColor("white")
+    offsets = ({"base": (-9, -9, -9), "alternate": (12, 12, 13),
+                "button": (17, 17, 19), "border": (49, 49, 54),
+                "hover": (34, 34, 39), "pressed": (1, 1, 2),
+                "section": (29, 29, 30), "section_border": (55, 55, 59)} if dark else
+               {"base": (12, 12, 9), "alternate": (-11, -11, -8),
+                "button": (-11, -11, -8), "border": (-52, -51, -45),
+                "hover": (2, 2, 2), "pressed": (-30, -30, -24),
+                "section": (-2, -2, -1), "section_border": (-52, -51, -45)})
+    return Theme(MappingProxyType(colors),
+                 MappingProxyType(blocks), MappingProxyType(sources),
+                 MappingProxyType({name: shifted(background, *offset) for name, offset in offsets.items()}),
+                 dark, shifted(background, -12), color_from_hex(colors["block_text"]))
+
+
+
+def apply_palette(theme: Theme) -> None:
+    """Apply an already resolved theme without changing preferences."""
+    colors = theme.colors
     palette = QPalette()
     background = color_from_hex(colors["background"])
     foreground = color_from_hex(colors["text"])
     palette.setColor(QPalette.ColorRole.Window, background)
     palette.setColor(QPalette.ColorRole.WindowText, foreground)
-    surfaces = surface_colors(settings)
+    surfaces = theme.surfaces
     palette.setColor(QPalette.ColorRole.Base, surfaces["base"])
     palette.setColor(QPalette.ColorRole.AlternateBase, surfaces["alternate"])
     palette.setColor(QPalette.ColorRole.Text, foreground)
@@ -131,22 +159,20 @@ def apply_palette(settings: AppSettings) -> bool:
     palette.setColor(QPalette.ColorRole.Highlight, color_from_hex(colors["primary"]))
     palette.setColor(QPalette.ColorRole.Accent, color_from_hex(colors["secondary"]))
     palette.setColor(QPalette.ColorRole.HighlightedText,
-                     block_text_color(settings))
+                     theme.block_text)
     QApplication.instance().setPalette(palette)
-    return dark
 
 
-def apply_window_icon(window: QWidget, settings: AppSettings, dark: bool) -> None:
-    icon_path = asset_path("live-icon.png")
-    if icon_path.is_file():
-        background = color_from_hex(appearance_colors(settings)[0]["background"])
-        pixmap = recolor_accent_pixels(QPixmap(str(icon_path)), color_from_hex(settings.accent), background)
-        if not pixmap.isNull():
-            icon = QIcon()
-            # Supply native window and taskbar sizes with nearest-neighbor pixels.
-            # Qt otherwise scales the tiny source icon with smoothing.
-            for size in (12, 16, 20, 24, 32, 40, 48, 60, 64, 96, 128, 256):
-                icon.addPixmap(pixmap.scaled(size, size, Qt.AspectRatioMode.KeepAspectRatio,
-                                             Qt.TransformationMode.FastTransformation))
-            window.setWindowIcon(icon)
-            QApplication.instance().setWindowIcon(icon)
+
+def apply_window_icon(window: QWidget, theme: Theme) -> None:
+    pixmap = accent_asset_pixmap("live-icon.png", color_from_hex(theme.accent), None,
+                                 background=color_from_hex(theme.colors["background"]))
+    if pixmap.isNull():
+        return
+    icon = QIcon()
+    # Native window/taskbar sizes stay explicit and use nearest-neighbor pixels.
+    for size in (12, 16, 20, 24, 32, 40, 48, 60, 64, 96, 128, 256):
+        icon.addPixmap(pixmap.scaled(size, size, Qt.AspectRatioMode.KeepAspectRatio,
+                                     Qt.TransformationMode.FastTransformation))
+    window.setWindowIcon(icon)
+    QApplication.instance().setWindowIcon(icon)

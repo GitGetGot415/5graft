@@ -9,7 +9,8 @@ from PySide6.QtWidgets import QLabel
 from fivegraft.animation import Sprite
 from fivegraft.block_registry import BLOCKS, GET_PROPERTIES, PALETTE_KINDS, palette_label
 from fivegraft.code import Block, CodeStack, EventHat, Program, make_block as b, new_id, locate_node
-from fivegraft.code_ui import ReferenceInput, full_preview_parts
+from fivegraft.block_inputs import ReferenceInput
+from fivegraft.block_items import full_preview_parts
 from fivegraft.project import Project, SpriteTrack
 from fivegraft.project_io import load_project, save_project
 from fivegraft.runtime import ProjectEvaluator
@@ -182,7 +183,7 @@ def test_layering_palette_workspace_and_reporter_dropdown(window):
 
 
 def test_layer_keyframe_ui_keeps_one_row_and_seeks_using_runtime_order(window):
-    window.timeline_section.set_expanded(True)
+    window.timeline.timeline_section.set_expanded(True)
     project, (back, _middle, _front), _colors = project_with_layers()
     install(back, script(b("layering", value=5), tick=4))
     window.project = project
@@ -191,8 +192,8 @@ def test_layer_keyframe_ui_keeps_one_row_and_seeks_using_runtime_order(window):
     window._play_tick = 0
     window._refresh_sprite_ui()
     flush()
-    assert len([lane for lane in window._timeline_lanes if not lane.ruler]) == 3
-    keyframes = window.track_scroll.findChildren(LayerKeyframe)
+    assert len([lane for lane in window.timeline._timeline_lanes if not lane.ruler]) == 3
+    keyframes = window.timeline.track_scroll.findChildren(LayerKeyframe)
     assert len(keyframes) == 1
     marker = keyframes[0]
     assert marker.parentWidget().accessibleName() == f"Code output for {project.visual_tracks[0].name}"
@@ -213,29 +214,29 @@ def test_layer_keyframe_ui_keeps_one_row_and_seeks_using_runtime_order(window):
     window._finish_stage_move(False)
     for appearance, accent in [("Dark", "#12AB34"), ("Light", "#3456EF"), ("Custom", "#AABBCC80")]:
         window.settings.appearance = appearance
-        window.settings.accent = accent
+        window.settings.custom_primary = accent
         window._apply_appearance()
         window._refresh_sprite_ui()
         flush()
-        marker = window.track_scroll.findChildren(LayerKeyframe)[0]
+        marker = window.timeline.track_scroll.findChildren(LayerKeyframe)[0]
         image = marker.grab().toImage()
         assert not image.isNull()
-        displayed_accent = window.settings.accent
+        displayed_accent = window.theme.accent
         if len(displayed_accent) == 7:
             assert image.pixelColor(6, 6).getRgb()[:3] == tuple(
                 int(displayed_accent[i:i + 2], 16) for i in (1, 3, 5))
         assert marker.isVisible()
-        assert len([lane for lane in window._timeline_lanes if not lane.ruler]) == 3
+        assert len([lane for lane in window.timeline._timeline_lanes if not lane.ruler]) == 3
     # Zooming out merges coincident screen columns, while zooming in reveals both changes again.
     install(back, script(b("layering", value=5), tick=4), script(b("layering", value=1), tick=5))
     project.set_duration_ticks(1_000_000)
-    window.timeline_zoom.setValue(4)
+    window.timeline.timeline_zoom.setValue(4)
     window._refresh_sprite_ui()
     flush()
-    assert len(window.track_scroll.findChildren(LayerKeyframe)) == 2
-    window.timeline_zoom.setValue(1)
+    assert len(window.timeline.track_scroll.findChildren(LayerKeyframe)) == 2
+    window.timeline.timeline_zoom.setValue(1)
     flush()
-    assert len(window.track_scroll.findChildren(LayerKeyframe)) == 1
-    window.timeline_zoom.setValue(4)
+    assert len(window.timeline.track_scroll.findChildren(LayerKeyframe)) == 1
+    window.timeline.timeline_zoom.setValue(4)
     flush()
-    assert len(window.track_scroll.findChildren(LayerKeyframe)) == 2
+    assert len(window.timeline.track_scroll.findChildren(LayerKeyframe)) == 2

@@ -7,8 +7,8 @@ from PySide6.QtGui import QColor
 
 from fivegraft.appearance import contrast_text
 from fivegraft.block_registry import BLOCKS, PALETTE_KINDS
-from fivegraft.code_ui import ANIMATION_ICON_WIDTH, ANIMATION_ICON_HEIGHT, animation_block_pixmap
-from fivegraft.nested_code_ui import StatementLabel
+from fivegraft.block_style import ANIMATION_ICON_WIDTH, ANIMATION_ICON_HEIGHT, animation_block_pixmap
+from fivegraft.block_rows import StatementLabel
 from fivegraft.resources import asset_path
 from test_code_ui import window, reset, flush
 

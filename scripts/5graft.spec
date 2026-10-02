@@ -38,7 +38,9 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    # Image imports explicitly support PNG/JPEG/WebP/BMP/GIF (and Qt SVG).
+    # Pillow's AVIF plugin otherwise pulls an unused multi-megabyte decoder.
+    excludes=["PIL.AvifImagePlugin", "PIL._avif"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)

@@ -8,7 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QPointF
 from PySide6.QtWidgets import QApplication
 
-from fivegraft.code_ui import BLOCK_HEIGHT
+from fivegraft.block_style import BLOCK_HEIGHT
 from fivegraft.main_window import MainWindow, SettingsDialog
 from fivegraft.project import Project
 from fivegraft.settings import AppSettings
@@ -112,7 +112,7 @@ def test_block_tray_setting_switches_shapes_and_layout_while_visible():
 def test_compact_tray_shows_enabled_icons_in_preview_workspace_and_custom_blocks(window):
     from fivegraft.code import CodeStack, CustomHat, EventHat, Program, make_block, new_id
     from fivegraft.custom_blocks import make_call
-    from fivegraft.nested_code_ui import BlockLabel
+    from fivegraft.block_rows import BlockLabel
     editor = window.code_panel
     custom = CodeStack(new_id(), 40, 40, CustomHat(new_id(),
         [{"id": new_id(), "kind": "label", "text": "global block"}], True))
@@ -191,7 +191,7 @@ def test_tray_divider_drag_preserves_width_until_display_mode_changes(window):
 def test_tray_rows_fit_available_width_and_follow_modes_icons_and_fonts(window):
     from fivegraft.app import apply_app_font
     from fivegraft.block_registry import CATEGORIES
-    from fivegraft.code_ui import category
+    from fivegraft.block_style import category
     app = QApplication.instance()
     original_font = app.font()
     editor = window.code_panel
@@ -231,7 +231,7 @@ def test_tray_rows_fit_available_width_and_follow_modes_icons_and_fonts(window):
 def test_compact_rows_reflow_when_tray_is_dragged_and_can_exceed_five_blocks(window):
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
-    from fivegraft.code_ui import category
+    from fivegraft.block_style import category
     window.resize(2200, 1000)
     window.stage_editor_splitter.setSizes([300, 1700])
     editor = window.code_panel
@@ -275,7 +275,7 @@ def test_compact_rows_reflow_when_tray_is_dragged_and_can_exceed_five_blocks(win
 
 def test_compact_custom_blocks_wrap_without_widening_other_categories(window):
     from fivegraft.code import CodeStack, CustomHat, Program, new_id
-    from fivegraft.code_ui import category
+    from fivegraft.block_style import category
     window.resize(1800, 1000)
     window.stage_editor_splitter.setSizes([300, 1400])
     editor = window.code_panel
@@ -307,7 +307,7 @@ def test_compact_custom_blocks_wrap_without_widening_other_categories(window):
 def test_block_icons_setting_updates_tray_workspace_custom_blocks_and_drag_previews(window):
     from fivegraft.code import CodeStack, CustomHat, EventHat, Program, make_block, new_id
     from fivegraft.custom_blocks import make_call
-    from fivegraft.nested_code_ui import BlockLabel
+    from fivegraft.block_rows import BlockLabel
     from PySide6.QtWidgets import QDialog
     editor = window.code_panel
     custom = CodeStack(new_id(), 40, 40, CustomHat(new_id(),

@@ -11,7 +11,7 @@ from PySide6.QtTest import QTest
 
 from fivegraft.code import Block, locate_node, make_block, node_inputs
 from fivegraft.block_registry import BLOCKS, PALETTE_KINDS, DROPDOWN_TYPES
-from fivegraft.nested_code_ui import LiteralInput
+from fivegraft.block_inputs import LiteralInput
 from test_code_ui import window, flush, reset
 
 
@@ -20,8 +20,8 @@ def test_block_context_menus_are_above_overlapping_blocks(window, target_kind):
     from PySide6.QtCore import QTimer
     from PySide6.QtGui import QContextMenuEvent
     from fivegraft.code import CodeStack, Program, new_id
-    from fivegraft.code_ui import ReferenceInput
-    from fivegraft.nested_code_ui import ReporterLabel, StatementLabel
+    from fivegraft.block_inputs import ReferenceInput
+    from fivegraft.block_rows import ReporterLabel, StatementLabel
 
     reset(window)
     editor = window.code_panel
@@ -59,7 +59,7 @@ def test_block_context_menus_are_above_overlapping_blocks(window, target_kind):
 
 def test_block_selectors_and_literals_fit_their_contents(window):
     from fivegraft.code import Program, CodeStack, EventHat, new_id
-    from fivegraft.code_ui import ReferenceInput, MathInput
+    from fivegraft.block_inputs import ReferenceInput, MathInput
 
     reset(window)
     editor = window.code_panel
@@ -123,7 +123,7 @@ def test_seed_button_cancel_undo_redo_and_save(window, tmp_path):
 def test_graphics_dropdowns_numeric_socket_reset_undo_and_save(window, tmp_path):
     from PySide6.QtWidgets import QLabel
     from fivegraft.code import Program, CodeStack, EventHat, new_id
-    from fivegraft.code_ui import ReferenceInput
+    from fivegraft.block_inputs import ReferenceInput
     from fivegraft.project_io import load_project, save_project
 
     reset(window)
@@ -179,7 +179,7 @@ def test_graphics_dropdowns_numeric_socket_reset_undo_and_save(window, tmp_path)
 def test_rotation_palette_and_workspace_modes(window):
     from PySide6.QtWidgets import QLabel
     from fivegraft.code import Program, CodeStack, EventHat, new_id
-    from fivegraft.code_ui import ReferenceInput
+    from fivegraft.block_inputs import ReferenceInput
     from fivegraft.block_registry import palette_label
 
     reset(window)
@@ -218,7 +218,7 @@ def test_graphics_edit_keeps_active_controls_alive_during_nested_qt_events(windo
     from unittest.mock import patch
     from shiboken6 import isValid
     from fivegraft.code import Program, CodeStack, EventHat, new_id
-    from fivegraft.code_ui import ReferenceInput
+    from fivegraft.block_inputs import ReferenceInput
     from PySide6.QtCore import QTimer
 
     reset(window)
@@ -273,7 +273,7 @@ def socket_point(editor, node_id, name):
 @pytest.mark.parametrize("mode", ["if", "repeat", "repeat_until", "forever"])
 def test_c_block_palette_modes_body_undo_and_execution(window, tmp_path, mode):
     from fivegraft.code import Program, CodeStack, EventHat, new_id
-    from fivegraft.code_ui import CBlockInput
+    from fivegraft.block_inputs import CBlockInput
     from fivegraft.project_io import load_project, save_project
 
     reset(window)
@@ -326,7 +326,7 @@ def test_c_block_palette_modes_body_undo_and_execution(window, tmp_path, mode):
 
 def test_c_block_switch_detaches_extra_if_branches_and_preserves_shared_condition(window):
     from fivegraft.code import Program, CodeStack, new_id, add_conditional_branch
-    from fivegraft.code_ui import CBlockInput
+    from fivegraft.block_inputs import CBlockInput
 
     reset(window)
     editor = window.code_panel
@@ -479,7 +479,7 @@ def test_high_zoom_reporter_drag_preserves_camera(window):
 def test_operator_mouse_drop_preserves_grab_offset(window, zoom, nested):
     from PySide6.QtCore import QEvent
     from PySide6.QtGui import QMouseEvent
-    from fivegraft.nested_code_ui import ReporterLabel
+    from fivegraft.block_rows import ReporterLabel
     reset(window)
     e = window.code_panel
     e.create_block("set_x" if nested else "add", QPointF(300, 300))
@@ -537,7 +537,7 @@ def test_operator_mouse_drop_preserves_grab_offset(window, zoom, nested):
 
 @pytest.mark.parametrize("nested", [False, True])
 def test_operator_cancel_restores_hidden_original_without_relayout(window, nested):
-    from fivegraft.nested_code_ui import InputRow
+    from fivegraft.block_rows import InputRow
     reset(window)
     e = window.code_panel
     e.create_block("set_x" if nested else "add", QPointF(300, 300))
@@ -583,7 +583,7 @@ def test_operator_drop_targets_pointer_socket_independently_of_free_position(win
 def test_zoomed_operator_drop_uses_visible_socket_not_phantom_coordinates(window, under_pointer):
     from PySide6.QtCore import QEvent
     from PySide6.QtGui import QMouseEvent
-    from fivegraft.nested_code_ui import ReporterLabel
+    from fivegraft.block_rows import ReporterLabel
     reset(window)
     e = window.code_panel
     e.create_block("add", QPointF(300, 300))
@@ -782,7 +782,7 @@ def test_palette_scrolls_through_all_categories_and_category_clicks_jump(window)
 
 def test_simplified_categories_and_control_timeline_hat(window):
     from PySide6.QtWidgets import QPushButton
-    from fivegraft.code_ui import BLOCK_HEIGHT, LABELS, category
+    from fivegraft.block_style import BLOCK_HEIGHT, LABELS, category
     reset(window)
     e = window.code_panel
     window.settings.block_tray = "Compact"
@@ -822,18 +822,18 @@ def test_simplified_categories_and_control_timeline_hat(window):
     assert LABELS["event"] == "when"
     assert hat.hat and hat.height > preview.block_height
     assert hat.input is not None and not hasattr(hat, "suffix")
-    assert hat.brush().color().name().upper() == window.settings.secondary
+    assert hat.brush().color().name().upper() == window.theme.block_colors["Control"]
     assert not e.grab().isNull()
 
 
 def test_wait_dropdown_changes_socket_and_saves_with_undo(window, tmp_path):
-    from fivegraft.code import CodeStack, EventHat, Program, WaitCommand, new_id
-    from fivegraft.code_ui import WaitModeInput
+    from fivegraft.code import CodeStack, EventHat, Program, new_id
+    from fivegraft.block_inputs import WaitModeInput
     from fivegraft.project_io import load_project, save_project
 
     reset(window)
     e = window.code_panel
-    wait = WaitCommand(new_id(), 2)
+    wait = Block(new_id(), "wait", {"ticks": 2})
     stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[wait])
     e.commit(Program([stack], [stack.id]))
     flush()
@@ -861,7 +861,7 @@ def test_wait_dropdown_changes_socket_and_saves_with_undo(window, tmp_path):
     assert locate_node(load_project(path).active_track.sprite.program, wait.id)[3].kind == "wait_until"
     window.undo()
     flush()
-    assert locate_node(e.program, wait.id)[3].ticks == 2
+    assert locate_node(e.program, wait.id)[3].inputs["ticks"] == 2
     window.redo()
     flush()
     assert locate_node(e.program, wait.id)[3].kind == "wait_until"
@@ -870,19 +870,19 @@ def test_wait_dropdown_changes_socket_and_saves_with_undo(window, tmp_path):
     mode.setCurrentIndex(mode.findData("wait"))
     mode.activated.emit(mode.currentIndex())
     flush()
-    assert locate_node(e.program, wait.id)[3].ticks == 30
+    assert locate_node(e.program, wait.id)[3].inputs["ticks"] == 30
     assert e.items[wait.id].mode_input.currentText() == "ticks"
 
 
 def test_wait_with_nested_reporter_keeps_dropdown_and_detaches_reporter(window):
-    from fivegraft.code import CodeStack, EventHat, Program, WaitCommand, new_id
-    from fivegraft.code_ui import WaitModeInput
-    from fivegraft.nested_code_ui import InputRow
+    from fivegraft.code import CodeStack, EventHat, Program, new_id
+    from fivegraft.block_inputs import WaitModeInput
+    from fivegraft.block_rows import InputRow
 
     reset(window)
     e = window.code_panel
     reporter = make_block("math", value=3)
-    wait = WaitCommand(new_id(), reporter)
+    wait = Block(new_id(), "wait", {"ticks": reporter})
     stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[wait])
     e.commit(Program([stack], [stack.id]))
     flush()
@@ -900,7 +900,7 @@ def test_wait_with_nested_reporter_keeps_dropdown_and_detaches_reporter(window):
 
 def test_math_always_keeps_one_input_preserves_reporter_and_undo(window, tmp_path):
     from fivegraft.block_registry import MATH_FUNCTIONS
-    from fivegraft.code_ui import MathInput
+    from fivegraft.block_inputs import MathInput
     from fivegraft.project_io import load_project, save_project
     reset(window)
     e = window.code_panel
@@ -941,7 +941,7 @@ def test_math_always_keeps_one_input_preserves_reporter_and_undo(window, tmp_pat
 
 def test_custom_block_colors_refresh_palette_workspace_and_nested_reporters(window):
     from PySide6.QtGui import QColor
-    from fivegraft.nested_code_ui import InputRow
+    from fivegraft.block_rows import InputRow
     reset(window)
     e = window.code_panel
     e.create_block("set_x", QPointF(40, 40))
@@ -1102,9 +1102,9 @@ def test_if_minus_preserves_blocks_and_undoes_each_reduction(window, tmp_path, k
 @pytest.mark.parametrize("nesting", ["detached", "condition", "condition_1"])
 def test_chain_controls_sockets_detachment_undo_save(window, tmp_path, kind, nesting):
     from fivegraft.code import Program, CodeStack, new_id, add_conditional_branch, block_input_specs
-    from fivegraft.code_ui import ReferenceInput, OperatorInput
+    from fivegraft.block_inputs import ReferenceInput, OperatorInput
     from fivegraft.block_registry import INPUT_CHOICES, CALCULATE_KINDS, CALCULATE_OPERATORS
-    from fivegraft.nested_code_ui import ReporterLabel
+    from fivegraft.block_rows import ReporterLabel
     from fivegraft.project_io import save_project, load_project
     reset(window)
     e = window.code_panel
@@ -1210,8 +1210,8 @@ def test_chain_controls_sockets_detachment_undo_save(window, tmp_path, kind, nes
 @pytest.mark.parametrize("filled", [False, True])
 def test_control_footers_and_following_block_position(window, kind, filled):
     from fivegraft.code import Program, CodeStack, new_id
-    from fivegraft.code_ui import CONTROL_FOOTER_HEIGHT
-    from fivegraft.nested_code_ui import BODY_INSET
+    from fivegraft.block_style import CONTROL_FOOTER_HEIGHT
+    from fivegraft.block_rows import BODY_INSET
     reset(window)
     e = window.code_panel
     control = make_block(kind)
@@ -1247,7 +1247,7 @@ def test_control_footers_and_following_block_position(window, kind, filled):
 ])
 def test_operator_selector_preserves_nested_inputs_undo_and_save(window, tmp_path, initial, choices, results):
     from fivegraft.code import Program, CodeStack, EventHat, new_id
-    from fivegraft.code_ui import OperatorInput, ReferenceInput
+    from fivegraft.block_inputs import OperatorInput, ReferenceInput
     from fivegraft.project_io import save_project, load_project
 
     reset(window)
@@ -1301,7 +1301,7 @@ def test_operator_selector_preserves_nested_inputs_undo_and_save(window, tmp_pat
 def test_go_to_mode_input_order_undo_and_save(window, tmp_path):
     from PySide6.QtWidgets import QLabel
     from fivegraft.code import Program, CodeStack, EventHat, new_id
-    from fivegraft.code_ui import ReferenceInput
+    from fivegraft.block_inputs import ReferenceInput
     from fivegraft.project_io import load_project, save_project
 
     reset(window)
@@ -1355,7 +1355,7 @@ def test_go_to_mode_input_order_undo_and_save(window, tmp_path):
 @pytest.mark.parametrize("zoom", [.25, 1, 2])
 def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom, monkeypatch):
     from fivegraft.code import Program, CodeStack, new_id
-    from fivegraft.code_ui import CostumeInput
+    from fivegraft.block_inputs import CostumeInput
 
     reset(window)
     e = window.code_panel
@@ -1429,7 +1429,7 @@ def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom,
 @pytest.mark.parametrize("zoom", [.25, 1, 2])
 def test_c_block_dropdown_stays_above_else_header(window, zoom):
     from fivegraft.code import CodeStack, Program, new_id
-    from fivegraft.code_ui import CostumeInput
+    from fivegraft.block_inputs import CostumeInput
 
     reset(window)
     editor = window.code_panel
@@ -1467,8 +1467,8 @@ def test_c_block_dropdown_stays_above_else_header(window, zoom):
 @pytest.mark.parametrize("corner", ["left", "right"])
 def test_position_dropdown_repeated_native_option_clicks(window, zoom, edge, corner):
     from fivegraft.code import Program, CodeStack, EventHat, new_id
-    from fivegraft.code_ui import ReferenceInput
-    from fivegraft.nested_code_ui import widget_scene_point
+    from fivegraft.block_inputs import ReferenceInput
+    from fivegraft.block_rows import widget_scene_point
 
     reset(window)
     e = window.code_panel
@@ -1477,7 +1477,8 @@ def test_position_dropdown_repeated_native_option_clicks(window, zoom, edge, cor
     node = make_block("go_to", x=40, y=10)
     origin = deepcopy(e.program)
     origin.stacks[0].commands += [make_block("graphics", mode="show"), make_block("switch_costume", costume_id=sprite.active_costume_id)]
-    stack = CodeStack(new_id(), 120, 120, EventHat(new_id()), [node])
+    # Keep the target selector clear of the origin stack's costume field.
+    stack = CodeStack(new_id(), 320, 120, EventHat(new_id()), [node])
     e.commit(Program([stack, *origin.stacks], [*origin.execution_order, stack.id]))
     flush()
     node_id = e.program.stacks[0].commands[0].id
@@ -1539,7 +1540,7 @@ def test_get_dropdown_changes_property_undo_and_save(window, tmp_path):
     from PySide6.QtWidgets import QLabel, QPushButton
     from fivegraft.block_registry import GET_PROPERTIES
     from fivegraft.code import Program, CodeStack, EventHat, new_id
-    from fivegraft.code_ui import ReferenceInput
+    from fivegraft.block_inputs import ReferenceInput
     from fivegraft.project_io import load_project, save_project
     reset(window)
     e = window.code_panel
@@ -1590,7 +1591,7 @@ def test_tick_reporter_is_above_get_and_has_no_inputs(window):
     from PySide6.QtWidgets import QLabel
     from fivegraft.block_registry import PALETTE_KINDS, GET_PROPERTIES
     from fivegraft.code import Program, CodeStack, EventHat, new_id
-    from fivegraft.code_ui import full_preview_parts
+    from fivegraft.block_items import full_preview_parts
 
     reset(window)
     editor = window.code_panel
@@ -1612,7 +1613,7 @@ def test_position_tween_choices_input_order_undo_and_save(window, tmp_path):
     from PySide6.QtWidgets import QLabel
     from fivegraft.block_registry import INPUT_CHOICES
     from fivegraft.code import Program, CodeStack, EventHat, new_id
-    from fivegraft.code_ui import ReferenceInput
+    from fivegraft.block_inputs import ReferenceInput
     from fivegraft.project_io import load_project, save_project
     reset(window)
     e = window.code_panel
@@ -1655,7 +1656,7 @@ def test_position_tween_choices_input_order_undo_and_save(window, tmp_path):
 def test_position_tween_controls_toggle_and_retain_inputs(window, tmp_path):
     from PySide6.QtWidgets import QLabel
     from fivegraft.code import Program, CodeStack, EventHat, new_id
-    from fivegraft.code_ui import ReferenceInput
+    from fivegraft.block_inputs import ReferenceInput
     from fivegraft.project_io import load_project, save_project
 
     reset(window)
@@ -1762,7 +1763,7 @@ def test_runtime_failure_is_displayed_during_preview_and_hover(window):
 def test_nested_operator_mouse_drag_to_palette_deletes_and_undo_restores(window):
     from PySide6.QtCore import QEvent
     from PySide6.QtGui import QMouseEvent
-    from fivegraft.nested_code_ui import ReporterLabel
+    from fivegraft.block_rows import ReporterLabel
     reset(window)
     e = window.code_panel
     e.create_block("if", QPointF(40, 40))
@@ -1817,11 +1818,12 @@ def test_block_menu_rows_render_compact_legible_text(window, appearance, accent,
     from PySide6.QtGui import QColor, QImage, QPainter, QPalette
     from PySide6.QtWidgets import QStyle, QStyleOptionViewItem
     from fivegraft.code import Program, CodeStack, new_id
-    from fivegraft.code_ui import ReferenceInput, block_menu_palette
+    from fivegraft.block_inputs import ReferenceInput
+    from fivegraft.block_style import block_menu_palette
 
     reset(window)
     window.settings.appearance = appearance
-    window.settings.accent = accent
+    window.settings.custom_primary = accent
     window._apply_appearance()
     reporter = make_block("get")
     node = make_block("set_x", value=reporter)
@@ -1871,8 +1873,8 @@ def test_block_menu_rows_render_compact_legible_text(window, appearance, accent,
 @pytest.mark.parametrize("zoom", [.5, 1, 2])
 def test_dropdown_does_not_select_block_and_one_outside_click_closes_it(window, kind, zoom):
     from fivegraft.code import Program, CodeStack, new_id
-    from fivegraft.code_ui import CostumeInput
-    from fivegraft.nested_code_ui import widget_scene_point
+    from fivegraft.block_inputs import CostumeInput
+    from fivegraft.block_rows import widget_scene_point
 
     reset(window)
     editor = window.code_panel
@@ -1920,7 +1922,7 @@ def test_dropdown_does_not_select_block_and_one_outside_click_closes_it(window, 
 def test_graphics_actions_hide_inputs_and_restore_them_on_mode_change(window, tmp_path, nested_value, mode):
     from PySide6.QtWidgets import QLabel
     from fivegraft.code import Program, CodeStack, EventHat, new_id
-    from fivegraft.code_ui import ReferenceInput
+    from fivegraft.block_inputs import ReferenceInput
     from fivegraft.project_io import load_project, save_project
 
     reset(window)
@@ -1979,7 +1981,7 @@ def test_graphics_actions_hide_inputs_and_restore_them_on_mode_change(window, tm
 def test_graphics_tween_controls_toggle_retain_values_and_undo_save(window, tmp_path):
     from PySide6.QtWidgets import QLabel
     from fivegraft.code import Program, CodeStack, EventHat, new_id
-    from fivegraft.code_ui import ReferenceInput
+    from fivegraft.block_inputs import ReferenceInput
     from fivegraft.project_io import load_project, save_project
 
     reset(window)

@@ -8,11 +8,17 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout
                                QLineEdit, QMessageBox, QPushButton, QScrollArea,
                                QToolButton, QVBoxLayout, QWidget, QGraphicsPathItem, QGraphicsProxyWidget)
 
-from .appearance import block_text_color, css_color, contrast_text
+from .custom_blocks import definitions
+
+from .appearance import contrast_text, css_color, resolve_theme, system_is_dark
 from .code import Block, CustomHat, new_id
-from .code_ui import (BLOCK_HEIGHT, HAT_RISE, BlockItem, PaletteBlock, block_font,
-                      block_path, category_color, CLOUD_ICON_WIDTH, CLOUD_ICON_HEIGHT,
-                      CLOUD_ICON_GAP, paint_cloud_icon)
+from .block_style import (
+    BLOCK_HEIGHT, HAT_RISE, block_font, block_path, category_color,
+    CLOUD_ICON_WIDTH, CLOUD_ICON_HEIGHT, CLOUD_ICON_GAP, paint_cloud_icon,
+)
+from .block_items import BlockItem, PaletteBlock
+from .block_rows import StatementLabel
+
 
 
 def input_shape(rect, boolean=False):
@@ -43,7 +49,8 @@ class SignaturePartButton(QPushButton):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         rect = QRectF(self.rect()).adjusted(2, 2, -2, -2)
-        accent = category_color("Custom", self.settings)
+        theme = resolve_theme(self.settings, system_dark=system_is_dark())
+        accent = category_color("Custom", theme)
         color = accent if self.part_kind == "label" else accent.lighter(140)
         painter.setPen(QPen(self.palette().text().color() if self.isChecked() else accent.darker(130), 2))
         painter.setBrush(color)
@@ -52,7 +59,7 @@ class SignaturePartButton(QPushButton):
         else:
             painter.drawPath(input_shape(rect, self.part_kind == "boolean"))
         painter.setFont(block_font())
-        painter.setPen(block_text_color(self.settings) if self.part_kind == "label" else contrast_text(color))
+        painter.setPen(theme.block_text if self.part_kind == "label" else contrast_text(color))
         painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, self.text())
 
 
@@ -189,7 +196,6 @@ class CustomPaletteBlock(PaletteBlock):
         self.result = editor.block_result(node)
         self.global_scope = False
         if node.kind in ("custom_call", "custom_reporter"):
-            from .custom_blocks import definitions
             self.global_scope = definitions(editor.window.project)[node.inputs["definition"]][1].event.global_scope
         super().__init__(editor, node.kind)
         self.label = label
@@ -223,7 +229,7 @@ class CustomPaletteBlock(PaletteBlock):
         painter = QPainter(self)
         painter.translate(3, 3)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        color = category_color("Custom", self.editor.window.settings)
+        color = category_color("Custom", self.editor.window.theme)
         painter.setPen(QPen(color.darker(130), 1))
         painter.setBrush(color)
         painter.drawPath(self.outline)
@@ -233,12 +239,12 @@ class CustomPaletteBlock(PaletteBlock):
         if self.has_cloud_icon:
             paint_cloud_icon(painter, QRectF(x, (BLOCK_HEIGHT - CLOUD_ICON_HEIGHT) // 2,
                                             CLOUD_ICON_WIDTH, CLOUD_ICON_HEIGHT),
-                             block_text_color(self.editor.window.settings))
+                             self.editor.window.theme.block_text)
             x += self.icon_space
         for part in self.signature_parts:
             if part["kind"] == "label":
                 width = metrics.horizontalAdvance(part["text"])
-                painter.setPen(block_text_color(self.editor.window.settings))
+                painter.setPen(self.editor.window.theme.block_text)
                 painter.drawText(QRectF(x, 0, width, BLOCK_HEIGHT), Qt.AlignmentFlag.AlignVCenter, part["text"])
             else:
                 width = 30
@@ -252,7 +258,6 @@ class DefinitionHeader(QWidget):
     def __init__(self, editor, hat):
         super().__init__()
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        from .nested_code_ui import StatementLabel
         self.editor = editor
         row = QHBoxLayout(self)
         row.setContentsMargins(8, 1, 8, 1)
@@ -280,7 +285,7 @@ class DefinitionHeader(QWidget):
     def refresh_colors(self):
         self.setFont(block_font())
         self.setStyleSheet("DefinitionHeader { background: transparent; border: none; } "
-                          f"QLabel {{ background: transparent; color: {css_color(block_text_color(self.editor.window.settings))}; }}")
+                          f"QLabel {{ background: transparent; color: {css_color(self.editor.window.theme.block_text)}; }}")
         for block in self.findChildren(CustomPaletteBlock):
             block.update()
 

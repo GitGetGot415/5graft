@@ -411,13 +411,13 @@ class SpriteUiTests(unittest.TestCase):
                 path = Path(folder) / "small.png"
                 Image.new("RGBA", (3, 1), (1, 2, 3, 0)).save(path)
                 # 80 bytes in the original row plus two 8-byte small costumes.
-                with patch("fivegraft.timeline_ui.MAX_PROJECT_RGBA_BYTES", 96), patch(
-                        "fivegraft.timeline_ui.QFileDialog.getOpenFileNames", return_value=([str(path)], "")):
-                    window.import_costumes(track_id=small.id)
+                with patch("fivegraft.main_window.MAX_PROJECT_RGBA_BYTES", 96), patch(
+                        "fivegraft.media_ui.QFileDialog.getOpenFileNames", return_value=([str(path)], "")):
+                    window.media.import_costumes(track_id=small.id)
                 self.assertEqual(project.active_visual_track_id, original.id)
                 self.assertEqual((sprite.costumes[-1].drawing.width, sprite.costumes[-1].drawing.height), (2, 1))
                 self.assertEqual(bytes(sprite.costumes[-1].drawing.pixels), bytes((1, 2, 3, 0)) * 2)
-                with patch("fivegraft.timeline_ui.MAX_PROJECT_RGBA_BYTES", 96), patch.object(QMessageBox, "information") as warning:
+                with patch("fivegraft.main_window.MAX_PROJECT_RGBA_BYTES", 96), patch.object(QMessageBox, "information") as warning:
                     window.add_costume(track_id=small.id)
                     warning.assert_called_once()
                 self.assertEqual(sprite.costume_count, 2)
@@ -446,11 +446,11 @@ class SpriteUiTests(unittest.TestCase):
             sprite = project.active_track.sprite
             self.assertEqual((sprite.width, sprite.height, sprite.x, sprite.y), (256, 256, 0, 0))
             imported = Sprite(new_id(), "Video", 4, 6)
-            with patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName", return_value=("video.mp4", "")), patch(
-                    "fivegraft.timeline_ui.probe_mp4", return_value={"fps": 12, "duration": 1}), patch(
+            with patch("fivegraft.media_ui.QFileDialog.getOpenFileName", return_value=("video.mp4", "")), patch(
+                    "fivegraft.media_ui.probe_mp4", return_value={"fps": 12, "duration": 1}), patch(
                     "fivegraft.timeline_ui.QInputDialog.getInt", return_value=(12, True)), patch(
-                    "fivegraft.timeline_ui.load_mp4", return_value=(imported, None)) as decode:
-                window.import_mp4()
+                    "fivegraft.media_ui.load_mp4", return_value=(imported, None)) as decode:
+                window.media.import_mp4()
             self.assertNotIn("width", decode.call_args.kwargs)
             self.assertNotIn("height", decode.call_args.kwargs)
             self.assertEqual((window.document.width, window.document.height), (4, 6))
@@ -506,7 +506,7 @@ class SpriteUiTests(unittest.TestCase):
                 Image.new("RGBA", (2, 2), (5, 6, 7, 8)).save(b)
                 with patch("fivegraft.main_window.QFileDialog.getOpenFileNames",
                            return_value=([str(b), str(a)], "")):
-                    window.import_costumes()
+                    window.media.import_costumes()
                 self.assertEqual(project.active_track.sprite.costume_count, 3)
                 self.assertEqual(project.active_track.sprite.costumes[1].drawing.pixel(0, 0), (1, 2, 3, 4))
                 self.assertEqual(project.active_track.sprite.costumes[2].drawing.pixel(0, 0), (5, 6, 7, 8))
@@ -583,7 +583,7 @@ class SpriteUiTests(unittest.TestCase):
         imported.set_position(-50, 70)
         window = self.window_for(project)
         try:
-            window._append_import(imported, "Imported")
+            window.media._append_import(imported, "Imported")
             self.assertIs(project.active_track.sprite, imported)
             self.assertEqual(len(project.visual_tracks), 2)
             self.assertIs(project.visual_tracks[0].sprite, original)
@@ -604,7 +604,7 @@ class SpriteUiTests(unittest.TestCase):
             imported = Sprite(new_id(), "Too large", 3, 3)
             with patch("fivegraft.project.MAX_PROJECT_RGBA_BYTES", 16):
                 with self.assertRaises(ValueError):
-                    window._append_import(imported, "Too large")
+                    window.media._append_import(imported, "Too large")
             self.assertEqual(len(project.visual_tracks), 1)
             self.assertIs(window.document, project.active_document)
             self.assertIs(window.canvas.document, project.active_document)

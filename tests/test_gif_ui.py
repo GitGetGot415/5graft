@@ -3,7 +3,7 @@ from unittest.mock import patch
 from PIL import Image
 from PySide6.QtWidgets import QDialog
 
-from fivegraft.timeline_ui import SpriteMp4ExportDialog
+from fivegraft.media_ui import SpriteMp4ExportDialog
 from test_code_ui import window, reset, flush
 
 
@@ -15,7 +15,7 @@ def test_gif_import_and_both_export_actions_use_evaluated_animation_and_undo(win
     count = len(window.project.visual_tracks)
     before = window.project._content()
     window._play_tick = 7
-    with patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName", return_value=(str(source), "")), \
+    with patch("fivegraft.media_ui.QFileDialog.getOpenFileName", return_value=(str(source), "")), \
             patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(12, True)):
         next(action for action in window.add_row_button.menu().actions() if action.text() == "GIF").trigger()
     flush()
@@ -53,8 +53,8 @@ def test_invalid_gif_import_adds_no_rows(window, tmp_path):
     source = tmp_path / "broken.gif"
     source.write_bytes(b"invalid")
     before = window.project._content()
-    with patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName", return_value=(str(source), "")), \
-            patch("fivegraft.timeline_ui.QMessageBox.warning") as warning:
-        window.import_gif()
+    with patch("fivegraft.media_ui.QFileDialog.getOpenFileName", return_value=(str(source), "")), \
+            patch("fivegraft.main_window.QMessageBox.warning") as warning:
+        window.media.import_gif()
     assert warning.called
     assert window.project._content() == before

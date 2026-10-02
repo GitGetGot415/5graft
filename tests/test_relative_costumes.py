@@ -4,9 +4,9 @@ import pytest
 from PySide6.QtCore import QPointF
 from PySide6.QtWidgets import QStyle, QStyleOptionViewItem
 
-from fivegraft.code import (CodeStack, CostumeCommand, EventHat, Program, WaitCommand,
+from fivegraft.code import (Block, CodeStack, EventHat, Program,
                             NEXT_COSTUME, PREVIOUS_COSTUME, MAX_PROJECT_TICK, make_block, new_id)
-from fivegraft.code_ui import CostumeInput
+from fivegraft.block_inputs import CostumeInput
 from fivegraft.media_io import import_mp4_timing
 from fivegraft.project import Project
 from fivegraft.project_io import load_project, save_project
@@ -24,14 +24,13 @@ def project_with_costumes(count=3):
     return project, sprite
 
 
-@pytest.mark.parametrize("rich", [False, True])
-def test_relative_costumes_wrap_replay_and_follow_browser_order(rich):
+def test_relative_costumes_wrap_replay_and_follow_browser_order():
     project, sprite = project_with_costumes()
     ids = [c.id for c in sprite.costumes]
     commands = []
     for choice in (NEXT_COSTUME, NEXT_COSTUME, PREVIOUS_COSTUME, PREVIOUS_COSTUME, NEXT_COSTUME):
-        commands.extend([make_block("switch_costume", costume_id=choice) if rich else CostumeCommand(new_id(), choice),
-                         WaitCommand(new_id(), 1)])
+        commands.extend([make_block("switch_costume", costume_id=choice),
+                         Block(new_id(), "wait", {"ticks": 1})])
     stack = CodeStack(new_id(), event=EventHat(new_id()), commands=commands)
     sprite.program = Program([stack], [stack.id])
     project.validate()
@@ -49,7 +48,7 @@ def test_relative_costumes_wrap_replay_and_follow_browser_order(rich):
 @pytest.mark.parametrize("choice", [NEXT_COSTUME, PREVIOUS_COSTUME])
 def test_relative_costumes_from_first_costume_keep_visibility(count, choice):
     project, sprite = project_with_costumes(count)
-    stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[CostumeCommand(new_id(), choice)])
+    stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[Block(new_id(), "switch_costume", {"costume_id": choice})])
     sprite.program = Program([stack], [stack.id])
     state = project.state_at(sprite, 0)
     assert state.costume_id == sprite.costumes[1 % count if choice == NEXT_COSTUME else -1].id
@@ -59,36 +58,34 @@ def test_relative_costumes_from_first_costume_keep_visibility(count, choice):
 def test_relative_choices_save_duplicate_and_validate(tmp_path):
     project, sprite = project_with_costumes()
     stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[
-        CostumeCommand(new_id(), NEXT_COSTUME), make_block("switch_costume", costume_id=PREVIOUS_COSTUME)])
+        Block(new_id(), "switch_costume", {"costume_id": NEXT_COSTUME}), make_block("switch_costume", costume_id=PREVIOUS_COSTUME)])
     sprite.program = Program([stack], [stack.id])
     duplicate = project.duplicate_sprite(project.active_track.id).sprite
-    assert duplicate.program.stacks[0].commands[0].costume_id == NEXT_COSTUME
+    assert duplicate.program.stacks[0].commands[0].inputs["costume_id"] == NEXT_COSTUME
     assert duplicate.program.stacks[0].commands[1].inputs["costume_id"] == PREVIOUS_COSTUME
     path = tmp_path / "relative.5graft"
     save_project(path, project)
     loaded = load_project(path)
     assert loaded.state_at(loaded.active_track.sprite, 0).costume_id == duplicate.costumes[0].id
-    stack.commands[0].costume_id = "@unknown"
+    stack.commands[0].inputs["costume_id"] = "@unknown"
     with pytest.raises(ValueError):
         project.validate()
-    stack.commands[0].costume_id = NEXT_COSTUME
+    stack.commands[0].inputs["costume_id"] = NEXT_COSTUME
     stack.commands[1].inputs["costume_id"] = "@unknown"
     with pytest.raises(ValueError):
         project.validate()
 
 
-@pytest.mark.parametrize("rich", [False, True])
-def test_relative_dropdown_choices_and_undo(window, rich):
+def test_relative_dropdown_choices_and_undo(window):
     editor = window.code_panel
     sprite = window.project.active_track.sprite
-    node = (make_block("switch_costume", costume_id=sprite.costumes[0].id) if rich else
-            CostumeCommand(new_id(), sprite.costumes[0].id))
+    node = make_block("switch_costume", costume_id=sprite.costumes[0].id)
     stack = CodeStack(new_id(), event=EventHat(new_id()), commands=[node])
     editor.commit(Program([stack], [stack.id]))
     flush()
     def selector():
         item = editor.items[node.id]
-        return item.header.findChild(CostumeInput) if rich else item.input
+        return item.input
     assert [selector().itemText(i) for i in range(2)] == ["Next costume", "Prev costume"]
     control = selector()
     control.showPopup()
@@ -120,7 +117,7 @@ def test_relative_dropdown_choices_and_undo(window, rich):
         editor.paste_blocks(QPointF(700, 400))
         flush()
         copied = editor.program.stacks[-1].commands[0]
-        assert (copied.inputs["costume_id"] if rich else copied.costume_id) == choice
+        assert copied.inputs["costume_id"] == choice
         window.undo()
         flush()
         window.undo()
@@ -139,8 +136,8 @@ def test_compact_mp4_code_matches_original_timing(sample_ticks, frames, tail):
     commands = sprite.program.stacks[0].commands
     assert commands[0].kind == "graphics" and commands[0].inputs["mode"] == "show"
     assert commands[2].kind == "repeat"
-    assert commands[2].bodies["body"][0].costume_id == NEXT_COSTUME
-    assert commands[2].bodies["body"][1].ticks == sample_ticks - 1
+    assert commands[2].bodies["body"][0].inputs["costume_id"] == NEXT_COSTUME
+    assert commands[2].bodies["body"][1].inputs["ticks"] == sample_ticks - 1
     assert len(list(sprite.program.nodes())) <= 9
     assert sprite.program.stacks[1].commands[0].inputs["mode"] == "hide"
     expected = [(0, 0, 0, 0) if tick < 7 or tick >= final else

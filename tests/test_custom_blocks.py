@@ -344,8 +344,7 @@ def flush():
 
 def test_custom_editor_creates_hat_palette_inputs_and_return(window):
     from fivegraft.custom_block_ui import CustomBlockDialog, CustomDefinitionItem
-    from fivegraft.code_ui import category_color
-    from fivegraft.appearance import appearance_colors
+    from fivegraft.block_style import category_color
     editor = window.code_panel
 
     def create(dialog):
@@ -370,8 +369,8 @@ def test_custom_editor_creates_hat_palette_inputs_and_return(window):
     token = "custom:" + custom.event.id
     assert token in editor.palette_blocks
     assert editor.make_block_button.y() < editor.palette_blocks["return"].y() < editor.palette_blocks[token].y()
-    assert category_color("Custom", window.settings).name().upper() == appearance_colors(window.settings)[0]["block_colors"]["Custom"]
-    assert category_color("Variables", window.settings).name().upper() == window.settings.secondary
+    assert category_color("Custom", window.theme).name().upper() == window.theme.block_colors["Custom"]
+    assert category_color("Variables", window.theme).name().upper() == window.theme.block_colors["Variables"]
     item = editor.items[custom.event.id]
     editor.create_block("return", item.pos() + QPointF(15, item.height + 2))
     flush()
@@ -477,7 +476,7 @@ def test_signature_edits_refresh_existing_calls_and_remove_unused_parameter_refe
 def test_custom_dialog_and_existing_blocks_follow_fonts_and_appearance(window):
     from fivegraft.app import apply_app_font
     from fivegraft.custom_block_ui import CustomBlockDialog
-    from fivegraft.code_ui import category_color
+    from fivegraft.block_style import category_color
     from fivegraft.appearance import APPEARANCE_PRESETS
     app = QApplication.instance()
     original_font = app.font()
@@ -498,8 +497,8 @@ def test_custom_dialog_and_existing_blocks_follow_fonts_and_appearance(window):
                 assert button.height() >= button.sizeHint().height()
                 assert not button.grab().isNull()
             assert not dialog.grab().isNull()
-            assert category_color("Variables", window.settings).name().upper() == window.settings.secondary
-            assert category_color("Custom", window.settings).name().upper() == APPEARANCE_PRESETS[theme]["block_colors"]["Custom"]
+            assert category_color("Variables", window.theme).name().upper() == window.theme.block_colors["Variables"]
+            assert category_color("Custom", window.theme).name().upper() == APPEARANCE_PRESETS[theme]["block_colors"]["Custom"]
     finally:
         dialog.close()
         app.setFont(original_font)
@@ -530,7 +529,7 @@ def test_custom_hat_has_continuous_fill_with_tall_inputs_and_font_changes(window
     from PySide6.QtGui import QImage, QPainter
     from PySide6.QtCore import Qt
     from fivegraft.app import apply_app_font
-    from fivegraft.code_ui import HAT_HEIGHT, HAT_RISE, category_color
+    from fivegraft.block_style import HAT_HEIGHT, HAT_RISE, category_color
     app = QApplication.instance()
     original_font = app.font()
     custom = definition()
@@ -552,10 +551,10 @@ def test_custom_hat_has_continuous_fill_with_tall_inputs_and_font_changes(window
             image.fill(Qt.GlobalColor.transparent)
             painter = QPainter(image)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(category_color("Custom", window.settings))
+            painter.setBrush(category_color("Custom", window.theme))
             painter.drawPath(item.path())
             painter.end()
-            assert all(image.pixelColor(item.width - 4, y) == category_color("Custom", window.settings)
+            assert all(image.pixelColor(item.width - 4, y) == category_color("Custom", window.theme)
                        for y in range(HAT_RISE + 2, item.height - 1))
     finally:
         app.setFont(original_font)
@@ -563,7 +562,7 @@ def test_custom_hat_has_continuous_fill_with_tall_inputs_and_font_changes(window
 
 def test_boolean_custom_calls_refresh_palette_workspace_nested_inputs_and_undo(window):
     from PySide6.QtGui import QPainterPath
-    from fivegraft.nested_code_ui import InputRow
+    from fivegraft.block_rows import InputRow
     project = window.project
     editor = window.code_panel
     custom = definition(make_block("return", value=0))
@@ -613,9 +612,8 @@ def test_boolean_custom_calls_refresh_palette_workspace_nested_inputs_and_undo(w
 @pytest.mark.parametrize("reporter", [False, True])
 def test_global_cloud_icons_in_definitions_calls_and_previews_follow_appearance(window, reporter):
     from PySide6.QtGui import QColor
-    from fivegraft.appearance import block_text_color
-    from fivegraft.code_ui import CLOUD_ICON_HEIGHT, cloud_block_pixmap
-    from fivegraft.nested_code_ui import BlockLabel
+    from fivegraft.block_style import CLOUD_ICON_HEIGHT, cloud_block_pixmap
+    from fivegraft.block_rows import BlockLabel
     from fivegraft.resources import asset_path
     project, editor = window.project, window.code_panel
     source = asset_path("Cloud.png").read_bytes()
@@ -645,6 +643,7 @@ def test_global_cloud_icons_in_definitions_calls_and_previews_follow_appearance(
         window.settings.custom_block_text = foreground
         window._apply_appearance()
         flush()
+        assert window.theme.block_text == QColor(foreground)
         expected = cloud_block_pixmap(foreground).toImage()
         ink = [(x, y) for y in range(expected.height()) for x in range(expected.width())
                if expected.pixelColor(x, y).alpha()]
@@ -652,7 +651,7 @@ def test_global_cloud_icons_in_definitions_calls_and_previews_follow_appearance(
         for label in labels:
             image = label.grab().toImage()
             top = (label.height() - CLOUD_ICON_HEIGHT) // 2
-            assert all(image.pixelColor(x, top + y) == block_text_color(window.settings) for x, y in ink)
+            assert all(image.pixelColor(x, top + y) == window.theme.block_text for x, y in ink)
         palette = editor.palette_blocks[token]
         image = palette.grab().toImage()
         left = 3 + (16 if palette.result == "boolean" else 10)
@@ -670,17 +669,13 @@ def test_global_cloud_icons_in_definitions_calls_and_previews_follow_appearance(
 def test_cloud_icon_has_fallback_when_asset_is_missing(window, tmp_path):
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QPainter, QPixmap
-    from fivegraft.code_ui import cloud_block_pixmap, paint_cloud_icon
-    cloud_block_pixmap.cache_clear()
-    try:
-        with patch("fivegraft.code_ui.asset_path", return_value=tmp_path / "missing.png"):
-            assert cloud_block_pixmap("#FFFFFF").isNull()
-            pixmap = QPixmap(26, 26)
-            pixmap.fill(Qt.GlobalColor.transparent)
-            painter = QPainter(pixmap)
-            paint_cloud_icon(painter, QRectF(0, 0, 26, 26), QColor("white"))
-            painter.end()
-            image = pixmap.toImage()
-            assert any(image.pixelColor(x, y).alpha() for y in range(26) for x in range(26))
-    finally:
-        cloud_block_pixmap.cache_clear()
+    from fivegraft.block_style import cloud_block_pixmap, paint_cloud_icon
+    with patch("fivegraft.resources.asset_path", return_value=tmp_path / "missing.png"):
+        assert cloud_block_pixmap("#FFFFFF").isNull()
+        pixmap = QPixmap(26, 26)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        paint_cloud_icon(painter, QRectF(0, 0, 26, 26), QColor("white"))
+        painter.end()
+        image = pixmap.toImage()
+        assert any(image.pixelColor(x, y).alpha() for y in range(26) for x in range(26))

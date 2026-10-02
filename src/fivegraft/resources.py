@@ -1,10 +1,11 @@
 """Locate bundled and editable-install assets."""
 
 from pathlib import Path
+from functools import lru_cache
 import sys
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QIcon, QImage, QPixmap
+from PySide6.QtCore import Qt, QSize
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QStyle, QWidget
 
 
@@ -43,11 +44,40 @@ def recolor_accent_pixels(pixmap: QPixmap, accent: QColor, background: QColor | 
     return QPixmap.fromImage(image)
 
 
-def accent_asset_pixmap(filename: str, accent: QColor, size: int) -> QPixmap:
+def accent_asset_pixmap(filename: str, accent: QColor, size: int | QSize | None,
+                        *, background: QColor | None = None) -> QPixmap:
     """Load a red-marked icon at display size without smoothing its pixels."""
-    pixmap = QPixmap(str(asset_path(filename)))
+    dimensions = QSize(size, size) if isinstance(size, int) else size or QSize(0, 0)
+    path = asset_path(filename)
+    if not path.is_file():
+        return QPixmap()
+    return QPixmap(_asset_pixmap(str(path), path.stat().st_mtime_ns, accent.rgba(),
+                               dimensions.width(), dimensions.height(),
+                               background.rgba() if background is not None else None))
+
+
+@lru_cache(maxsize=128)
+def _asset_pixmap(path, modified, accent, width, height, background):
+    pixmap = QPixmap(path)
     if pixmap.isNull():
         return pixmap
-    return recolor_accent_pixels(pixmap, accent).scaled(
-        size, size, Qt.AspectRatioMode.KeepAspectRatio,
+    pixmap = recolor_accent_pixels(pixmap, QColor.fromRgba(accent),
+                                  QColor.fromRgba(background) if background is not None else None)
+    if width == height == 0:
+        return pixmap
+    return pixmap.scaled(
+        width, height, Qt.AspectRatioMode.KeepAspectRatio,
         Qt.TransformationMode.FastTransformation)
+
+
+def paint_asset_icon(painter: QPainter, rect, filename: str, color: QColor, fallback: str) -> None:
+    """Paint a pixel icon or its caller's accessible text fallback."""
+    pixmap = accent_asset_pixmap(filename, color, QSize(round(rect.width()), round(rect.height())))
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
+    if pixmap.isNull():
+        painter.setPen(color)
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, fallback)
+    else:
+        painter.drawPixmap(rect.topLeft(), pixmap)
+    painter.restore()

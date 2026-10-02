@@ -18,9 +18,9 @@ def test_first_costume_and_visibility_precede_code_in_both_evaluators(dynamic):
     commands = [make_block("graphics", mode="show"), make_block("switch_costume", costume_id=first),
                 make_block("go_to", x=4, y=-2)]
     if not dynamic:
-        from fivegraft.code import CostumeCommand, MotionCommand, Block
-        commands = [Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0}), CostumeCommand(new_id(), first),
-                    MotionCommand(new_id(), "set_x", 4), MotionCommand(new_id(), "set_y", -2)]
+        from fivegraft.code import Block
+        commands = [Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0}), Block(new_id(), "switch_costume", {"costume_id": first}),
+                    Block(new_id(), "set_x", {"value": 4}), Block(new_id(), "set_y", {"value": -2})]
     stack = CodeStack(new_id(), event=EventHat(new_id(), 5), commands=commands)
     sprite.program = Program([stack], [stack.id])
     for tick in (0, 5, 19, 4, 0):

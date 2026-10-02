@@ -22,7 +22,16 @@ from fivegraft.png_io import load_png
 from fivegraft.project import SpriteTrack, Project
 from fivegraft.settings import AppSettings
 from script_helpers import script_costumes
-from fivegraft.code import WaitCommand
+
+
+def test_audio_cleanup_retries_when_windows_decoder_holds_file():
+    path = Mock()
+    path.unlink.side_effect = [PermissionError("decoder still open"), None]
+    with patch("fivegraft.main_window.QTimer.singleShot") as retry:
+        MainWindow._remove_audio_file(path)
+        assert retry.call_args.args[0] == 250
+        retry.call_args.args[1]()
+    assert path.unlink.call_count == 2
 
 
 class FakeClock:
@@ -162,7 +171,7 @@ class MultitrackUiTests(unittest.TestCase):
         try:
             window.show()
             self.app.processEvents()
-            ruler = window.timeline_ruler_splitter
+            ruler = window.timeline.timeline_ruler_splitter
             original_display_width = ruler.widget(1).width()
 
             def drag(splitter, delta):
@@ -175,35 +184,35 @@ class MultitrackUiTests(unittest.TestCase):
 
             def assert_aligned():
                 columns = [splitter.sizes()[0] - splitter._header_offset
-                           for splitter in window._timeline_column_splitters]
+                           for splitter in window.timeline._timeline_column_splitters]
                 self.assertEqual(len(set(columns)), 1)
-                origins = [lane.mapTo(window.timeline_panel, QPoint()).x()
-                           for lane in window._timeline_lanes]
+                origins = [lane.mapTo(window.timeline.timeline_panel, QPoint()).x()
+                           for lane in window.timeline._timeline_lanes]
                 self.assertEqual(len(set(origins)), 1)
                 self.assertTrue(all(splitter.sizes()[1] >= 160
-                                    for splitter in window._timeline_column_splitters))
+                                    for splitter in window.timeline._timeline_column_splitters))
 
-            drag(window._timeline_column_splitters[1], 100)
-            wide = window._timeline_header_width
+            drag(window.timeline._timeline_column_splitters[1], 100)
+            wide = window.timeline._timeline_header_width
             self.assertGreater(wide, 120)
             self.assertLess(ruler.widget(1).width(), original_display_width)
             assert_aligned()
             drag(ruler, -50)
-            self.assertLess(window._timeline_header_width, wide)
-            wanted = window._timeline_header_width
+            self.assertLess(window.timeline._timeline_header_width, wide)
+            wanted = window.timeline._timeline_header_width
             assert_aligned()
 
-            window.timeline_zoom.setValue(8)
+            window.timeline.timeline_zoom.setValue(8)
             self.app.processEvents()
-            self.assertEqual(window._timeline_header_width, wanted)
-            self.assertIs(window.timeline_ruler_splitter, ruler)
+            self.assertEqual(window.timeline._timeline_header_width, wanted)
+            self.assertIs(window.timeline.timeline_ruler_splitter, ruler)
             assert_aligned()
             order = list(project.timeline_order)
             direction = 1 if order.index(project.active_visual_track_id) > 0 else -1
             window._step_track(project.active_visual_track_id, direction)
             self.app.processEvents()
             self.assertNotEqual(project.timeline_order, order)
-            self.assertEqual(window._timeline_header_width, wanted)
+            self.assertEqual(window.timeline._timeline_header_width, wanted)
             assert_aligned()
             window.undo()
             self.app.processEvents()
@@ -211,21 +220,21 @@ class MultitrackUiTests(unittest.TestCase):
             assert_aligned()
             ruler.widget(1).horizontalScrollBar().setValue(200)
             self.assertTrue(all(scroll.horizontalScrollBar().value() == 200
-                                for scroll in window._timeline_scrolls))
+                                for scroll in window.timeline._timeline_scrolls))
 
             drag(ruler, 2000)
             assert_aligned()
             window.resize(720, 480)
             self.app.processEvents()
             assert_aligned()
-            window.timeline_zoom.setValue(4)
+            window.timeline.timeline_zoom.setValue(4)
             self.app.processEvents()
             assert_aligned()
             window.resize(1260, 830)
             self.app.processEvents()
             assert_aligned()
             drag(ruler, -2000)
-            self.assertEqual(window._timeline_header_width, 120)
+            self.assertEqual(window.timeline._timeline_header_width, 120)
             assert_aligned()
             self.assertFalse(project.dirty)
         finally:
@@ -417,14 +426,14 @@ class MultitrackUiTests(unittest.TestCase):
         try:
             window.show()
             self.app.processEvents()
-            panel = window.stage_timeline_panel
+            panel = window.timeline.stage_timeline_panel
             self.assertIs(panel.parentWidget(), window.stage_panel)
             self.assertLess(panel.geometry().bottom(), window.stage_sprites_splitter.y())
             with patch("fivegraft.main_window.save_settings"):
                 window.sections["timeline"].set_expanded(False)
-            ruler = window.stage_timeline_ruler
+            ruler = window.timeline.stage_timeline_ruler
             width = ruler.width()
-            window.timeline_zoom.setValue(2)
+            window.timeline.timeline_zoom.setValue(2)
             self.app.processEvents()
             self.assertEqual(ruler.width(), width)
             point = QPoint(width // 4, 20)
@@ -435,28 +444,28 @@ class MultitrackUiTests(unittest.TestCase):
             window.seek(40)
             clock = FakeClock()
             window._play_clock = clock
-            window.stage_play_button.click()
+            window.timeline.stage_play_button.click()
             self.assertTrue(window._play_timer.isActive())
-            self.assertFalse(window.play_button.icon().isNull())
-            self.assertEqual(window.play_button.text(), "")
-            self.assertEqual(window.stage_play_button.text(), "")
-            self.assertEqual(window.stage_play_button.accessibleName(), "Pause stage playback")
+            self.assertFalse(window.timeline.play_button.icon().isNull())
+            self.assertEqual(window.timeline.play_button.text(), "")
+            self.assertEqual(window.timeline.stage_play_button.text(), "")
+            self.assertEqual(window.timeline.stage_play_button.accessibleName(), "Pause stage playback")
             clock.value = 3000
             window._play_step()
             self.assertEqual(window._play_tick, 400)
             x = round(window._play_tick * ruler.tick_scale())
             self.assertGreaterEqual(x, 0)
             self.assertLess(x, ruler.width())
-            window.play_button.click()
+            window.timeline.play_button.click()
             self.assertFalse(window._play_timer.isActive())
-            self.assertEqual(window.stage_play_button.text(), "")
-            self.assertEqual(window.stage_play_button.accessibleName(), "Play stage playback")
-            window.stage_play_button.click()
+            self.assertEqual(window.timeline.stage_play_button.text(), "")
+            self.assertEqual(window.timeline.stage_play_button.accessibleName(), "Play stage playback")
+            window.timeline.stage_play_button.click()
             clock.value = 10000
             window._play_step()
             self.assertEqual(window._play_tick, window.project.duration_ticks)
-            self.assertEqual(window.play_button.text(), "")
-            self.assertEqual(window.stage_play_button.text(), "")
+            self.assertEqual(window.timeline.play_button.text(), "")
+            self.assertEqual(window.timeline.stage_play_button.text(), "")
             self.assertFalse(window.project.dirty)
         finally:
             self.close_window(window)
@@ -464,15 +473,15 @@ class MultitrackUiTests(unittest.TestCase):
     def test_stage_timeline_stays_visible_after_refresh(self):
         window = self.make_window()
         try:
-            ruler = window.stage_timeline_ruler
+            ruler = window.timeline.stage_timeline_ruler
             window.add_sprite_track()
             window.undo()
-            self.assertIs(window.stage_timeline_ruler, ruler)
+            self.assertIs(window.timeline.stage_timeline_ruler, ruler)
             window.show()
             self.app.processEvents()
             self.assertNotIn("stage_timeline", window.sections)
             self.assertNotIn("stage_timeline", window.settings.section_expanded)
-            self.assertTrue(window.stage_play_button.isVisible())
+            self.assertTrue(window.timeline.stage_play_button.isVisible())
             self.assertTrue(ruler.isVisible())
         finally:
             self.close_window(window)
@@ -482,12 +491,12 @@ class MultitrackUiTests(unittest.TestCase):
         try:
             window.show()
             self.app.processEvents()
-            ruler = window.stage_timeline_ruler
+            ruler = window.timeline.stage_timeline_ruler
             for duration in (1, 600, 2_147_483_647):
                 window.project.set_duration_ticks(duration)
                 for width, zoom in ((300, 1), (500, 16)):
                     window.stage_editor_splitter.setSizes([width, 750])
-                    window.timeline_zoom.setValue(zoom)
+                    window.timeline.timeline_zoom.setValue(zoom)
                     window._refresh()
                     self.app.processEvents()
                     self.assertAlmostEqual(ruler.tick_scale() * duration, ruler.width() - 1)
@@ -507,23 +516,23 @@ class MultitrackUiTests(unittest.TestCase):
     def test_timeline_minimum_zoom_fits_end_at_any_duration_and_resize(self):
         window = self.make_window()
         try:
-            window.timeline_section.set_expanded(True)
+            window.timeline.timeline_section.set_expanded(True)
             window.show()
             self.app.processEvents()
-            self.assertGreater(window.timeline_zoom.width(), 56)
+            self.assertGreater(window.timeline.timeline_zoom.width(), 56)
             for duration in (600, 120_000, 2_147_483_647):
                 window.project.set_duration_ticks(duration)
                 window._refresh()
-                window.timeline_zoom.setValue(8)
-                window._timeline_scrolls[0].horizontalScrollBar().setValue(120)
-                window.timeline_zoom.setValue(1)
+                window.timeline.timeline_zoom.setValue(8)
+                window.timeline._timeline_scrolls[0].horizontalScrollBar().setValue(120)
+                window.timeline.timeline_zoom.setValue(1)
                 for width in (320, 460):
                     window.stage_editor_splitter.setSizes([width, 750])
                     self.app.processEvents()
-                    viewport = window._timeline_scrolls[0].viewport()
-                    marker = window._end_markers[0]
+                    viewport = window.timeline._timeline_scrolls[0].viewport()
+                    marker = window.timeline._end_markers[0]
                     end_x = marker.mapTo(viewport, QPoint(4, 0)).x()
-                    self.assertEqual(window._timeline_scrolls[0].horizontalScrollBar().value(), 0)
+                    self.assertEqual(window.timeline._timeline_scrolls[0].horizontalScrollBar().value(), 0)
                     self.assertGreaterEqual(end_x, 0)
                     self.assertLess(end_x + marker.width() - 4, viewport.width())
         finally:
@@ -536,11 +545,11 @@ class MultitrackUiTests(unittest.TestCase):
             self.app.processEvents()
             before = len(window._sprite_undo)
             with patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(120_345, False)):
-                window.timeline_end_button.click()
+                window.timeline.timeline_end_button.click()
             self.assertEqual(window.project.duration_ticks, 600)
             self.assertEqual(len(window._sprite_undo), before)
             with patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(120_345, True)) as dialog:
-                window.timeline_end_button.click()
+                window.timeline.timeline_end_button.click()
             self.assertEqual(dialog.call_args.args[3:6], (600, 1, 2_147_483_647))
             self.assertEqual(window.project.duration_ticks, 120_345)
             self.assertEqual(len(window._sprite_undo), before + 1)
@@ -594,45 +603,45 @@ class MultitrackUiTests(unittest.TestCase):
     def test_timeline_edge_resizes_track_area(self):
         window = self.make_window()
         try:
-            window.timeline_section.set_expanded(True)
+            window.timeline.timeline_section.set_expanded(True)
             window.show()
             self.app.processEvents()
             splitter = window.workspace_splitter
-            original = window.track_scroll.height()
+            original = window.timeline.track_scroll.height()
             splitter.moveSplitter(splitter.sizes()[0] - 80, 1)
             self.app.processEvents()
-            self.assertGreater(window.track_scroll.height(), original)
+            self.assertGreater(window.timeline.track_scroll.height(), original)
             self.assertGreater(window.canvas.height(), 0)
             splitter.moveSplitter(splitter.sizes()[0] + 80, 1)
             self.app.processEvents()
-            self.assertLess(window.track_scroll.height(), original + 80)
+            self.assertLess(window.timeline.track_scroll.height(), original + 80)
         finally:
             self.close_window(window)
 
     def test_expanded_timeline_keeps_ruler_compact(self):
         window = self.make_window()
         try:
-            window.timeline_section.set_expanded(True)
+            window.timeline.timeline_section.set_expanded(True)
             window.resize(1260, 1100)
             window.show()
             self.app.processEvents()
-            ruler_height = window.ruler_container.height()
-            tracks_height = window.track_scroll.height()
+            ruler_height = window.timeline.ruler_container.height()
+            tracks_height = window.timeline.track_scroll.height()
             window.workspace_splitter.setSizes([400, 600])
             self.app.processEvents()
-            self.assertEqual(window.ruler_container.height(), ruler_height)
-            self.assertGreater(window.track_scroll.height(), tracks_height)
-            self.assertLess(window.ruler_container.height(), 80)
+            self.assertEqual(window.timeline.ruler_container.height(), ruler_height)
+            self.assertGreater(window.timeline.track_scroll.height(), tracks_height)
+            self.assertLess(window.timeline.ruler_container.height(), 80)
         finally:
             self.close_window(window)
 
     def test_sprite_browser_add_menu_and_timeline_row_header_layout(self):
         window = self.make_window()
         try:
-            window.timeline_section.set_expanded(True)
+            window.timeline.timeline_section.set_expanded(True)
             window.show()
             self.app.processEvents()
-            buttons = window.timeline_panel.findChildren(QPushButton)
+            buttons = window.timeline.timeline_panel.findChildren(QPushButton)
             add_row = window.add_row_button
             self.assertEqual([action.text() for action in add_row.menu().actions()],
                              ["Sprite", "MP4", "APNG", "GIF"])
@@ -642,7 +651,7 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertFalse(any(button.text() in ("+", "Add PNG") for button in buttons))
             self.assertFalse(any(button.accessibleName().startswith("Move costume ") for button in buttons))
             toolbar_labels = [button.text() for button in buttons
-                              if button.parentWidget() is window.timeline_panel]
+                              if button.parentWidget() is window.timeline.timeline_panel]
             self.assertNotIn("Add row", toolbar_labels)
             self.assertNotIn("Add PNG", toolbar_labels)
 
@@ -656,10 +665,10 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertEqual(row_buttons[0].geometry().bottom() + 1, row_buttons[1].y())
             self.assertEqual(controls.height(), 36)
             self.assertLess(controls.parentWidget().height(), 54)
-            self.assertFalse(window.track_scroll.findChildren(QLineEdit))
+            self.assertFalse(window.timeline.track_scroll.findChildren(QLineEdit))
             self.assertEqual(controls.parentWidget().width(), 120)
             self.assertLess(add_row.width(), controls.parentWidget().width())
-            self.assertFalse({label.text() for label in window.track_scroll.findChildren(QLabel)}
+            self.assertFalse({label.text() for label in window.timeline.track_scroll.findChildren(QLabel)}
                              & {"SPRITE", "AUDIO", "MP4"})
 
             window.add_preview_costume_button.click()
@@ -706,7 +715,7 @@ class MultitrackUiTests(unittest.TestCase):
                 menu.actions()[0].trigger()
             self.assertEqual(window.project.track(first_id).name, "Hero")
             self.assertEqual(window.project.active_visual_track_id, second_id)
-            self.assertTrue(any(label.text() == "Hero" for label in window.track_scroll.findChildren(QLabel)))
+            self.assertTrue(any(label.text() == "Hero" for label in window.timeline.track_scroll.findChildren(QLabel)))
             window.undo()
             self.assertNotEqual(window.project.track(first_id).name, "Hero")
             window.redo()
@@ -717,10 +726,10 @@ class MultitrackUiTests(unittest.TestCase):
             self.assertEqual(window.document.width, 2)
             window.undo()
             self.assertEqual(len(window.project.visual_tracks), 2)
-            with patch("fivegraft.timeline_ui.QMessageBox.question", return_value=QMessageBox.StandardButton.No):
+            with patch("fivegraft.main_window.QMessageBox.question", return_value=QMessageBox.StandardButton.No):
                 menu.actions()[2].trigger()
             self.assertEqual(len(window.project.visual_tracks), 2)
-            with patch("fivegraft.timeline_ui.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes):
+            with patch("fivegraft.main_window.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes):
                 menu.actions()[2].trigger()
             self.assertEqual([track.id for track in window.project.visual_tracks], [second_id])
             self.assertEqual(window.sprite_browser.count(), 1)
@@ -743,10 +752,10 @@ class MultitrackUiTests(unittest.TestCase):
         try:
             window.show()
             for scale in (1, 4, 16):
-                window._timeline_zoom_changed(scale)
+                window.timeline._timeline_zoom_changed(scale)
                 self.app.processEvents()
-                lane = window._timeline_lanes[1]
-                last = list(window._costume_hover_ticks)[-1]
+                lane = window.timeline._timeline_lanes[1]
+                last = list(window.timeline._costume_hover_ticks)[-1]
                 self.assertFalse(any(button.text() == "+" for button in lane.findChildren(QPushButton)))
                 self.assertIn("border-top-right-radius", last.styleSheet())
             history = len(window._sprite_undo)
@@ -801,7 +810,7 @@ class MultitrackUiTests(unittest.TestCase):
             window.code_panel.edit_value(wait.id, 30)
             self.app.processEvents()
             self.assertEqual(project.duration_ticks, 600)
-            self.assertEqual(sorted(window._costume_hover_ticks.values()), [0, 30])
+            self.assertEqual(sorted(window.timeline._costume_hover_ticks.values()), [0, 30])
             self.assertEqual(len(window._sprite_undo), history + 1)
             window.undo()
             self.assertEqual(project.duration_ticks, 600)
@@ -824,11 +833,11 @@ class MultitrackUiTests(unittest.TestCase):
             self.app.processEvents()
             before = project._content()
             history = len(window._sprite_undo)
-            cells = list(window._costume_hover_ticks)
+            cells = list(window.timeline._costume_hover_ticks)
             self.drag_cell(cells[0], 80)
             self.assertEqual(project._content(), before)
             self.assertEqual(len(window._sprite_undo), history)
-            self.assertFalse(window._timeline_lanes[1].moving_widgets)
+            self.assertFalse(window.timeline._timeline_lanes[1].moving_widgets)
             self.assertEqual(cells[0].contextMenuPolicy(), Qt.ContextMenuPolicy.DefaultContextMenu)
         finally:
             self.close_window(window)
@@ -841,14 +850,13 @@ class MultitrackUiTests(unittest.TestCase):
         window = self.make_window(project)
         try:
             window.show()
-            from fivegraft.appearance import surface_colors
             for appearance in ("Dark", "Light"):
                 window.settings.appearance = appearance
                 window._apply_appearance()
                 self.app.processEvents()
-                cell = next(iter(window._costume_hover_ticks))
+                cell = next(iter(window.timeline._costume_hover_ticks))
                 self.assertEqual(cell.grab().toImage().pixelColor(5, 5),
-                                 surface_colors(window.settings)["button"])
+                                 window.theme.surfaces["button"])
         finally:
             self.close_window(window)
 
@@ -864,7 +872,7 @@ class MultitrackUiTests(unittest.TestCase):
             self.app.processEvents()
 
             def click(action, modifiers=Qt.KeyboardModifier.NoModifier):
-                button = next(button for button in window.track_scroll.widget().findChildren(QPushButton)
+                button = next(button for button in window.timeline.track_scroll.widget().findChildren(QPushButton)
                               if button.accessibleName() == f"{action} {target.name}")
                 QTest.mouseClick(button, Qt.MouseButton.LeftButton, modifiers)
                 self.app.processEvents()
@@ -940,8 +948,8 @@ class MultitrackUiTests(unittest.TestCase):
         window = self.make_window()
         try:
             image = PixelDocument(2, 2, bytes((17, 23, 41, 59)) * 4)
-            with (patch("fivegraft.timeline_ui.QFileDialog.getOpenFileNames", return_value=(["image.png"], "")),
-                  patch("fivegraft.timeline_ui.load_image", return_value=image)):
+            with (patch("fivegraft.media_ui.QFileDialog.getOpenFileNames", return_value=(["image.png"], "")),
+                  patch("fivegraft.media_ui.load_image", return_value=image)):
                 window.import_costume_button.click()
             self.assertEqual(window.project.active_track.sprite.costume_count, 2)
             self.assertEqual(window.document.pixel(0, 0), (17, 23, 41, 59))
@@ -960,8 +968,8 @@ class MultitrackUiTests(unittest.TestCase):
         sprite.active_costume_id = first.id
         window = self.make_window(project)
         try:
-            bar_labels = [button.text() for button in window.timeline_panel.findChildren(QPushButton)
-                          if button.parentWidget() is window.timeline_panel]
+            bar_labels = [button.text() for button in window.timeline.timeline_panel.findChildren(QPushButton)
+                          if button.parentWidget() is window.timeline.timeline_panel]
             self.assertNotIn("Duplicate", bar_labels)
             self.assertNotIn("Delete costume", bar_labels)
             menu = window._costume_menu(project.active_track.id, second.id, 10)
@@ -1144,7 +1152,7 @@ class MultitrackUiTests(unittest.TestCase):
             with (patch.object(window, "_choose_sprite_export", return_value=destination),
                   patch.object(window, "_progress_callback", return_value=(progress, update)),
                   patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(2, True)),
-                  patch("fivegraft.main_window.QColorDialog.getColor", return_value=QColor("#123456")),
+                  patch("fivegraft.media_ui.QColorDialog.getColor", return_value=QColor("#123456")),
                   patch("fivegraft.timeline_export.save_timeline_mp4") as export):
                 actions[0].trigger()
                 export.assert_called_once_with(destination, project,
@@ -1169,7 +1177,7 @@ class MultitrackUiTests(unittest.TestCase):
                 export.assert_called_once_with(Path("stage.png"), project, enlarge=2, progress=update)
                 progress.close.assert_called_once()
             progress.reset_mock()
-            with (patch("fivegraft.timeline_ui.SpriteMp4ExportDialog.exec",
+            with (patch("fivegraft.media_ui.SpriteMp4ExportDialog.exec",
                         return_value=QDialog.DialogCode.Accepted),
                   patch.object(window, "_choose_sprite_export", return_value=Path("sprite.png")),
                   patch.object(window, "_progress_callback", return_value=(progress, update)),
@@ -1204,10 +1212,10 @@ class MultitrackUiTests(unittest.TestCase):
                     progress = Mock()
                     update = lambda current, total: True
                     destination = Path("sprite.mp4")
-                    with (patch("fivegraft.timeline_ui.SpriteMp4ExportDialog.exec", new=accept),
+                    with (patch("fivegraft.media_ui.SpriteMp4ExportDialog.exec", new=accept),
                           patch.object(window, "_choose_sprite_export", return_value=destination) as choose,
                           patch.object(window, "_progress_callback", return_value=(progress, update)),
-                          patch("fivegraft.main_window.QColorDialog.getColor", return_value=QColor("#123456")),
+                          patch("fivegraft.media_ui.QColorDialog.getColor", return_value=QColor("#123456")),
                           patch("fivegraft.media_io.save_mp4") as export):
                         action.trigger()
                         export.assert_called_once_with(destination, source.sprite, project=window.project,
@@ -1218,7 +1226,7 @@ class MultitrackUiTests(unittest.TestCase):
                     self.assertEqual(window.project.active_visual_track_id, active_id)
                     self.assertIs(window.document, document)
                     self.assertFalse(window.project.dirty)
-            with (patch("fivegraft.timeline_ui.SpriteMp4ExportDialog.exec", return_value=QDialog.DialogCode.Rejected),
+            with (patch("fivegraft.media_ui.SpriteMp4ExportDialog.exec", return_value=QDialog.DialogCode.Rejected),
                   patch("fivegraft.media_io.save_mp4") as export):
                 action.trigger()
                 export.assert_not_called()
@@ -1237,16 +1245,16 @@ class MultitrackUiTests(unittest.TestCase):
             movie.add_costume()
             window.seek(7)
             import_mp4_timing(movie, 12, Fraction(24, 120), start_tick=7)
-            with (patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName",
+            with (patch("fivegraft.media_ui.QFileDialog.getOpenFileName",
                         return_value=("sample.mp4", "")),
-                  patch("fivegraft.timeline_ui.probe_mp4",
+                  patch("fivegraft.media_ui.probe_mp4",
                         return_value={"fps": 12, "duration": 1, "has_audio": True}),
                   patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(12, True)),
                   patch.object(window, "_progress_callback",
                                return_value=(type("Progress", (), {"close": lambda self: None})(),
                                              lambda current, total: True)),
-                  patch("fivegraft.timeline_ui.load_mp4", return_value=(movie, clip))):
-                window.import_mp4()
+                  patch("fivegraft.media_ui.load_mp4", return_value=(movie, clip))):
+                window.media.import_mp4()
             self.assertEqual(len(window.project.visual_tracks), 2)
             self.assertIs(window.project.active_track.sprite, movie)
             self.assertEqual(sum(len(t.sprite.sounds) for t in window.project.visual_tracks), 1)
@@ -1271,32 +1279,32 @@ class MultitrackUiTests(unittest.TestCase):
             second_movie = Sprite(new_id(), "Video two", 2, 2)
             import_mp4_timing(second_movie, 12, Fraction(12, 120), start_tick=window._play_tick)
             second_clip = AudioClip(new_id(), "audio/wav", b"RIFFdata2", 1500)
-            with (patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName",
+            with (patch("fivegraft.media_ui.QFileDialog.getOpenFileName",
                         return_value=("second.mp4", "")),
-                  patch("fivegraft.timeline_ui.probe_mp4",
+                  patch("fivegraft.media_ui.probe_mp4",
                         return_value={"fps": 12, "duration": 1, "has_audio": True}),
                   patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(12, True)),
                   patch.object(window, "_progress_callback",
                                return_value=(type("Progress", (), {"close": lambda self: None})(),
                                              lambda current, total: True)),
-                  patch("fivegraft.timeline_ui.load_mp4", return_value=(second_movie, second_clip))):
-                window.import_mp4()
+                  patch("fivegraft.media_ui.load_mp4", return_value=(second_movie, second_clip))):
+                window.media.import_mp4()
             self.assertEqual(len(window.project.visual_tracks), 3)
             self.assertIs(window.project.active_track.sprite, second_movie)
             self.assertEqual(sum(len(t.sprite.sounds) for t in window.project.visual_tracks), 2)
             self.assertEqual(len(window._audio_players), 2)
             before = window.project.snapshot()
-            with (patch("fivegraft.timeline_ui.QFileDialog.getOpenFileName",
+            with (patch("fivegraft.media_ui.QFileDialog.getOpenFileName",
                         return_value=("broken.mp4", "")),
-                  patch("fivegraft.timeline_ui.probe_mp4",
+                  patch("fivegraft.media_ui.probe_mp4",
                         return_value={"fps": 12, "duration": 1, "has_audio": True}),
                   patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(12, True)),
                   patch.object(window, "_progress_callback",
                                return_value=(type("Progress", (), {"close": lambda self: None})(),
                                              lambda current, total: True)),
-                  patch("fivegraft.timeline_ui.load_mp4", side_effect=ValueError("audio failed")),
-                  patch("fivegraft.timeline_ui.QMessageBox.warning")):
-                window.import_mp4()
+                  patch("fivegraft.media_ui.load_mp4", side_effect=ValueError("audio failed")),
+                  patch("fivegraft.main_window.QMessageBox.warning")):
+                window.media.import_mp4()
             self.assertEqual(len(window.project.visual_tracks), len(before[2]))
             self.assertEqual(sum(len(t.sprite.sounds) for t in window.project.visual_tracks), sum(len(t.sprite.sounds) for t in before[2]))
         finally:
@@ -1312,10 +1320,10 @@ class MultitrackUiTests(unittest.TestCase):
         try:
             window._select_costume(project.active_track.id, second.id, 17)
             self.assertEqual(window._play_tick, 17)
-            hovered = next(button for button, tick in window._costume_hover_ticks.items() if tick == 18)
-            window.eventFilter(hovered, QEvent(QEvent.Type.Enter))
+            hovered = next(button for button, tick in window.timeline._costume_hover_ticks.items() if tick == 18)
+            window.timeline.eventFilter(hovered, QEvent(QEvent.Type.Enter))
             self.assertEqual(window._stage_display().pixel(0, 0), (1, 2, 3, 255))
-            window.eventFilter(hovered, QEvent(QEvent.Type.Leave))
+            window.timeline.eventFilter(hovered, QEvent(QEvent.Type.Leave))
             window._before_canvas_edit()
             self.assertEqual(window._play_tick, 17)
             window.document.set_pixel(0, 0, (4, 5, 6, 255))
@@ -1334,34 +1342,34 @@ class MultitrackUiTests(unittest.TestCase):
                 script_costumes(sprite)
                 window = self.make_window(project)
                 try:
-                    window.timeline_section.set_expanded(True)
+                    window.timeline.timeline_section.set_expanded(True)
                     window.show()
                     self.app.processEvents()
-                    scroll = window._timeline_scrolls[0]
+                    scroll = window.timeline._timeline_scrolls[0]
                     scroll.horizontalScrollBar().setValue(offset)
-                    ruler = window._timeline_lanes[0]
-                    base_tick = round(offset / window._tick_scale)
+                    ruler = window.timeline._timeline_lanes[0]
+                    base_tick = round(offset / window.timeline._tick_scale)
 
                     def check_seek(tick):
                         self.app.processEvents()
                         self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-                        self.assertIs(window._timeline_lanes[0], ruler)
-                        self.assertIs(window._timeline_scrolls[0], scroll)
+                        self.assertIs(window.timeline._timeline_lanes[0], ruler)
+                        self.assertIs(window.timeline._timeline_scrolls[0], scroll)
                         self.assertTrue(ruler.isVisible())
                         self.assertEqual(scroll.horizontalScrollBar().value(), offset)
                         self.assertEqual(project.playhead_tick, tick)
                         self.assertIs(window.document, sprite.active_costume.drawing)
                         self.assertIs(window.document, project.active_document)
-                        self.assertTrue(all(marker.x() == round(tick * window._tick_scale)
-                                            for marker in window._playhead_markers))
+                        self.assertTrue(all(marker.x() == round(tick * window.timeline._tick_scale)
+                                            for marker in window.timeline._playhead_markers))
 
-                    point = QPoint(round((base_tick + 1) * window._tick_scale), 10)
+                    point = QPoint(round((base_tick + 1) * window.timeline._tick_scale), 10)
                     QTest.mousePress(ruler, Qt.MouseButton.LeftButton, pos=point)
                     check_seek(base_tick + 1)
                     # Cross costumes in both directions, including outside the ruler vertically.
                     for delta, y in ((15, 10), (25, -5), (12, 10)):
                         tick = base_tick + delta
-                        point = QPoint(round(tick * window._tick_scale), y)
+                        point = QPoint(round(tick * window.timeline._tick_scale), y)
                         event = QMouseEvent(QEvent.Type.MouseMove, point, ruler.mapToGlobal(point),
                                             Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton,
                                             Qt.KeyboardModifier.NoModifier)
@@ -1390,15 +1398,15 @@ class MultitrackUiTests(unittest.TestCase):
         try:
             window.show()
             self.app.processEvents()
-            ruler = window._timeline_scrolls[0]
+            ruler = window.timeline._timeline_scrolls[0]
             ruler.horizontalScrollBar().setValue(200)
             self.assertTrue(all(scroll.horizontalScrollBar().value() == 200
-                                for scroll in window._timeline_scrolls))
-            starts = [lane.mapTo(window, QPoint(0, 0)).x() for lane in window._timeline_lanes]
+                                for scroll in window.timeline._timeline_scrolls))
+            starts = [lane.mapTo(window, QPoint(0, 0)).x() for lane in window.timeline._timeline_lanes]
             self.assertEqual(starts, [starts[0]] * len(starts))
             ruler.horizontalScrollBar().setValue(ruler.horizontalScrollBar().maximum())
             self.assertEqual(len({scroll.horizontalScrollBar().value()
-                                  for scroll in window._timeline_scrolls}), 1)
+                                  for scroll in window.timeline._timeline_scrolls}), 1)
         finally:
             self.close_window(window)
 
@@ -1407,11 +1415,11 @@ class MultitrackUiTests(unittest.TestCase):
         try:
             window.add_sprite_track()
             track_id = window.project.active_track.id
-            with patch("fivegraft.timeline_ui.QMessageBox.question",
+            with patch("fivegraft.main_window.QMessageBox.question",
                        return_value=QMessageBox.StandardButton.No):
                 window._remove_visual(track_id)
             self.assertEqual(len(window.project.visual_tracks), 2)
-            with patch("fivegraft.timeline_ui.QMessageBox.question",
+            with patch("fivegraft.main_window.QMessageBox.question",
                        return_value=QMessageBox.StandardButton.Yes):
                 window._remove_visual(track_id)
             self.assertEqual(len(window.project.visual_tracks), 1)

@@ -1,6 +1,6 @@
 """Explicit Code fixtures for tests that need timed costumes and sounds."""
 
-from fivegraft.code import CodeStack, CostumeCommand, EventHat, Program, WaitCommand, Block, MotionCommand, new_id, make_block
+from fivegraft.code import CodeStack, EventHat, Program, Block, new_id, make_block
 
 
 def script_costumes(sprite, lengths=None, *, start=0, hide=False):
@@ -8,13 +8,13 @@ def script_costumes(sprite, lengths=None, *, start=0, hide=False):
     x, y = sprite.x, sprite.y
     commands = []
     for costume, length in zip(sprite.costumes, lengths):
-        commands += [CostumeCommand(new_id(), costume.id), WaitCommand(new_id(), length)]
+        commands += [Block(new_id(), "switch_costume", {"costume_id": costume.id}), Block(new_id(), "wait", {"ticks": length})]
     if hide:
         commands.append(Block(new_id(), "graphics", {"mode": "hide", "effect": "color", "value": 0}))
     stack = CodeStack(new_id(), event=EventHat(new_id(), start), commands=commands)
     appearance = CodeStack(new_id(), event=EventHat(new_id(), start), commands=[Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0})])
     if x or y:
-        appearance.commands[:0] = [MotionCommand(new_id(), "set_x", x), MotionCommand(new_id(), "set_y", y)]
+        appearance.commands[:0] = [Block(new_id(), "set_x", {"value": x}), Block(new_id(), "set_y", {"value": y})]
     sprite.program = Program([stack, appearance], [appearance.id, stack.id])
     return sprite.program
 

@@ -30,7 +30,7 @@ class InputLevel(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        color = color_from_hex(self.dialog.editor.settings.accent)
+        color = color_from_hex(self.dialog.editor.theme.accent)
         for index in range(20):
             bar = QColor(color)
             bar.setAlpha(255 if self.level * 20 > index else 45)
@@ -395,7 +395,7 @@ class RecordSoundDialog(QDialog):
         painter = QPainter(icon)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(color_from_hex(self.editor.settings.accent))
+        painter.setBrush(color_from_hex(self.editor.theme.accent))
         if recording:
             painter.drawRoundedRect(QRectF(4, 4, 24, 24), 3, 3)
         else:
@@ -406,7 +406,7 @@ class RecordSoundDialog(QDialog):
         playing = self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
         self.play_button.setText("Pause" if playing else "Play")
         self.play_button.setIcon(QIcon(accent_asset_pixmap("Pause.png" if playing else "Play.png",
-                                                         color_from_hex(self.editor.settings.accent), 24)))
+                                                         color_from_hex(self.editor.theme.accent), 24)))
         self.play_button.setIconSize(QSize(24, 24))
 
     def changeEvent(self, event):

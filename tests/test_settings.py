@@ -10,7 +10,7 @@ class SettingsTests(unittest.TestCase):
     def test_defaults_persist_and_restore(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "settings.json"
-            settings = AppSettings(appearance="Dark", font="Roboto-Regular.ttf", accent="#112233", secondary="#DD8899", grid_enabled=False,
+            settings = AppSettings(appearance="Dark", font="Roboto-Regular.ttf", custom_primary="#112233", custom_secondary="#DD8899", grid_enabled=False,
                                    canvas_checker_dark=True, stage_checker_dark=False,
                                    rotation_snap_enabled=False, rotation_snap_range=10.5,
                                    project_folder=str(Path(folder)), onion_enabled=False,
@@ -19,8 +19,8 @@ class SettingsTests(unittest.TestCase):
             loaded = load_settings(path)
             self.assertEqual(loaded.appearance, "Dark")
             self.assertEqual(loaded.font, "Roboto-Regular.ttf")
-            self.assertEqual(loaded.accent, "#112233")
-            self.assertEqual(loaded.secondary, "#DD8899")
+            self.assertEqual(loaded.custom_primary, "#112233")
+            self.assertEqual(loaded.custom_secondary, "#DD8899")
             self.assertFalse(loaded.grid_enabled)
             self.assertTrue(loaded.canvas_checker_dark)
             self.assertFalse(loaded.stage_checker_dark)
@@ -70,7 +70,7 @@ class SettingsTests(unittest.TestCase):
         defaults = AppSettings().custom_block_colors
         for name in CATEGORIES:
             self.assertEqual(defaults[name]["source"],
-                             "custom" if name == "Custom" else "primary" if name in ("Animation", "Sound") else "secondary")
+                             LIGHT_COLORS["block_colors"][name] if LIGHT_COLORS["block_colors"][name] in ("primary", "secondary") else "custom")
         self.assertEqual(defaults["Custom"]["color"], LIGHT_COLORS["block_colors"]["Custom"])
         settings = AppSettings(appearance="Custom")
         settings.custom_block_colors["Sound"] = {"source": "custom", "color": "#12345680"}
@@ -97,14 +97,6 @@ class SettingsTests(unittest.TestCase):
             save_settings(AppSettings(block_icons=False), path)
             self.assertFalse(load_settings(path).block_icons)
 
-    def test_secondary_color_defaults_for_existing_settings_and_rejects_invalid_values(self):
-        self.assertEqual(AppSettings().accent, "#AA7FFF")
-        self.assertEqual(AppSettings().secondary, "#D47FFF")
-        self.assertEqual(AppSettings.from_json({"version": 1}).accent, "#AA7FFF")
-        self.assertEqual(AppSettings.from_json({"version": 1, "accent": "#123456"}).secondary, "#D47FFF")
-        self.assertEqual(AppSettings.from_json({"version": 1, "secondary": "#a1b2c3"}).secondary, "#A1B2C3")
-        for value in ("green", "#1234", "#12345678", None, 123):
-            self.assertEqual(AppSettings.from_json({"version": 1, "secondary": value}).secondary, "#D47FFF")
 
     def test_custom_colors_validate_alpha(self):
         loaded = AppSettings.from_json({

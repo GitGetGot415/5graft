@@ -22,7 +22,7 @@ from .animation import (AudioClip, MAX_AUDIO_BYTES, MAX_COSTUMES, Sprite,
 from .model import MAX_SIZE, PixelDocument
 from .project import ScheduledSound, TICKS_PER_SECOND
 from .audio_effects import audio_filter_graph
-from .code import (CodeStack, CostumeCommand, EventHat, Program, WaitCommand,
+from .code import (Block, CodeStack, EventHat, Program,
                    NEXT_COSTUME, MAX_PROJECT_TICK, integer, make_block)
 
 MAX_VIDEO_FILE_BYTES = 256 * 1024 * 1024
@@ -186,17 +186,17 @@ def import_mp4_timing(sprite, sample_ticks, end, *, start_tick=0):
     commands = [make_block("graphics", mode="show")]
     if final_tick:
         # The first Next selects frame one immediately at the event tick.
-        commands.append(CostumeCommand(new_id(), sprite.costumes[-1].id))
+        commands.append(Block(new_id(), "switch_costume", {"costume_id": sprite.costumes[-1].id}))
         count, tail = divmod(final_tick, sample_ticks)
         if count:
             loop = make_block("repeat", count=count)
             # Loop completion already yields one tick, including after the final
             # iteration. Account for it rather than slowing the imported video.
-            loop.bodies["body"] = [CostumeCommand(new_id(), NEXT_COSTUME),
-                                   WaitCommand(new_id(), sample_ticks - 1)]
+            loop.bodies["body"] = [Block(new_id(), "switch_costume", {"costume_id": NEXT_COSTUME}),
+                                   Block(new_id(), "wait", {"ticks": sample_ticks - 1})]
             commands.append(loop)
         if tail:
-            commands.extend([CostumeCommand(new_id(), NEXT_COSTUME), WaitCommand(new_id(), tail)])
+            commands.extend([Block(new_id(), "switch_costume", {"costume_id": NEXT_COSTUME}), Block(new_id(), "wait", {"ticks": tail})])
     commands.append(make_block("graphics", mode="hide"))
     stack = CodeStack(new_id(), event=EventHat(new_id(), start_tick), commands=commands)
     stacks, order = [stack], [stack.id]

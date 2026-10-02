@@ -1,3 +1,4 @@
+from fivegraft.appearance import resolve_theme
 import math
 import json
 import os
@@ -224,8 +225,8 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(editor.color_buttons["secondary"].text(), "#12345680")
         self.assertEqual(dialog.draft.custom_secondary, "#D47FFF")
         dialog._restore_defaults()
-        self.assertEqual(dialog.draft.accent, "#AA7FFF")
-        self.assertEqual(dialog.draft.secondary, "#D47FFF")
+        self.assertEqual(dialog.draft.custom_primary, "#AA7FFF")
+        self.assertEqual(dialog.draft.custom_secondary, "#D47FFF")
         self.assertFalse(dialog.edit_custom_button.isVisible())
         editor.close()
         dialog.close()
@@ -287,9 +288,10 @@ class EditorSmokeTests(unittest.TestCase):
             options = {button.property("color_source"): button for button in group.buttons()}
             self.assertEqual(set(options), {"primary", "secondary", "custom"})
             self.assertEqual(group.checkedButton(),
-                             options["custom" if name == "Custom" else "primary" if name in ("Animation", "Sound") else "secondary"])
+                             options[self.window.settings.custom_block_colors[name]["source"]])
             color_button = editor.category_color_buttons[name]
-            self.assertEqual(color_button.isHidden(), name != "Custom")
+            self.assertEqual(color_button.isHidden(),
+                             self.window.settings.custom_block_colors[name]["source"] != "custom")
             options["custom"].click()
             self.assertFalse(color_button.isHidden())
             self.assertEqual(sum(button.isChecked() for button in options.values()), 1)
@@ -373,19 +375,18 @@ class EditorSmokeTests(unittest.TestCase):
         dialog.close()
 
     def test_custom_starts_with_selected_theme_colors(self):
-        from fivegraft.appearance import appearance_colors
         for appearance in ("Light", "Dark", "Midnight"):
             self.window.settings.appearance = appearance
             self.window._apply_appearance()
             before = self.app.palette()
-            expected, _ = appearance_colors(self.window.settings)
+            expected = self.window.theme.colors
             dialog = SettingsDialog(self.window.settings, self.window)
             dialog.appearance.setCurrentText("Custom")
             editor = CustomAppearanceDialog(dialog.draft, dialog)
             self.assertEqual({name: button.text() for name, button in editor.color_buttons.items()},
                              {name: expected[name] for name, _ in CustomAppearanceDialog.COLOR_LABELS})
             from fivegraft.appearance import apply_palette
-            apply_palette(dialog.draft)
+            apply_palette(resolve_theme(dialog.draft))
             for role in (QPalette.ColorRole.Window, QPalette.ColorRole.WindowText,
                          QPalette.ColorRole.Base, QPalette.ColorRole.Button,
                          QPalette.ColorRole.Highlight, QPalette.ColorRole.Accent,
@@ -395,7 +396,7 @@ class EditorSmokeTests(unittest.TestCase):
             dialog.close()
 
     def test_preset_menu_and_custom_surfaces_follow_background(self):
-        from fivegraft.appearance import appearance_options, css_color, code_background, surface_colors
+        from fivegraft.appearance import appearance_options, css_color
         dialog = SettingsDialog(self.window.settings, self.window)
         self.assertEqual([dialog.appearance.itemText(i) for i in range(dialog.appearance.count())],
                          list(appearance_options()))
@@ -403,13 +404,13 @@ class EditorSmokeTests(unittest.TestCase):
         self.window.settings.appearance = "Custom"
         self.window.settings.custom_background = "#5518597A"
         self.window._apply_appearance()
-        surfaces = surface_colors(self.window.settings)
+        surfaces = self.window.theme.surfaces
         palette = self.app.palette()
         self.assertEqual(palette.color(QPalette.ColorRole.Button), surfaces["button"])
         self.assertEqual(palette.color(QPalette.ColorRole.Base), surfaces["base"])
         self.assertEqual(palette.color(QPalette.ColorRole.Button).alpha(), 122)
         self.assertEqual(self.window.code_panel.view.palette().base().color(),
-                         code_background(self.window.settings))
+                         self.window.theme.code_background)
         self.assertIn(css_color(surfaces["button"]), self.window.zoom_controls.styleSheet())
         self.assertIn(css_color(surfaces["section"]),
                       next(iter(self.window.sections.values())).header.styleSheet())
@@ -449,7 +450,7 @@ class EditorSmokeTests(unittest.TestCase):
             loaded = load_settings(settings_path)
             self.assertEqual({name: getattr(loaded, f"custom_{name}") for name in colors}, colors)
             self.assertEqual(loaded.custom_block_colors, block_colors)
-            apply_palette(loaded)
+            apply_palette(resolve_theme(loaded))
             self.assertEqual(self.app.palette().color(QPalette.ColorRole.Window).alpha(), 0)
             self.assertEqual(self.app.palette().color(QPalette.ColorRole.Highlight).alpha(), 128)
             self.assertEqual(self.app.palette().color(QPalette.ColorRole.WindowText).alpha(), 128)
@@ -479,8 +480,7 @@ class EditorSmokeTests(unittest.TestCase):
         self.window.settings.appearance = "Custom"
         self.window.settings.custom_primary = "#123456"
         self.window.settings.custom_background = "#ABCDEF"
-        self.window.settings.accent = "#123456"
-        apply_window_icon(self.window, self.window.settings, False)
+        apply_window_icon(self.window, resolve_theme(self.window.settings))
         source = QPixmap(str(asset_path("live-icon.png"))).toImage()
         result = self.window.windowIcon().pixmap(source.size()).toImage()
         for marker, expected in ((QColor("red"), QColor("#123456")),
@@ -549,12 +549,12 @@ class EditorSmokeTests(unittest.TestCase):
         self.window._apply_appearance()
         self.assertTrue(self.window.undo_button.icon().isNull())
         self.assertEqual(self.window.undo_button.text(), "Undo")
-        self.assertFalse(self.window.play_button.icon().isNull())
-        self.assertEqual(self.window.play_button.text(), "")
+        self.assertFalse(self.window.timeline.play_button.icon().isNull())
+        self.assertEqual(self.window.timeline.play_button.text(), "")
         self.assertFalse(self.window.sounds_panel.play_button.icon().isNull())
-        controls = self.window._row_order_controls(self.window.project.active_track)
+        controls = self.window.timeline._row_order_controls(self.window.project.active_track)
         self.assertEqual([button.text() for button in controls.findChildren(QPushButton)], ["↑", "↓"])
-        for button in (self.window.play_button, self.window.stage_play_button,
+        for button in (self.window.timeline.play_button, self.window.timeline.stage_play_button,
                        self.window.sounds_panel.play_button):
             self.assertFalse(button.icon().isNull())
             self.assertEqual(button.text(), "")
@@ -570,7 +570,7 @@ class EditorSmokeTests(unittest.TestCase):
         self.window.settings.custom_primary = "#00FF00"
         self.window._apply_appearance()
         self.app.processEvents()
-        for button in (self.window.play_button, self.window.stage_play_button,
+        for button in (self.window.timeline.play_button, self.window.timeline.stage_play_button,
                        self.window.sounds_panel.play_button):
             image = button.icon().pixmap(16, 16).toImage()
             self.assertTrue(any(image.pixelColor(x, y) == QColor("#00FF00")
@@ -588,16 +588,16 @@ class EditorSmokeTests(unittest.TestCase):
                        self.window.add_row_button):
             self.assertFalse(hasattr(button, "_triangle"))
 
-        play_icon = self.window.play_button.icon().pixmap(16, 16).toImage()
+        play_icon = self.window.timeline.play_button.icon().pixmap(16, 16).toImage()
         self.window._play_timer.start(100000)
         try:
-            self.window._refresh_play_icons()
-            self.assertEqual(self.window.play_button.text(), "")
-            self.assertEqual(self.window.play_button.accessibleName(), "Pause timeline playback")
-            self.assertNotEqual(self.window.play_button.icon().pixmap(16, 16).toImage(), play_icon)
+            self.window.timeline._refresh_play_icons()
+            self.assertEqual(self.window.timeline.play_button.text(), "")
+            self.assertEqual(self.window.timeline.play_button.accessibleName(), "Pause timeline playback")
+            self.assertNotEqual(self.window.timeline.play_button.icon().pixmap(16, 16).toImage(), play_icon)
         finally:
             self.window._play_timer.stop()
-            self.window._refresh_play_icons()
+            self.window.timeline._refresh_play_icons()
 
         self.window.settings.font = "Roboto-Regular.ttf"
         self.window._apply_appearance()
@@ -609,7 +609,7 @@ class EditorSmokeTests(unittest.TestCase):
         self.window.settings.font = "W95F.otf"
         with patch("fivegraft.resources.asset_path", return_value=Path("missing.png")):
             self.window._apply_appearance()
-        for button in (self.window.play_button, self.window.stage_play_button,
+        for button in (self.window.timeline.play_button, self.window.timeline.stage_play_button,
                        self.window.sounds_panel.play_button):
             self.assertTrue(button.icon().isNull())
             self.assertEqual(button.text(), "Play")
@@ -619,18 +619,17 @@ class EditorSmokeTests(unittest.TestCase):
                              Qt.ArrowType.DownArrow if section.is_expanded() else Qt.ArrowType.RightArrow)
 
     def test_zoom_button_background_updates_when_appearance_changes(self):
-        from fivegraft.appearance import surface_colors
         self.window.settings.appearance = "Dark"
         self.window._apply_appearance()
         self.app.processEvents()
         dark = self.window.zoom_out_button.grab().toImage().pixelColor(5, 5)
-        self.assertEqual(dark, surface_colors(self.window.settings)["button"])
+        self.assertEqual(dark, self.window.theme.surfaces["button"])
 
         self.window.settings.appearance = "Light"
         self.window._apply_appearance()
         self.app.processEvents()
         light = self.window.zoom_out_button.grab().toImage().pixelColor(5, 5)
-        self.assertEqual(light, surface_colors(self.window.settings)["button"])
+        self.assertEqual(light, self.window.theme.surfaces["button"])
 
         self.window.settings.appearance = "Dark"
         self.window._apply_appearance()
@@ -658,7 +657,7 @@ class EditorSmokeTests(unittest.TestCase):
             before = self.window.document
             with patch("fivegraft.main_window.QFileDialog.getOpenFileNames", return_value=([str(path)], "")), \
                  patch("fivegraft.main_window.QMessageBox.warning"):
-                self.window.import_costumes()
+                self.window.media.import_costumes()
             self.assertIs(self.window.document, before)
 
     def test_outlined_rectangle_tool_preview_and_icons(self):
@@ -1297,7 +1296,7 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(len(document.undo_stack), 1)
 
     def test_tool_letter_fallback_when_icons_are_missing(self):
-        with patch("fivegraft.main_window.asset_path", return_value=Path("missing-icon.png")), \
+        with patch("fivegraft.resources.asset_path", return_value=Path("missing-icon.png")), \
              patch("fivegraft.main_window.load_settings", return_value=self.window.settings):
             other = MainWindow()
         try:
@@ -1348,7 +1347,7 @@ class EditorSmokeTests(unittest.TestCase):
             with patch.object(SettingsDialog, "exec", accept_style):
                 self.window.open_settings()
             self.app.processEvents()
-            header = next(iter(self.window._timeline_headers.values()))
+            header = next(iter(self.window.timeline._timeline_headers.values()))
             self.assertEqual(header.font().family(), family)
             self.assertTrue(header.findChildren(QLabel))
             for label in header.findChildren(QLabel):

@@ -12,10 +12,11 @@ from PySide6.QtWidgets import QApplication, QDialog, QLabel, QMenu
 
 from fivegraft.animation import AudioClip, new_id
 from fivegraft.app import apply_app_font
-from fivegraft.code import CostumeCommand, Block, WaitCommand, evaluate_position, MAX_POSITION, make_block
+from fivegraft.code import Block, evaluate_position, MAX_POSITION, make_block
 from fivegraft.block_registry import BLOCKS, PALETTE_KINDS, MATH_FUNCTIONS
-from fivegraft.code_ui import BLOCK_HEIGHT, HAT_HEIGHT, MIME_BLOCK, MathInput, category_color, category, input_palette
-from fivegraft.nested_code_ui import AdjustmentButton
+from fivegraft.block_style import BLOCK_HEIGHT, HAT_HEIGHT, MIME_BLOCK, category_color, category, input_palette
+from fivegraft.block_inputs import MathInput
+from fivegraft.block_rows import AdjustmentButton
 from fivegraft.main_window import MainWindow, SettingsDialog
 from fivegraft.project_io import load_project, save_project
 from fivegraft.settings import AppSettings
@@ -55,8 +56,8 @@ def test_theme_dictionary_controls_category_sources_and_custom_color(window):
     window.settings.appearance = "Dark"
     with patch.dict(DARK_COLORS["block_colors"], {"Variables": "primary", "Custom": "#123456"}):
         window._apply_appearance()
-        assert category_color("Variables", window.settings) == QColor(DARK_COLORS["primary"])
-        assert category_color("Custom", window.settings) == QColor("#123456")
+        assert category_color("Variables", window.theme) == QColor(DARK_COLORS["primary"])
+        assert category_color("Custom", window.theme) == QColor("#123456")
         dialog = SettingsDialog(window.settings, window)
         dialog.appearance.setCurrentText("Custom")
         assert dialog.draft.custom_block_colors["Variables"]["source"] == "primary"
@@ -66,23 +67,23 @@ def test_theme_dictionary_controls_category_sources_and_custom_color(window):
 
 def test_category_colors_follow_presets_and_custom_sources(window):
     from fivegraft.block_registry import CATEGORIES
-    from fivegraft.appearance import appearance_colors
+    from fivegraft.appearance import APPEARANCE_PRESETS
     settings = window.settings
     settings.custom_block_colors["Animation"] = {"source": "custom", "color": "#12345680"}
     for preset in ("Light", "Dark", "Midnight"):
         settings.appearance = preset
         window._apply_appearance()
-        colors, _ = appearance_colors(settings)
+        colors = APPEARANCE_PRESETS[preset]
         for name in CATEGORIES:
             source = colors["block_colors"][name]
-            assert category_color(name, settings) == QColor(colors.get(source, source))
+            assert category_color(name, window.theme) == QColor(colors.get(source, source))
     settings.appearance = "Custom"
     settings.custom_block_colors["Sound"]["source"] = "secondary"
     settings.custom_block_colors["Control"]["source"] = "primary"
     window._apply_appearance()
-    assert category_color("Animation", settings) == QColor(18, 52, 86, 128)
-    assert category_color("Sound", settings) == QColor(settings.custom_secondary)
-    assert category_color("Control", settings) == QColor(settings.custom_primary)
+    assert category_color("Animation", window.theme) == QColor(18, 52, 86, 128)
+    assert category_color("Sound", window.theme) == QColor(settings.custom_secondary)
+    assert category_color("Control", window.theme) == QColor(settings.custom_primary)
 
 
 def test_font_switch_updates_existing_palette_and_workspace_block_fonts(window):
@@ -120,7 +121,7 @@ def test_block_dropdown_menu_follows_settings_colors(window):
         window.open_settings()
     flush()
 
-    for control, color in ((costume, "#21835A"), (wait, "#C47A21")):
+    for control, color in ((costume, "#21835A"), (wait, "#F0A000")):
         palette = control.view().palette()
         assert palette.color(QPalette.ColorRole.Highlight) == QColor(color)
         assert palette.color(QPalette.ColorRole.Base) == input_palette(control).base().color()
@@ -256,7 +257,6 @@ def test_zoomed_pointer_drag_commits_scene_coordinates(window, zoom):
 
 
 def test_code_background_follows_appearance_without_changing_project(window):
-    from fivegraft.appearance import code_background
     editor = window.code_panel
     before = window.project._content()
     assert not hasattr(editor, "background_button")
@@ -265,7 +265,7 @@ def test_code_background_follows_appearance_without_changing_project(window):
         if appearance == "Custom":
             window.settings.custom_background = "#5518597A"
         window._apply_appearance()
-        assert editor.view.palette().base().color() == code_background(window.settings)
+        assert editor.view.palette().base().color() == window.theme.code_background
     assert window.project._content() == before
 
 
@@ -404,7 +404,7 @@ def test_palette_drop_snap_and_undo(window):
     assert not editor.program.stacks[0].commands
     window.redo()
     flush()
-    assert editor.program.stacks[0].commands[0].value == 10
+    assert editor.program.stacks[0].commands[0].inputs["value"] == 10
 
 
 @pytest.mark.parametrize("hat,index", [(True, 1), (False, 0), (True, -1)])
@@ -595,7 +595,7 @@ def test_drag_back_to_palette_deletes_dragged_group_and_undo_restores(window, ki
     sample = viewport.mapTo(editor, sample)
     # Check the composed editor image: the dragged block must cover the
     # palette itself, not just have a higher Z value inside the scene.
-    assert editor.grab().toImage().pixelColor(sample) == category_color(category(item.kind), window.settings)
+    assert editor.grab().toImage().pixelColor(sample) == category_color(category(item.kind), window.theme)
     assert editor.program.content() == before
     assert len(window._sprite_undo) == history
     QTest.keyClick(editor.view, Qt.Key.Key_Escape)
@@ -659,17 +659,17 @@ def test_numeric_edit_enter_escape_delete_and_single_history(window):
     control.setFocus()
     control.selectAll()
     QTest.keyClicks(control, "123")
-    assert editor.program.stacks[0].commands[0].value == 10
+    assert editor.program.stacks[0].commands[0].inputs["value"] == 10
     assert len(window._sprite_undo) == history
     QTest.keyClick(control, Qt.Key.Key_Escape)
     flush()
-    assert editor.program.stacks[0].commands[0].value == 10
+    assert editor.program.stacks[0].commands[0].inputs["value"] == 10
     control.setFocus()
     control.selectAll()
     QTest.keyClicks(control, "-32")
     QTest.keyClick(control, Qt.Key.Key_Return)
     flush()
-    assert editor.program.stacks[0].commands[0].value == -32
+    assert editor.program.stacks[0].commands[0].inputs["value"] == -32
     assert len(window._sprite_undo) == history + 1
     assert editor.items[command_id].input is control
     assert control.hasFocus()
@@ -680,7 +680,7 @@ def test_numeric_edit_enter_escape_delete_and_single_history(window):
     assert len(editor.program.stacks) == 3
     QTest.keyClick(control, Qt.Key.Key_Escape)
     flush()
-    assert editor.program.stacks[0].commands[0].value == -32
+    assert editor.program.stacks[0].commands[0].inputs["value"] == -32
 
 
 def test_number_field_fits_typing_cancel_and_undo(window):
@@ -693,7 +693,7 @@ def test_number_field_fits_typing_cancel_and_undo(window):
     control.setFocus()
     control.selectAll()
     QTest.keyClicks(control, str(-MAX_POSITION))
-    assert command.value == 10
+    assert command.inputs["value"] == 10
     assert item.width > compact_width
     assert control.width() >= control.fontMetrics().horizontalAdvance(control.text()) + 12
     QTest.keyClick(control, Qt.Key.Key_Escape)
@@ -791,7 +791,7 @@ def context_action(editor, point, label, *, enabled=True):
         def exec(self, *_args):
             choose(self)
 
-    with patch("fivegraft.code_ui.QMenu", ActionMenu):
+    with patch("fivegraft.code_ui.QMenu", ActionMenu), patch("fivegraft.block_items.QMenu", ActionMenu):
         QApplication.sendEvent(viewport, event)
     assert event.isAccepted()
     flush()
@@ -817,7 +817,7 @@ def test_context_copy_paste_snapshot_and_duplicate_history(window):
     context_action(editor, QPointF(50, 70), "Duplicate")
     duplicate = editor.program.stacks[-1]
     assert duplicate.event.tick == source.event.tick
-    assert duplicate.commands[0].value == source.commands[0].value
+    assert duplicate.commands[0].inputs["value"] == source.commands[0].inputs["value"]
     assert (duplicate.x, duplicate.y) != (source.x, source.y)
     assert len(window._sprite_undo) == history + 1
     assert len(set(editor.program.ids())) == len(list(editor.program.ids()))
@@ -833,7 +833,7 @@ def test_context_copy_paste_snapshot_and_duplicate_history(window):
     context_action(editor, QPointF(400, 300), "Paste")
     pasted = editor.program.stacks[-1]
     assert (pasted.x, pasted.y) == (400, 300)
-    assert pasted.commands[0].value == 10
+    assert pasted.commands[0].inputs["value"] == 10
     assert pasted.id not in original_ids
     assert pasted.event.id not in original_ids
     assert pasted.commands[0].id not in original_ids
@@ -883,7 +883,7 @@ def test_copy_to_another_sprite_remaps_costumes_and_saves(window, tmp_path, matc
     editor = window.code_panel
     source_track = window.project.active_track
     source = source_track.sprite.program.stacks[0]
-    source.commands.append(CostumeCommand(new_id(), source_track.sprite.active_costume_id))
+    source.commands.append(Block(new_id(), "switch_costume", {"costume_id": source_track.sprite.active_costume_id}))
     editor.rebuild()
     editor.select(source.event.id)
     editor.copy_selected()
@@ -902,7 +902,7 @@ def test_copy_to_another_sprite_remaps_costumes_and_saves(window, tmp_path, matc
     flush()
     pasted = editor.program.stacks[0]
     assert pasted.event.tick == source.event.tick
-    assert pasted.commands[-1].costume_id == expected_costume
+    assert pasted.commands[-1].inputs["costume_id"] == expected_costume
     assert source_track.sprite.program.content() == source_content
     assert set(editor.program.ids()).isdisjoint(source_track.sprite.program.ids())
     assert len(window._sprite_undo) == history + 1
@@ -977,7 +977,7 @@ def test_row_switch_audio_selection_playback_refresh_and_saved_layout(window, tm
 def test_stage_drag_translates_path_preview_cancel_and_history(window, absolute, tmp_path):
     sprite = window.project.active_track.sprite
     sprite.program = program(stack(0, ("set_x", 10), ("set_y", 20)), stack(5, ("set_x", 40) if absolute else ("change_x", 30), ("change_y", -5)))
-    sprite.program.stacks[1].commands += [Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0}), CostumeCommand(new_id(), sprite.active_costume_id), WaitCommand(new_id(), 120)]
+    sprite.program.stacks[1].commands += [Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0}), Block(new_id(), "switch_costume", {"costume_id": sprite.active_costume_id}), Block(new_id(), "wait", {"ticks": 120})]
     window._sprite_checkpoint = window.project.snapshot()
     window.project.mark_saved()
     window.seek(10)
@@ -998,16 +998,16 @@ def test_stage_drag_translates_path_preview_cancel_and_history(window, absolute,
     window._finish_stage_move(True)
     assert (sprite.x, sprite.y) == (25, 30)
     assert evaluate_position(sprite, 10) == (55, 25)
-    assert sprite.program.stacks[2].commands[0].value == (55 if absolute else 30)
+    assert sprite.program.stacks[2].commands[0].inputs["value"] == (55 if absolute else 30)
     assert len(window._sprite_undo) == history + 1
     window.undo()
     assert window.project._content() == before
     assert not window.project.dirty
     window.redo()
-    assert evaluate_position(window.project.active_track, 10) == (55, 25)
+    assert evaluate_position(window.project.active_track.sprite, 10) == (55, 25)
     path = tmp_path / "drag.5graft"
     save_project(path, window.project)
-    assert evaluate_position(load_project(path).active_track, 10) == (55, 25)
+    assert evaluate_position(load_project(path).active_track.sprite, 10) == (55, 25)
 
 
 def test_playback_skips_events_end_preview_replay_and_workspace_stable(window):
@@ -1049,7 +1049,7 @@ def test_event_preserves_project_range_and_start_only_numeric_edit(window):
     assert not hasattr(window, "_sprite_geometry_changed")
     assert editor.program.content() == before
     window.seek(17)
-    assert evaluate_position(window.project.active_track, 17)[0] == 37
+    assert evaluate_position(window.project.active_track.sprite, 17)[0] == 37
     assert window.preview.selection_bounds == (37, -5, 2, 2)
 
 
@@ -1061,7 +1061,6 @@ def test_code_follows_both_themes_without_dirtying_or_rebuilding(window):
     selector = next(control for control in controls if hasattr(control, "showPopup"))
     selector.showPopup()
     selector.hidePopup()
-    from fivegraft.appearance import code_background
     for appearance, dark in (("Dark", True), ("Light", False), ("Midnight", True)):
         # Reproduce a view retaining the previous tab stylesheet palette.
         editor.view.setPalette(QApplication.palette())
@@ -1071,7 +1070,7 @@ def test_code_follows_both_themes_without_dirtying_or_rebuilding(window):
         flush()
         assert (editor.view.palette().base().color().lightness() < 128) == dark
         background = editor.view.viewport().grab().toImage()
-        base = code_background(window.settings)
+        base = window.theme.code_background
         # Sample empty workspace, allowing for the contrasting grid dots.
         assert sum(background.pixelColor(x, y) == base
                    for x in range(background.width() - 24, background.width() - 4)
@@ -1127,4 +1126,4 @@ def test_hover_previous_resize_preview_and_drag_resolve_to_playhead(window):
     assert window.preview.selection_bounds[:2] == (-3, -5)
     window._finish_stage_move(True)
     assert window.project.active_track.sprite.x == -25
-    assert evaluate_position(window.project.active_track, 17) == (-3, -5)
+    assert evaluate_position(window.project.active_track.sprite, 17) == (-3, -5)

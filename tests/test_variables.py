@@ -5,7 +5,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QPointF
 from PySide6.QtWidgets import QApplication
-from fivegraft.code_ui import EventModeInput, OperandInput, ReferenceInput
+from fivegraft.block_inputs import EventModeInput, OperandInput, ReferenceInput
 
 from fivegraft.animation import Sprite, new_id
 from fivegraft.code import CodeStack, EventHat, Program, make_block
@@ -175,7 +175,7 @@ def test_receive_dropdown_updates_when_broadcast_is_created_later():
 def test_when_modes_preserve_inputs_nested_commands_undo_and_save(tmp_path):
     from copy import deepcopy
     from fivegraft.app import apply_app_font
-    from fivegraft.code_ui import LABELS
+    from fivegraft.block_style import LABELS
 
     app = QApplication.instance() or QApplication([])
     project = Project.create(width=2, height=2, initially_saved=True)

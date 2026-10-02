@@ -1,626 +1,47 @@
-"""Recursive native block inputs, body drop targets, and data definition controls."""
+"""Block editing commands, nested insertion, diagnostics, and drag operations."""
 
 from copy import deepcopy
-import json
 import math
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import (QApplication,
-    QGraphicsOpacityEffect, QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsScene, QHBoxLayout, QLabel, QLineEdit,
-    QInputDialog, QMenu, QMessageBox, QDialog, QPushButton, QWidget)
+from PySide6.QtWidgets import (
+    QApplication, QGraphicsOpacityEffect, QGraphicsProxyWidget, QGraphicsScene,
+    QHBoxLayout, QLabel, QInputDialog, QMessageBox,
+    QDialog, QPushButton,
+)
 
-from .block_registry import (BLOCKS, REPORTERS, accepts, INPUT_CHOICES,
-                             OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label, CONDITIONALS, CHAIN_KINDS,
-                             C_BLOCK_KINDS, C_BLOCK_CHOICES, WAIT_MODES, BLOCK_LAYOUTS, DROPDOWN_TYPES)
-from .code import (Block, CodeStack, EventHat, CustomHat, MotionCommand, WaitCommand, CostumeCommand,
-    MOTION_KINDS, new_id, make_block, node_inputs, set_input, walk_nodes, operand,
-    locate_node, validate_socket, block_input_specs, block_body_names,
-    add_conditional_branch, remove_conditional_branch, add_chain_input, remove_chain_input, chain_input_count, MAX_COMMANDS,
-    selector_spec)
-from .values import value, text
-
-BODY_INSET = 18
-
-
-class AdjustmentButton(QPushButton):
-    """Compact native button with a crisp symbol independent of the UI font."""
-
-    def __init__(self, symbol, editor, category):
-        super().__init__(symbol)
-        self.editor, self.category = editor, category
-        self.setFixedSize(14, 14)
-
-    def paintEvent(self, event):
-        from .appearance import block_text_color
-
-        painter = QPainter(self)
-        active = self.isEnabled()
-        highlighted = active and (self.underMouse() or self.hasFocus() or self.isDown())
-        foreground = block_text_color(self.editor.window.settings)
-        overlay = QColor("white" if foreground == QColor("black") else "black")
-        overlay.setAlpha(65 if highlighted else 35 if active else 15)
-        painter.setBrush(overlay)
-        border = QColor(foreground)
-        border.setAlpha(180)
-        painter.setPen(QPen(border, 1) if self.hasFocus() else Qt.PenStyle.NoPen)
-        painter.drawRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5))
-        foreground.setAlpha(round(foreground.alpha() * (1 if active else 100 / 255)))
-        painter.setPen(QPen(foreground, 2))
-        center = QPointF(self.width() / 2, self.height() / 2)
-        painter.drawLine(center - QPointF(3, 0), center + QPointF(3, 0))
-        if self.text() == "+":
-            painter.drawLine(center - QPointF(0, 3), center + QPointF(0, 3))
+from .custom_block_ui import CustomBlockDialog, CustomDefinitionItem, CustomPaletteBlock
+from .custom_blocks import (
+    available_definitions, definitions, delete_definition, make_call,
+    normalize_calls, return_types, signature, uses,
+)
+from .block_registry import (
+    BLOCKS, REPORTERS, accepts, INPUT_CHOICES,
+    OPERATOR_CHOICES, PALETTE_KINDS, palette_label, CONDITIONALS,
+    CHAIN_KINDS, C_BLOCK_KINDS, C_BLOCK_CHOICES, WAIT_MODES,
+    DROPDOWN_TYPES,
+)
+from .code import (
+    Block, CodeStack, EventHat, CustomHat, Program,
+    MOTION_KINDS, new_id, make_block, node_inputs,
+    set_input, walk_nodes, operand, locate_node,
+    block_input_specs, block_body_names, add_conditional_branch, remove_conditional_branch,
+    add_chain_input, remove_chain_input, chain_input_count, selector_spec,
+)
+from .values import value
+from .block_style import BLOCK_HEIGHT, CONTROL_FOOTER_HEIGHT, socket_path
+from .block_items import BlockItem
+from .block_inputs import CostumeInput
+from .block_rows import (
+    BODY_INSET, InputRow, ReporterLabel, RichBlockItem,
+    adjustment_button, adjustment_controls, widget_scene_point,
+)
+from .code_ui import CodeWorkspace
 
 
-def adjustment_button(symbol, name, tip, enabled, callback, editor, category):
-    button = AdjustmentButton(symbol, editor, category)
-    button.setAccessibleName(name)
-    button.setToolTip(tip)
-    button.setCursor(Qt.CursorShape.PointingHandCursor)
-    button.setEnabled(enabled)
-    button.clicked.connect(callback)
-    return button
-
-
-def adjustment_controls():
-    controls = QWidget()
-    controls.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-    layout = QHBoxLayout(controls)
-    layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(2)
-    return controls, layout
-
-
-def parse_literal(source):
-    try:
-        result = json.loads(source)
-    except (ValueError, json.JSONDecodeError):
-        result = source
-    return value(result)
-
-
-def literal_text(v, socket=None):
-    if socket == "temp_variable":
-        return v
-    return json.dumps(v, ensure_ascii=False) if isinstance(v, str) else text(v)
-
-
-class LiteralInput(QLineEdit):
-    def __init__(self, editor, node, spec, v):
-        super().__init__(literal_text(v, spec.type))
-        from .code_ui import INPUT_HEIGHT, apply_input_palette
-        self.editor, self.node_id, self.spec, self.saved = editor, node.id, spec, v
-        self.block_category = BLOCKS[node.kind].category
-        self.setAccessibleName(f"{BLOCKS[node.kind].label}: {spec.name} ({spec.type})")
-        self.setToolTip("Enter or leave the field to commit. Escape cancels. Right-click to insert a reporter.")
-        if spec.type == "temp_variable":
-            self.setMaxLength(255)
-            self.setToolTip("Type a temporary variable name. Names are case-sensitive and local to this stack execution. "
-                            "Enter or leave the field to commit. Escape cancels.")
-        if node.kind == "sound" and spec.name == "start_time":
-            self.setAccessibleName("sound: start time in seconds")
-            self.setToolTip("Position in seconds after the sound's trimmed beginning; 0 starts at the beginning. "
-                            "Ignored for stop and reset. "
-                            "Enter or leave the field to commit. Right-click to insert a reporter.")
-        elif node.kind in ("sound_effect", "sound_filter"):
-            unit = ("percent" if node.inputs.get("effect") == "volume" else "semitones") if spec.name == "value" else {
-                "frequency": "Hz", "peak": "resonance Q"}.get(spec.name, spec.type)
-            self.setAccessibleName(f"{BLOCKS[node.kind].label}: {spec.name} ({unit})")
-            self.setToolTip(BLOCKS[node.kind].help + " Enter or leave the field to commit. Right-click to insert a reporter.")
-        self.setMinimumWidth(24)
-        self.setMaximumWidth(180)
-        self.setFixedHeight(INPUT_HEIGHT)
-        inset = 12 if spec.type == "boolean" else 6
-        self.setTextMargins(inset, 0, inset, 0)
-        apply_input_palette(self)
-        self.textChanged.connect(lambda: self.setFixedWidth(min(180, max(24,
-            self.fontMetrics().horizontalAdvance(self.text()) + 2 * inset + 4))))
-        self.textChanged.emit(self.text())
-        self.editingFinished.connect(self.commit)
-
-    def paintEvent(self, event):
-        from .code_ui import paint_input_background
-        paint_input_background(self, self.spec.type == "boolean")
-        super().paintEvent(event)
-
-    def commit(self):
-        if self.editor._rebuilding:
-            return
-        try:
-            v = self.text() if self.spec.type == "temp_variable" else parse_literal(self.text())
-            validate_socket(v, self.spec.type)
-        except ValueError as error:
-            self.setText(literal_text(self.saved, self.spec.type))
-            self.editor.diagnostic.setText(str(error))
-            return
-        if v != self.saved or type(v) is not type(self.saved):
-            self.saved = v
-            self.editor.edit_input(self.node_id, self.spec.name, v)
-
-    def keyPressEvent(self, event):
-        if event.key() == Qt.Key.Key_Escape:
-            self.setText(literal_text(self.saved, self.spec.type))
-            self.editor.view.setFocus()
-            event.accept()
-        else:
-            super().keyPressEvent(event)
-
-    def contextMenuEvent(self, event):
-        menu = self.createStandardContextMenu()
-        # A menu parented to an embedded input becomes part of its block's scene stacking.
-        proxy = menu.graphicsProxyWidget()
-        if proxy is not None:
-            proxy.setWidget(None)
-            proxy.deleteLater()
-        menu.setParent(self.editor.view, menu.windowFlags())
-        if self.spec.type != "temp_variable":
-            self.editor.reporter_menu(menu, self.node_id, self.spec)
-        menu.exec(event.globalPos())
-        menu.deleteLater()
-
-
-def widget_scene_point(widget, point):
-    parent = widget
-    while parent.graphicsProxyWidget() is None:
-        parent = parent.parentWidget()
-    offset = QPointF(widget.mapTo(parent, QPoint(0, 0)))
-    return parent.graphicsProxyWidget().mapToScene(offset + point)
-
-
-class BlockLabel(QLabel):
-    def set_variable_icon(self, temporary=False):
-        from .code_ui import VARIABLE_ICON_WIDTH, VARIABLE_ICON_GAP
-        self.has_variable_icon = self.editor.window.settings.block_icons
-        self.temporary_variable_icon = temporary
-        self.setContentsMargins(VARIABLE_ICON_WIDTH + VARIABLE_ICON_GAP if self.has_variable_icon else 0, 0, 0, 0)
-        self.setAccessibleName(("Temporary variables: " if temporary else "Variables: ") + self.accessibleName())
-
-    def set_global_icon(self):
-        from .code_ui import CLOUD_ICON_WIDTH, CLOUD_ICON_GAP
-        self.has_cloud_icon = self.editor.window.settings.block_icons
-        self.setContentsMargins(CLOUD_ICON_WIDTH + CLOUD_ICON_GAP if self.has_cloud_icon else 0, 0, 0, 0)
-        self.setAccessibleName("Global custom block: " + self.text())
-
-    def paintEvent(self, event):
-        super().paintEvent(event)
-        if getattr(self, "has_variable_icon", False):
-            from .appearance import block_text_color
-            from .code_ui import VARIABLE_ICON_WIDTH, VARIABLE_ICON_HEIGHT, paint_variable_icon
-            painter = QPainter(self)
-            paint_variable_icon(painter, QRectF(0, (self.height() - VARIABLE_ICON_HEIGHT) // 2,
-                                               VARIABLE_ICON_WIDTH, VARIABLE_ICON_HEIGHT),
-                                block_text_color(self.editor.window.settings), self.temporary_variable_icon)
-        if getattr(self, "has_cloud_icon", False):
-            from .appearance import block_text_color
-            from .code_ui import CLOUD_ICON_WIDTH, CLOUD_ICON_HEIGHT, paint_cloud_icon
-            painter = QPainter(self)
-            paint_cloud_icon(painter, QRectF(0, (self.height() - CLOUD_ICON_HEIGHT) // 2,
-                                            CLOUD_ICON_WIDTH, CLOUD_ICON_HEIGHT),
-                             block_text_color(self.editor.window.settings))
-
-    def point(self, event):
-        # QGraphicsProxyWidget synthesizes globalPosition without the view's
-        # zoom. Map local widget coordinates through the proxy instead.
-        return widget_scene_point(self, event.position())
-
-    def screen_point(self, point):
-        view = self.editor.view
-        return view.viewport().mapToGlobal(view.mapFromScene(point))
-
-
-class ReporterLabel(BlockLabel):
-    def __init__(self, editor, node):
-        super().__init__(OPERATOR_LABELS.get(node.kind, BLOCKS[node.kind].label))
-        self.editor, self.node = editor, node
-        self.setCursor(Qt.CursorShape.OpenHandCursor)
-        self.setAccessibleName(OPERATOR_LABELS.get(node.kind, BLOCKS[node.kind].label) +
-                               " reporter; drag to detach")
-        if BLOCKS[node.kind].category in ("Variables", "Temporary"):
-            self.set_variable_icon(temporary=BLOCKS[node.kind].category == "Temporary")
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.editor.begin_reporter_move(self.node.id, self.point(event), self.parentWidget())
-            event.accept()
-
-    def mouseMoveEvent(self, event):
-        point = self.point(event)
-        self.editor.preview_move(point, self.screen_point(point))
-        event.accept()
-
-    def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            point = self.point(event)
-            self.editor.finish_move(point, self.screen_point(point))
-            event.accept()
-
-    def contextMenuEvent(self, event):
-        menu = QMenu(self.editor.view)
-        menu.addAction("Detach reporter", lambda: self.editor.detach_reporter(self.node.id))
-        menu.addAction("Delete reporter", lambda: self.editor.delete_node(self.node.id))
-        menu.exec(event.globalPos())
-        menu.deleteLater()
-
-
-class StatementLabel(BlockLabel):
-    def __init__(self, editor, node):
-        super().__init__(BLOCKS[node.kind].label)
-        self.editor, self.node = editor, node
-        self.setCursor(Qt.CursorShape.OpenHandCursor)
-        self.has_sound_icon = editor.window.settings.block_icons and BLOCKS[node.kind].category == "Sound"
-        self.has_animation_icon = editor.window.settings.block_icons and BLOCKS[node.kind].category == "Animation"
-        if BLOCKS[node.kind].category in ("Variables", "Temporary"):
-            self.setAccessibleName(self.text() + " block")
-            self.set_variable_icon(temporary=BLOCKS[node.kind].category == "Temporary")
-        if self.has_sound_icon or self.has_animation_icon:
-            from .code_ui import (SOUND_ICON_WIDTH, SOUND_ICON_GAP, ANIMATION_ICON_WIDTH, ANIMATION_ICON_GAP)
-            icon_width = (SOUND_ICON_WIDTH + SOUND_ICON_GAP if self.has_sound_icon else
-                          ANIMATION_ICON_WIDTH + ANIMATION_ICON_GAP)
-            self.setContentsMargins(icon_width, 0, 0, 0)
-            self.setAccessibleName(("Sound" if self.has_sound_icon else "Animation") + ": " + self.text() + " block")
-
-    def paintEvent(self, event):
-        super().paintEvent(event)
-        if self.has_sound_icon or self.has_animation_icon:
-            from .appearance import block_text_color
-            from .code_ui import (SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT, paint_sound_icon,
-                                  ANIMATION_ICON_WIDTH, ANIMATION_ICON_HEIGHT, paint_animation_icon)
-            painter = QPainter(self)
-            color = block_text_color(self.editor.window.settings)
-            if self.has_sound_icon:
-                paint_sound_icon(painter, QRectF(0, (self.height() - SOUND_ICON_HEIGHT) / 2,
-                                               SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT), color)
-            else:
-                paint_animation_icon(painter, QRectF(0, (self.height() - ANIMATION_ICON_HEIGHT) // 2,
-                                                   ANIMATION_ICON_WIDTH, ANIMATION_ICON_HEIGHT), color)
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.editor.select(self.node.id)
-            self.editor.view.setFocus()
-            self.editor.begin_move(self.node.id, self.point(event),
-                                   single=bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier))
-
-    def mouseMoveEvent(self, event):
-        point = self.point(event)
-        self.editor.preview_move(point, self.screen_point(point))
-
-    def mouseReleaseEvent(self, event):
-        point = self.point(event)
-        self.editor.finish_move(point, self.screen_point(point))
-
-    def contextMenuEvent(self, event):
-        self.editor.select(self.node.id)
-        menu = QMenu(self.editor.view)
-        menu.addAction("Duplicate", self.editor.duplicate_selected)
-        menu.addAction("Copy", self.editor.copy_selected)
-        menu.addAction("Delete", self.editor.delete_selected)
-        self.editor.add_input_menu(menu, self.node.id)
-        menu.exec(event.globalPos())
-        menu.deleteLater()
-
-
-class InputRow(QWidget):
-    def __init__(self, editor, node, *, reporter=False, paint_background=True, specs=None, label_text=None):
-        super().__init__()
-        self.editor = editor
-        definition = BLOCKS[node.kind]
-        self.definition, self.reporter = definition, reporter
-        self.result = editor.block_result(node)
-        self.paint_background = paint_background
-        self.setAccessibleName(OPERATOR_LABELS.get(node.kind, definition.label) +
-                               (" reporter" if reporter else " block inputs"))
-        from .code_ui import block_font
-        self.setFont(block_font())
-        self.refresh_colors()
-        row = QHBoxLayout(self)
-        row.setContentsMargins(14 if reporter else 8, 2, 14 if reporter else 8, 2)
-        row.setSpacing(5)
-        main_header = specs is None
-        if node.kind in ("custom_call", "custom_reporter", "custom_argument", "custom_boolean"):
-            self._custom_contents(row, node, reporter)
-            self.adjustSize()
-            return
-        if node.kind in BLOCK_LAYOUTS:
-            self._layout_contents(row, node, reporter)
-            if node.kind in CHAIN_KINDS:
-                self._add_input_controls(row, node)
-            self.adjustSize()
-            return
-        if main_header and node.kind in C_BLOCK_KINDS:
-            from .code_ui import CBlockInput
-            if isinstance(node.inputs.get("_selector"), Block):
-                self._add_socket(row, node, selector_spec(node))
-            else:
-                widget = CBlockInput(editor, node)
-                row.addWidget(widget)
-                editor.sockets.append((node.id, selector_spec(node), widget))
-        else:
-            label = ReporterLabel(editor, node) if reporter else StatementLabel(editor, node)
-            if label_text is not None:
-                label.setText(label_text)
-            row.addWidget(label)
-        if node.kind == "math":
-            from .code_ui import MathInput
-            spec = BLOCKS["math"].inputs[0]
-            if isinstance(node.inputs["function"], Block):
-                self._add_socket(row, node, spec)
-            else:
-                widget = MathInput(editor, node)
-                row.addWidget(widget)
-                editor.sockets.append((node.id, spec, widget))
-        if main_header and node.kind in ("wait", "wait_until"):
-            from .code_ui import WaitModeInput
-            if isinstance(node.inputs.get("_selector"), Block):
-                self._add_socket(row, node, selector_spec(node))
-            else:
-                widget = WaitModeInput(editor, node)
-                row.addWidget(widget)
-                editor.sockets.append((node.id, selector_spec(node), widget))
-        if main_header:
-            specs = block_input_specs(node)
-            if node.kind in CONDITIONALS and "_selector" not in node.inputs:
-                specs = specs[:1]
-        for spec in specs:
-            if spec.name == "_selector" or main_header and spec.name.startswith("condition_"):
-                continue
-            if node.kind == "event" and (spec.name == "tick" and node.inputs["mode"] == "receive" or
-                    spec.name == "broadcast" and node.inputs["mode"] == "tick"):
-                continue
-            if node.kind == "graphics" and node.inputs["mode"] in ("reset", "show", "hide") and spec.name != "mode":
-                continue
-            if (node.kind in ("go_to", "rotation", "layering", "graphics", "sound_effect", "sound_filter", "var", "temp_var") and
-                    spec.name in ("ticks", "curve", "easing") and not isinstance(node.inputs["mode"], Block) and node.inputs["mode"] != "tween"):
-                continue
-            if node.kind == "sound" and spec.name == "start_time":
-                if node.inputs.get("mode") in ("stop", "reset"):
-                    continue
-                row.addWidget(QLabel("from"))
-            if node.kind == "math" and spec.name == "function":
-                continue
-            if node.kind in OPERATOR_CHOICES and spec.name == "b":
-                from .code_ui import OperatorInput
-                if isinstance(node.inputs.get("_selector"), Block):
-                    self._add_socket(row, node, selector_spec(node))
-                else:
-                    widget = OperatorInput(editor, node)
-                    row.addWidget(widget)
-                    editor.sockets.append((node.id, selector_spec(node), widget))
-            elif (len(specs) > 1 and node.kind not in OPERATOR_CHOICES and
-                  node.kind not in (*CHAIN_KINDS, "math", "graphics", "rotation", "layering", "sound", "sound_effect", "sound_filter",
-                                    "var", "temp_var", "get") and spec.name != "mode"):
-                row.addWidget(QLabel("costume" if spec.type == "costume" else
-                                     "type" if spec.name == "curve" else spec.name.replace("_id", "")))
-            if node.kind == "graphics" and spec.name == "value":
-                row.addWidget(QLabel("effect by" if node.inputs["mode"] == "change" else "effect to"))
-            if node.kind == "graphics" and spec.name in ("ticks", "curve", "easing"):
-                row.addWidget(QLabel("type" if spec.name == "curve" else spec.name))
-            if node.kind in ("sound_effect", "sound_filter"):
-                change = node.inputs["mode"] == "change"
-                label = {"sound_id": "of sound", "value": "by" if change else "to",
-                         "frequency": "by frequency" if change else "to frequency", "peak": "Hz peak (Q)",
-                         "ticks": "ticks", "curve": "type", "easing": "easing"}.get(spec.name)
-                if label:
-                    row.addWidget(QLabel(label))
-            if node.kind in ("var", "temp_var") and spec.name == "value":
-                row.addWidget(QLabel("by" if node.inputs["mode"] == "change" else "to"))
-            if node.kind in ("var", "temp_var") and spec.name in ("ticks", "curve", "easing"):
-                row.addWidget(QLabel("type" if spec.name == "curve" else spec.name))
-            if node.kind in ("rotation", "layering"):
-                label = {"value": "by" if node.inputs["mode"] == "change" else "to",
-                         "ticks": "ticks", "curve": "type", "easing": "easing"}.get(spec.name)
-                if label:
-                    row.addWidget(QLabel(label))
-            if node.kind == "get" and spec.name == "sprite_id":
-                row.addWidget(QLabel("of"))
-            self._add_socket(row, node, spec)
-            if node.kind == "sound_effect" and spec.name == "value":
-                row.addWidget(QLabel("%" if node.inputs["effect"] == "volume" else "semitones"))
-        if main_header and node.kind in CHAIN_KINDS:
-            self._add_input_controls(row, node)
-        self.adjustSize()
-
-    def _add_socket(self, row, node, spec):
-        v = node.inputs.get(spec.name, spec.default)
-        if isinstance(v, Block):
-            widget = InputRow(self.editor, v, reporter=True)
-        elif spec.type in ("costume", "sound", "sprite", "variable", "broadcast") or spec.type in INPUT_CHOICES:
-            from .code_ui import ReferenceInput
-            widget = ReferenceInput(self.editor, node, spec, v)
-        else:
-            widget = LiteralInput(self.editor, node, spec, v)
-        row.addWidget(widget)
-        if spec.type in ("number", "boolean", "value", "text", *DROPDOWN_TYPES):
-            self.editor.sockets.append((node.id, spec, widget))
-
-    def fit_width(self):
-        self.adjustSize()
-
-    def _layout_contents(self, row, node, reporter):
-        specs = {spec.name: spec for spec in block_input_specs(node)}
-        layout = BLOCK_LAYOUTS[node.kind]
-        if node.kind == "join":
-            layout += tuple(specs)
-        for token in layout:
-            if token == "@label":
-                row.addWidget(ReporterLabel(self.editor, node) if reporter else StatementLabel(self.editor, node))
-            elif token in specs:
-                self._add_socket(row, node, specs[token])
-            else:
-                row.addWidget(QLabel(token))
-
-    def _add_input_controls(self, row, node):
-        self.input_controls, buttons = adjustment_controls()
-        controls = (
-            ("+", "Add input", "Add an input." if node.kind == "join" else "Add an input and operator.",
-             chain_input_count(node) < MAX_COMMANDS, self.editor.add_reporter_input, "add_input_button"),
-            ("-", "Remove input", "Remove the last input; its reporter detaches beside this block.",
-             chain_input_count(node) > 2, self.editor.remove_reporter_input, "remove_input_button"))
-        for symbol, name, tip, enabled, handler, attribute in controls:
-            button = adjustment_button(symbol, name, tip, enabled,
-                lambda checked=False, node_id=node.id, change=handler: change(node_id),
-                self.editor, self.definition.category)
-            buttons.addWidget(button)
-            setattr(self, attribute, button)
-        row.addWidget(self.input_controls)
-
-    def _custom_contents(self, row, node, reporter):
-        from .custom_blocks import definitions, argument_specs
-        catalog = definitions(self.editor.window.project)
-        target = catalog[node.inputs["definition"]][1].event
-        label_type = ReporterLabel if reporter else StatementLabel
-        if node.kind in ("custom_argument", "custom_boolean"):
-            part = next(p for p in target.parts if p["id"] == node.inputs["parameter"])
-            label = label_type(self.editor, node)
-            label.setText(part["text"])
-            row.addWidget(label)
-            return
-        specs = {spec.name: spec for spec in argument_specs(target)}
-        if target.global_scope and self.editor.window.settings.block_icons and target.parts[0]["kind"] != "label":
-            badge = label_type(self.editor, node)
-            badge.setText("")
-            badge.set_global_icon()
-            row.addWidget(badge)
-        for index, part in enumerate(target.parts):
-            if part["kind"] == "label":
-                label = label_type(self.editor, node)
-                label.setText(part["text"])
-                if target.global_scope and index == 0:
-                    label.set_global_icon()
-                row.addWidget(label)
-                continue
-            spec = specs["arg_" + part["id"]]
-            child = node.inputs[spec.name]
-            widget = (InputRow(self.editor, child, reporter=True) if isinstance(child, Block) else
-                      LiteralInput(self.editor, node, spec, child))
-            widget.setAccessibleName(part["text"] + " custom input")
-            row.addWidget(widget)
-            self.editor.sockets.append((node.id, spec, widget))
-
-    def refresh_colors(self):
-        from .appearance import block_text_color, css_color
-
-        foreground = block_text_color(self.editor.window.settings)
-        self.setStyleSheet("InputRow { background: transparent; border: none; } "
-                           f"QLabel {{ color: {css_color(foreground)}; background: transparent; }}")
-        for button in self.findChildren(AdjustmentButton):
-            button.update()
-
-    def drag_pixmap(self):
-        # A standalone header normally uses its graphics item's background.
-        # Include a background when grabbing just the widget for a drag preview.
-        previous = self.paint_background
-        self.paint_background = True
-        try:
-            return self.grab()
-        finally:
-            self.paint_background = previous
-
-    def paintEvent(self, event):
-        if not self.paint_background:
-            return
-        from .code_ui import category_color
-        color = category_color(self.definition.category, self.editor.window.settings)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setBrush(color)
-        painter.setPen(QPen(color.darker(150), 1))
-        path = QPainterPath()
-        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        if self.reporter and self.result == "boolean":
-            path.moveTo(12, r.top())
-            for x, y in ((r.right() - 12, r.top()), (r.right(), r.center().y()),
-                         (r.right() - 12, r.bottom()), (12, r.bottom()), (r.left(), r.center().y())):
-                path.lineTo(x, y)
-            path.closeSubpath()
-        elif self.reporter:
-            path.addRoundedRect(r, 12, 12)
-        else:
-            path.addRect(r)
-        painter.drawPath(path)
-
-
-class RichBlockItem(QGraphicsPathItem):
-    def __init__(self, editor, stack, block, kind, index):
-        from .code_ui import BLOCK_HEIGHT, HAT_RISE
-        super().__init__()
-        self.editor, self.stack_id, self.block_id = editor, stack.id, block.id
-        self.kind, self.index = kind, index
-        self.input = None
-        self.setFlag(self.GraphicsItemFlag.ItemIsSelectable)
-        self.setCursor(Qt.CursorShape.OpenHandCursor)
-        display = block if isinstance(block, Block) else Block(block.id, block.kind, node_inputs(block))
-        self.header = InputRow(editor, display, reporter=kind in REPORTERS, paint_background=False,
-                               label_text="if" if kind in CONDITIONALS else None)
-        self.headers = [self.header]
-        proxy = QGraphicsProxyWidget(self)
-        proxy.setWidget(self.header)
-        self.width = self.header.sizeHint().width()
-        self.header_height = max(BLOCK_HEIGHT, self.header.sizeHint().height())
-        self.header.resize(self.width, self.header_height)
-        self.hat = kind == "event"
-        self.height = self.header_height + (HAT_RISE if self.hat else 0)
-        if self.hat:
-            proxy.setPos(0, HAT_RISE)
-        self.setToolTip(BLOCKS[kind].help or BLOCKS[kind].label)
-        self.layout_shape([])
-
-    def layout_shape(self, openings):
-        path = QPainterPath()
-        if self.kind == "event":
-            from .code_ui import block_path
-            path = block_path(self.width, True, self.height)
-        elif self.kind in REPORTERS:
-            if self.header.result == "boolean":
-                path.moveTo(12, 0)
-                for x, y in ((self.width - 12, 0), (self.width, self.height / 2), (self.width - 12, self.height),
-                             (12, self.height), (0, self.height / 2)):
-                    path.lineTo(x, y)
-                path.closeSubpath()
-            else:
-                path.addRoundedRect(0, 0, self.width, self.height, 14, 14)
-        else:
-            path.addRect(0, 0, self.width, self.height)
-            for top, bottom in openings:
-                cutout = QPainterPath()
-                cutout.addRect(BODY_INSET, top, self.width, bottom - top)
-                path = path.subtracted(cutout)
-        self.setPath(path)
-
-    def paint(self, painter, option, widget=None):
-        from .appearance import block_text_color
-        from .code_ui import category_color
-        color = category_color(BLOCKS[self.kind].category, self.editor.window.settings)
-        self.setBrush(color)
-        self.setPen(QPen(block_text_color(self.editor.window.settings) if self.isSelected() else color.darker(140),
-                         3 if self.isSelected() else 1))
-        super().paint(painter, option, widget)
-
-    def mousePressEvent(self, event):
-        from .code_ui import BlockItem
-        BlockItem.mousePressEvent(self, event)
-
-    def mouseMoveEvent(self, event):
-        self.editor.preview_move(event.scenePos(), event.screenPos())
-
-    def mouseReleaseEvent(self, event):
-        self.editor.finish_move(event.scenePos(), event.screenPos())
-
-    def contextMenuEvent(self, event):
-        self.editor.select(self.block_id)
-        menu = QMenu()
-        menu.addAction("Duplicate", self.editor.duplicate_selected)
-        menu.addAction("Copy", self.editor.copy_selected)
-        self.editor.add_paste_action(menu, event.scenePos())
-        menu.addAction("Delete", self.editor.delete_selected)
-        self.editor.add_input_menu(menu, self.block_id)
-        menu.exec(event.screenPos())
-
-
-class NestedEditorMixin:
+class CodeEditor(CodeWorkspace):
     def custom_catalog_signature(self):
-        from .custom_blocks import definitions, return_types
         catalog = definitions(self.window.project)
         self._custom_results = return_types(catalog)
         return tuple((owner, ref, tuple(tuple(p.items()) for p in stack.event.parts),
@@ -633,8 +54,6 @@ class NestedEditorMixin:
         return BLOCKS[node.kind].result
 
     def refresh_custom_palette(self):
-        from .custom_blocks import available_definitions, make_call, signature
-        from .custom_block_ui import CustomPaletteBlock
         sid = self.window.project.active_track.sprite.id
         current = (id(self.window.project), sid, self.custom_catalog_signature())
         if current == getattr(self, "_custom_palette_signature", None):
@@ -676,8 +95,6 @@ class NestedEditorMixin:
             self.sync()
 
     def open_custom_editor(self, ref=None):
-        from .custom_block_ui import CustomBlockDialog
-        from .custom_blocks import definitions, normalize_calls, delete_definition
         hat = definitions(self.window.project)[ref][1].event if ref else None
         editor = CustomBlockDialog(self.window.settings, hat, self)
         if editor.exec() != QDialog.DialogCode.Accepted:
@@ -701,7 +118,6 @@ class NestedEditorMixin:
         self._commit_custom_project(change)
 
     def delete_custom_definition(self, ref):
-        from .custom_blocks import uses, delete_definition
         count, sprites = uses(self.window.project, ref)
         message = (f"Deleting this custom block will also delete all {count} uses across {sprites} sprites "
                    "in this project. Delete the definition and its uses?")
@@ -759,7 +175,6 @@ class NestedEditorMixin:
 
     def iter_build_stacks(self, *, stacks=None, scene=None, items=None, reuse=False):
         """Yield between blocks so large first-time layouts can share the UI thread."""
-        from .code_ui import BLOCK_HEIGHT, CONTROL_FOOTER_HEIGHT, BlockItem, CostumeInput
         from shiboken6 import delete
         scene = self.view.scene() if scene is None else scene
         items = self.items if items is None else items
@@ -790,7 +205,8 @@ class NestedEditorMixin:
 
         def build(stack, nodes, owner, x, y):
             for index, node in enumerate(nodes):
-                rich = isinstance(node, Block) or any(isinstance(v, Block) for v in node_inputs(node).values())
+                rich = (node.kind not in (*MOTION_KINDS, "wait", "switch_costume") or
+                        "_selector" in node.inputs or any(isinstance(v, Block) for v in node.inputs.values()))
                 item = (RichBlockItem(self, stack, node, node.kind, index) if rich else
                         simple_item(stack, node, node.kind, index))
                 if item.scene() is None:
@@ -856,7 +272,6 @@ class NestedEditorMixin:
             y = stack.y
             if stack.event:
                 if isinstance(stack.event, CustomHat):
-                    from .custom_block_ui import CustomDefinitionItem
                     item = CustomDefinitionItem(self, stack)
                 else:
                     if any(isinstance(v, Block) for v in node_inputs(stack.event).values()):
@@ -957,7 +372,6 @@ class NestedEditorMixin:
         return min(candidates, key=lambda c: c[0])[1:] if candidates else None
 
     def show_socket_insertion(self, target):
-        from .code_ui import socket_path
         self.insertion = self.view.scene().addPath(
             socket_path(target[2], target[1].type == "boolean"), QPen(QColor("#55CC77"), 3))
         self.insertion.setZValue(1001)
@@ -975,11 +389,9 @@ class NestedEditorMixin:
 
     def default_block(self, kind):
         if kind.startswith("custom:"):
-            from .custom_blocks import available_definitions, make_call
             catalog = available_definitions(self.window.project, self.window.project.active_track.sprite.id)
             return make_call(catalog[kind[7:]])
         if kind.startswith("arg:"):
-            from .custom_blocks import available_definitions
             _, ref, parameter = kind.split(":")
             catalog = available_definitions(self.window.project, self.window.project.active_track.sprite.id)
             part = next(p for p in catalog[ref].event.parts if p["id"] == parameter)
@@ -988,11 +400,11 @@ class NestedEditorMixin:
         if kind == "event":
             return EventHat(new_id())
         if kind in MOTION_KINDS:
-            return MotionCommand(new_id(), kind, 10 if kind.startswith("change") else 0)
+            return Block(new_id(), kind, {"value": 10 if kind.startswith("change") else 0})
         if kind == "wait":
-            return WaitCommand(new_id(), 30)
+            return Block(new_id(), "wait", {"ticks": 30})
         if kind == "switch_costume":
-            return CostumeCommand(new_id(), self.window.project.active_track.sprite.active_costume_id)
+            return Block(new_id(), "switch_costume", {"costume_id": self.window.project.active_track.sprite.active_costume_id})
         if kind in ("sound", "sound_effect", "sound_filter"):
             sounds = self.window.project.active_track.sprite.sounds
             return make_block(kind, sound_id=sounds[0].id if sounds else "")
@@ -1166,7 +578,7 @@ class NestedEditorMixin:
         old_input = node_inputs(node)["ticks" if kind == "wait_until" else "condition"]
         if isinstance(old_input, Block):
             self.detached(program, old_input, point)
-        replacement = WaitCommand(node.id, 30) if kind == "wait" else make_block("wait_until")
+        replacement = Block(node.id, "wait", {"ticks": 30}) if kind == "wait" else make_block("wait_until")
         replacement.id = node.id
         container[key] = replacement
         self.selected_id = node_id
@@ -1187,7 +599,7 @@ class NestedEditorMixin:
             return
         node = found[3]
         if isinstance(node, EventHat):
-            return super().edit_value(block_id, v)
+            return self.edit_input(block_id, "tick", v)
         self.edit_input(block_id, next(iter(node_inputs(node))), v)
 
     def reporter_menu(self, menu, node_id, spec):
@@ -1310,7 +722,6 @@ class NestedEditorMixin:
         return copied, {c.id: c.name for c in sprite.costumes}, {s.id: s.name for s in sprite.sounds}
 
     def insert_copy(self, copied, point, *, snap=True):
-        from .code import Program
         source, costume_names, sound_names = copied
         sprite = self.window.project.active_track.sprite
         costume_mapping = {ref: next((c.id for c in sprite.costumes if c.id == ref or c.name == name), sprite.active_costume_id)

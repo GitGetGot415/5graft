@@ -99,7 +99,7 @@ class DropdownInputs(Mapping):
     def __init__(self, evaluator, node, task):
         self.evaluator, self.node, self.task = evaluator, node, task
         self.raw = node_inputs(node)
-        self.specs = {spec.name: spec for spec in (block_input_specs(node) if isinstance(node, Block) else BLOCKS[node.kind].inputs)}
+        self.specs = {spec.name: spec for spec in block_input_specs(node)}
 
     def __getitem__(self, name):
         item = self.raw[name]
@@ -149,8 +149,8 @@ class ProjectEvaluator:
         self.progress = getattr(project, "evaluation_progress", None)
         self.end = project.duration_ticks
         self.order = list(project.execution_order)
-        self.variable_names = tuple(getattr(project, "variables", ()))
-        self.broadcast_names = tuple(getattr(project, "broadcasts", ()))
+        self.variable_names = tuple(project.variables)
+        self.broadcast_names = tuple(project.broadcasts)
         sprites = {t.sprite.id: t.sprite for t in project.visual_tracks}
         self.initial_layers = {t.sprite.id: index + 1 for index, t in enumerate(project.visual_tracks)}
         self.sprite_names = {t.sprite.id: t.name for t in project.visual_tracks}
@@ -396,6 +396,20 @@ class ProjectEvaluator:
             raise ValueError("Unknown reporter")
         return value(result)
 
+    def _tween_duration(self, args, task, *, mode=None):
+        mode = args["mode"] if mode is None else mode
+        return (whole(self.expression(args.get("ticks", 120), task), "Tween ticks", 0, MAX_PROJECT_TICK)
+                if mode == "tween" else 0)
+
+    @staticmethod
+    def _put_tween(tweens, key, tick, duration, initial, target, node_id, curve, easing):
+        tweens[key] = (tick, tick + duration, initial, target, node_id, curve, easing)
+
+    @staticmethod
+    def _wait(task, tick, duration):
+        if duration:
+            task.due = tick + duration
+
     def _write_position(self, sid, **axes):
         for axis, v in axes.items():
             value(v)
@@ -602,8 +616,7 @@ class ProjectEvaluator:
                     v += getattr(state, axis)
                 self._write_position(task.sprite, **{axis: v})
             elif kind == "go_to":
-                duration = (whole(self.expression(args.get("ticks", 120), task), "Tween ticks", 0, MAX_PROJECT_TICK)
-                            if args["mode"] == "tween" else 0)
+                duration = self._tween_duration(args, task)
                 x, y = num("x"), num("y")
                 if args["mode"] == "change":
                     x, y = state.x + x, state.y + y
@@ -612,38 +625,34 @@ class ProjectEvaluator:
                 self._write_position(task.sprite, x=x if duration == 0 else state.x, y=y if duration == 0 else state.y)
                 if duration:
                     for axis, target in (("x", x), ("y", y)):
-                        self.state.tweens[task.sprite, axis] = (tick, tick + duration, getattr(state, axis), target,
-                                                              node.id, curve, easing)
-                    task.due = tick + duration
+                        self._put_tween(self.state.tweens, (task.sprite, axis), tick, duration,
+                                        getattr(state, axis), target, node.id, curve, easing)
+                    self._wait(task, tick, duration)
                     return
             elif kind == "rotation":
                 amount = num("value")
                 if args["mode"] == "change":
                     amount = number(state.rotation + amount)
-                duration = (whole(read("ticks"), "Tween ticks", 0, MAX_PROJECT_TICK)
-                            if args["mode"] == "tween" else 0)
+                duration = self._tween_duration(args, task)
                 if duration:
                     curve, easing = args.get("curve", "linear"), args.get("easing", "in out")
                 self.state.tweens.pop((task.sprite, "rotation"), None)
                 if duration:
-                    self.state.tweens[task.sprite, "rotation"] = (
-                        tick, tick + duration, state.rotation, amount,
-                        node.id, curve, easing)
-                    task.due = tick + duration
+                    self._put_tween(self.state.tweens, (task.sprite, "rotation"), tick, duration,
+                                    state.rotation, amount, node.id, curve, easing)
+                    self._wait(task, tick, duration)
                     return
                 self.state.sprites[task.sprite] = replace(state, rotation=amount % 360)
             elif kind == "layering":
                 amount = num("value")
                 if args["mode"] == "change":
                     amount = number(state.layer + amount)
-                duration = (whole(self.expression(args.get("ticks", 120), task), "Tween ticks", 0, MAX_PROJECT_TICK)
-                            if args["mode"] == "tween" else 0)
+                duration = self._tween_duration(args, task)
                 self.state.tweens.pop((task.sprite, "layer"), None)
                 if duration:
-                    self.state.tweens[task.sprite, "layer"] = (
-                        tick, tick + duration, state.layer, amount,
-                        node.id, args.get("curve", "linear"), args.get("easing", "in out"))
-                    task.due = tick + duration
+                    self._put_tween(self.state.tweens, (task.sprite, "layer"), tick, duration,
+                                    state.layer, amount, node.id, args.get("curve", "linear"), args.get("easing", "in out"))
+                    self._wait(task, tick, duration)
                     return
                 self.state.sprites[task.sprite] = replace(state, layer=rounded(amount))
             elif kind == "switch_costume":
@@ -663,19 +672,17 @@ class ProjectEvaluator:
                 if args["mode"] == "change":
                     amount = number(getattr(state, effect) + amount)
                 amount = self._graphics_amount(effect, amount)
-                duration = (whole(self.expression(args.get("ticks", 120), task), "Tween ticks", 0, MAX_PROJECT_TICK)
-                            if args["mode"] == "tween" else 0)
+                duration = self._tween_duration(args, task)
                 if duration:
-                    self.state.tweens[task.sprite, effect] = (
-                        tick, tick + duration, getattr(state, effect), amount,
-                        node.id, args.get("curve", "linear"), args.get("easing", "in out"))
-                    task.due = tick + duration
+                    self._put_tween(self.state.tweens, (task.sprite, effect), tick, duration,
+                                    getattr(state, effect), amount, node.id, args.get("curve", "linear"), args.get("easing", "in out"))
+                    self._wait(task, tick, duration)
                     return
                 self._write_graphics(task.sprite, effect, amount)
             elif kind == "wait":
                 duration = whole(read("ticks"), "Wait ticks", 0, MAX_PROJECT_TICK)
                 if duration:
-                    task.due = tick + duration
+                    self._wait(task, tick, duration)
                     return
             elif kind in ("var", "temp_var"):
                 name = args["variable"]
@@ -687,15 +694,14 @@ class ProjectEvaluator:
                 amount = num("value")
                 if args["mode"] == "change":
                     amount = number(variables.get(name, 0) + amount)
-                duration = (whole(read("ticks"), "Tween ticks", 0, MAX_PROJECT_TICK)
-                            if args["mode"] == "tween" else 0)
+                duration = self._tween_duration(args, task)
                 if duration:
                     curve, easing = args.get("curve", "linear"), args.get("easing", "in out")
                 tweens.pop(name, None)
                 if duration:
-                    tweens[name] = (tick, tick + duration, variables.get(name, 0), amount, node.id,
-                                    curve, easing)
-                    task.due = tick + duration
+                    self._put_tween(tweens, name, tick, duration, variables.get(name, 0), amount,
+                                    node.id, curve, easing)
+                    self._wait(task, tick, duration)
                     return
                 variables[name] = amount
             elif kind == "broadcast":
@@ -741,8 +747,7 @@ class ProjectEvaluator:
                 target = args["sound_id"]
                 sound_ids = self._sound_targets(task.sprite, target)
                 mode = args["mode"]
-                duration = (whole(self.expression(args.get("ticks", 120), task), "Tween ticks", 0, MAX_PROJECT_TICK)
-                            if mode == "tween" else 0)
+                duration = self._tween_duration(args, task, mode=mode)
                 if kind == "sound_effect":
                     amounts = {args["effect"]: num("value")}
                 else:
@@ -756,13 +761,12 @@ class ProjectEvaluator:
                                if mode == "change" else amount) for effect, amount in amounts.items()}
                     if duration:
                         for effect, target in targets.items():
-                            self.state.sound_tweens[task.sprite, sound_id, effect] = (
-                                tick, tick + duration, getattr(effects, effect), target,
-                                node.id, curve, easing)
+                            self._put_tween(self.state.sound_tweens, (task.sprite, sound_id, effect), tick, duration,
+                                            getattr(effects, effect), target, node.id, curve, easing)
                     else:
                         self._write_sound_effects(task.sprite, sound_id, targets)
                 if duration and sound_ids:
-                    task.due = tick + duration
+                    self._wait(task, tick, duration)
                     return
             elif kind in ("if", "if_else"):
                 body = "else"

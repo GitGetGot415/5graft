@@ -29,7 +29,7 @@ def window():
     project.mark_saved()
     with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
         editor = MainWindow(project)
-    editor.timeline_section.set_expanded(True)
+    editor.timeline.timeline_section.set_expanded(True)
     editor.resize(1400, 900)
     editor.show()
     app.processEvents()
@@ -56,13 +56,13 @@ def test_end_drag_previews_then_commits_once_clamps_and_undoes(window, lane, tmp
     window.seek(55)
     before = project._content()
     history = len(window._sprite_undo)
-    marker = window._end_markers[lane]
-    end = start_drag(marker, -20 * window._tick_scale)
+    marker = window.timeline._end_markers[lane]
+    end = start_drag(marker, -20 * window.timeline._tick_scale)
     assert project._content() == before
     assert project.playhead_tick == 55
     assert len(window._sprite_undo) == history
-    assert window._duration_preview_tick == 40
-    assert all(m.x() == 40 * window._tick_scale - 5 for m in window._end_markers)
+    assert window.timeline._duration_preview_tick == 40
+    assert all(m.x() == 40 * window.timeline._tick_scale - 5 for m in window.timeline._end_markers)
     QTest.mouseRelease(marker, Qt.MouseButton.LeftButton, pos=marker.mapFromGlobal(end))
     QApplication.processEvents()
     assert project.duration_ticks == project.playhead_tick == window._play_tick == 40
@@ -79,16 +79,16 @@ def test_end_drag_previews_then_commits_once_clamps_and_undoes(window, lane, tmp
 
 
 def test_end_escape_cancels_and_minimum_is_one_tick(window):
-    marker = window._end_markers[0]
+    marker = window.timeline._end_markers[0]
     before = window.project._content()
     history = len(window._sprite_undo)
     end = start_drag(marker, -1000)
-    assert window._duration_preview_tick == 1
+    assert window.timeline._duration_preview_tick == 1
     QTest.keyClick(marker, Qt.Key.Key_Escape)
     QTest.mouseRelease(marker, Qt.MouseButton.LeftButton, pos=marker.mapFromGlobal(end))
     assert window.project._content() == before
     assert len(window._sprite_undo) == history
-    assert window._duration_preview_tick is None
+    assert window.timeline._duration_preview_tick is None
     end = start_drag(marker, -1000)
     QTest.mouseRelease(marker, Qt.MouseButton.LeftButton, pos=marker.mapFromGlobal(end))
     assert window.project.duration_ticks == 1
@@ -96,8 +96,8 @@ def test_end_escape_cancels_and_minimum_is_one_tick(window):
 
 def test_clicking_end_does_not_change_duration_or_seek(window):
     window.seek(10)
-    marker = window._end_markers[0]
-    window._timeline_scrolls[0].horizontalScrollBar().setValue(240)
+    marker = window.timeline._end_markers[0]
+    window.timeline._timeline_scrolls[0].horizontalScrollBar().setValue(240)
     QTest.mousePress(marker, Qt.MouseButton.LeftButton, pos=QPoint(5, 10))
     QTest.qWait(70)
     QTest.mouseRelease(marker, Qt.MouseButton.LeftButton, pos=QPoint(5, 10))
@@ -108,31 +108,31 @@ def test_clicking_end_does_not_change_duration_or_seek(window):
 
 
 def test_end_drag_extends_and_scrolls_all_lanes(window):
-    marker = window._end_markers[0]
-    scroll = window._timeline_scrolls[0]
+    marker = window.timeline._end_markers[0]
+    scroll = window.timeline._timeline_scrolls[0]
     before = window.project.duration_ticks
     end = start_drag(marker, scroll.viewport().width())
     QApplication.processEvents()
     QTest.qWait(100)
-    assert window._timeline_offset > 0
-    assert all(s.horizontalScrollBar().value() == window._timeline_offset
-               for s in window._timeline_scrolls)
-    assert window._duration_preview_tick > before
+    assert window.timeline._timeline_offset > 0
+    assert all(s.horizontalScrollBar().value() == window.timeline._timeline_offset
+               for s in window.timeline._timeline_scrolls)
+    assert window.timeline._duration_preview_tick > before
     assert window.project.duration_ticks == before
     QTest.mouseRelease(marker, Qt.MouseButton.LeftButton, pos=marker.mapFromGlobal(end))
     assert window.project.duration_ticks > before
     assert len(window._sprite_undo) == 1
-    window.timeline_zoom.setValue(8)
-    assert all(m.x() == round(window.project.duration_ticks * window._tick_scale) - 5
-               for m in window._end_markers)
+    window.timeline.timeline_zoom.setValue(8)
+    assert all(m.x() == round(window.project.duration_ticks * window.timeline._tick_scale) - 5
+               for m in window.timeline._end_markers)
     new_end = window.project.duration_ticks + 12
     with patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(new_end, True)):
-        window.timeline_end_button.click()
+        window.timeline.timeline_end_button.click()
     assert window.project.duration_ticks == new_end
 
 
 def test_end_keyboard_and_playback_use_manual_endpoint(window):
-    marker = window._end_markers[0]
+    marker = window.timeline._end_markers[0]
     QTest.keyClick(marker, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
     assert window.project.duration_ticks == 180
     with patch.object(window, "_play_clock") as clock:

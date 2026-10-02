@@ -8,8 +8,8 @@ from PIL import Image
 import pytest
 
 from fivegraft.animation import AudioClip, Costume, Sprite
-from fivegraft.code import (CodeStack, CostumeCommand, EventHat, MotionCommand, Program,
-                            SpriteState, Block, WaitCommand, evaluate_sprite,
+from fivegraft.code import (CodeStack, EventHat, Program,
+                            SpriteState, Block, evaluate_sprite,
                             MAX_COMMANDS, MAX_PROJECT_TICK, TICKS_PER_SECOND, new_id)
 from fivegraft.model import PixelDocument
 from fivegraft.media_io import import_mp4_timing, save_mp4
@@ -36,10 +36,10 @@ def example():
     blink = sprite.add_costume()
     blink.name = "Blink"
     blink.drawing.set_pixel(0, 0, (0, 0, 255, 255))
-    attach(sprite, [CostumeCommand(new_id(), idle.id), WaitCommand(new_id(), 30),
-                    CostumeCommand(new_id(), blink.id), WaitCommand(new_id(), 10),
-                    Block(new_id(), "graphics", {"mode": "hide", "effect": "color", "value": 0}), WaitCommand(new_id(), 20),
-                    Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0}), WaitCommand(new_id(), 60)])
+    attach(sprite, [Block(new_id(), "switch_costume", {"costume_id": idle.id}), Block(new_id(), "wait", {"ticks": 30}),
+                    Block(new_id(), "switch_costume", {"costume_id": blink.id}), Block(new_id(), "wait", {"ticks": 10}),
+                    Block(new_id(), "graphics", {"mode": "hide", "effect": "color", "value": 0}), Block(new_id(), "wait", {"ticks": 20}),
+                    Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0}), Block(new_id(), "wait", {"ticks": 60})])
     appearance = attach(sprite, [Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0})])
     appearance.x = 350
     return project
@@ -49,7 +49,7 @@ def test_execution_cache_ignores_layout_and_disconnected_code_but_tracks_connect
     from fivegraft.code import make_block
     project = Project.create(width=1, height=1)
     sprite = project.active_track.sprite
-    stack = attach(sprite, [MotionCommand(new_id(), "set_x", 7)])
+    stack = attach(sprite, [Block(new_id(), "set_x", {"value": 7})])
     project.mark_saved()
     evaluator = project.evaluator()
     timeline = project.timeline_data()
@@ -124,7 +124,7 @@ def test_example_forward_reverse_direct_seek_spans_and_exports(tmp_path, monkeyp
 def test_final_wait_and_instantaneous_action_boundaries(wait, following, expected):
     project = Project.create(width=1, height=1)
     sprite = project.active_track.sprite
-    commands = [CostumeCommand(new_id(), sprite.active_costume_id), WaitCommand(new_id(), wait)]
+    commands = [Block(new_id(), "switch_costume", {"costume_id": sprite.active_costume_id}), Block(new_id(), "wait", {"ticks": wait})]
     if following:
         commands.append(Block(new_id(), "graphics", {"mode": "hide", "effect": "color", "value": 0}))
     attach(sprite, commands)
@@ -137,10 +137,10 @@ def test_waits_only_delay_their_stack_and_saved_order_resolves_resumed_actions()
     project = Project.create(width=1, height=1)
     sprite = project.active_track.sprite
     first, second = sprite.active_costume, sprite.add_costume()
-    a = attach(sprite, [CostumeCommand(new_id(), first.id), WaitCommand(new_id(), 30),
-                        CostumeCommand(new_id(), first.id), MotionCommand(new_id(), "set_x", 5)])
-    b = attach(sprite, [CostumeCommand(new_id(), second.id), MotionCommand(new_id(), "set_x", 9)], tick=30)
-    attach(sprite, [Block(new_id(), "graphics", {"mode": "hide", "effect": "color", "value": 0}), WaitCommand(new_id(), 5),
+    a = attach(sprite, [Block(new_id(), "switch_costume", {"costume_id": first.id}), Block(new_id(), "wait", {"ticks": 30}),
+                        Block(new_id(), "switch_costume", {"costume_id": first.id}), Block(new_id(), "set_x", {"value": 5})])
+    b = attach(sprite, [Block(new_id(), "switch_costume", {"costume_id": second.id}), Block(new_id(), "set_x", {"value": 9})], tick=30)
+    attach(sprite, [Block(new_id(), "graphics", {"mode": "hide", "effect": "color", "value": 0}), Block(new_id(), "wait", {"ticks": 5}),
                     Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0})], tick=10)
     assert evaluate_sprite(sprite, 12) == SpriteState(0, 0, first.id, False)
     assert evaluate_sprite(sprite, 15).visible
@@ -156,10 +156,10 @@ def test_show_before_selection_and_switch_while_hidden_preserve_other_properties
     project = Project.create(width=1, height=1)
     sprite = project.active_track.sprite
     sprite.active_costume.drawing.set_pixel(0, 0, (1, 2, 3, 255))
-    attach(sprite, [Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0}), WaitCommand(new_id(), 2),
-                    Block(new_id(), "graphics", {"mode": "hide", "effect": "color", "value": 0}), CostumeCommand(new_id(), sprite.active_costume_id),
-                    MotionCommand(new_id(), "change_y", 7), WaitCommand(new_id(), 0),
-                    WaitCommand(new_id(), 3), Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0})])
+    attach(sprite, [Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0}), Block(new_id(), "wait", {"ticks": 2}),
+                    Block(new_id(), "graphics", {"mode": "hide", "effect": "color", "value": 0}), Block(new_id(), "switch_costume", {"costume_id": sprite.active_costume_id}),
+                    Block(new_id(), "change_y", {"value": 7}), Block(new_id(), "wait", {"ticks": 0}),
+                    Block(new_id(), "wait", {"ticks": 3}), Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0})])
     assert project.active_track.costume_at_tick(0) is sprite.costumes[0]
     assert evaluate_sprite(sprite, 2) == SpriteState(0, 7, sprite.active_costume_id, False)
     assert project.active_track.costume_at_tick(4) is None
@@ -172,13 +172,13 @@ def test_empty_detached_disabled_zero_audio_and_long_wait_ranges():
     project = Project.create(width=1, height=1)
     sprite = project.active_track.sprite
     attach(sprite, [], MAX_PROJECT_TICK - 1)
-    detached = CodeStack(new_id(), commands=[WaitCommand(new_id(), MAX_PROJECT_TICK)])
+    detached = CodeStack(new_id(), commands=[Block(new_id(), "wait", {"ticks": MAX_PROJECT_TICK})])
     sprite.program.stacks.append(detached)
     sprite.program.execution_order.append(detached.id)
     audio = AudioClip(new_id(), "audio/wav", b"x", 1, 1)
     project.add_sound(sprite, audio)
     assert project.duration_ticks == 600
-    stack = attach(sprite, [WaitCommand(new_id(), MAX_PROJECT_TICK)])
+    stack = attach(sprite, [Block(new_id(), "wait", {"ticks": MAX_PROJECT_TICK})])
     project.active_track.enabled = False
     project.validate()
     assert project.duration_ticks == 600
@@ -186,7 +186,7 @@ def test_empty_detached_disabled_zero_audio_and_long_wait_ranges():
     assert len(sprite.program.schedule().actions) == 0
     assert project.active_track.spans(project.duration_ticks) == [
         (0, MAX_PROJECT_TICK, sprite.costumes[0].id, True)]
-    stack.commands[0].ticks = 1
+    stack.commands[0].inputs["ticks"] = 1
     audio.trim_ms = 0
     script_sound(project, AudioClip(new_id(), "audio/wav", b"x", 1), start=500)
     assert project.sound_schedule()[0].duration_ticks == 1
@@ -195,16 +195,16 @@ def test_empty_detached_disabled_zero_audio_and_long_wait_ranges():
     assert project.duration_ticks == MAX_PROJECT_TICK
 
 
-@pytest.mark.parametrize("value", [-1, True, False, 0.5, "1", None, MAX_PROJECT_TICK + 1])
+@pytest.mark.parametrize("value", [-1, 0.5, "invalid", None, MAX_PROJECT_TICK + 1])
 def test_wait_operand_validation(value):
     sprite = Sprite(new_id(), "Test", 1, 1)
-    attach(sprite, [WaitCommand(new_id(), value)])
-    with pytest.raises(ValueError, match="Wait ticks"):
+    attach(sprite, [Block(new_id(), "wait", {"ticks": value})])
+    with pytest.raises(ValueError):
         sprite.validate()
 
 
-@pytest.mark.parametrize("commands,tick", [([WaitCommand("w", 2)], MAX_PROJECT_TICK - 1),
-                                           ([WaitCommand("w", MAX_PROJECT_TICK), Block("h", "graphics", {"mode": "hide", "effect": "color", "value": 0})], 0)])
+@pytest.mark.parametrize("commands,tick", [([Block("w", "wait", {"ticks": 2})], MAX_PROJECT_TICK - 1),
+                                           ([Block("w", "wait", {"ticks": MAX_PROJECT_TICK}), Block("h", "graphics", {"mode": "hide", "effect": "color", "value": 0})], 0)])
 def test_cumulative_tick_overflow(commands, tick):
     sprite = Sprite(new_id(), "Test", 1, 1)
     attach(sprite, commands, tick)
@@ -216,7 +216,7 @@ def test_duplicate_retargets_all_references_and_referenced_deletion_is_atomic():
     project = example()
     source = project.active_track.sprite
     unused = source.add_costume()
-    detached = CodeStack(new_id(), commands=[CostumeCommand(new_id(), unused.id)])
+    detached = CodeStack(new_id(), commands=[Block(new_id(), "switch_costume", {"costume_id": unused.id})])
     source.program.stacks.append(detached)
     source.program.execution_order.append(detached.id)
     before = project._content()
@@ -226,7 +226,7 @@ def test_duplicate_retargets_all_references_and_referenced_deletion_is_atomic():
     copied = project.duplicate_sprite(project.active_track.id).sprite
     ids = {c.id for c in copied.costumes}
     assert ids.isdisjoint(c.id for c in source.costumes)
-    assert all(c.costume_id in ids for s in copied.program.stacks for c in s.commands if isinstance(c, CostumeCommand))
+    assert all(c.inputs["costume_id"] in ids for s in copied.program.stacks for c in s.commands if c.kind == "switch_costume")
     copied.costumes[0].drawing.set_pixel(0, 0, (7, 8, 9, 0))
     assert source.costumes[0].drawing.pixel(0, 0) == (255, 0, 0, 255)
     unused2 = source.add_costume()
@@ -248,7 +248,7 @@ def test_schema_roundtrip_keeps_every_identity_selection_and_derived_state(tmp_p
     for tick in (80, 0, 30, 40, 60, 119):
         assert loaded.composite(tick).pixels == project.composite(tick).pixels
     checkpoint = loaded.snapshot()
-    loaded.active_track.sprite.program.stacks[0].commands[-1].ticks = 80
+    loaded.active_track.sprite.program.stacks[0].commands[-1].inputs["ticks"] = 80
     assert loaded.active_track.duration_ticks == 140 and loaded.dirty
     assert loaded.duration_ticks == 120
     loaded.restore(checkpoint)

@@ -60,6 +60,8 @@ On macOS, install Xcode Command Line Tools and run:
 
 Or run `sh scripts/build_macos.sh`. Launch `dist/5graft.app`. Build separately on Intel and Apple Silicon, preferably on macOS 12 to check compatibility. Local bundles can use ad-hoc signing; public macOS distribution requires Developer ID signing and notarization. Public Windows releases should be code-signed.
 
+Measure the resulting distribution with `python scripts/audit_bundle.py dist/5graft`. See the [packaging audit](docs/PACKAGING_AUDIT.md) for exclusions and repeatable frozen-build smoke checks.
+
 ## Files and license
 
 `.5graft` files are self-contained ZIP archives of a JSON manifest, lossless costume PNGs, and embedded audio. The current format is schema 24; older schemas are not supported. Preferences and the remembered project folder are stored locally.

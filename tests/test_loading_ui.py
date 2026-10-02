@@ -11,7 +11,7 @@ from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import QApplication, QWidget
 
 from fivegraft.loading_ui import LoadingDialog, LoadingOverlay, run_loading
-from fivegraft.appearance import apply_palette
+from fivegraft.appearance import apply_palette, resolve_theme
 from fivegraft.main_window import MainWindow
 from fivegraft.project import Project
 from fivegraft.project_io import ProjectSaveError, load_project
@@ -28,7 +28,7 @@ def test_loading_feedback_updates_theme_and_keeps_text_readable(app, dialog_mode
     from PySide6.QtGui import QPalette
 
     original_palette = QPalette(app.palette())
-    apply_palette(AppSettings(appearance="Dark"))
+    apply_palette(resolve_theme(AppSettings(appearance="Dark")))
     parent = QWidget()
     parent.resize(600, 400)
     # Reproduce an embedded widget retaining its startup palette and an
@@ -47,7 +47,7 @@ def test_loading_feedback_updates_theme_and_keeps_text_readable(app, dialog_mode
     try:
         backgrounds = {}
         for theme in ("Dark", "Light", "Dark", "Light"):
-            apply_palette(AppSettings(appearance=theme))
+            apply_palette(resolve_theme(AppSettings(appearance=theme)))
             app.processEvents()
             assert overlay.isVisible()
             assert overlay.progress.value() == 4
@@ -65,7 +65,7 @@ def test_loading_feedback_updates_theme_and_keeps_text_readable(app, dialog_mode
             assert overlay.cancel_button.palette().buttonText().color() == app.palette().buttonText().color()
         assert backgrounds["Light"].lightness() - backgrounds["Dark"].lightness() > 150
         overlay.hide()
-        apply_palette(AppSettings(appearance="Dark"))
+        apply_palette(resolve_theme(AppSettings(appearance="Dark")))
         overlay.start()
         app.processEvents()
         assert overlay.panel.grab().toImage().pixelColor(12, 12).lightness() < 60

@@ -11,11 +11,10 @@ import zlib
 
 from PIL import Image, UnidentifiedImageError
 
-from .animation import Costume, Sprite, new_id
-from .media_io import (MAX_EXPORT_TICKS, MAX_VIDEO_FILE_BYTES,
-                       MediaError, _check_decoded_limits, _sprite_visible_range,
-                       import_mp4_timing)
+from .animation import Sprite
+from .media_io import MAX_EXPORT_TICKS, MAX_VIDEO_FILE_BYTES, MediaError, _sprite_visible_range
 from .model import PixelDocument
+from .animation_sampling import animation_info, sample_costumes, validate_sampling
 from .project import TICKS_PER_SECOND
 
 
@@ -41,52 +40,23 @@ def _frames(image):
         yield image, duration
 
 
-def probe_apng(path) -> dict[str, object]:
+def probe_apng(path):
     try:
         with _open_apng(path) as image:
-            duration = sum((delay for _, delay in _frames(image)), Fraction())
-            if not 0 < duration <= 256:
-                raise MediaError("APNG duration must be between 0 and 256 seconds")
-            return {"width": image.width, "height": image.height, "duration": float(duration),
-                    "fps": min(120, max(1, round(1 / float(duration / max(1, image.n_frames)))))}
+            return animation_info(image, _frames(image), format="APNG", frame_count=image.n_frames - bool(image.info.get("default_image")))
     except (OSError, UnidentifiedImageError) as error:
         raise MediaError(f"Could not read APNG: {error}") from error
 
 
-def load_apng(path, *, sample_ticks: int = 1, start_tick: int = 0, progress=None) -> Sprite:
-    if type(sample_ticks) is not int or not 1 <= sample_ticks <= 120:
-        raise MediaError("Sampling interval must be 1–120 ticks")
+def load_apng(path, *, sample_ticks=1, start_tick=0, progress=None):
+    validate_sampling(sample_ticks)
     info = probe_apng(path)
-    width, height = int(info["width"]), int(info["height"])
-    estimated = (Fraction(str(info["duration"])).limit_denominator(120000)
-                 * TICKS_PER_SECOND / sample_ticks).__ceil__()
-    _check_decoded_limits(estimated, width, height, estimated=True, format="APNG")
-    sprite = Sprite(new_id(), Path(path).stem or "Imported APNG", width, height)
-    sprite.costumes.clear()
-    elapsed = Fraction()
-    sample = Fraction()
-    step = Fraction(sample_ticks, TICKS_PER_SECOND)
     try:
         with _open_apng(path) as image:
-            for frame, duration in _frames(image):
-                end = elapsed + duration
-                if sample < end:
-                    payload = frame.convert("RGBA").tobytes()
-                    while sample < end:
-                        _check_decoded_limits(len(sprite.costumes) + 1, width, height, format="APNG")
-                        sprite.costumes.append(Costume(new_id(), PixelDocument(width, height, payload),
-                                                      f"Costume {len(sprite.costumes) + 1}"))
-                        if progress is not None and not progress(len(sprite.costumes), estimated):
-                            raise MediaError("APNG import was canceled")
-                        sample += step
-                elapsed = end
+            return sample_costumes(path, info, _frames(image), format="APNG",
+                                   sample_ticks=sample_ticks, start_tick=start_tick, progress=progress)
     except (OSError, UnidentifiedImageError) as error:
         raise MediaError(f"Could not decode APNG: {error}") from error
-    if not sprite.costumes:
-        raise MediaError("APNG contains no frames")
-    sprite.active_costume_id = sprite.costumes[0].id
-    import_mp4_timing(sprite, sample_ticks, elapsed, start_tick=start_tick)
-    return sprite
 
 
 def _chunk(stream, name: bytes, payload: bytes):

@@ -92,7 +92,7 @@ class SoundWaveform(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.fillRect(self.rect(), self.palette().base())
-        color = color_from_hex(self.panel.editor.settings.secondary)
+        color = color_from_hex(self.panel.editor.theme.secondary)
         tint = QColor(color)
         tint.setAlpha(35)
         painter.fillRect(self.rect(), tint)
@@ -121,7 +121,7 @@ class SoundWaveform(QWidget):
         if self.interactive and length > 0:
             start, end = self.selection
             left, right = rect.left() + rect.width() * start / length, rect.left() + rect.width() * end / length
-            accent = color_from_hex(self.panel.editor.settings.accent)
+            accent = color_from_hex(self.panel.editor.theme.accent)
             shade = QColor(accent)
             shade.setAlpha(75)
             painter.fillRect(QRectF(rect.left(), rect.top(), left - rect.left(), rect.height()), shade)
@@ -155,7 +155,7 @@ class SoundsPanel(QWidget):
         self.record_button.clicked.connect(self._record_sound)
         self.add_button = QPushButton("Import Sound")
         self.add_button.setAccessibleName("Import sound into this sprite")
-        self.add_button.clicked.connect(editor.import_audio)
+        self.add_button.clicked.connect(editor.media.import_audio)
         self.browser = QListWidget()
         self.browser.setFixedWidth(140)
         self.browser.setIconSize(QSize(18, 16))
@@ -255,14 +255,13 @@ class SoundsPanel(QWidget):
         self.browser.blockSignals(True)
         self.browser.clear()
         icon = QIcon()
-        source = QPixmap(str(asset_path("Sound.png")))
+        source = accent_asset_pixmap("Sound.png", colors[0], self.browser.iconSize())
         if not source.isNull():
             # Selection keeps the normal text color rather than adopting the
             # palette's highlighted-text color or Qt's generated icon tint.
             for mode, color in ((QIcon.Mode.Normal, colors[0]), (QIcon.Mode.Active, colors[0]),
                                 (QIcon.Mode.Selected, colors[0]), (QIcon.Mode.Disabled, colors[1])):
-                pixmap = recolor_accent_pixels(source, color).scaled(self.browser.iconSize(),
-                    Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.FastTransformation)
+                pixmap = accent_asset_pixmap("Sound.png", color, self.browser.iconSize())
                 icon.addPixmap(pixmap, mode)
         elif icon.isNull():
             icon = qt_standard_icon(self.browser, QStyle.StandardPixmap.SP_MediaVolume)
@@ -459,7 +458,7 @@ class SoundsPanel(QWidget):
             self._recording_dialog.refresh_appearance()
         playing = self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
         pixmap = accent_asset_pixmap("Pause.png" if playing else "Play.png",
-                                     color_from_hex(self.editor.settings.accent), 16)
+                                     color_from_hex(self.editor.theme.accent), 16)
         icon = QIcon(pixmap)
         self.play_button.setIcon(icon)
         self.play_button.setIconSize(QSize(16, 16))

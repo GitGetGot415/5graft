@@ -17,7 +17,7 @@ from .tools import TOOLS
 ZOOM_LEVELS = (0.25, 0.5, 1, 2, 4, 8, 16, 32)
 GRID_ZOOM_THRESHOLD = 8
 CHECKER_TILE_PIXELS = 8
-DEFAULT_DRAW_COLOR: RGBA = QColor(AppSettings().accent).getRgb()
+DEFAULT_DRAW_COLOR: RGBA = QColor("#AA7FFF").getRgb()
 HOVER_TOOLS = ("brush", "eraser", "line", "rectangle", "outlined_rectangle",
                "filled_ellipse", "outlined_ellipse")
 SIZED_HOVER_TOOLS = ("brush", "eraser", "line")
