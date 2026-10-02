@@ -5,7 +5,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel
 
 from fivegraft.app import apply_app_font
-from fivegraft.block_registry import BLOCKS, INPUT_CHOICES, PALETTE_KINDS, palette_label
+from fivegraft.block_registry import BLOCKS, INPUT_CHOICES, PALETTE_KINDS, palette_label, DROPDOWN_TYPES
 from fivegraft.code import CodeStack, Program, locate_node, make_block, new_id
 from fivegraft.code_ui import ReferenceInput
 from fivegraft.nested_code_ui import LiteralInput, ReporterLabel
@@ -45,7 +45,7 @@ def test_text_palette_labels_workspace_words_and_sockets_with_live_appearance(wi
             assert row.result == ("boolean" if kind in ("contains", "is") else "number" if kind in ("length", "index") else "text")
             children = [row.layout().itemAt(i).widget() for i in range(row.layout().count())]
             assert [child.text() for child in children if isinstance(child, QLabel)] == labels
-            assert [spec.name for nid, spec, widget in editor.sockets if nid == node.id] == sockets
+            assert [spec.name for nid, spec, widget in editor.sockets if nid == node.id and spec.type not in DROPDOWN_TYPES] == sockets
             if kind == "contains":
                 assert isinstance(children[0], LiteralInput) and isinstance(children[1], ReporterLabel)
             for child in children:

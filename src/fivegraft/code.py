@@ -10,7 +10,7 @@ import json
 import re
 from uuid import uuid4
 from .block_registry import (BLOCKS, REPORTERS, STATEMENTS, accepts, INPUT_CHOICES, CONDITIONALS,
-                             CHAIN_KINDS, CALCULATE_KINDS, CALCULATE_SYMBOLS, Input)
+                             CHAIN_KINDS, CALCULATE_KINDS, CALCULATE_SYMBOLS, C_BLOCK_KINDS, Input)
 from .values import value, number, boolean, whole
 
 ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -48,6 +48,10 @@ def make_block(kind, **inputs):
     definition = BLOCKS[kind]
     node = Block(new_id(), kind, {i.name: inputs.get(i.name, deepcopy(i.default)) for i in definition.inputs},
                  {b: [] for b in definition.bodies})
+    if "_selector" in inputs:
+        node.inputs["_selector"] = inputs["_selector"]
+        for spec in block_input_specs(node):
+            node.inputs.setdefault(spec.name, deepcopy(inputs.get(spec.name, spec.default)))
     if kind in CHAIN_KINDS:
         node.inputs.update(inputs)
         validate_block(node)
@@ -63,16 +67,46 @@ def node_inputs(node):
         return {"ticks": node.ticks}
     if isinstance(node, CostumeCommand):
         return {"costume_id": node.costume_id}
+    if isinstance(node, EventHat) and not isinstance(node, CustomHat):
+        return {"mode": node.mode, "tick": node.tick, "broadcast": node.broadcast}
     return {}
 
 
 def conditional_branches(node):
     """Ordered condition/body pairs for a validated conditional node."""
     return (("condition", "body"),) + tuple(
-        (f"condition_{i}", f"else_if_{i}") for i in range(1, len(node.inputs)))
+        (f"condition_{i}", f"else_if_{i}") for i in range(1, 1 + sum(key.startswith("condition_") for key in node.inputs)))
+
+
+def selector_spec(node):
+    if node.kind in CALCULATE_KINDS:
+        return Input("_selector", "calculate_operator", CALCULATE_SYMBOLS[node.kind], optional=True)
+    if node.kind in C_BLOCK_KINDS:
+        return Input("_selector", "c_block_mode", "if" if node.kind == "if_else" else node.kind, optional=True)
+    if node.kind in ("wait", "wait_until"):
+        return Input("_selector", "wait_mode", node.kind, optional=True)
+    return None
 
 
 def block_input_specs(node):
+    if isinstance(node, Block) and "_selector" in node.inputs:
+        selector = selector_spec(node)
+        if selector is None:
+            raise ValueError("This block has no operation dropdown")
+        inputs = {key: v for key, v in node.inputs.items() if key != "_selector"}
+        if node.kind in C_BLOCK_KINDS:
+            if node.kind in CONDITIONALS:
+                inputs = {key: v for key, v in inputs.items() if key.startswith("condition")}
+            else:
+                inputs = {key: v for key, v in inputs.items() if key in {spec.name for spec in BLOCKS[node.kind].inputs}}
+        elif node.kind in ("wait", "wait_until"):
+            inputs = {key: v for key, v in inputs.items() if key in {spec.name for spec in BLOCKS[node.kind].inputs}}
+        base = block_input_specs(Block(node.id, node.kind, inputs, node.bodies))
+        extras = ([Input("count", default=10, optional=True), Input("condition", "boolean", False, optional=True)]
+                  if node.kind in C_BLOCK_KINDS else
+                  [Input("ticks", default=30, optional=True), Input("condition", "boolean", False, optional=True)]
+                  if node.kind in ("wait", "wait_until") else [])
+        return (*base, *(spec for spec in extras if spec.name not in {item.name for item in base}), selector)
     if node.kind in ("custom_call", "custom_reporter"):
         return (Input("definition", "custom_reference", ""), *(
             Input(key, "value", 0) for key in node.inputs if key.startswith("arg_")))
@@ -109,7 +143,7 @@ def block_input_specs(node):
 def chain_input_count(node):
     if node.kind == "join":
         return len(node.inputs)
-    return (len(node.inputs) + (2 if node.kind in CALCULATE_KINDS else 1)) // 2
+    return (len(node.inputs) - ("_selector" in node.inputs) + (2 if node.kind in CALCULATE_KINDS else 1)) // 2
 
 
 def add_chain_input(node):
@@ -152,7 +186,7 @@ def add_conditional_branch(node):
     if "else" not in node.bodies:
         node.bodies["else"] = []
     else:
-        index = len(node.inputs)
+        index = len(conditional_branches(node))
         node.inputs[f"condition_{index}"] = False
         node.bodies[f"else_if_{index}"] = []
         node.bodies = {name: node.bodies[name] for name in block_body_names(node)}
@@ -162,8 +196,8 @@ def remove_conditional_branch(node):
     """Remove the last else-if, then else, returning its condition and statements."""
     if node.kind not in CONDITIONALS:
         raise ValueError("Only an if block can lose an else branch")
-    if len(node.inputs) > 1:
-        index = len(node.inputs) - 1
+    if len(conditional_branches(node)) > 1:
+        index = len(conditional_branches(node)) - 1
         return node.inputs.pop(f"condition_{index}"), node.bodies.pop(f"else_if_{index}")
     if "else" in node.bodies:
         node.kind = "if"
@@ -220,6 +254,8 @@ def locate_node(program, node_id):
         if stack.event and stack.event.id == node_id:
             return stack, None, -1, stack.event
         found = search(stack.commands)
+        if not found and stack.event:
+            found = search([stack.event])
         if found:
             return stack, *found
     return None
@@ -282,7 +318,7 @@ def command_payload(command):
     elif isinstance(command, WaitCommand):
         result["ticks"] = saved(command.ticks)
     elif isinstance(command, CostumeCommand):
-        result["costume_id"] = command.costume_id
+        result["costume_id"] = saved(command.costume_id)
     return result
 
 
@@ -323,7 +359,9 @@ def event_payload(event):
         return None
     if isinstance(event, CustomHat):
         return {"id": event.id, "mode": "custom", "parts": deepcopy(event.parts), "global_scope": event.global_scope}
-    return {"id": event.id, "tick": event.tick, "mode": event.mode, "broadcast": event.broadcast}
+    return {"id": event.id, "tick": command_payload(event.tick) if isinstance(event.tick, Block) else event.tick,
+            "mode": command_payload(event.mode) if isinstance(event.mode, Block) else event.mode,
+            "broadcast": command_payload(event.broadcast) if isinstance(event.broadcast, Block) else event.broadcast}
 
 
 @dataclass
@@ -342,6 +380,7 @@ class Program:
 
     def nodes(self):
         for stack in self.stacks:
+            yield from walk_nodes([v for v in node_inputs(stack.event).values() if isinstance(v, Block)])
             yield from walk_nodes(stack.commands)
 
     @property
@@ -356,6 +395,7 @@ class Program:
                 yield stack.event.id
                 if isinstance(stack.event, CustomHat):
                     yield from (part["id"] for part in stack.event.parts)
+                yield from (node.id for node in walk_nodes([v for v in node_inputs(stack.event).values() if isinstance(v, Block)]))
             yield from (command.id for command in walk_nodes(stack.commands))
 
     def validate(self, costume_ids=None, sound_ids=None):
@@ -374,14 +414,17 @@ class Program:
                 if isinstance(stack.event, CustomHat):
                     stack.event.validate()
                 else:
-                    integer(stack.event.tick, "Timeline tick", 0, MAX_PROJECT_TICK - 1)
-                if (not isinstance(stack.event, CustomHat) and (stack.event.mode not in ("tick", "receive") or
-                        not isinstance(stack.event.broadcast, str) or len(stack.event.broadcast) > 255)):
-                    raise ValueError("Invalid event mode or broadcast")
+                    if isinstance(stack.event.tick, Block):
+                        validate_socket(stack.event.tick, "number")
+                    else:
+                        integer(stack.event.tick, "Timeline tick", 0, MAX_PROJECT_TICK - 1)
+                if not isinstance(stack.event, CustomHat):
+                    validate_socket(stack.event.mode, "event_mode")
+                    validate_socket(stack.event.broadcast, "broadcast")
             elif not stack.commands:
                 raise ValueError("A disconnected stack needs a block")
-            scheduled_tick = stack.event.tick if stack.event else 0
-            for command in walk_nodes(stack.commands):
+            scheduled_tick = stack.event.tick if stack.event and not isinstance(stack.event.tick, Block) else 0
+            for command in walk_nodes([v for v in node_inputs(stack.event).values() if isinstance(v, Block)] + stack.commands):
                 count += 1
                 if count > MAX_COMMANDS:
                     raise ValueError(f"Code exceeds {MAX_COMMANDS} blocks")
@@ -400,7 +443,9 @@ class Program:
                     else:
                         validate_socket(command.ticks, "number")
                 elif isinstance(command, CostumeCommand) and command.kind == "switch_costume":
-                    if (not isinstance(command.costume_id, str)
+                    if isinstance(command.costume_id, Block):
+                        validate_socket(command.costume_id, "costume")
+                    elif (not isinstance(command.costume_id, str)
                             or command.costume_id not in RELATIVE_COSTUMES and (
                                 not ID_PATTERN.fullmatch(command.costume_id)
                                 or costume_ids is not None and command.costume_id not in costume_ids)):
@@ -475,7 +520,8 @@ class Program:
                     event = CustomHat(event["id"], event["parts"], event["global_scope"])
                 else:
                     fields(event, ("id", "tick", "mode", "broadcast"))
-                    event = EventHat(**event)
+                    event = EventHat(event["id"], input_from_payload(event["tick"]), input_from_payload(event["mode"]),
+                                     input_from_payload(event["broadcast"]))
             if type(value["commands"]) is not list:
                 raise ValueError("Invalid saved code blocks")
             count += len(value["commands"])
@@ -495,7 +541,7 @@ class Program:
                     commands.append(WaitCommand(command["id"], input_from_payload(command["ticks"])))
                 elif kind == "switch_costume":
                     fields(command, ("id", "kind", "costume_id"))
-                    commands.append(CostumeCommand(command["id"], command["costume_id"]))
+                    commands.append(CostumeCommand(command["id"], input_from_payload(command["costume_id"])))
                 else:
                     raise ValueError("Unknown saved code block")
             stacks.append(CodeStack(value["id"], value["x"], value["y"], event, commands))
@@ -514,19 +560,21 @@ class Program:
                 if isinstance(stack.event, CustomHat):
                     for part in stack.event.parts:
                         part["id"] = mapping[part["id"]]
-            for command in walk_nodes(stack.commands):
+            for command in walk_nodes([v for v in node_inputs(stack.event).values() if isinstance(v, Block)] + stack.commands):
                 command.id = mapping[command.id]
                 if command.kind in ("custom_call", "custom_reporter", "custom_argument", "custom_boolean"):
                     command.inputs = {("arg_" + mapping.get(key[4:], key[4:]) if key.startswith("arg_") else key):
                                       mapping.get(v, v) if key in ("definition", "parameter") else v
                                       for key, v in command.inputs.items()}
-                if isinstance(command, CostumeCommand):
+                if isinstance(command, CostumeCommand) and not isinstance(command.costume_id, Block):
                     command.costume_id = (costume_mapping or {}).get(command.costume_id, command.costume_id)
                 for name, v in node_inputs(command).items():
                     if name == "costume_id":
-                        set_input(command, name, (costume_mapping or {}).get(v, v))
+                        if not isinstance(v, Block):
+                            set_input(command, name, (costume_mapping or {}).get(v, v))
                     elif name == "sound_id":
-                        set_input(command, name, (sound_mapping or {}).get(v, v))
+                        if not isinstance(v, Block):
+                            set_input(command, name, (sound_mapping or {}).get(v, v))
         return result
 
     def schedule(self):
@@ -536,7 +584,8 @@ class Program:
 
     def event_ticks(self):
         return ({action[0] for action in self.schedule().actions} if self.is_static else
-                {s.event.tick for s in self.stacks if s.event and s.event.mode == "tick"})
+                {0 if isinstance(s.event.tick, Block) else s.event.tick for s in self.stacks
+                 if s.event and (s.event.mode == "tick" or isinstance(s.event.mode, Block))})
 
     def costume_references(self, costume_id):
         return [c.id for c in self.nodes() if node_inputs(c).get("costume_id") == costume_id]
@@ -739,9 +788,9 @@ def validate_block(node, costume_ids=None, sound_ids=None):
     for i in specs:
         v = node.inputs.get(i.name, i.default)
         validate_socket(v, i.type)
-        if i.type == "costume" and costume_ids is not None and v not in costume_ids and v not in RELATIVE_COSTUMES:
+        if i.type == "costume" and not isinstance(v, Block) and costume_ids is not None and v not in costume_ids and v not in RELATIVE_COSTUMES:
             raise ValueError("Costume references a missing costume in this sprite")
-        if i.type == "sound" and v not in ("", ALL_SOUNDS) and sound_ids is not None and v not in sound_ids:
+        if i.type == "sound" and not isinstance(v, Block) and v not in ("", ALL_SOUNDS) and sound_ids is not None and v not in sound_ids:
             raise ValueError("Sound block references a missing sound in this sprite")
         if not isinstance(v, Block) and i.name in ("ticks", "count"):
             whole(v, i.name, 0, MAX_PROJECT_TICK)
@@ -790,7 +839,7 @@ def node_from_payload(data, depth=0):
             result = WaitCommand(data.get("id"), input_from_payload(data.get("ticks"), depth + 1))
         elif kind == "switch_costume":
             fields.add("costume_id")
-            result = CostumeCommand(data.get("id"), data.get("costume_id"))
+            result = CostumeCommand(data.get("id"), input_from_payload(data.get("costume_id"), depth + 1))
         else:
             raise ValueError("Unknown saved code block")
         if set(data) != fields:

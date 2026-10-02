@@ -302,6 +302,14 @@ class CostumeInput(QComboBox):
         self._pressed = False
         apply_input_palette(self)
 
+    def contextMenuEvent(self, event):
+        target = next(((node_id, spec) for node_id, spec, widget in self.editor.sockets if widget is self), None)
+        if target is not None:
+            menu = QMenu(self)
+            self.editor.reporter_menu(menu, *target)
+            menu.exec(event.globalPos())
+            event.accept()
+
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self._pressed = True
@@ -482,6 +490,8 @@ class ReferenceInput(CostumeInput):
         for label, ref in options:
             if spec.type == "sound_mode" and ref == "play until done":
                 label = "play"
+            if spec.type == "event_mode" and ref == "receive":
+                label = "broadcast"
             self.addItem(label, ref)
         self.setValue(value)
         self.activated.connect(self.commit)

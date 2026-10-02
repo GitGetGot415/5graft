@@ -202,6 +202,11 @@ def test_go_to_modes_export_matches_preview(monkeypatch, tmp_path):
 def test_invalid_go_to_mode_is_rejected(mode):
     p, s = setup()
     install(s, script(b("go_to", mode=mode)))
+    if isinstance(mode, Block):
+        p.validate()
+        with pytest.raises(RuntimeDiagnostic, match="does not match any"):
+            p.evaluator().evaluate(0)
+        return
     with pytest.raises(ValueError):
         p.validate()
 
@@ -362,6 +367,11 @@ def test_invalid_tween_choices_are_rejected(field, invalid):
     tween = b("go_to", mode="tween")
     tween.inputs[field] = invalid
     install(s, script(tween))
+    if isinstance(invalid, Block):
+        p.validate()
+        with pytest.raises(RuntimeDiagnostic, match="does not match any"):
+            p.evaluator().evaluate(0)
+        return
     with pytest.raises(ValueError):
         p.validate()
 
@@ -613,6 +623,12 @@ def test_malformed_chain_inputs_rejected(mutate):
     chain = b("compare")
     mutate(chain)
     install(s, script(b("if", condition=chain)))
+    if isinstance(chain.inputs.get("operator_0"), Block):
+        p.validate()
+        Program.from_payload(s.program.payload())
+        with pytest.raises(RuntimeDiagnostic, match="does not match any"):
+            p.evaluator().evaluate(0)
+        return
     with pytest.raises(ValueError):
         p.validate()
     with pytest.raises(ValueError):
@@ -711,6 +727,12 @@ def test_removed_block_kinds_are_rejected(kind):
 def test_get_property_requires_a_known_literal_choice(property_name):
     p, s = setup()
     install(s, script(b("set_x", value=b("get", property=property_name))))
+    if isinstance(property_name, Block):
+        p.validate()
+        Program.from_payload(s.program.payload())
+        with pytest.raises(RuntimeDiagnostic, match="does not match any"):
+            p.evaluator().evaluate(0)
+        return
     with pytest.raises(ValueError):
         p.validate()
     with pytest.raises(ValueError):

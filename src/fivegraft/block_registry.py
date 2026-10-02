@@ -94,7 +94,8 @@ define("sound_filter", "Sound", "filter", [N("mode", "sound_effect_mode", "set")
             "Change adds the frequency and peak amounts. Tween reaches both targets over ticks using "
             "type and easing, then resumes the stack. Later filter writes cancel that filter's tween.")
 
-define("event", "Control", "when", [N("mode", "event_mode", "tick"), N("tick")])
+define("event", "Control", "when", [N("mode", "event_mode", "tick"), N("tick"),
+       N("broadcast", "broadcast", "", optional=True)])
 define("wait", "Control", "wait", [N("ticks", default=30)],
        help="Wait in ticks (120 per second). Zero continues immediately. The End bar sets project length.")
 WAIT_MODES = (("ticks", "wait"), ("until", "wait_until"))
@@ -179,6 +180,9 @@ define("is", "Booleans", "is", [N("value", "value", "apple"), N("type", "text_te
 INPUT_CHOICES.update({"replace_mode": ("first", "last", "all"),
                       "text_conversion": ("uppercase", "lowercase", "reversed"),
                       "text_test": ("text", "number", "uppercase", "lowercase")})
+INPUT_CHOICES.update({"c_block_mode": tuple(kind for _, kind in C_BLOCK_CHOICES),
+                      "wait_mode": tuple(kind for _, kind in WAIT_MODES)})
+DROPDOWN_TYPES = (*INPUT_CHOICES, "costume", "sound", "sprite", "variable", "broadcast")
 
 # Input names and literal words in workspace order; @label is the draggable block label.
 TEXT_BLOCK_LAYOUTS = {
@@ -244,4 +248,4 @@ def palette_label(kind):
 
 
 def accepts(socket, result):
-    return socket == "value" or socket == result or result == "value" and socket in ("number", "text", "boolean")
+    return socket in DROPDOWN_TYPES or socket == "value" or socket == result or result == "value" and socket in ("number", "text", "boolean")

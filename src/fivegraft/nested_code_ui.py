@@ -12,11 +12,12 @@ from PySide6.QtWidgets import (QApplication,
 
 from .block_registry import (BLOCKS, REPORTERS, accepts, INPUT_CHOICES,
                              OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label, CONDITIONALS, CHAIN_KINDS,
-                             C_BLOCK_KINDS, C_BLOCK_CHOICES, WAIT_MODES, TEXT_BLOCK_LAYOUTS)
+                             C_BLOCK_KINDS, C_BLOCK_CHOICES, WAIT_MODES, TEXT_BLOCK_LAYOUTS, DROPDOWN_TYPES)
 from .code import (Block, CodeStack, EventHat, CustomHat, MotionCommand, WaitCommand, CostumeCommand,
     MOTION_KINDS, new_id, make_block, node_inputs, set_input, walk_nodes, operand,
     locate_node, validate_socket, block_input_specs, block_body_names,
-    add_conditional_branch, remove_conditional_branch, add_chain_input, remove_chain_input, chain_input_count, MAX_COMMANDS)
+    add_conditional_branch, remove_conditional_branch, add_chain_input, remove_chain_input, chain_input_count, MAX_COMMANDS,
+    selector_spec)
 from .values import value, text
 
 BODY_INSET = 18
@@ -319,7 +320,12 @@ class InputRow(QWidget):
             return
         if main_header and node.kind in C_BLOCK_KINDS:
             from .code_ui import CBlockInput
-            row.addWidget(CBlockInput(editor, node))
+            if isinstance(node.inputs.get("_selector"), Block):
+                self._add_socket(row, node, selector_spec(node))
+            else:
+                widget = CBlockInput(editor, node)
+                row.addWidget(widget)
+                editor.sockets.append((node.id, selector_spec(node), widget))
         else:
             label = ReporterLabel(editor, node) if reporter else StatementLabel(editor, node)
             if label_text is not None:
@@ -327,19 +333,35 @@ class InputRow(QWidget):
             row.addWidget(label)
         if node.kind == "math":
             from .code_ui import MathInput
-            row.addWidget(MathInput(editor, node))
+            spec = BLOCKS["math"].inputs[0]
+            if isinstance(node.inputs["function"], Block):
+                self._add_socket(row, node, spec)
+            else:
+                widget = MathInput(editor, node)
+                row.addWidget(widget)
+                editor.sockets.append((node.id, spec, widget))
         if main_header and node.kind in ("wait", "wait_until"):
             from .code_ui import WaitModeInput
-            row.addWidget(WaitModeInput(editor, node))
+            if isinstance(node.inputs.get("_selector"), Block):
+                self._add_socket(row, node, selector_spec(node))
+            else:
+                widget = WaitModeInput(editor, node)
+                row.addWidget(widget)
+                editor.sockets.append((node.id, selector_spec(node), widget))
         if main_header:
             specs = block_input_specs(node)
-            if node.kind in CONDITIONALS:
+            if node.kind in CONDITIONALS and "_selector" not in node.inputs:
                 specs = specs[:1]
         for spec in specs:
+            if spec.name == "_selector" or main_header and spec.name.startswith("condition_"):
+                continue
+            if node.kind == "event" and (spec.name == "tick" and node.inputs["mode"] == "receive" or
+                    spec.name == "broadcast" and node.inputs["mode"] == "tick"):
+                continue
             if node.kind == "graphics" and node.inputs["mode"] in ("reset", "show", "hide") and spec.name != "mode":
                 continue
             if (node.kind in ("go_to", "rotation", "graphics", "sound_effect", "sound_filter", "var", "temp_var") and
-                    spec.name in ("ticks", "curve", "easing") and node.inputs["mode"] != "tween"):
+                    spec.name in ("ticks", "curve", "easing") and not isinstance(node.inputs["mode"], Block) and node.inputs["mode"] != "tween"):
                 continue
             if node.kind == "sound" and spec.name == "start_time":
                 if node.inputs.get("mode") in ("stop", "reset"):
@@ -349,7 +371,12 @@ class InputRow(QWidget):
                 continue
             if node.kind in OPERATOR_CHOICES and spec.name == "b":
                 from .code_ui import OperatorInput
-                row.addWidget(OperatorInput(editor, node))
+                if isinstance(node.inputs.get("_selector"), Block):
+                    self._add_socket(row, node, selector_spec(node))
+                else:
+                    widget = OperatorInput(editor, node)
+                    row.addWidget(widget)
+                    editor.sockets.append((node.id, selector_spec(node), widget))
             elif (len(specs) > 1 and node.kind not in OPERATOR_CHOICES and
                   node.kind not in (*CHAIN_KINDS, "math", "graphics", "rotation", "sound", "sound_effect", "sound_filter",
                                     "var", "temp_var", "get") and spec.name != "mode"):
@@ -394,8 +421,11 @@ class InputRow(QWidget):
         else:
             widget = LiteralInput(self.editor, node, spec, v)
         row.addWidget(widget)
-        if spec.type in ("number", "boolean", "value", "text"):
+        if spec.type in ("number", "boolean", "value", "text", *DROPDOWN_TYPES):
             self.editor.sockets.append((node.id, spec, widget))
+
+    def fit_width(self):
+        self.adjustSize()
 
     def _text_contents(self, row, node, reporter):
         specs = {spec.name: spec for spec in block_input_specs(node)}
@@ -503,7 +533,7 @@ class InputRow(QWidget):
 
 class RichBlockItem(QGraphicsPathItem):
     def __init__(self, editor, stack, block, kind, index):
-        from .code_ui import BLOCK_HEIGHT
+        from .code_ui import BLOCK_HEIGHT, HAT_RISE
         super().__init__()
         self.editor, self.stack_id, self.block_id = editor, stack.id, block.id
         self.kind, self.index = kind, index
@@ -519,13 +549,19 @@ class RichBlockItem(QGraphicsPathItem):
         self.width = self.header.sizeHint().width()
         self.header_height = max(BLOCK_HEIGHT, self.header.sizeHint().height())
         self.header.resize(self.width, self.header_height)
-        self.height = self.header_height
+        self.hat = kind == "event"
+        self.height = self.header_height + (HAT_RISE if self.hat else 0)
+        if self.hat:
+            proxy.setPos(0, HAT_RISE)
         self.setToolTip(BLOCKS[kind].help or BLOCKS[kind].label)
         self.layout_shape([])
 
     def layout_shape(self, openings):
         path = QPainterPath()
-        if self.kind in REPORTERS:
+        if self.kind == "event":
+            from .code_ui import block_path
+            path = block_path(self.width, True, self.height)
+        elif self.kind in REPORTERS:
             if self.header.result == "boolean":
                 path.moveTo(12, 0)
                 for x, y in ((self.width - 12, 0), (self.width, self.height / 2), (self.width - 12, self.height),
@@ -755,6 +791,10 @@ class NestedEditorMixin:
                 item.setSelected(node.id == self.selected_id)
                 if not rich and item.input is not None and node.kind in (*MOTION_KINDS, "wait"):
                     self.sockets.append((node.id, BLOCKS[node.kind].inputs[0], item.input))
+                if not rich and node.kind == "wait":
+                    self.sockets.append((node.id, selector_spec(node), item.mode_input))
+                if not rich and node.kind == "switch_costume":
+                    self.sockets.append((node.id, BLOCKS[node.kind].inputs[0], item.input))
                 yield
                 openings = []
                 for branch_index, body_name in enumerate(block_body_names(node)):
@@ -809,7 +849,13 @@ class NestedEditorMixin:
                     from .custom_block_ui import CustomDefinitionItem
                     item = CustomDefinitionItem(self, stack)
                 else:
-                    item = simple_item(stack, stack.event, "event", -1)
+                    if any(isinstance(v, Block) for v in node_inputs(stack.event).values()):
+                        item = RichBlockItem(self, stack, Block(stack.event.id, "event", node_inputs(stack.event)), "event", -1)
+                    else:
+                        item = simple_item(stack, stack.event, "event", -1)
+                        self.sockets.append((stack.event.id, BLOCKS["event"].inputs[0], item.mode_input))
+                        if stack.event.mode == "receive":
+                            self.sockets.append((stack.event.id, BLOCKS["event"].inputs[2], item.input))
                 if item.scene() is None:
                     scene.addItem(item)
                 item.setPos(stack.x, y)
@@ -951,11 +997,25 @@ class NestedEditorMixin:
         return stack
 
     def replace_input(self, program, node_id, name, replacement, *, keep_old=True):
-        node = locate_node(program, node_id)[3]
-        old = node_inputs(node)[name]
+        stack, container, key, node = locate_node(program, node_id)
+        if name == "_selector" and not isinstance(node, Block):
+            node = Block(node.id, node.kind, node_inputs(node))
+            container[key] = node
+        old = node_inputs(node).get(name)
         if keep_old and isinstance(old, Block):
             self.detached(program, old, QPointF(40, 60 + len(program.stacks) * 45))
         set_input(node, name, replacement)
+        if name == "_selector":
+            if isinstance(replacement, Block):
+                for spec in block_input_specs(node):
+                    node.inputs.setdefault(spec.name, deepcopy(spec.default))
+            else:
+                node.inputs.pop(name, None)
+                allowed = {spec.name for spec in block_input_specs(node)}
+                for extra in set(node.inputs) - allowed:
+                    child = node.inputs.pop(extra)
+                    if isinstance(child, Block):
+                        self.detached(program, child, QPointF(40, 60 + len(program.stacks) * 45))
 
     def create_block(self, kind, point):
         token = kind
@@ -1128,11 +1188,18 @@ class NestedEditorMixin:
 
     def add_input_menu(self, menu, node_id):
         node = locate_node(self.program, node_id)[3]
+        if isinstance(node, EventHat):
+            for spec in BLOCKS["event"].inputs:
+                self.reporter_menu(menu, node_id, spec)
+            return
         if node.kind == "graphics" and node.inputs["mode"] in ("reset", "show", "hide"):
             return
         for spec in block_input_specs(node):
-            if spec.type in ("number", "boolean", "text", "value"):
+            if spec.type in ("number", "boolean", "text", "value", *DROPDOWN_TYPES):
                 self.reporter_menu(menu, node_id, spec)
+        selector = selector_spec(node)
+        if selector is not None and "_selector" not in node_inputs(node):
+            self.reporter_menu(menu, node_id, selector)
 
     def insert_reporter(self, node_id, name, kind):
         try:
@@ -1158,9 +1225,12 @@ class NestedEditorMixin:
             if not stack.commands and stack.event is None:
                 self.remove_stack(program, stack)
             return nodes
-        parent = next(n for n in program.nodes() if node_inputs(n).get(key) is node)
-        default = next(i.default for i in block_input_specs(parent) if i.name == key)
-        set_input(parent, key, deepcopy(default))
+        parent = container if not isinstance(container, dict) else next(n for n in program.nodes() if node_inputs(n).get(key) is node)
+        specs = BLOCKS["event"].inputs if isinstance(parent, EventHat) else block_input_specs(parent)
+        spec = next(i for i in specs if i.name == key)
+        default = (self.window.project.active_track.sprite.active_costume_id
+                   if spec.type == "costume" else spec.default)
+        self.replace_input(program, parent.id, key, deepcopy(default), keep_old=False)
         return [node]
 
     def drop_reporter(self, node_id, point, *, position=None):
@@ -1176,7 +1246,7 @@ class NestedEditorMixin:
         if raw_target and target is None:
             self.diagnostic.setText("This reporter does not fit this input.")
             return
-        if target and node_inputs(locate_node(self.program, target[0])[3])[target[1].name] is node:
+        if target and node_inputs(locate_node(self.program, target[0])[3]).get(target[1].name) is node:
             return
         program = deepcopy(self.program)
         moved = self.remove_node(program, node_id)[0]

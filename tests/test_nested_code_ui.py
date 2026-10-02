@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QApplication, QMenu
 from PySide6.QtTest import QTest
 
 from fivegraft.code import Block, locate_node, make_block, node_inputs
-from fivegraft.block_registry import BLOCKS, PALETTE_KINDS
+from fivegraft.block_registry import BLOCKS, PALETTE_KINDS, DROPDOWN_TYPES
 from fivegraft.nested_code_ui import LiteralInput
 from test_code_ui import window, flush, reset
 
@@ -270,7 +270,7 @@ def test_c_block_palette_modes_body_undo_and_execution(window, tmp_path, mode):
     current = locate_node(editor.program, node.id)[3]
     assert current.kind == mode
     assert [command.id for command in current.bodies["body"]] == [child.id]
-    names = {spec.name for owner, spec, _ in editor.sockets if owner == node.id}
+    names = {spec.name for owner, spec, _ in editor.sockets if owner == node.id and spec.type not in DROPDOWN_TYPES}
     assert names == ({"condition"} if mode in ("if", "repeat_until") else {"count"} if mode == "repeat" else set())
     assert hasattr(editor.items[node.id], "branch_button") == (mode == "if")
     state = window.project.state_at(window.project.active_track.sprite, 5)
@@ -798,7 +798,7 @@ def test_wait_dropdown_changes_socket_and_saves_with_undo(window, tmp_path):
     item = e.items[wait.id]
     assert item.mode_input.currentText() == "ticks"
     assert item.mode_input.graphicsProxyWidget().pos().x() < item.input.graphicsProxyWidget().pos().x()
-    assert [spec.name for owner, spec, _ in e.sockets if owner == wait.id] == ["ticks"]
+    assert [spec.name for owner, spec, _ in e.sockets if owner == wait.id and spec.type not in DROPDOWN_TYPES] == ["ticks"]
 
     mode = item.mode_input
     mode.setCurrentIndex(mode.findData("wait_until"))
@@ -811,7 +811,7 @@ def test_wait_dropdown_changes_socket_and_saves_with_undo(window, tmp_path):
     boolean_input = next(w for w in header.findChildren(LiteralInput) if w.spec.name == "condition")
     assert mode.currentText() == "until"
     assert boolean_input.x() > mode.x()
-    assert [spec.name for owner, spec, _ in e.sockets if owner == wait.id] == ["condition"]
+    assert [spec.name for owner, spec, _ in e.sockets if owner == wait.id and spec.type not in DROPDOWN_TYPES] == ["condition"]
     assert not any(w.spec.name == "ticks" for w in header.findChildren(LiteralInput))
 
     path = tmp_path / "wait-mode.5graft"
@@ -884,7 +884,7 @@ def test_math_always_keeps_one_input_preserves_reporter_and_undo(window, tmp_pat
         node = locate_node(e.program, node_id)[3]
         assert node.kind == "math" and node.inputs["function"] == function
         assert node.inputs["value"].id == first.id and set(node.inputs) == {"function", "value"}
-        assert [spec.name for owner, spec, _ in e.sockets if owner == node_id] == ["value"]
+        assert [spec.name for owner, spec, _ in e.sockets if owner == node_id and spec.type not in DROPDOWN_TYPES] == ["value"]
     after = e.program.content()
     window.undo()
     flush()
@@ -1117,7 +1117,7 @@ def test_chain_controls_sockets_detachment_undo_save(window, tmp_path, kind, nes
     controls = row().input_controls.layout()
     assert [controls.itemAt(i).widget() for i in range(controls.count())] == [row().add_input_button, row().remove_input_button]
     assert controls.spacing() == 2
-    assert [spec.name for node_id, spec, widget in e.sockets if node_id == chain.id] == (
+    assert [spec.name for node_id, spec, widget in e.sockets if node_id == chain.id and spec.type not in DROPDOWN_TYPES] == (
         ["a", "b", "value_2", "value_3"] if kind == "add" else [f"value_{i}" for i in range(4)])
     choices = INPUT_CHOICES["calculate_operator" if kind == "add" else kind + "_operator"]
     selected = ("*", "+", "^") if kind == "add" else choices[-3:] if kind == "compare" else ("or", "and", "or")
@@ -1846,7 +1846,7 @@ def test_graphics_actions_hide_inputs_and_restore_them_on_mode_change(window, tm
     assert controls["mode"].isEnabled()
     assert [w.text() for w in header.findChildren(QLabel)] == ["graphics"]
     assert not header.findChildren(LiteralInput)
-    assert not any(n == node.id or (nested_value and n == value.id) for n, _, _ in editor.sockets)
+    assert not any(n == node.id or (nested_value and n == value.id) for n, spec, _ in editor.sockets if spec.type not in DROPDOWN_TYPES)
     menu = QMenu()
     editor.add_input_menu(menu, node.id)
     assert not menu.actions()
@@ -1870,9 +1870,9 @@ def test_graphics_actions_hide_inputs_and_restore_them_on_mode_change(window, tm
     assert [w.text() for w in header.findChildren(QLabel, options=Qt.FindChildOption.FindDirectChildrenOnly)] == [
         "graphics", "effect to", "ticks", "type", "easing"]
     assert {w.input_name for w in header.findChildren(ReferenceInput)} == {"mode", "effect", "curve", "easing"}
-    assert {s.name for n, s, _ in editor.sockets if n == node.id} == {"value", "ticks"}
+    assert {s.name for n, s, _ in editor.sockets if n == node.id and s.type not in DROPDOWN_TYPES} == {"value", "ticks"}
     if nested_value:
-        assert {s.name for n, s, _ in editor.sockets if n == value.id} == {"a", "b"}
+        assert {s.name for n, s, _ in editor.sockets if n == value.id and s.type not in DROPDOWN_TYPES} == {"a", "b"}
     assert window.project.state_at(window.project.active_track.sprite, 4).opacity_effect == 20
 
 

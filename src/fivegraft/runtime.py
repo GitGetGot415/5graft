@@ -1,6 +1,7 @@
 """Deterministic, Qt-free project interpreter with bounded execution checkpoints."""
 
 from collections import OrderedDict
+from collections.abc import Mapping
 from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
@@ -10,10 +11,11 @@ import pickle
 import random
 
 from .code import (Block, CustomHat, SpriteState, MAX_PROJECT_TICK, integer, node_inputs,
-                   sprite_evaluator, conditional_branches, resolve_costume, ALL_SOUNDS)
+                   sprite_evaluator, conditional_branches, resolve_costume, ALL_SOUNDS, block_input_specs, COSTUME_CHOICES)
 from .values import number, boolean, whole, rounded, comparable, value, text, join_text, replace_text, text_item, text_test
 from .easing import eased_progress
-from .block_registry import CALCULATE_KINDS, CALCULATE_SYMBOLS
+from .block_registry import (BLOCKS, CALCULATE_KINDS, CALCULATE_SYMBOLS, INPUT_CHOICES, DROPDOWN_TYPES,
+                             C_BLOCK_CHOICES, WAIT_MODES)
 from .audio_effects import SoundEffects, SoundChange, sound_changes, MAX_SOUND_CHANGES
 from .custom_blocks import argument_specs
 
@@ -64,6 +66,7 @@ class Frame:
     loop: str | None = None
     remaining: int = 0
     yielded: bool = False
+    loop_kind: str | None = None
 
 
 @dataclass
@@ -87,6 +90,29 @@ class Invocation:
     resume_context: tuple | None = None
     retry_frame: Frame | None = None
     definition_owner: str | None = None
+    event_trigger: tuple | None = None
+
+
+class DropdownInputs(Mapping):
+    """Resolve embedded dropdown reporters only when their input is used."""
+
+    def __init__(self, evaluator, node, task):
+        self.evaluator, self.node, self.task = evaluator, node, task
+        self.raw = node_inputs(node)
+        self.specs = {spec.name: spec for spec in (block_input_specs(node) if isinstance(node, Block) else BLOCKS[node.kind].inputs)}
+
+    def __getitem__(self, name):
+        item = self.raw[name]
+        spec = self.specs.get(name)
+        if isinstance(item, Block) and spec is not None and spec.type in DROPDOWN_TYPES:
+            return self.evaluator.dropdown(item, spec.type, self.task, self.node.id)
+        return item
+
+    def __iter__(self):
+        return iter(self.raw)
+
+    def __len__(self):
+        return len(self.raw)
 
 
 @dataclass
@@ -126,6 +152,7 @@ class ProjectEvaluator:
         self.variable_names = tuple(getattr(project, "variables", ()))
         self.broadcast_names = tuple(getattr(project, "broadcasts", ()))
         sprites = {t.sprite.id: t.sprite for t in project.visual_tracks}
+        self.sprite_names = {t.sprite.id: t.name for t in project.visual_tracks}
         self.programs = {sid: deepcopy(sprites[sid].program) for sid in self.order}
         self.costumes = {sid: {c.id: c.name for c in sprites[sid].costumes} for sid in self.order}
         self.costume_order = {sid: tuple(costumes) for sid, costumes in self.costumes.items()}
@@ -140,15 +167,19 @@ class ProjectEvaluator:
                          for j, st in enumerate(self.programs[sid].execution_order)}
         self.hats = []
         self.receivers = {}
+        self.dynamic_receivers = []
         for sid in self.order:
             for st in self.programs[sid].execution_order:
                 stack = self.stacks[st]
                 if stack.event is None or isinstance(stack.event, CustomHat):
                     continue
-                if stack.event.mode == "receive":
+                dynamic = isinstance(stack.event.mode, Block) or isinstance(stack.event.broadcast, Block)
+                if dynamic and (isinstance(stack.event.mode, Block) or stack.event.mode == "receive"):
+                    self.dynamic_receivers.append((self.priority[sid, st], sid, st))
+                if stack.event.mode == "receive" and not dynamic:
                     self.receivers.setdefault(stack.event.broadcast, []).append((self.priority[sid, st], sid, st))
-                else:
-                    self.hats.append((stack.event.tick, self.priority[sid, st], sid, st))
+                elif stack.event.mode == "tick" or isinstance(stack.event.mode, Block):
+                    self.hats.append((0 if isinstance(stack.event.tick, Block) else stack.event.tick, self.priority[sid, st], sid, st))
         self.hats.sort()
         for listeners in self.receivers.values():
             listeners.sort()
@@ -172,16 +203,42 @@ class ProjectEvaluator:
                                    random_seed=0,
                                    variables=[], broadcasts=[],
                                    execution_order=[sprite.id],
-                                   visual_tracks=[SimpleNamespace(sprite=sprite)]))
+                                   visual_tracks=[SimpleNamespace(sprite=sprite, name=sprite.name)]))
 
-    def _spawn(self, sid, stack_id, tick):
+    def _spawn(self, sid, stack_id, tick, signal=None):
         if len(self.state.tasks) >= MAX_INVOCATIONS:
             raise ValueError("Concurrent invocation limit (2048) exceeded")
         self.state.serial += 1
         task = Invocation(self.state.serial, sid, stack_id,
                           [Frame(tuple(n.id for n in self.stacks[stack_id].commands))], tick)
+        event = self.stacks[stack_id].event
+        if any(isinstance(v, Block) for v in node_inputs(event).values()):
+            task.event_trigger = ("tick", None) if signal is None else ("receive", signal)
         self.state.tasks[task.id] = task
         return task
+
+    def dropdown(self, reporter, socket, task, owner):
+        result = text(self.expression(reporter, task))
+        self.context = task.sprite, owner
+        if socket in INPUT_CHOICES:
+            options = [(item, item) for item in INPUT_CHOICES[socket]]
+            aliases = {"event_mode": [("broadcast", "receive")], "sound_mode": [("play", "play until done")],
+                       "c_block_mode": C_BLOCK_CHOICES, "wait_mode": WAIT_MODES}
+            options += list(aliases.get(socket, ()))
+        elif socket == "sprite":
+            options = [("this sprite", "@self"), *((name, sid) for sid, name in self.sprite_names.items())]
+        elif socket in ("variable", "broadcast"):
+            names = self.variable_names if socket == "variable" else self.broadcast_names
+            options = [("Choose " + socket, ""), *((name, name) for name in names)]
+        elif socket == "costume":
+            options = [*COSTUME_CHOICES, *((name, ref) for ref, name in self.costumes[task.sprite].items())]
+        else:
+            options = [("Choose sound", ""), ("All sounds", ALL_SOUNDS),
+                       *((name, ref) for ref, name in self.sound_names[task.sprite].items())]
+        for label, option in options:
+            if result == label or result == option:
+                return option
+        raise ValueError(f"Reporter output {result!r} does not match any {socket.replace('_', ' ')} option")
 
     def _charge(self, node, task):
         self.budget -= 1
@@ -202,7 +259,7 @@ class ProjectEvaluator:
             return value(expr)
         self._charge(expr, task)
         kind = expr.kind
-        args = expr.inputs
+        args = DropdownInputs(self, expr, task)
         def read(k):
             result = self.expression(args[k], task)
             self.context = task.sprite, expr.id
@@ -313,10 +370,10 @@ class ProjectEvaluator:
                 self.context = task.sprite, expr.id
                 operands.append(number(ARITHMETIC[operators.pop()](left, right)))
 
-            for index in range(len(args) // 2):
+            for index in range((len(args) - ("_selector" in args.raw)) // 2):
                 if index:
                     self._charge(expr, task)
-                operation = CALCULATE_SYMBOLS[kind] if index == 0 else args[f"operator_{index}"]
+                operation = args.get("_selector", CALCULATE_SYMBOLS[kind]) if index == 0 else args[f"operator_{index}"]
                 # Powers associate right to left; equal lower precedence associates left to right.
                 while operators and (ARITHMETIC_PRECEDENCE[operators[-1]] > ARITHMETIC_PRECEDENCE[operation] or
                         ARITHMETIC_PRECEDENCE[operators[-1]] == ARITHMETIC_PRECEDENCE[operation] and operation != "^"):
@@ -468,6 +525,28 @@ class ProjectEvaluator:
     def _run_inner(self, task):
         tick = self.state.tick
         task.waiting_sounds = ()
+        if task.event_trigger is not None:
+            event = self.stacks[task.stack].event
+            self._prepare_read(task, ("event", event.id))
+            expected, signal = task.event_trigger
+            mode = self.dropdown(event.mode, "event_mode", task, event.id) if isinstance(event.mode, Block) else event.mode
+            if mode != expected:
+                self._finish_task(task)
+                return
+            if mode == "receive":
+                name = self.dropdown(event.broadcast, "broadcast", task, event.id) if isinstance(event.broadcast, Block) else event.broadcast
+                if name != signal:
+                    self._finish_task(task)
+                    return
+            task.event_trigger = None
+            if mode == "tick" and isinstance(event.tick, Block):
+                # Resolve scheduling once at activation; a custom reporter may suspend first.
+                task.event_trigger = (expected, signal)
+                due = whole(self.expression(event.tick, task), "Timeline tick", 0, MAX_PROJECT_TICK - 1)
+                task.event_trigger = None
+                if due > tick:
+                    task.due = due
+                    return
         if task.condition:
             node = self.nodes[task.condition]
             self._prepare_read(task, ("condition", node.id))
@@ -482,14 +561,15 @@ class ProjectEvaluator:
             if frame.index == len(frame.body):
                 if frame.loop:
                     node = self.nodes[frame.loop]
+                    loop_kind = frame.loop_kind or node.kind
                     self._prepare_read(task, ("loop", node.id))
                     self._charge(node, task)
                     if not frame.yielded:
                         frame.yielded = True
                         task.due = tick + 1
                         return
-                    again = (node.kind == "forever" or node.kind == "repeat" and frame.remaining > 1
-                             or node.kind == "repeat_until" and not boolean(self.expression(node.inputs["condition"], task)))
+                    again = (loop_kind == "forever" or loop_kind == "repeat" and frame.remaining > 1
+                             or loop_kind == "repeat_until" and not boolean(self.expression(node.inputs["condition"], task)))
                     if again:
                         frame.index, frame.yielded = 0, False
                         frame.remaining -= 1
@@ -501,7 +581,9 @@ class ProjectEvaluator:
             task.retry_frame = frame
             self._prepare_read(task, ("statement", node.id))
             self._charge(node, task)
-            args, kind = node_inputs(node), node.kind
+            args, kind = DropdownInputs(self, node, task), node.kind
+            if "_selector" in node_inputs(node):
+                kind = args["_selector"]
             read = lambda k: self.expression(args[k], task)
             num = lambda k: number(read(k))
             state = self.state.sprites[task.sprite]
@@ -525,11 +607,13 @@ class ProjectEvaluator:
                 x, y = num("x"), num("y")
                 if args["mode"] == "change":
                     x, y = state.x + x, state.y + y
+                if duration:
+                    curve, easing = args.get("curve", "linear"), args.get("easing", "in out")
                 self._write_position(task.sprite, x=x if duration == 0 else state.x, y=y if duration == 0 else state.y)
                 if duration:
                     for axis, target in (("x", x), ("y", y)):
                         self.state.tweens[task.sprite, axis] = (tick, tick + duration, getattr(state, axis), target,
-                                                              node.id, args.get("curve", "linear"), args.get("easing", "in out"))
+                                                              node.id, curve, easing)
                     task.due = tick + duration
                     return
             elif kind == "rotation":
@@ -538,11 +622,13 @@ class ProjectEvaluator:
                     amount = number(state.rotation + amount)
                 duration = (whole(read("ticks"), "Tween ticks", 0, MAX_PROJECT_TICK)
                             if args["mode"] == "tween" else 0)
+                if duration:
+                    curve, easing = args.get("curve", "linear"), args.get("easing", "in out")
                 self.state.tweens.pop((task.sprite, "rotation"), None)
                 if duration:
                     self.state.tweens[task.sprite, "rotation"] = (
                         tick, tick + duration, state.rotation, amount,
-                        node.id, args.get("curve", "linear"), args.get("easing", "in out"))
+                        node.id, curve, easing)
                     task.due = tick + duration
                     return
                 self.state.sprites[task.sprite] = replace(state, rotation=amount % 360)
@@ -589,18 +675,20 @@ class ProjectEvaluator:
                     amount = number(variables.get(name, 0) + amount)
                 duration = (whole(read("ticks"), "Tween ticks", 0, MAX_PROJECT_TICK)
                             if args["mode"] == "tween" else 0)
+                if duration:
+                    curve, easing = args.get("curve", "linear"), args.get("easing", "in out")
                 tweens.pop(name, None)
                 if duration:
                     tweens[name] = (tick, tick + duration, variables.get(name, 0), amount, node.id,
-                                    args.get("curve", "linear"), args.get("easing", "in out"))
+                                    curve, easing)
                     task.due = tick + duration
                     return
                 variables[name] = amount
             elif kind == "broadcast":
                 signal = args["broadcast"]
                 if signal in self.broadcast_names:
-                    for _, sid, stack_id in self.receivers.get(signal, ()):
-                        self._spawn(sid, stack_id, tick)
+                    for _, sid, stack_id in sorted([*self.receivers.get(signal, ()), *self.dynamic_receivers]):
+                        self._spawn(sid, stack_id, tick, signal)
             elif kind == "sound":
                 target = self._custom_asset(args["sound_id"], task, self.sound_names, "sound")
                 sound_ids = self._sound_targets(task.sprite, target)
@@ -646,6 +734,8 @@ class ProjectEvaluator:
                 else:
                     kind_name = args["filter"]
                     amounts = {kind_name: num("frequency"), kind_name + "_peak": num("peak")}
+                if duration:
+                    curve, easing = args.get("curve", "linear"), args.get("easing", "in out")
                 for sound_id in sound_ids:
                     effects = self.state.sound_effects.get((task.sprite, sound_id), SoundEffects())
                     targets = {effect: self._clamp_sound_effect(effect, getattr(effects, effect) + amount
@@ -654,7 +744,7 @@ class ProjectEvaluator:
                         for effect, target in targets.items():
                             self.state.sound_tweens[task.sprite, sound_id, effect] = (
                                 tick, tick + duration, getattr(effects, effect), target,
-                                node.id, args.get("curve", "linear"), args.get("easing", "in out"))
+                                node.id, curve, easing)
                     else:
                         self._write_sound_effects(task.sprite, sound_id, targets)
                 if duration and sound_ids:
@@ -672,7 +762,7 @@ class ProjectEvaluator:
             elif kind in ("repeat", "forever", "repeat_until"):
                 count = whole(read("count"), "Repeat count", 0, MAX_PROJECT_TICK) if kind == "repeat" else 1
                 if count and (kind != "repeat_until" or not boolean(read("condition"))):
-                    task.frames.append(Frame(tuple(n.id for n in node.bodies["body"]), loop=node.id, remaining=count))
+                    task.frames.append(Frame(tuple(n.id for n in node.bodies["body"]), loop=node.id, remaining=count, loop_kind=kind))
             elif kind == "wait_until":
                 if not boolean(read("condition")):
                     task.condition, task.due = node.id, tick + 1

@@ -9,7 +9,7 @@ from PIL import Image
 
 from .animation import AudioClip, Costume, ID_PATTERN, Sprite, new_id
 from .model import DEFAULT_SIZE, DEFAULT_STAGE_SIZE, PixelDocument
-from .code import (TICKS_PER_SECOND, MAX_START_TICK, MAX_PROJECT_TICK, MAX_PROJECT_CODE_BYTES,
+from .code import (Block, TICKS_PER_SECOND, MAX_START_TICK, MAX_PROJECT_TICK, MAX_PROJECT_CODE_BYTES,
                    evaluate_sprite, clamp_translation, translate_path)
 from .runtime import ProjectEvaluator, pixel_position
 from .graphics import graphics_image, render_graphics
@@ -191,14 +191,14 @@ class Project:
             track.__post_init__()
             for stack in track.sprite.program.stacks:
                 if (stack.event is not None and stack.event.mode == "receive" and
-                        stack.event.broadcast not in ("", *self.broadcasts)):
+                        not isinstance(stack.event.broadcast, Block) and stack.event.broadcast not in ("", *self.broadcasts)):
                     raise ValueError("Receive hat references a missing broadcast")
             for node in track.sprite.program.nodes():
-                if node.kind in ("var", "get_var") and node.inputs["variable"] not in ("", *self.variables):
+                if node.kind in ("var", "get_var") and not isinstance(node.inputs["variable"], Block) and node.inputs["variable"] not in ("", *self.variables):
                     raise ValueError("Block references a missing variable")
-                if node.kind == "broadcast" and node.inputs["broadcast"] not in ("", *self.broadcasts):
+                if node.kind == "broadcast" and not isinstance(node.inputs["broadcast"], Block) and node.inputs["broadcast"] not in ("", *self.broadcasts):
                     raise ValueError("Block references a missing broadcast")
-                if node.kind == "get" and node.inputs["sprite_id"] not in ("@self", *sprite_ids):
+                if node.kind == "get" and not isinstance(node.inputs["sprite_id"], Block) and node.inputs["sprite_id"] not in ("@self", *sprite_ids):
                     raise ValueError("Get reporter references a missing sprite")
             rgba_bytes += track.sprite.costume_count * track.sprite.width * track.sprite.height * 4
             ids.extend([track.id, track.sprite.id, *(costume.id for costume in track.sprite.costumes)])

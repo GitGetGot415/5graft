@@ -10,6 +10,21 @@ CALL_KINDS = ("custom_call", "custom_reporter")
 ARGUMENT_KINDS = ("custom_argument", "custom_boolean")
 
 
+def reset_choice(node, spec, sprite):
+    """Restore a literal dropdown and return any newly unused reporters."""
+    default = sprite.active_costume_id if spec.type == "costume" else spec.default
+    set_input(node, spec.name, deepcopy(default))
+    unused = []
+    if spec.name == "_selector":
+        node.inputs.pop(spec.name)
+        allowed = {item.name for item in block_input_specs(node)}
+        for name in set(node.inputs) - allowed:
+            child = node.inputs.pop(name)
+            if isinstance(child, Block):
+                unused.append(child)
+    return unused
+
+
 def definitions(project):
     return {stack.event.id: (track.sprite.id, stack)
             for track in project.visual_tracks for stack in track.sprite.program.stacks
@@ -100,7 +115,8 @@ def normalize_calls(project):
                 if isinstance(child, Block):
                     rewrite(child, stack)
                     if child.kind == "custom_call":
-                        set_input(node, spec.name, deepcopy(spec.default))
+                        for unused in reset_choice(node, spec, track.sprite):
+                            detach(unused, stack)
                         detach(child, stack)
             for name, body in getattr(node, "bodies", {}).items():
                 node.bodies[name] = rewrite_list(body, stack, attached=True)
@@ -117,6 +133,13 @@ def normalize_calls(project):
             return kept
 
         for stack in list(program.stacks):
+            for spec in BLOCKS["event"].inputs:
+                child = node_inputs(stack.event).get(spec.name)
+                if isinstance(child, Block):
+                    rewrite(child, stack)
+                    if child.kind == "custom_call":
+                        set_input(stack.event, spec.name, deepcopy(spec.default))
+                        detach(child, stack)
             stack.commands = rewrite_list(stack.commands, stack, attached=stack.event is not None)
             if stack.event is None and not stack.commands:
                 program.stacks.remove(stack)
@@ -130,7 +153,8 @@ def validate_custom_blocks(project):
     for track in project.visual_tracks:
         sid = track.sprite.id
         for stack in track.sprite.program.stacks:
-            for node in walk_nodes(stack.commands):
+            for node in walk_nodes([child for child in node_inputs(stack.event).values() if isinstance(child, Block)]
+                                   + stack.commands):
                 if node.kind == "return" and stack.event is not None and not isinstance(stack.event, CustomHat):
                     raise ValueError("Return belongs in a custom block definition")
                 if node.kind not in (*CALL_KINDS, *ARGUMENT_KINDS):
@@ -182,7 +206,11 @@ def delete_definition(project, ref, *, parameters=None):
                 child = node_inputs(node).get(spec.name)
                 if isinstance(child, Block):
                     remaining = remove([child])
-                    set_input(node, spec.name, remaining[0] if remaining else deepcopy(spec.default))
+                    if remaining:
+                        set_input(node, spec.name, remaining[0])
+                    else:
+                        for unused in reset_choice(node, spec, track.sprite):
+                            detached.append(CodeStack(new_id(), commands=remove([unused])))
             for name, body in getattr(node, "bodies", {}).items():
                 node.bodies[name] = remove(body)
             kept.append(node)
@@ -190,12 +218,22 @@ def delete_definition(project, ref, *, parameters=None):
 
     for track in project.visual_tracks:
         program = track.sprite.program
+        detached = []
         for stack in list(program.stacks):
             if parameters is None and stack.event is not None and stack.event.id == ref:
                 program.stacks.remove(stack)
                 program.execution_order.remove(stack.id)
                 continue
             stack.commands = remove(stack.commands)
+            for spec in BLOCKS["event"].inputs:
+                child = node_inputs(stack.event).get(spec.name)
+                if isinstance(child, Block):
+                    remaining = remove([child])
+                    set_input(stack.event, spec.name, remaining[0] if remaining else deepcopy(spec.default))
             if stack.event is None and not stack.commands:
                 program.stacks.remove(stack)
                 program.execution_order.remove(stack.id)
+        for stack in detached:
+            if stack.commands:
+                program.stacks.append(stack)
+                program.execution_order.append(stack.id)
