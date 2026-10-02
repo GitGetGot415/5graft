@@ -105,7 +105,7 @@ class ProjectUiTests(unittest.TestCase):
         menu = self.window.projects_button.menu()
         self.assertEqual([action.text() for action in menu.actions() if not action.isSeparator()], [
             "New Project", "Open Project", "Save Project", "Save As", "Open error logs",
-            "Check for updates", f"5graft version {__version__}",
+            "Check for updates", f"5graft v{__version__}",
         ])
         with tempfile.TemporaryDirectory() as folder:
             self.window.project_path = Path(folder) / "menu-save.5graft"
