@@ -101,6 +101,7 @@ class AppSettings:
     appearance: str = "System"
     block_tray: str = "Full"
     block_icons: bool = True
+    check_updates_on_startup: bool = True
     font: str = "W95F.otf"
     custom_background: str = "#F3F3F6"
     custom_primary: str = "#AA7FFF"
@@ -132,6 +133,8 @@ class AppSettings:
             settings.block_tray = data["block_tray"]
         if type(data.get("block_icons")) is bool:
             settings.block_icons = data["block_icons"]
+        if type(data.get("check_updates_on_startup")) is bool:
+            settings.check_updates_on_startup = data["check_updates_on_startup"]
         font = data.get("font")
         if isinstance(font, str) and Path(font).name == font and Path(font).suffix.lower() in (".otf", ".ttf", ".ttc"):
             settings.font = font

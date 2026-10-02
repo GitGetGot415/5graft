@@ -8,6 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication
 
+from fivegraft import __version__
 from fivegraft.main_window import MainWindow
 from fivegraft.project import Project
 from fivegraft.project_io import load_project, save_project
@@ -104,6 +105,7 @@ class ProjectUiTests(unittest.TestCase):
         menu = self.window.projects_button.menu()
         self.assertEqual([action.text() for action in menu.actions() if not action.isSeparator()], [
             "New Project", "Open Project", "Save Project", "Save As", "Open error logs",
+            "Check for updates", f"5graft version {__version__}",
         ])
         with tempfile.TemporaryDirectory() as folder:
             self.window.project_path = Path(folder) / "menu-save.5graft"

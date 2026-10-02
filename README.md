@@ -4,7 +4,7 @@
 
 ## Set up and run
 
-Requires Python 3.13 and Windows 10 (1809 or later) x64, or macOS 12 or later on Intel or Apple Silicon. Internet access is needed to install dependencies; the app runs offline.
+Requires Python 3.13 and Windows 10 (1809 or later) x64, or macOS 12 or later on Intel or Apple Silicon. Internet access is needed to install dependencies. Editing works offline; startup checks for published GitHub updates can be disabled in Settings.
 
 From this folder in Windows PowerShell:
 
@@ -62,8 +62,10 @@ Or run `sh scripts/build_macos.sh`. Launch `dist/5graft.app`. Build separately o
 
 Measure the resulting distribution with `python scripts/audit_bundle.py dist/5graft`. See the [packaging audit](docs/PACKAGING_AUDIT.md) for exclusions and repeatable frozen-build smoke checks.
 
+The public app version is stored in `src/fivegraft/version.txt` (starting at `1`). Publish updates as GitHub Releases tagged `v1`, `v2`, etc., with packaged downloads attached. Users receive a startup notification when a newer stable release is available, or can use **Projects > Check for updates**. See [releasing updates](docs/RELEASING.md).
+
 ## Files and license
 
-`.5graft` files are self-contained ZIP archives of a JSON manifest, lossless costume PNGs, and embedded audio. The current format is schema 24; older schemas are not supported. Preferences and the remembered project folder are stored locally.
+`.5graft` files are self-contained ZIP archives of a JSON manifest, lossless costume PNGs, and embedded audio. The initial public project format is `1`, independent of the app version. Private development schemas are not supported. Preferences and the remembered project folder are stored locally.
 
 5graft has no project license yet; all rights reserved. Packaged MP4 support includes a separately licensed FFmpeg binary. See [third-party notices](docs/THIRD_PARTY_NOTICES.md).

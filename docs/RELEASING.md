@@ -1,0 +1,31 @@
+# Releasing 5graft updates
+
+## App version and release
+
+`src/fivegraft/version.txt` is the single source of the app version. The initial version is `1`; subsequent releases use `2`, `3`, etc. Python package metadata, the Projects menu, application metadata, and startup logs use this file. GitHub release tags must match it, with an optional `v` prefix (prefer `v1`, `v2`, etc.). Decimal versions and prerelease suffixes are not supported by this numbering policy.
+
+For each release:
+
+1. Increment `src/fivegraft/version.txt` before building. Do not change the project format for a bug fix or feature that leaves saved project data unchanged.
+2. Run the tests and production/frozen smoke builds described in the README and packaging audit. Build and verify each supported platform and architecture separately. Complete the signing and dependency-notice work before public distribution.
+3. Package the entire Windows distribution folder or macOS app bundle. Give downloads explicit platform names, such as `5graft-v2-windows-x64.zip`, `5graft-v2-macos-arm64.zip`, and `5graft-v2-macos-x64.zip`.
+4. Prepare a GitHub release in `GitGetGot415/5graft` with the matching tag and release notes. Upload the downloads while it is a draft, then publish it as a stable release and mark it as latest. Keep older releases available.
+
+The updater queries GitHub's latest published stable release endpoint. A commit, tag alone, draft, or prerelease does not advertise an update. The public repository and published release must be accessible without authentication; never bundle a GitHub token. There is no separate online `version.txt` to maintain. The app opens the release page for users to choose the appropriate download; it does not replace its running executable.
+
+## Public project format
+
+`SCHEMA_VERSION` in `project_io.py` starts at public format `1`. Its numbering is independent of the app version. For example, app version 3 can still read and write project format 1.
+
+The private development archives in `test_fivegraft` were converted from schema 24 to public format 1 before this baseline was established. Original bytes are retained in adjacent `.5graft.schema24.bak` files. Private schemas are not part of the public compatibility contract.
+
+Once format 1 is published, preserve users' ability to open it. Before publishing a changed saved format:
+
+- Add an explicit conversion from the previous public format and keep earlier public conversions. Include changes to saved code-block definitions and values in this review, even if the outer JSON fields do not change.
+- Convert in memory without modifying the input archive. Saving an upgraded project must preserve an original copy and clearly tell the user about the conversion.
+- Keep representative fixture archives for every supported public format and test their pixels, sound bytes, code, and playback after conversion.
+- Increment the format only when those conversions and tests exist. Never make an older format number refer to a new incompatible structure.
+
+Format 1 currently has no earlier public format to convert. A project with a newer format is rejected with guidance to check for a newer app; its contents are not overwritten.
+
+`tests/fixtures/public-format-1.5graft` is a fixed archive with two costumes, exact RGBA values including transparent colored pixels, sound data, and timed code. Its regression test verifies loading, playback, and resaving. Keep this fixture unchanged when adding new formats.

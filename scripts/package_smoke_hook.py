@@ -13,6 +13,8 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import QApplication
 
 from fivegraft import settings
+from fivegraft import __version__
+from fivegraft.updates import Release, RELEASES_URL, version_number
 from fivegraft.animation import AudioClip, new_id
 from fivegraft.apng_io import load_apng, save_timeline_apng
 from fivegraft.app import available_fonts, apply_app_font
@@ -30,7 +32,7 @@ from fivegraft.resources import resource_path
 from fivegraft.timeline_export import save_timeline_mp4
 
 # Use temporary preferences and projects; never write the user's settings.
-settings.load_settings = lambda: settings.AppSettings()
+settings.load_settings = lambda: settings.AppSettings(check_updates_on_startup=False)
 settings.save_settings = lambda *args, **kwargs: None
 main_window.save_settings = settings.save_settings
 
@@ -47,6 +49,8 @@ class SmokeWindow(main_window.MainWindow):
             assert not self.windowIcon().isNull()
             assert resource_path("docs/THIRD_PARTY_NOTICES.md").is_file()
             assert resource_path("docs/ROBOTO_NOTICE.txt").is_file()
+            assert QApplication.instance().applicationVersion() == __version__
+            assert version_number(__version__) >= 1
             for path in sys.argv[1:]:
                 load_project(Path(path)).validate()
             print("PASS frozen startup, fonts, icons, notices and sample projects", flush=True)
@@ -54,6 +58,8 @@ class SmokeWindow(main_window.MainWindow):
             dialogs = [main_window.SettingsDialog(self.settings, self),
                        ColorPicker((12, 34, 56, 128), [], self),
                        CustomBlockDialog(self.settings, parent=self)]
+            self.updates._completed(Release(version_number(__version__) + 1, RELEASES_URL))
+            dialogs.append(self.updates._dialog)
             for dialog in dialogs:
                 dialog.show()
             for appearance in ("Light", "Dark", "Custom"):

@@ -1,3 +1,5 @@
 """5graft PNG pixel editor."""
 
-__version__ = "0.1.0"
+from pathlib import Path
+
+__version__ = Path(__file__).with_name("version.txt").read_text(encoding="utf-8").strip()

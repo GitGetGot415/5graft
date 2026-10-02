@@ -31,6 +31,6 @@ QT_QPA_PLATFORM=offscreen dist/5graft-smoke.app/Contents/MacOS/5graft-smoke
 .venv/bin/python scripts/audit_bundle.py dist/5graft.app
 ```
 
-Optional `.5graft` arguments open the first project through normal startup and validate all supplied projects. The check covers frozen startup, bundled fonts/icons/notices, visible dialogs with appearance/font changes, the code workspace and timeline, project/PNG round trips, all supported still-image imports, SVG rasterization, APNG/GIF import/export, MP4 import/export with audio through bundled FFmpeg, and audio loading through Qt Multimedia.
+Optional `.5graft` arguments open the first project through normal startup and validate all supplied projects. The check covers frozen startup and app version metadata, bundled fonts/icons/notices, visible dialogs including update notifications with appearance/font changes, the code workspace and timeline, project/PNG round trips, all supported still-image imports, SVG rasterization, APNG/GIF import/export, MP4 import/export with audio through bundled FFmpeg, and audio loading through Qt Multimedia. Automatic network checks are disabled in the smoke harness.
 
 The Windows frozen smoke check passed on October 2, 2026. A macOS environment was unavailable; the Intel and Apple Silicon smoke checks remain to be run there. Signing, installers, and physical microphone capture are separate release checks.

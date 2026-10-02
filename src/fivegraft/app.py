@@ -10,6 +10,7 @@ from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from .resources import resource_path
+from . import __version__
 
 
 FONT_EXTENSIONS = {".otf", ".ttf", ".ttc"}
@@ -63,6 +64,7 @@ def main() -> int:
     requested_project = Path(sys.argv[1]) if len(sys.argv) > 1 else None
     app = QApplication(sys.argv)
     app.setApplicationName("5graft")
+    app.setApplicationVersion(__version__)
     app.setOrganizationName("5graft")
     from .settings import load_settings
     settings = load_settings()
@@ -84,4 +86,5 @@ def main() -> int:
     window.show()
     if startup_error is not None:
         QMessageBox.warning(window, "Project could not be opened", startup_error)
+    window.updates.schedule_startup()
     return app.exec()

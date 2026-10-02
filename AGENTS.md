@@ -16,7 +16,8 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 - `src/fivegraft/animation.py`: independent RGBA costumes, costume browser order, sprites, and sprite-owned sound assets. Each visual timeline row owns one editable sprite.
 - `src/fivegraft/media_io.py`: MP4 import and export.
 - `src/fivegraft/animation_sampling.py`: shared bounded APNG/GIF sampling; their decoders and encoders stay in `apng_io.py` and `gif_io.py`.
-- `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: multitrack project state, compositing, and the schema 24 PNG/audio archive.
+- `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: multitrack project state, compositing, and the public format 1 PNG/audio archive.
+- `src/fivegraft/version.txt`: public app version, independent of the project format. `updates.py` and `update_ui.py` check published GitHub releases and show download links.
 - `src/fivegraft/code.py`, `src/fivegraft/block_registry.py`, and `src/fivegraft/values.py`: nested program nodes, block definitions, and finite values.
 - `src/fivegraft/runtime.py`: shared deterministic project evaluation, tweens, timeline scheduling, and bounded checkpoints.
 - `src/fivegraft/easing.py`: Qt-free tween curves shared by preview and export through the evaluator.
@@ -39,8 +40,8 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 - A drag action should commit once on release; previews must not change document pixels. Keep rectangle endpoints inclusive and handle reverse drags, one-pixel shapes, and edges of the canvas.
 - Preserve exact 8-bit RGBA values in PNG import/export. The checkerboard, pixel grid, and shape preview are display-only.
 - Keep sprite costumes independent. PNG imports create unused assets; browser order never determines playback. Code controls costumes, visibility, and motion at 120 ticks per second. Project duration is manually set with the timeline End bar, independent of code and audio. Playback and exports share the endpoint and evaluator. Keep onion skins display-only, using adjacent costumes in browser order.
-- Keep the app offline. Use native dialogs and keep the existing 1â€“4096 pixel canvas limit unless the user asks to change it.
-- This is currently a private repository. Do not add migrations and compatibility layers for old settings, however if there are any projects that currently exist in test_fivegraft, migrate those beforehand. This is because as of right now, those are the only projects that exist for 5graft. Adding compatibility laters is unessecary once all those have been converted.
+- Keep editing offline. GitHub release checks are allowed automatically at startup with an opt-out and through Check for updates; never upload projects. Use native dialogs and keep the existing 1–4096 pixel canvas limit unless the user asks to change it.
+- Public project format 1 is the initial compatibility baseline. Do not add compatibility for private development schemas or old settings. Once published, preserve support for earlier public project formats through explicit conversions and fixture tests before changing the saved format. Keep app versions independent of project format versions; see docs/RELEASING.md.
 - Keep the README concise: update it when a change affects the overview, getting started, setup, or build instructions. Do not append a feature-by-feature changelog or enumerate every UI tweak, edge case, and implementation detail. Revise existing text instead of adding overlapping descriptions; put useful usage details in `docs/USAGE.md` only when needed.
 - When adding new text or other ui, make sure it still displays properly if the user switches any ui settings while it's visible.
 - Keep third-party notices accurate when bundling resources.

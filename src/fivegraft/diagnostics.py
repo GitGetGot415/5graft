@@ -6,6 +6,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 import sys
 import threading
+from . import __version__
 
 from PySide6.QtCore import QStandardPaths, QtMsgType, qInstallMessageHandler
 
@@ -79,4 +80,4 @@ def install_diagnostics(directory=None):
             print(message, file=sys.stderr)
     previous_qt = qInstallMessageHandler(qt_hook)
     _installed = True
-    logger.info("5graft started; Python %s; platform %s; logs: %s", sys.version.split()[0], sys.platform, directory)
+    logger.info("5graft %s started; Python %s; platform %s; logs: %s", __version__, sys.version.split()[0], sys.platform, directory)

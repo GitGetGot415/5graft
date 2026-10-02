@@ -133,7 +133,7 @@ class ProjectIoTests(unittest.TestCase):
             self.assertFalse(loaded.dirty)
 
             costume_path = "tracks/track_one/costumes/costume_one.png"
-            for version in range(1, SCHEMA_VERSION):
+            for version in (0, -1):
                 self._write_archive(path, manifest(schema_version=version), {costume_path: png_bytes()})
                 with self.assertRaisesRegex(ProjectFormatError, "unsupported schema"):
                     load_project(path)
@@ -173,7 +173,7 @@ class ProjectIoTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "bad.5graft"
             costume_path = "tracks/track_one/costumes/costume_one.png"
-            self._write_archive(path, manifest(schema_version=6), {costume_path: png_bytes()})
+            self._write_archive(path, manifest(schema_version=0), {costume_path: png_bytes()})
             with self.assertRaisesRegex(ProjectFormatError, "unsupported schema version"):
                 load_project(path)
             self._write_archive(path, manifest(schema_version=99), {costume_path: png_bytes()})

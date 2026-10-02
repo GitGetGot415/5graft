@@ -1,4 +1,4 @@
-"""Validated, atomic schema 24 persistence for portable .5graft projects."""
+"""Validated, atomic public format 1 persistence for portable .5graft projects."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from .project import (SpriteTrack, MAX_PROJECT_AUDIO_BYTES,
                       utc_timestamp)
 
 FORMAT_ID = "5graft-project"
-SCHEMA_VERSION = 24
+SCHEMA_VERSION = 1
 MANIFEST_NAME = "manifest.json"
 MAX_MANIFEST_BYTES = 16_000_000
 MAX_PNG_BYTES = 128 * 1024 * 1024
@@ -126,7 +126,10 @@ def _manifest_root(value: object) -> dict:
         raise ProjectFormatError("The project schema version is missing or invalid.")
     if version != SCHEMA_VERSION:
         qualifier = "newer " if version > SCHEMA_VERSION else ""
-        raise ProjectFormatError(f"This project uses an unsupported {qualifier}schema version ({version}).")
+        message = f"This project uses an unsupported {qualifier}schema version ({version})."
+        if version > SCHEMA_VERSION:
+            message += " Update 5graft through Projects > Check for updates to open newer project formats."
+        raise ProjectFormatError(message)
     _fields(value, ("format", "schema_version", "name", "created_at", "modified_at", "stage",
                     "active_visual_track_id", "playhead_tick", "duration_ticks", "timeline_order", "visual_tracks",
                     "execution_order", "random_seed", "variables", "broadcasts"))

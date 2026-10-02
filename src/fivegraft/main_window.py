@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from .canvas import CanvasWidget, StagePreviewWidget, GRID_ZOOM_THRESHOLD, image_for
+from . import __version__
 from .frame_browser import CostumeBrowser
 from .sprite_browser import SpriteBrowser
 from .appearance import (
@@ -496,6 +497,12 @@ class SettingsDialog(QDialog):
         self.font.setAccessibleName("Font")
         form.addRow("Font", self.font)
 
+        self.check_updates_on_startup = QCheckBox("Check GitHub automatically at startup")
+        self.check_updates_on_startup.setChecked(self.draft.check_updates_on_startup)
+        self.check_updates_on_startup.setAccessibleName("Check for updates at startup")
+        self.check_updates_on_startup.setToolTip("Only release information is requested; projects are never uploaded.")
+        form.addRow("Updates", self.check_updates_on_startup)
+
         self.grid = QCheckBox(f"Show pixel grid from {GRID_ZOOM_THRESHOLD * 100}% zoom")
         self.grid.setChecked(self.draft.grid_enabled)
         form.addRow("Grid", self.grid)
@@ -582,6 +589,7 @@ class SettingsDialog(QDialog):
         self.block_icons.setCurrentIndex(0 if self.draft.block_icons else 1)
         self.font.setCurrentIndex(max(0, self.font.findData(self.draft.font)))
         self.grid.setChecked(self.draft.grid_enabled)
+        self.check_updates_on_startup.setChecked(self.draft.check_updates_on_startup)
         self.rotation_snap_enabled.setChecked(self.draft.rotation_snap_enabled)
         self.rotation_snap_range.setValue(self.draft.rotation_snap_range)
         self.rotation_handle_placement.setCurrentIndex(
@@ -595,6 +603,7 @@ class SettingsDialog(QDialog):
         self.draft.block_tray = self.block_tray.currentText()
         self.draft.block_icons = self.block_icons.currentText() == "Show"
         self.draft.font = self.font.currentData() or "W95F.otf"
+        self.draft.check_updates_on_startup = self.check_updates_on_startup.isChecked()
         self.draft.grid_enabled = self.grid.isChecked()
         self.draft.rotation_snap_enabled = self.rotation_snap_enabled.isChecked()
         self.draft.rotation_snap_range = self.rotation_snap_range.value()
@@ -657,6 +666,8 @@ class MainWindow(QMainWindow):
         self.timeline.sound_requested.connect(self._show_sound)
         self.timeline.hover_requested.connect(self._preview_hover_tick)
         self._build_ui()
+        from .update_ui import UpdateController
+        self.updates = UpdateController(self)
         self._bind_shortcuts()
         self._apply_appearance()
         QGuiApplication.styleHints().colorSchemeChanged.connect(self._system_appearance_changed)
@@ -727,6 +738,8 @@ class MainWindow(QMainWindow):
                 self.project_save_action = action
         projects_menu.addSeparator()
         projects_menu.addAction("Open error logs", self.open_error_logs)
+        projects_menu.addAction("Check for updates", lambda: self.updates.check(manual=True))
+        projects_menu.addAction(f"5graft version {__version__}").setEnabled(False)
         self.projects_button.setMenu(projects_menu)
         top.addWidget(self.projects_button)
         self.export_button = MenuButton("Export")
@@ -1790,6 +1803,7 @@ class MainWindow(QMainWindow):
             font_changed = (self.settings.font != dialog.draft.font or
                             self.settings.block_icons != dialog.draft.block_icons)
             self.settings = dialog.draft
+            self.updates.settings_changed()
             self.code_panel.refresh_block_tray()
             from .app import apply_app_font
             apply_app_font(QApplication.instance(), self.settings.font)
@@ -2548,6 +2562,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         if self._confirm_unsaved():
             event.accept()
+            self.updates.dispose()
             self.stop_playback()
             self.sounds_panel.dispose()
             for track_id in list(self._audio_players):
