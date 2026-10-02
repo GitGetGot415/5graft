@@ -26,10 +26,7 @@ fivegraft = "fivegraft.app:main"
 where = ["src"]
 
 [tool.setuptools.dynamic]
-version = {attr = "fivegraft.__version__"}
-
-[tool.setuptools.package-data]
-fivegraft = ["version.txt"]
+version = {file = "version.txt"}
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

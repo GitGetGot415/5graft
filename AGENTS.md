@@ -17,7 +17,7 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 - `src/fivegraft/media_io.py`: MP4 import and export.
 - `src/fivegraft/animation_sampling.py`: shared bounded APNG/GIF sampling; their decoders and encoders stay in `apng_io.py` and `gif_io.py`.
 - `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: multitrack project state, compositing, and the public format 1 PNG/audio archive.
-- `src/fivegraft/version.txt`: public app version, independent of the project format. `updates.py` and `update_ui.py` check published GitHub releases and show download links.
+- `version.txt`: public app version at the project root, independent of the project format. `updates.py` and `update_ui.py` check published GitHub releases and show download links.
 - `src/fivegraft/code.py`, `src/fivegraft/block_registry.py`, and `src/fivegraft/values.py`: nested program nodes, block definitions, and finite values.
 - `src/fivegraft/runtime.py`: shared deterministic project evaluation, tweens, timeline scheduling, and bounded checkpoints.
 - `src/fivegraft/easing.py`: Qt-free tween curves shared by preview and export through the evaluator.

@@ -5,7 +5,7 @@ import imageio_ffmpeg
 from PIL import Image
 
 project_root = Path(SPECPATH).resolve().parent
-app_version = (project_root / "src" / "fivegraft" / "version.txt").read_text().strip()
+app_version = (project_root / "version.txt").read_text().strip()
 icon_source = project_root / "assets" / "icon.png"
 icon_output = project_root / "build" / "5graft-icon"
 icon_output.parent.mkdir(parents=True, exist_ok=True)
@@ -31,7 +31,7 @@ a = Analysis(
     binaries=[(str(Path(imageio_ffmpeg.get_ffmpeg_exe())), "imageio_ffmpeg/binaries")],
     datas=[
         (str(project_root / "LICENSE"), "."),
-        (str(project_root / "src" / "fivegraft" / "version.txt"), "fivegraft"),
+        (str(project_root / "version.txt"), "."),
         (str(project_root / "assets"), "assets"),
         (str(project_root / "fonts"), "fonts"),
         (str(project_root / "docs" / "THIRD_PARTY_NOTICES.md"), "docs"),

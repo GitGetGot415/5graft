@@ -2,7 +2,7 @@
 
 ## App version and release
 
-`src/fivegraft/version.txt` is the single source of the app version. The initial version is `1`; subsequent releases use `2`, `3`, etc. Python package metadata, the Projects menu, application metadata, and startup logs use this file. GitHub release tags must match it, with an optional `v` prefix (prefer `v1`, `v2`, etc.). Decimal versions and prerelease suffixes are not supported by this numbering policy.
+The root `version.txt`, alongside `README.md` and `LICENSE`, is the single source of the app version. The initial version is `1`; subsequent releases use `2`, `3`, etc. Python package metadata, the Projects menu, application metadata, and startup logs use this file. GitHub release tags must match it, with an optional `v` prefix (prefer `v1`, `v2`, etc.). Decimal versions and prerelease suffixes are not supported by this numbering policy.
 
 On Windows, after setting the version, run this from the repository folder:
 
@@ -24,7 +24,7 @@ This creates `.venv` with Python 3.13 if needed, installs `.[dev]`, runs the tes
 
 For each release:
 
-1. Increment `src/fivegraft/version.txt` before building. Do not change the project format for a bug fix or feature that leaves saved project data unchanged.
+1. Increment the root `version.txt` before building. Do not change the project format for a bug fix or feature that leaves saved project data unchanged.
 2. Run the tests and production/frozen smoke builds described in the README and packaging audit. Build and verify each supported platform and architecture separately. Complete the signing and dependency-notice work before public distribution.
 3. Package the entire Windows distribution folder or macOS app bundle. Give downloads explicit platform names, such as `5graft-v2-windows-x64.zip`, `5graft-v2-macos-arm64.zip`, and `5graft-v2-macos-x64.zip`.
 4. Prepare a GitHub release in `GitGetGot415/5graft` with the matching tag and release notes. Upload the downloads while it is a draft, then publish it as a stable release and mark it as latest. Keep older releases available.

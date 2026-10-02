@@ -25,7 +25,7 @@ fi
 project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$project_root"
 python_exe=.venv/bin/python
-release_version=$(cat src/fivegraft/version.txt)
+release_version=$(cat version.txt)
 case "$release_version" in
   ''|0*|*[!0-9]*) echo 'version.txt must contain a positive whole number.' >&2; exit 1 ;;
 esac
@@ -95,7 +95,8 @@ if info["CFBundleVersion"] != version:
     sys.exit("The version changed during the build. Run the script again.")
 if not (bundle / "Contents/MacOS/5graft").is_file():
     sys.exit("The production app executable is missing.")
-versions = list((bundle / "Contents").rglob("fivegraft/version.txt"))
+versions = [path for path in (bundle / "Contents/Resources/version.txt",
+                             bundle / "Contents/Frameworks/version.txt") if path.is_file()]
 if not versions or any(path.read_text().strip() != version for path in versions):
     sys.exit("The bundled version is missing or changed during the build.")
 PY

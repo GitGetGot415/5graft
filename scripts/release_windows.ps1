@@ -23,7 +23,7 @@ if ($env:OS -ne 'Windows_NT') {
 }
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $pythonExe = Join-Path $projectRoot '.venv\Scripts\python.exe'
-$releaseVersion = (Get-Content -LiteralPath (Join-Path $projectRoot 'src\fivegraft\version.txt') -Raw).Trim()
+$releaseVersion = (Get-Content -LiteralPath (Join-Path $projectRoot 'version.txt') -Raw).Trim()
 if ($releaseVersion -notmatch '^[1-9][0-9]{0,8}$') {
     throw 'version.txt must contain a positive whole number, such as 1 or 2.'
 }
@@ -75,7 +75,7 @@ if sys.version_info[:2] != (3, 13) or sysconfig.get_platform() != 'win-amd64':
     & $pythonExe -m PyInstaller --noconfirm --clean scripts\5graft.spec
     if ($LASTEXITCODE -ne 0) { throw 'Production build failed.' }
     # Detect an edit during the build rather than labelling the archive incorrectly.
-    $bundledVersion = (Get-Content -LiteralPath (Join-Path $appFolder '_internal\fivegraft\version.txt') -Raw).Trim()
+    $bundledVersion = (Get-Content -LiteralPath (Join-Path $appFolder '_internal\version.txt') -Raw).Trim()
     if ($bundledVersion -ne $releaseVersion) {
         throw 'The version changed during the build. Run the script again.'
     }
@@ -99,7 +99,7 @@ if sys.version_info[:2] != (3, 13) or sysconfig.get_platform() != 'win-amd64':
     }
     $zip = [System.IO.Compression.ZipFile]::OpenRead($stagedArchive)
     try {
-        foreach ($required in @('5graft/5graft.exe', '5graft/_internal/LICENSE', '5graft/_internal/fivegraft/version.txt')) {
+        foreach ($required in @('5graft/5graft.exe', '5graft/_internal/LICENSE', '5graft/_internal/version.txt')) {
             if ($null -eq $zip.GetEntry($required)) { throw "Release archive is missing $required." }
         }
     } finally {

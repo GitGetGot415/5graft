@@ -51,6 +51,7 @@ class SmokeWindow(main_window.MainWindow):
             assert "GNU GENERAL PUBLIC LICENSE" in resource_path("LICENSE").read_text(encoding="utf-8")
             assert resource_path("docs/ROBOTO_NOTICE.txt").is_file()
             assert QApplication.instance().applicationVersion() == __version__
+            assert resource_path("version.txt").read_text(encoding="utf-8").strip() == __version__
             assert version_number(__version__) >= 1
             for path in sys.argv[1:]:
                 load_project(Path(path)).validate()
