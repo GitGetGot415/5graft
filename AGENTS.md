@@ -1,6 +1,6 @@
 # Agent guide for 5graft
 
-5graft means GitGetGot's Grid Grafter. This repository is a small, private PySide6 desktop pixel editor for code-controlled sprites and costumes stored in portable `.5graft` projects.
+5graft means GitGetGot's Grid Grafter. This repository contains a PySide6 desktop pixel editor for code-controlled sprites and costumes stored in portable `.5graft` projects.
 
 Use the spelling "5graft" throughout this project. Correct misspellings immediately.
 

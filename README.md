@@ -2,7 +2,11 @@
 
 5graft (GitGetGot's Grid Grafter) is an offline desktop pixel-art editor for sprites and code-controlled animation. Portable `.5graft` projects store editable costumes, code blocks, reusable custom blocks, and sprite-owned sounds together, preserving exact 8-bit RGBA pixels.
 
-## Set up and run
+## Download and run
+
+Download the ZIP for your operating system from [GitHub Releases](https://github.com/GitGetGot415/5graft/releases/latest) and extract the entire archive. On Windows, open `5graft/5graft.exe`; on macOS, open `5graft.app`. Packaged downloads include Python and the app's dependencies.
+
+## Run from source
 
 Requires Python 3.13 and Windows 10 (1809 or later) x64, or macOS 12 or later on Intel or Apple Silicon. Internet access is needed to install dependencies. Editing works offline; startup checks for published GitHub updates can be disabled in Settings.
 
