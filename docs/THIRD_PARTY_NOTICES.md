@@ -1,6 +1,6 @@
 # Third-party notices
 
-Copyright (c) 2026 GitGetGot415. No project license has been selected for 5graft's own source and supplied icon assets; all rights reserved. Third-party components retain their respective licenses.
+Copyright (c) 2026 GitGetGot415. 5graft's own source and supplied icon assets are licensed under the GNU General Public License version 3.0 only (SPDX: GPL-3.0-only). The full license is included in [LICENSE](../LICENSE). Third-party components retain their respective licenses; 5graft's license does not replace their terms.
 
 Packaged builds include these separately licensed dependencies:
 

@@ -30,6 +30,7 @@ a = Analysis(
     pathex=[str(project_root / "src")],
     binaries=[(str(Path(imageio_ffmpeg.get_ffmpeg_exe())), "imageio_ffmpeg/binaries")],
     datas=[
+        (str(project_root / "LICENSE"), "."),
         (str(project_root / "src" / "fivegraft" / "version.txt"), "fivegraft"),
         (str(project_root / "assets"), "assets"),
         (str(project_root / "fonts"), "fonts"),

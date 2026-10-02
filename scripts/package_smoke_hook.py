@@ -48,6 +48,7 @@ class SmokeWindow(main_window.MainWindow):
             assert {"W95F.otf", "Roboto-Regular.ttf"} <= {name for _, name in available_fonts()}
             assert not self.windowIcon().isNull()
             assert resource_path("docs/THIRD_PARTY_NOTICES.md").is_file()
+            assert "GNU GENERAL PUBLIC LICENSE" in resource_path("LICENSE").read_text(encoding="utf-8")
             assert resource_path("docs/ROBOTO_NOTICE.txt").is_file()
             assert QApplication.instance().applicationVersion() == __version__
             assert version_number(__version__) >= 1

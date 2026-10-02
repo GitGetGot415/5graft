@@ -8,7 +8,7 @@ The existing September 30, 2026 distribution contained 234,852,942 bytes (223.97
 
 The largest retained components are Qt/PySide6 (approximately 108 MiB) and FFmpeg (approximately 84 MiB). The current build excludes `PIL.AvifImagePlugin` and `PIL._avif`: the former distribution included a 7.47 MiB AVIF decoder, but `image_io.py` only accepts PNG, JPEG/JFIF, WebP, BMP, GIF, and SVG. SVG uses Qt. APNG uses Pillow's PNG support. The exclusions apply before dependency collection in `scripts/5graft.spec`.
 
-Qt platform, image, SVG, multimedia and rendering libraries remain bundled. Their size alone does not establish that they are unnecessary on either supported operating system. Fonts, icon assets, FFmpeg, and existing third-party notices remain included.
+Qt platform, image, SVG, multimedia and rendering libraries remain bundled. Their size alone does not establish that they are unnecessary on either supported operating system. Fonts, icon assets, FFmpeg, 5graft's GPL 3.0 license, and existing third-party notices remain included.
 
 ## Repeatable frozen smoke check
 
