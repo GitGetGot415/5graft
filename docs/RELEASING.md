@@ -14,6 +14,14 @@ This creates `.venv` if needed using the Python 3.13 launcher, installs `.[dev]`
 
 Use `-SkipInstall` for an existing environment with development dependencies already installed; otherwise installation needs internet access. Existing ZIPs are preserved by default. Use `-ReplaceArchive` to rebuild the same version; the prior ZIP is replaced only after all checks and packaging succeed. The existing `build_windows.ps1` remains available for a build without release checks or packaging. Signing and corresponding-source/dependency notices still need to be completed for public distribution.
 
+On macOS, after setting the version, run this from the repository folder:
+
+```sh
+sh scripts/release_macos.sh
+```
+
+This creates `.venv` with Python 3.13 if needed, installs `.[dev]`, runs the tests and frozen smoke checks, builds the app, and packages the complete bundle as `dist/5graft-v<version>-macos-arm64.zip` or `dist/5graft-v<version>-macos-x64.zip` according to the build machine. Run it separately on Apple Silicon and Intel for both downloads. Use `--skip-install` with an existing environment or `--replace-archive` to replace an existing ZIP after checks pass. The script does not sign, notarize, commit, push, or publish; complete signing and notarization before public distribution. `build_macos.sh` remains available for a build without release checks or packaging.
+
 For each release:
 
 1. Increment `src/fivegraft/version.txt` before building. Do not change the project format for a bug fix or feature that leaves saved project data unchanged.

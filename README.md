@@ -62,6 +62,8 @@ On macOS, install Xcode Command Line Tools and run:
 
 Or run `sh scripts/build_macos.sh`. Launch `dist/5graft.app`. Build separately on Intel and Apple Silicon, preferably on macOS 12 to check compatibility. Local bundles can use ad-hoc signing; public macOS distribution requires Developer ID signing and notarization. Public Windows releases should be code-signed.
 
+For a tested macOS release ZIP, run `sh scripts/release_macos.sh`. It runs the tests and frozen smoke checks, builds the app, and creates `dist/5graft-v<version>-macos-<architecture>.zip`; see [releasing updates](docs/RELEASING.md) for options.
+
 Measure the resulting distribution with `python scripts/audit_bundle.py dist/5graft`. See the [packaging audit](docs/PACKAGING_AUDIT.md) for exclusions and repeatable frozen-build smoke checks.
 
 The public app version is stored in `src/fivegraft/version.txt` (starting at `1`). Publish updates as GitHub Releases tagged `v1`, `v2`, etc., with packaged downloads attached. Users receive a startup notification when a newer stable release is available, or can use **Projects > Check for updates**. See [releasing updates](docs/RELEASING.md).
