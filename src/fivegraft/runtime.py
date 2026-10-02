@@ -89,7 +89,6 @@ class Invocation:
     read_context: tuple | None = None
     resume_context: tuple | None = None
     retry_frame: Frame | None = None
-    definition_owner: str | None = None
     event_trigger: tuple | None = None
 
 
@@ -163,7 +162,7 @@ class ProjectEvaluator:
         self.stacks = {s.id: s for p in self.programs.values() for s in p.stacks}
         self.custom_definitions = {s.event.id: (sid, s) for sid, p in self.programs.items()
                                    for s in p.stacks if isinstance(s.event, CustomHat)}
-        self.priority = {(sid, st): (i, j) for i, sid in enumerate(self.order)
+        self.priority = {st: (i, j) for i, sid in enumerate(self.order)
                          for j, st in enumerate(self.programs[sid].execution_order)}
         self.hats = []
         self.receivers = {}
@@ -175,11 +174,11 @@ class ProjectEvaluator:
                     continue
                 dynamic = isinstance(stack.event.mode, Block) or isinstance(stack.event.broadcast, Block)
                 if dynamic and (isinstance(stack.event.mode, Block) or stack.event.mode == "receive"):
-                    self.dynamic_receivers.append((self.priority[sid, st], sid, st))
+                    self.dynamic_receivers.append((self.priority[st], sid, st))
                 if stack.event.mode == "receive" and not dynamic:
-                    self.receivers.setdefault(stack.event.broadcast, []).append((self.priority[sid, st], sid, st))
+                    self.receivers.setdefault(stack.event.broadcast, []).append((self.priority[st], sid, st))
                 elif stack.event.mode == "tick" or isinstance(stack.event.mode, Block):
-                    self.hats.append((0 if isinstance(stack.event.tick, Block) else stack.event.tick, self.priority[sid, st], sid, st))
+                    self.hats.append((0 if isinstance(stack.event.tick, Block) else stack.event.tick, self.priority[st], sid, st))
         self.hats.sort()
         for listeners in self.receivers.values():
             listeners.sort()
@@ -464,7 +463,7 @@ class ProjectEvaluator:
 
     def _call_custom(self, node, task, *, expression=None):
         owner, stack = self.custom_definitions[node.inputs["definition"]]
-        if owner not in (task.sprite, task.definition_owner) and not stack.event.global_scope:
+        if owner != task.sprite and not stack.event.global_scope:
             raise ValueError("This custom block is local to another sprite")
         if task.call_depth >= 32:
             raise ValueError("Custom block call depth exceeds 32 levels")
@@ -476,10 +475,11 @@ class ProjectEvaluator:
         if len(self.state.tasks) >= MAX_INVOCATIONS:
             raise ValueError("Concurrent invocation limit (2048) exceeded")
         self.state.serial += 1
-        child = Invocation(self.state.serial, task.sprite, task.stack,
+        # Execute on the definition's sprite while retaining the caller's scheduling priority.
+        child = Invocation(self.state.serial, owner, task.stack,
                            [Frame(tuple(n.id for n in stack.commands))], self.state.tick,
                            parameters=arguments, parent=task.id, return_expression=expression,
-                           call_depth=task.call_depth + 1, definition_owner=owner)
+                           call_depth=task.call_depth + 1)
         self.state.tasks[child.id] = child
         task.waiting_custom = child.id
         task.due = MAX_PROJECT_TICK
@@ -493,16 +493,6 @@ class ProjectEvaluator:
             parent.waiting_custom = None
             parent.due = self.state.tick
             self._processed.discard(parent.id)
-
-    def _custom_asset(self, ref, task, assets, label):
-        owner = task.definition_owner
-        if owner is None or owner == task.sprite or ref.startswith("@") or ref in assets[task.sprite] or not ref:
-            return ref
-        name = assets[owner].get(ref)
-        target = next((key for key, candidate in assets[task.sprite].items() if candidate == name), None)
-        if target is None:
-            raise ValueError(f"This sprite has no {label} named {name!r} required by the custom block")
-        return target
 
     @staticmethod
     def _prepare_read(task, context):
@@ -633,7 +623,7 @@ class ProjectEvaluator:
                     return
                 self.state.sprites[task.sprite] = replace(state, rotation=amount % 360)
             elif kind == "switch_costume":
-                target = self._custom_asset(args["costume_id"], task, self.costumes, "costume")
+                target = args["costume_id"]
                 costume_id = resolve_costume(target, state.costume_id, self.costume_order[task.sprite])
                 self.state.sprites[task.sprite] = replace(state, costume_id=costume_id)
             elif kind == "graphics":
@@ -690,7 +680,7 @@ class ProjectEvaluator:
                     for _, sid, stack_id in sorted([*self.receivers.get(signal, ()), *self.dynamic_receivers]):
                         self._spawn(sid, stack_id, tick, signal)
             elif kind == "sound":
-                target = self._custom_asset(args["sound_id"], task, self.sound_names, "sound")
+                target = args["sound_id"]
                 sound_ids = self._sound_targets(task.sprite, target)
                 if args["mode"] == "stop":
                     stopped = {s.id for s in self.state.sounds
@@ -724,7 +714,7 @@ class ProjectEvaluator:
                     task.due = max(self.state.sounds[i].end_tick for i in started)
                     return
             elif kind in ("sound_effect", "sound_filter"):
-                target = self._custom_asset(args["sound_id"], task, self.sound_names, "sound")
+                target = args["sound_id"]
                 sound_ids = self._sound_targets(task.sprite, target)
                 mode = args["mode"]
                 duration = (whole(self.expression(args.get("ticks", 120), task), "Tween ticks", 0, MAX_PROJECT_TICK)
@@ -874,7 +864,7 @@ class ProjectEvaluator:
                 while True:
                     ready = sorted((t for t in self.state.tasks.values() if t.due <= due and t.id not in processed
                                     and t.waiting_custom is None),
-                                   key=lambda t: (*self.priority[t.sprite, t.stack], t.id))
+                                   key=lambda t: (*self.priority[t.stack], t.id))
                     if not ready:
                         break
                     task = ready[0]

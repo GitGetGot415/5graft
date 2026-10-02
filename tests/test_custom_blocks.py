@@ -7,8 +7,9 @@ import pytest
 from PySide6.QtCore import QPointF
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
-from fivegraft.animation import Sprite
-from fivegraft.code import Block, CodeStack, CustomHat, EventHat, Program, make_block, new_id
+from fivegraft.animation import AudioClip, Sprite
+from fivegraft.code import (ALL_SOUNDS, NEXT_COSTUME, PREVIOUS_COSTUME, Block, CodeStack, CustomHat,
+                            EventHat, Program, make_block, new_id)
 from fivegraft.custom_blocks import (available_definitions, delete_definition, make_call,
                                      normalize_calls, returns_value, return_types, definitions, uses)
 from fivegraft.project import Project, SpriteTrack
@@ -79,26 +80,32 @@ def test_custom_reporter_waits_returns_and_supports_nested_calls():
     assert evaluator.evaluate(2).sprites[sprite.id].x == 13
 
 
-def test_global_calls_run_on_caller_and_local_definitions_are_hidden():
+def test_global_calls_run_on_definition_owner_and_local_definitions_are_hidden(tmp_path):
     project = Project.create(width=2, height=2)
     first = project.active_track.sprite
     custom = definition()
-    custom.commands = [make_block("set_x", value=argument(custom))]
+    custom.commands = [make_block("wait", ticks=3), make_block("set_x", value=argument(custom))]
     set_program(first, custom)
     second = Sprite(new_id(), "Second", 2, 2)
     call = make_call(custom)
-    call.inputs["arg_" + custom.event.parts[1]["id"]] = 17
+    call.inputs["arg_" + custom.event.parts[1]["id"]] = make_block("get", property="x position")
     project.add_visual_track(SpriteTrack(new_id(), "Second", second), select=False)
-    set_program(second, scheduled(call))
+    set_program(second, scheduled(make_block("set_x", value=17), call, make_block("set_y", value=9)))
     assert custom.event.id not in available_definitions(project, second.id)
     with pytest.raises(ValueError, match="local to another sprite"):
         project.validate()
     custom.event.global_scope = True
     project.validate()
     assert custom.event.id in available_definitions(project, second.id)
-    state = project.evaluator().evaluate(0).sprites
-    assert state[first.id].x == 0
-    assert state[second.id].x == 17
+    evaluator = project.evaluator()
+    for tick in (2, 3, 0, 3):
+        state = evaluator.evaluate(tick).sprites
+        assert state[first.id].x == (17 if tick >= 3 else 0)
+        assert state[first.id].y == 0
+        assert (state[second.id].x, state[second.id].y) == (17, 9 if tick >= 3 else 0)
+    path = tmp_path / "global-custom.5graft"
+    save_project(path, project)
+    assert load_project(path).evaluator().evaluate(3) == evaluator.evaluate(3)
 
 
 def test_boolean_arguments_and_return_short_circuit():
@@ -136,27 +143,104 @@ def test_global_definition_can_call_its_local_helper():
     set_program(other, scheduled(call))
     project.validate()
     assert helper.event.id not in available_definitions(project, other.id)
-    assert project.evaluator().evaluate(0).sprites[other.id].x == 21
+    state = project.evaluator().evaluate(0).sprites
+    assert state[first.id].x == 21
+    assert state[other.id].x == 0
 
 
-def test_global_definition_resolves_costumes_on_the_calling_sprite():
+@pytest.mark.parametrize("selection", ["id", "reporter", "next", "previous"])
+@pytest.mark.parametrize("matching_names", [False, True])
+def test_global_definition_uses_owners_costumes(selection, matching_names):
     project = Project.create(width=2, height=2)
     first = project.active_track.sprite
     first.add_costume()
-    target = first.costumes[1]
+    first.add_costume()
+    target = first.costumes[-1 if selection == "previous" else 1]
+    costume_id = {"id": target.id, "reporter": make_block("join", value_0=target.name, value_1=""),
+                  "next": NEXT_COSTUME, "previous": PREVIOUS_COSTUME}[selection]
     shared = definition(global_scope=True)
-    shared.commands = [make_block("switch_costume", costume_id=target.id)]
+    shared.commands = [make_block("switch_costume", costume_id=costume_id)]
     set_program(first, shared)
     other = Sprite(new_id(), "Other", 2, 2)
-    other.add_costume()
-    other.costumes[1].name = target.name
+    if matching_names:
+        other.add_costume()
+        other.costumes[1].name = target.name
     project.add_visual_track(SpriteTrack(new_id(), "Other", other), select=False)
     set_program(other, scheduled(make_call(shared)))
     project.validate()
-    assert project.evaluator().evaluate(0).sprites[other.id].costume_id == other.costumes[1].id
-    other.costumes[1].name = "Different"
-    with pytest.raises(ValueError, match="no costume named"):
-        project.evaluator().evaluate(0)
+    state = project.evaluator().evaluate(0).sprites
+    assert state[first.id].costume_id == target.id
+    assert state[other.id].costume_id == other.costumes[0].id
+
+
+def test_nested_global_reporters_use_each_owner_and_restore_caller_context():
+    project = Project.create(width=2, height=2)
+    owner = project.active_track.sprite
+    other_owner = Sprite(new_id(), "Other owner", 2, 2)
+    caller = Sprite(new_id(), "Caller", 2, 2)
+    for sprite in (other_owner, caller):
+        project.add_visual_track(SpriteTrack(new_id(), sprite.name, sprite), select=False)
+    remote = definition(global_scope=True)
+    remote.commands = [make_block("go_to", mode="tween", x=argument(remote), y=4, ticks=4),
+                       make_block("return", value=make_block("get", property="x position"))]
+    set_program(other_owner, remote)
+    shared = definition(global_scope=True)
+    nested = make_call(remote)
+    nested.inputs["arg_" + remote.event.parts[1]["id"]] = make_block("get", property="x position")
+    shared.commands = [make_block("set_x", value=argument(shared)),
+                       make_block("temp_var", variable="local", value=7),
+                       make_block("set_y", value=nested),
+                       make_block("return", value=make_block("add", a=make_block("get", property="y position"),
+                                                             b=make_block("get_temp_var", variable="local")))]
+    set_program(owner, shared)
+    call = make_call(shared)
+    call.inputs["arg_" + shared.event.parts[1]["id"]] = make_block("get", property="x position")
+    set_program(caller, scheduled(make_block("set_x", value=10),
+                                  make_block("temp_var", variable="local", value=100),
+                                  make_block("set_y", value=make_block("add", a=call,
+                                                                      b=make_block("get", property="x position"))),
+                                  make_block("rotation", value=make_block("get_temp_var", variable="local"))))
+    project.validate()
+    evaluator = project.evaluator()
+    for tick in (2, 4, 0, 4):
+        states = evaluator.evaluate(tick).sprites
+        assert (states[owner.id].x, states[owner.id].y) == (10, 10 if tick >= 4 else 0)
+        assert (states[other_owner.id].x, states[other_owner.id].y) == (10 * tick / 4, tick)
+        assert (states[caller.id].x, states[caller.id].y, states[caller.id].rotation) == (
+            10, 27 if tick >= 4 else 0, 100 if tick >= 4 else 0)
+
+
+@pytest.mark.parametrize("selection", ["id", "reporter", "all"])
+def test_global_definition_uses_owners_sounds_and_effects(selection):
+    project = Project.create(width=2, height=2)
+    owner = project.active_track.sprite
+    other = Sprite(new_id(), "Other", 2, 2)
+    project.add_visual_track(SpriteTrack(new_id(), "Other", other), select=False)
+    sound = AudioClip(new_id(), "audio/wav", b"test audio", 1000, 1, name="Chime")
+    matching = AudioClip(new_id(), "audio/wav", b"other audio", 2000, 1, name="Chime")
+    project.add_sound(owner, sound)
+    project.add_sound(other, matching)
+    def target():
+        return {"id": sound.id, "reporter": make_block("join", value_0=sound.name, value_1=""),
+                "all": ALL_SOUNDS}[selection]
+    shared = definition(make_block("sound_effect", sound_id=target(), effect="volume", value=50),
+                        make_block("sound_filter", sound_id=target(), filter="lowpass", frequency=600),
+                        make_block("sound", sound_id=target(), mode="play until done"),
+                        make_block("set_x", value=5), global_scope=True)
+    set_program(owner, shared)
+    set_program(other, scheduled(make_call(shared), make_block("set_y", value=9)))
+    project.validate()
+    evaluator = project.evaluator()
+    for tick in (119, 120, 0, 120):
+        state = evaluator.evaluate(tick).sprites
+        assert state[owner.id].x == (5 if tick >= 120 else 0)
+        assert state[other.id].x == 0
+        assert state[other.id].y == (9 if tick >= 120 else 0)
+        event, = evaluator.state.sounds
+        assert (event.sprite_id, event.sound_id, event.start_tick, event.end_tick) == (owner.id, sound.id, 0, 120)
+        assert set(evaluator.state.sound_effects) == {(owner.id, sound.id)}
+        effects = evaluator.state.sound_effects[owner.id, sound.id]
+        assert (effects.volume, effects.lowpass) == (50, 600)
 
 
 def test_recursive_calls_are_bounded():

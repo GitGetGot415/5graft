@@ -102,6 +102,7 @@ class CustomBlockDialog(QDialog):
         layout.addStretch()
         bottom = QHBoxLayout()
         self.global_scope = QCheckBox("Global scope (available to every sprite)")
+        self.global_scope.setToolTip("Other sprites can call this block. Its code runs on the sprite that owns the definition.")
         self.global_scope.setChecked(self.draft.global_scope)
         bottom.addWidget(self.global_scope)
         bottom.addStretch()
