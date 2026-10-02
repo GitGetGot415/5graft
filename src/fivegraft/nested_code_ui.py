@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QApplication,
 
 from .block_registry import (BLOCKS, REPORTERS, accepts, INPUT_CHOICES,
                              OPERATOR_CHOICES, OPERATOR_LABELS, PALETTE_KINDS, palette_label, CONDITIONALS, CHAIN_KINDS,
-                             C_BLOCK_KINDS, C_BLOCK_CHOICES, WAIT_MODES, TEXT_BLOCK_LAYOUTS, DROPDOWN_TYPES)
+                             C_BLOCK_KINDS, C_BLOCK_CHOICES, WAIT_MODES, BLOCK_LAYOUTS, DROPDOWN_TYPES)
 from .code import (Block, CodeStack, EventHat, CustomHat, MotionCommand, WaitCommand, CostumeCommand,
     MOTION_KINDS, new_id, make_block, node_inputs, set_input, walk_nodes, operand,
     locate_node, validate_socket, block_input_specs, block_body_names,
@@ -321,8 +321,8 @@ class InputRow(QWidget):
             self._custom_contents(row, node, reporter)
             self.adjustSize()
             return
-        if node.kind in TEXT_BLOCK_LAYOUTS:
-            self._text_contents(row, node, reporter)
+        if node.kind in BLOCK_LAYOUTS:
+            self._layout_contents(row, node, reporter)
             if node.kind in CHAIN_KINDS:
                 self._add_input_controls(row, node)
             self.adjustSize()
@@ -436,9 +436,9 @@ class InputRow(QWidget):
     def fit_width(self):
         self.adjustSize()
 
-    def _text_contents(self, row, node, reporter):
+    def _layout_contents(self, row, node, reporter):
         specs = {spec.name: spec for spec in block_input_specs(node)}
-        layout = TEXT_BLOCK_LAYOUTS[node.kind]
+        layout = BLOCK_LAYOUTS[node.kind]
         if node.kind == "join":
             layout += tuple(specs)
         for token in layout:

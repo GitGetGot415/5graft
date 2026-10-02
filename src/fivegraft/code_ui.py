@@ -29,7 +29,7 @@ from .code import (CodeStack, EventHat, MotionCommand, WaitCommand, CostumeComma
                    MIN_POSITION, MAX_PROJECT_TICK, MAX_WORKSPACE_COORDINATE, new_id, Block, COSTUME_CHOICES, ALL_SOUNDS)
 from .block_registry import (BLOCKS, REPORTERS, CATEGORIES, OPERATOR_CHOICES, OPERATOR_LABELS, Input,
                              PALETTE_KINDS, palette_label, MATH_FUNCTIONS, C_BLOCK_CHOICES, WAIT_MODES,
-                             TEXT_BLOCK_LAYOUTS, DROPDOWN_TYPES)
+                             BLOCK_LAYOUTS, DROPDOWN_TYPES)
 
 MIME_BLOCK = "application/x-fivegraft-block"
 BLOCK_HEIGHT = 26
@@ -444,9 +444,17 @@ class CostumeInput(QComboBox):
                     scene = block.scene()
                     if scene is not None:
                         block.setZValue(max(item.zValue() for item in scene.items()) + 1)
+                    # Else headers and branch controls are sibling proxies.
+                    # Raise the popup's owning row above those siblings too.
+                    if proxy is not block:
+                        self._popup_proxy_z = proxy.zValue()
+                        proxy.setZValue(max(item.zValue() for item in proxy.parentItem().childItems()) + 1)
                 elif event.type() == QEvent.Type.Hide and self._popup_z is not None:
                     block.setZValue(self._popup_z)
                     self._popup_z = None
+                    if getattr(self, "_popup_proxy_z", None) is not None:
+                        proxy.setZValue(self._popup_proxy_z)
+                        self._popup_proxy_z = None
         return super().eventFilter(watched, event)
 
     def setValue(self, value):
@@ -875,8 +883,8 @@ def full_preview_parts(kind):
     definition = BLOCKS[kind]
     inputs = {spec.name: spec for spec in definition.inputs}
     label = OPERATOR_LABELS.get(kind, definition.label)
-    if kind in TEXT_BLOCK_LAYOUTS:
-        layout = TEXT_BLOCK_LAYOUTS[kind]
+    if kind in BLOCK_LAYOUTS:
+        layout = BLOCK_LAYOUTS[kind]
         if kind == "join":
             layout += tuple(inputs)
     else:

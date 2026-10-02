@@ -17,7 +17,8 @@ from test_code_ui import window, flush, reset
     ("length", ["length of"], ["text"]),
     ("join", ["join"], ["value_0", "value_1"]),
     ("contains", ["contains", "?"], ["text", "search"]),
-    ("extract", ["extract item", "to", "of"], ["start", "end", "text"]),
+    ("letter", ["letter", "of"], ["index", "text"]),
+    ("extract", ["letters", "to", "of"], ["start", "end", "text"]),
     ("replace", ["replace", "with", "in"], ["search", "replacement", "text"]),
     ("index", ["index of", "in"], ["search", "text"]),
     ("get_item", ["get item", "of", "split by"], ["index", "text", "separator"]),
@@ -30,7 +31,7 @@ def test_text_palette_labels_workspace_words_and_sockets_with_live_appearance(wi
     node = make_block(kind)
     stack = CodeStack(new_id(), commands=[node])
     editor.commit(Program([stack], [stack.id]))
-    assert editor.palette_blocks[kind].label == palette_label(kind) == kind.replace("_", " ")
+    assert editor.palette_blocks[kind].label == palette_label(kind) == ("letters" if kind == "extract" else kind.replace("_", " "))
     assert editor.palette_blocks[kind].accessibleName() == palette_label(kind) + " palette block"
     app = QApplication.instance()
     original_font = app.font()
@@ -58,8 +59,8 @@ def test_text_palette_labels_workspace_words_and_sockets_with_live_appearance(wi
 
 def test_text_blocks_keep_reference_order_within_categories(window):
     editor = window.code_panel
-    assert [kind for kind in PALETTE_KINDS if kind in ("length", "join", "extract", "replace", "index", "get_item", "convert")] == [
-        "length", "join", "extract", "replace", "index", "get_item", "convert"]
+    assert [kind for kind in PALETTE_KINDS if kind in ("length", "join", "letter", "extract", "replace", "index", "get_item", "convert")] == [
+        "length", "join", "letter", "extract", "replace", "index", "get_item", "convert"]
     assert BLOCKS[editor.palette_blocks["contains"].kind].category == "Booleans"
     assert BLOCKS[editor.palette_blocks["is"].kind].category == "Booleans"
 

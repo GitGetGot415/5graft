@@ -88,7 +88,7 @@ def test_blank_workspace_menu_offers_clean_up(window):
 
 @pytest.mark.parametrize("kind,words,inputs", [
     ("length", ["length of"], ["value"]),
-    ("extract", ["extract item", "to", "of"], ["number", "number", "value"]),
+    ("extract", ["letters", "to", "of"], ["number", "number", "value"]),
     ("convert", ["convert", "to"], ["value", "text_conversion"]),
     ("event", ["when"], ["event_mode", "number"]),
     ("go_to", ["position", "x", "y"], ["position_mode", "number", "number"]),

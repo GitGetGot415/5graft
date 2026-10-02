@@ -19,6 +19,12 @@ from fivegraft.values import MAX_TEXT
     (b("contains"), True),
     (b("contains", text="Apple", search="apple"), False),
     (b("contains", text="", search=""), True),
+    (b("letter"), "s"),
+    (b("letter", index=2, text="a🙂é"), "🙂"),
+    (b("letter", index=0), ""),
+    (b("letter", index=-1), ""),
+    (b("letter", index=99), ""),
+    (b("letter", index=1, text=True), "t"),
     (b("extract"), "sus"),
     (b("extract", start=2, end=3, text="a🙂éz"), "🙂é"),
     (b("extract", start=-4, end=100, text="apple"), "apple"),
@@ -91,7 +97,7 @@ def test_join_expansion_validation_and_removal():
             validate_block(Block(new_id(), "join", inputs))
 
 
-@pytest.mark.parametrize("node", [b("extract", start=1.5), b("extract", end=2.5), b("get_item", index=1.5),
+@pytest.mark.parametrize("node", [b("letter", index=1.5), b("extract", start=1.5), b("extract", end=2.5), b("get_item", index=1.5),
                                   b("convert", mode="unknown"), b("is", type="unknown"), b("replace", mode="unknown")])
 def test_invalid_text_inputs_are_rejected(node):
     with pytest.raises(ValueError):
@@ -104,6 +110,7 @@ def test_invalid_text_inputs_are_rejected(node):
     b("convert", text="İ" * (MAX_TEXT // 2), mode="lowercase"),
     b("get_item", index=b("divide", a=3, b=2)),
     b("extract", start=b("divide", a=3, b=2)),
+    b("letter", index=b("divide", a=3, b=2)),
 ])
 def test_text_runtime_limits_report_the_failing_block(expr):
     project = Project.create(width=2, height=2)

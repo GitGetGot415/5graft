@@ -795,8 +795,10 @@ def validate_block(node, costume_ids=None, sound_ids=None):
         if not isinstance(v, Block) and i.name in ("ticks", "count"):
             whole(v, i.name, 0, MAX_PROJECT_TICK)
         if not isinstance(v, Block) and (node.kind == "extract" and i.name in ("start", "end") or
-                                        node.kind == "get_item" and i.name == "index"):
+                                        node.kind in ("get_item", "letter") and i.name == "index"):
             whole(v, "Text position")
+        if not isinstance(v, Block) and node.kind.startswith("array_") and i.name in ("index", "start", "end", "depth"):
+            whole(v, "Array position" if i.name != "depth" else "Flatten depth")
     for body in node.bodies.values():
         if type(body) is not list or any(getattr(n, "kind", None) not in STATEMENTS for n in body):
             raise ValueError("A control body needs statements")

@@ -13,6 +13,7 @@ import random
 from .code import (Block, CustomHat, SpriteState, MAX_PROJECT_TICK, integer, node_inputs,
                    sprite_evaluator, conditional_branches, resolve_costume, ALL_SOUNDS, block_input_specs, COSTUME_CHOICES)
 from .values import number, boolean, whole, rounded, comparable, value, text, join_text, replace_text, text_item, text_test
+from .array_values import array_reporter
 from .easing import eased_progress
 from .block_registry import (BLOCKS, CALCULATE_KINDS, CALCULATE_SYMBOLS, INPUT_CHOICES, DROPDOWN_TYPES,
                              C_BLOCK_CHOICES, WAIT_MODES)
@@ -304,6 +305,10 @@ class ProjectEvaluator:
         elif kind == "contains":
             source, search = text(read("text")), text(read("search"))
             result = search in source
+        elif kind == "letter":
+            index = whole(read("index"), "Letter position")
+            source = text(read("text"))
+            result = source[index - 1:index] if index > 0 else ""
         elif kind == "extract":
             start, end = whole(read("start"), "First position"), whole(read("end"), "Last position")
             result = text(read("text"))[max(0, start - 1):max(0, end)]
@@ -322,6 +327,8 @@ class ProjectEvaluator:
             result = source.upper() if mode == "uppercase" else source.lower() if mode == "lowercase" else source[::-1]
         elif kind == "is":
             result = text_test(read("value"), args["type"])
+        elif kind.startswith("array_"):
+            result = array_reporter(kind, {name: read(name) for name in args})
         elif kind == "compare":
             left = read("value_0")
             result = True

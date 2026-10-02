@@ -156,7 +156,10 @@ define("join", "Reporters", "join", [N("value_0", "value", "apple"), N("value_1"
        result="text", help="Join inputs as text without adding spaces. Use + and - to add or remove inputs.")
 define("contains", "Booleans", "contains", [N("text", "value", "apple"), N("search", "value", "a")],
        result="boolean", help="Check whether text contains the search text. Matching is case-sensitive.")
-define("extract", "Reporters", "extract item", [N("start", default=1), N("end", default=3),
+define("letter", "Reporters", "letter", [N("index", default=1), N("text", "value", "suspicious")],
+       result="text", help="Get one character at a position starting at 1. Missing positions return empty text.")
+
+define("extract", "Reporters", "letters", [N("start", default=1), N("end", default=3),
        N("text", "value", "suspicious")], result="text",
        help="Extract characters from the first position through the last, including both. Positions start at 1. "
             "Positions outside the text are clipped; a reversed range returns empty text.")
@@ -189,6 +192,7 @@ TEXT_BLOCK_LAYOUTS = {
     "length": ("@label", "text"),
     "join": ("@label",),  # Followed by its expandable inputs.
     "contains": ("text", "@label", "search", "?"),
+    "letter": ("@label", "index", "of", "text"),
     "extract": ("@label", "start", "to", "end", "of", "text"),
     "replace": ("@label", "mode", "search", "with", "replacement", "in", "text"),
     "index": ("@label", "search", "in", "text"),
@@ -212,6 +216,68 @@ define("temp_var", "Temporary", "temp var", [N("mode", "variable_mode", "set"),
        help="Set, change, or tween a temporary variable by typing its name. Values start at zero and are local "
             "to this execution of this stack. Other stacks, sprites, and custom calls have separate values. "
             "Tween waits for the chosen number of ticks.")
+
+define("array_length", "Arrays", "length of array", [N("array", "value", "[1,2,3,4]")], result="number",
+       help="Count the items in a JSON array.")
+define("array_item", "Arrays", "item", [N("index", default=1), N("array", "value", "[1,2,3,4]")], result="value",
+       help="Read an item starting at 1; -1 reads the last item. Missing items return empty text. "
+            "Nested arrays and objects return JSON text; null returns empty text.")
+define("array_items", "Arrays", "items", [N("start", default=2), N("end", default=3),
+       N("array", "value", "[1,2,3,4]")], result="text",
+       help="Return a JSON array containing the inclusive range of items. Positions start at 1. "
+            "Bounds are clipped; negative slice bounds count from the end.")
+define("array_insert", "Arrays", "insert", [N("item", "value", "fav"), N("index", default=2),
+       N("array", "value", '["love","follow"]')], result="text",
+       help="Return an array with the item inserted at the position, starting at 1. "
+            "Positions past the end append; nonpositive positions count back from the end. "
+            "JSON array/object items are inserted as nested values.")
+define("array_replace", "Arrays", "replace item", [N("index", default=2),
+       N("array", "value", '["love","heart","follow"]'), N("item", "value", "fav")], result="text",
+       help="Return an array with the item replaced at a position starting at 1. "
+            "Positions past the end extend with null; nonpositive positions leave it unchanged.")
+define("array_delete", "Arrays", "delete item", [N("index", default=2),
+       N("array", "value", '["scratch","a","TurboWarp"]')], result="text",
+       help="Return an array with one item removed at a position starting at 1. "
+            "Positions past the end do nothing; nonpositive positions count back from the end.")
+define("array_delete_all", "Arrays", "delete all", [N("item", "value", "a"),
+       N("array", "value", '["scratch","a","TurboWarp","a","a"]')], result="text",
+       help="Return an array without matching items. Matches are case-sensitive and distinguish text, "
+            "numbers, and Booleans. Nested arrays and objects do not match by value.")
+define("array_index", "Arrays", "item # of", [N("item", "value", "scratch"),
+       N("array", "value", '["scratch","TurboWarp"]')], result="number",
+       help="Find the first matching item, starting at 1, or return 0. Matches are case-sensitive and "
+            "distinguish text, numbers, and Booleans. Nested arrays and objects do not match by value.")
+define("array_from_text", "Arrays", "array from text", [N("text", "value", "abcd")], result="text",
+       help="Create a JSON array with one item per character.")
+define("array_reverse", "Arrays", "reverse array", [N("array", "value", '["a","b","c","d","e","f"]')],
+       result="text", help="Return an array with its items in reverse order.")
+define("array_flat", "Arrays", "flat array", [N("array", "value", "[[1],2,[3,4],[5,[6]]]"),
+       N("depth", default=2)], result="text", help="Flatten nested arrays by an integer depth. Zero or negative depth leaves them unchanged.")
+define("array_concat", "Arrays", "array concat", [N("array", "value", '["a","b"]'),
+       N("other", "value", '["c","d"]')], result="text", help="Combine two JSON arrays in order.")
+define("array_create", "Arrays", "create array by", [N("text", "value", "a,b,c"), N("delimiter", "value", ",")],
+       result="text", help="Split text at each delimiter into a JSON array. An empty delimiter selects individual characters.")
+
+ARRAY_BLOCK_LAYOUTS = {
+    "array_length": ("@label", "array"),
+    "array_item": ("@label", "index", "of array", "array"),
+    "array_items": ("@label", "start", "to", "end", "of array", "array"),
+    "array_insert": ("@label", "item", "at", "index", "of array", "array"),
+    "array_replace": ("@label", "index", "of", "array", "with", "item"),
+    "array_delete": ("@label", "index", "of array", "array"),
+    "array_delete_all": ("@label", "item", "in array", "array"),
+    "array_index": ("@label", "item", "in array", "array"),
+    "array_from_text": ("@label", "text"),
+    "array_reverse": ("@label", "array"),
+    "array_flat": ("@label", "array", "by depth", "depth"),
+    "array_concat": ("@label", "array", "other"),
+    "array_create": ("@label", "text", "with delimiter", "delimiter"),
+}
+ARRAY_PALETTE_LABELS = dict(zip(ARRAY_BLOCK_LAYOUTS, (
+    "length of array", "item of array", "items of array", "insert in array", "replace in array",
+    "delete item of array", "delete all in array", "item # in array", "array from text", "reverse array",
+    "flat array", "array concat", "create array")))
+BLOCK_LAYOUTS = {**TEXT_BLOCK_LAYOUTS, **ARRAY_BLOCK_LAYOUTS}
 define("broadcast", "Control", "broadcast", [N("broadcast", "broadcast", "")],
        help="Start every matching receive stack, including stacks on this sprite.")
 define("custom_define", "Custom", "define")
@@ -221,7 +287,7 @@ define("custom_argument", "Custom", "input", result="value")
 define("custom_boolean", "Custom", "input", result="boolean")
 define("return", "Custom", "return", [N("value", "value", 0)],
        help="Return a value from this custom block and stop its invocation.")
-CATEGORIES = ("Animation", "Sound", "Control", "Booleans", "Reporters", "Variables", "Temporary", "Custom")
+CATEGORIES = ("Animation", "Sound", "Control", "Booleans", "Reporters", "Variables", "Temporary", "Arrays", "Custom")
 REPORTERS = tuple(k for k, d in BLOCKS.items() if d.result)
 STATEMENTS = tuple(k for k, d in BLOCKS.items() if not d.result and k not in ("event", "custom_define"))
 
@@ -239,7 +305,9 @@ PALETTE_KINDS = tuple(k for k in BLOCKS if k not in (
 
 def palette_label(kind):
     if kind in TEXT_BLOCK_LAYOUTS:
-        return {"get_item": "get item"}.get(kind, kind)
+        return {"get_item": "get item", "extract": "letters"}.get(kind, kind)
+    if kind in ARRAY_PALETTE_LABELS:
+        return ARRAY_PALETTE_LABELS[kind]
     if kind in C_BLOCK_KINDS:
         return "c-block"
     if kind == "rotation":

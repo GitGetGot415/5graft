@@ -226,7 +226,7 @@ def test_looks_wait_palette_selectors_names_and_undo(editor_window):
     window.editor_tabs.setCurrentWidget(editor)
     flush()
     sprite = window.project.active_track.sprite
-    assert [editor.categories.item(i).text() for i in range(editor.categories.count())] == ["Animation", "Sound", "Control", "Booleans", "Reporters", "Variables", "Temporary", "Custom"]
+    assert [editor.categories.item(i).text() for i in range(editor.categories.count())] == ["Animation", "Sound", "Control", "Booleans", "Reporters", "Variables", "Temporary", "Arrays", "Custom"]
     editor.set_category(0)
     assert all(not editor.palette_blocks[k].isHidden() for k in ("switch_costume", "graphics"))
     assert "show" not in editor.palette_blocks and "hide" not in editor.palette_blocks

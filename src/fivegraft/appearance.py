@@ -17,17 +17,17 @@ LIGHT_COLORS = {"background": "#EEEEEE", "primary": "#AA7FFF", "secondary": "#D4
                 "text": "#000000", "block_text": "#FFFFFF",
                 "block_colors": {"Animation": "primary", "Sound": "primary", "Control": "secondary",
                                  "Booleans": "secondary", "Reporters": "secondary", "Variables": "secondary", "Temporary": "secondary",
-                                 "Custom": "#F55FAF"}}
+                                 "Arrays": "secondary", "Custom": "#F55FAF"}}
 DARK_COLORS = {"background": "#242424", "primary": "#9B69FF", "secondary": "#CD69FF",
                "text": "#F5F5F7", "block_text": "#FFFFFF",
                "block_colors": {"Animation": "primary", "Sound": "primary", "Control": "secondary",
                                 "Booleans": "secondary", "Reporters": "secondary", "Variables": "secondary", "Temporary": "secondary",
-                                "Custom": "#FF4BA5"}}
+                                "Arrays": "secondary", "Custom": "#FF4BA5"}}
 MIDNIGHT_COLORS = {"background": "#200020", "primary": "#865BDC", "secondary": "#A152C8",
                    "text": "#F5F5F7", "block_text": "#FFFFFF",
                    "block_colors": {"Animation": "primary", "Sound": "primary", "Control": "secondary",
                                     "Booleans": "secondary", "Reporters": "secondary", "Variables": "secondary", "Temporary": "secondary",
-                                    "Custom": "#C82B7A"}}
+                                    "Arrays": "secondary", "Custom": "#C82B7A"}}
 
 # Add or remove a named appearance here. System and Custom are always available.
 APPEARANCE_PRESETS = {"Light": LIGHT_COLORS, "Dark": DARK_COLORS, "Midnight": MIDNIGHT_COLORS}

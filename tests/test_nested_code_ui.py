@@ -788,10 +788,10 @@ def test_simplified_categories_and_control_timeline_hat(window):
     window.settings.block_tray = "Compact"
     e.refresh_block_tray()
     assert [e.categories.item(i).text() for i in range(e.categories.count())] == [
-        "Animation", "Sound", "Control", "Booleans", "Reporters", "Variables", "Temporary", "Custom"]
+        "Animation", "Sound", "Control", "Booleans", "Reporters", "Variables", "Temporary", "Arrays", "Custom"]
     assert not hasattr(window.settings, "block_colors")
     assert all(definition.category == ("Booleans" if definition.result == "boolean" else "Reporters")
-               for definition in BLOCKS.values() if definition.result and definition.category not in ("Variables", "Temporary", "Custom"))
+               for definition in BLOCKS.values() if definition.result and definition.category not in ("Variables", "Temporary", "Arrays", "Custom"))
     assert e.palette_blocks["compare"].accessibleName() == "compare palette block"
     assert e.palette_blocks["logic"].accessibleName() == "logic palette block"
     assert e.palette_blocks["switch_costume"].label == "costume"
@@ -1424,6 +1424,42 @@ def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom,
             assert e.drag is None
             assert e.view.scene().mouseGrabberItem() is None
             assert len(window._sprite_undo) == history + 1
+
+
+@pytest.mark.parametrize("zoom", [.25, 1, 2])
+def test_c_block_dropdown_stays_above_else_header(window, zoom):
+    from fivegraft.code import CodeStack, Program, new_id
+    from fivegraft.code_ui import CostumeInput
+
+    reset(window)
+    editor = window.code_panel
+    node = make_block("if_else")
+    stack = CodeStack(new_id(), 80, 80, commands=[node])
+    editor.commit(Program([stack], [stack.id]))
+    flush()
+    editor.view.set_zoom(zoom)
+    item = editor.items[node.id]
+    editor.view.ensureVisible(item)
+    flush()
+    selector = item.header.findChild(CostumeInput)
+    header_proxy = item.header.graphicsProxyWidget()
+    else_proxy = item.headers[1].graphicsProxyWidget()
+    original_z = item.zValue(), header_proxy.zValue()
+    before = editor.program.content()
+    for _ in range(2):
+        selector.showPopup()
+        flush()
+        popup = selector.view().window().graphicsProxyWidget()
+        try:
+            overlap = popup.sceneBoundingRect().intersected(else_proxy.sceneBoundingRect())
+            assert not overlap.isEmpty()
+            hit = editor.view.itemAt(editor.view.mapFromScene(overlap.center()))
+            assert hit is popup or popup.isAncestorOf(hit)
+        finally:
+            selector.hidePopup()
+            flush()
+        assert (item.zValue(), header_proxy.zValue()) == original_z
+        assert editor.program.content() == before
 
 
 @pytest.mark.parametrize("zoom", [.25, 1, 3])
