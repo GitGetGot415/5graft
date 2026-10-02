@@ -318,7 +318,7 @@ class Project:
         return self.move_track(track_id, self.timeline_order.index(self.visual_tracks[destination].id))
 
     def move_track(self, track_id: str, destination: int) -> bool:
-        """Move a row in the top-to-bottom timeline, preserving visual stacking."""
+        """Move a timeline row and update the sprites' initial layer order."""
         if not 0 <= destination < len(self.timeline_order):
             raise ValueError("Track destination is invalid")
         index = self.timeline_order.index(track_id)
@@ -452,6 +452,8 @@ class Project:
             return self._timeline_cache[1]
         evaluator = self.evaluator(fresh=True)
         result = {sid: ([], []) for sid in self.execution_order}
+        layer_keyframes = {sid: [] for sid in self.execution_order}
+        previous_layers = dict(evaluator.initial_layers)
         previous = {}
         for tick in evaluator.change_ticks():
             states = evaluator.evaluate(tick).sprites
@@ -460,6 +462,11 @@ class Project:
                 appearance = state.costume_id, state.visible
                 visual = (*pixel_position(state), *appearance, state.color_effect, state.opacity_effect,
                           state.brightness_effect, state.rotation)
+                if state.layer != previous_layers[sid]:
+                    if len(layer_keyframes[sid]) >= 4096:
+                        raise ValueError("Timeline exceeds 4096 layer keyframes")
+                    layer_keyframes[sid].append((tick, previous_layers[sid], state.layer))
+                previous_layers[sid] = state.layer
                 if not spans or spans[-1][2:] != appearance:
                     if spans:
                         spans[-1] = (spans[-1][0], tick, *spans[-1][2:])
@@ -469,8 +476,13 @@ class Project:
                 if visual != previous.get(sid) and len(markers) < 4096:
                     markers.append(tick)
                 previous[sid] = visual
-        self._timeline_cache = key, result
+        self._timeline_cache = key, result, layer_keyframes
         return result
+
+    def layer_keyframes(self):
+        """Actual integer layer changes, separate from costume spans and motion markers."""
+        self.timeline_data()
+        return self._timeline_cache[2]
 
     @property
     def audio_bytes(self):
@@ -544,7 +556,7 @@ class Project:
             raise ValueError("Composite tick must be nonnegative")
         output = Image.new("RGBA", (self.width, self.height))
         evaluation = _evaluation or self.evaluator().evaluate(tick)
-        for track in self.visual_tracks:
+        for track in self.layered_tracks(tick, _evaluation=evaluation):
             if not track.enabled:
                 continue
             sprite = track.sprite
@@ -566,6 +578,11 @@ class Project:
             source = source.crop((left - x, top - y, right - x, bottom - y))
             output.alpha_composite(source, (left, top))
         return PixelDocument(self.width, self.height, output.tobytes())
+
+    def layered_tracks(self, tick, *, _evaluation=None):
+        """Back-to-front runtime order; ties preserve the saved initial row order."""
+        evaluation = _evaluation or self.evaluator().evaluate(tick)
+        return sorted(self.visual_tracks, key=lambda track: evaluation.sprites[track.sprite.id].layer)
 
     def _content(self):
         return (self.name, self.width, self.height, self.duration_ticks, self.random_seed,

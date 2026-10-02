@@ -152,6 +152,7 @@ class ProjectEvaluator:
         self.variable_names = tuple(getattr(project, "variables", ()))
         self.broadcast_names = tuple(getattr(project, "broadcasts", ()))
         sprites = {t.sprite.id: t.sprite for t in project.visual_tracks}
+        self.initial_layers = {t.sprite.id: index + 1 for index, t in enumerate(project.visual_tracks)}
         self.sprite_names = {t.sprite.id: t.name for t in project.visual_tracks}
         self.programs = {sid: deepcopy(sprites[sid].program) for sid in self.order}
         self.costumes = {sid: {c.id: c.name for c in sprites[sid].costumes} for sid in self.order}
@@ -184,7 +185,7 @@ class ProjectEvaluator:
         for listeners in self.receivers.values():
             listeners.sort()
         self.initial = Execution(-1, {
-            sid: SpriteState(0, 0, self.costume_order[sid][0], True)
+            sid: SpriteState(0, 0, self.costume_order[sid][0], True, layer=self.initial_layers[sid])
             for sid in self.order}, variables={name: 0 for name in self.variable_names},
             rng=random.Random(project.random_seed))
         self.state = deepcopy(self.initial)
@@ -288,6 +289,8 @@ class ProjectEvaluator:
                 result = self.state.tick
             elif property_name in ("x position", "y position"):
                 result = getattr(state, property_name[0])
+            elif property_name == "layer":
+                result = state.layer
             else:
                 result = getattr(state, property_name + "_effect")
         elif kind == "get_var":
@@ -629,6 +632,20 @@ class ProjectEvaluator:
                     task.due = tick + duration
                     return
                 self.state.sprites[task.sprite] = replace(state, rotation=amount % 360)
+            elif kind == "layering":
+                amount = num("value")
+                if args["mode"] == "change":
+                    amount = number(state.layer + amount)
+                duration = (whole(self.expression(args.get("ticks", 120), task), "Tween ticks", 0, MAX_PROJECT_TICK)
+                            if args["mode"] == "tween" else 0)
+                self.state.tweens.pop((task.sprite, "layer"), None)
+                if duration:
+                    self.state.tweens[task.sprite, "layer"] = (
+                        tick, tick + duration, state.layer, amount,
+                        node.id, args.get("curve", "linear"), args.get("easing", "in out"))
+                    task.due = tick + duration
+                    return
+                self.state.sprites[task.sprite] = replace(state, layer=rounded(amount))
             elif kind == "switch_costume":
                 target = args["costume_id"]
                 costume_id = resolve_costume(target, state.costume_id, self.costume_order[task.sprite])
@@ -805,6 +822,8 @@ class ProjectEvaluator:
                 v = self._graphics_amount(axis, v)
             elif axis == "rotation":
                 v %= 360
+            elif axis == "layer":
+                v = rounded(v)
             self.state.sprites[sid] = replace(self.state.sprites[sid], **{axis: value(v)})
             if tick >= end:
                 del self.state.tweens[sid, axis]
@@ -848,7 +867,8 @@ class ProjectEvaluator:
         integer(tick, "Evaluation tick", 0, MAX_PROJECT_TICK)
         tick = min(tick, self.end - 1)
         if self.static is not None:
-            return Evaluation({sid: evaluate(tick) for sid, evaluate in self.static.items()},
+            return Evaluation({sid: replace(evaluate(tick), layer=self.initial_layers[sid])
+                               for sid, evaluate in self.static.items()},
                               {name: 0 for name in self.variable_names})
         if tick < self.state.tick:
             prior = max((t for t in self.checkpoints if t <= tick), default=None)

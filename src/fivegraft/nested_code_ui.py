@@ -370,7 +370,7 @@ class InputRow(QWidget):
                 continue
             if node.kind == "graphics" and node.inputs["mode"] in ("reset", "show", "hide") and spec.name != "mode":
                 continue
-            if (node.kind in ("go_to", "rotation", "graphics", "sound_effect", "sound_filter", "var", "temp_var") and
+            if (node.kind in ("go_to", "rotation", "layering", "graphics", "sound_effect", "sound_filter", "var", "temp_var") and
                     spec.name in ("ticks", "curve", "easing") and not isinstance(node.inputs["mode"], Block) and node.inputs["mode"] != "tween"):
                 continue
             if node.kind == "sound" and spec.name == "start_time":
@@ -388,7 +388,7 @@ class InputRow(QWidget):
                     row.addWidget(widget)
                     editor.sockets.append((node.id, selector_spec(node), widget))
             elif (len(specs) > 1 and node.kind not in OPERATOR_CHOICES and
-                  node.kind not in (*CHAIN_KINDS, "math", "graphics", "rotation", "sound", "sound_effect", "sound_filter",
+                  node.kind not in (*CHAIN_KINDS, "math", "graphics", "rotation", "layering", "sound", "sound_effect", "sound_filter",
                                     "var", "temp_var", "get") and spec.name != "mode"):
                 row.addWidget(QLabel("costume" if spec.type == "costume" else
                                      "type" if spec.name == "curve" else spec.name.replace("_id", "")))
@@ -407,7 +407,7 @@ class InputRow(QWidget):
                 row.addWidget(QLabel("by" if node.inputs["mode"] == "change" else "to"))
             if node.kind in ("var", "temp_var") and spec.name in ("ticks", "curve", "easing"):
                 row.addWidget(QLabel("type" if spec.name == "curve" else spec.name))
-            if node.kind == "rotation":
+            if node.kind in ("rotation", "layering"):
                 label = {"value": "by" if node.inputs["mode"] == "change" else "to",
                          "ticks": "ticks", "curve": "type", "easing": "easing"}.get(spec.name)
                 if label:

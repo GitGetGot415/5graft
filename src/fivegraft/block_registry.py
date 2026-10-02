@@ -47,9 +47,9 @@ define("rotation", "Animation", "rotation", [N("mode", "position_mode", "set"), 
        help="Set rotation clockwise in degrees, change it by a signed amount, or tween to an angle over ticks. "
             "Displayed rotation wraps to 0–359 degrees. A negative change turns counterclockwise. "
             "Tween uses type and easing, and the stack resumes at completion. Later rotation writes cancel its tween.")
-GET_PROPERTIES = ("x position", "y position", "costume name", "color", "brightness", "opacity", "tick")
+GET_PROPERTIES = ("x position", "y position", "layer", "costume name", "color", "brightness", "opacity", "tick")
 define("get", "Reporters", "get", [N("property", "sprite_property", "x position"), N("sprite_id", "sprite", "@self")], result="value",
-       help="Read a sprite's current position, costume name, or graphics effect amount. "
+       help="Read a sprite's current position, layer, costume name, or graphics effect amount. "
             "Tick returns the current timeline tick (120 ticks per second), starting at 0.")
 define("switch_costume", "Animation", "costume", [N("costume_id", "costume", "")])
 define("graphics", "Animation", "graphics", [N("mode", "graphics_mode", "set"),
@@ -63,6 +63,14 @@ define("graphics", "Animation", "graphics", [N("mode", "graphics_mode", "set"),
             "three effects to zero, ignoring the other inputs and leaving stored costume pixels unchanged. "
             "Show and hide change visibility immediately, ignoring the other inputs and preserving the costume, "
             "position, and effects, including active tweens.")
+define("layering", "Animation", "layer", [N("mode", "position_mode", "set"), N("value", default=1),
+       N("ticks", default=120, optional=True), N("curve", "tween_curve", "linear", optional=True),
+       N("easing", "tween_easing", "in out", optional=True)],
+       help="Set a sprite's layer number, change it by a signed amount, or tween to a layer over ticks. "
+            "Layers start at 1 at the back; higher numbers draw in front. Negative layers are allowed. "
+            "Values round to the nearest whole number, including each tick of a tween; halves round away from zero. "
+            "Equal layers keep their initial row order. Layer changes appear as keyframes on the sprite's row. "
+            "Tween uses type and easing and waits for completion. Later layer writes cancel its tween.")
 define("sound", "Sound", "sound", [N("mode", "sound_mode", "start"), N("start_time"),
        N("sound_id", "sound", "")],
        help="Play a sound from a position in seconds after its trimmed beginning. "
@@ -312,6 +320,8 @@ def palette_label(kind):
         return "c-block"
     if kind == "rotation":
         return "rotate"
+    if kind == "layering":
+        return "layering"
     return OPERATOR_LABELS.get(kind, BLOCKS[kind].label)
 
 

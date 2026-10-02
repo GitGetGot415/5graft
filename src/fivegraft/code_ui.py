@@ -895,6 +895,7 @@ def full_preview_parts(kind):
             "if": (Input("mode", "c_block_mode"), "condition"),
             "go_to": ("@label", "mode", "x", "y"),
             "rotation": ("@label", "mode", "to", "value"),
+            "layering": ("@label", "mode", "to", "value"),
             "graphics": ("@label", "mode", "effect", "effect to", "value"),
             "sound": ("@label", "mode", "from", "start_time", "sound_id"),
             "sound_effect": ("@label", "mode", "effect", "of sound", "sound_id", "to", "value", "%"),

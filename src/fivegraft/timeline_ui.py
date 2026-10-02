@@ -7,8 +7,8 @@ from pathlib import Path
 import os
 import tempfile
 
-from PySide6.QtCore import Qt, QEvent, QSize, QTimer, QUrl
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtCore import Qt, QEvent, QPoint, QSize, QTimer, QUrl
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygon
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
                                QLabel, QMenu, QMessageBox, QPushButton, QScrollArea,
@@ -172,6 +172,33 @@ class TimelineEndMarker(QWidget):
             event.accept()
         else:
             super().keyPressEvent(event)
+
+
+class LayerKeyframe(QPushButton):
+    """A compact, seekable diamond for a sprite's evaluated layer change."""
+
+    def __init__(self, lane, track, tick, before, after):
+        super().__init__(lane)
+        self.editor = lane.editor
+        self.track_id, self.tick = track.id, tick
+        self.before, self.after = before, after
+        self.setFixedSize(13, 13)
+        self.move(max(0, round(tick * lane.tick_scale()) - 6), SPRITE_LANE_HEIGHT - 14)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAccessibleName(f"{track.name}: layer {before} to {after} at tick {tick}")
+        self.setToolTip(f"Layer {before} to {after} at tick {tick}; click to seek. Controlled by Layering blocks.")
+        self.clicked.connect(lambda: self.editor._select_costume(track.id, None, tick))
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        colors = surface_colors(self.editor.settings)
+        painter.setPen(QPen(colors["border"], 1))
+        painter.setBrush(color_from_hex(self.editor.settings.accent))
+        painter.drawPolygon(QPolygon([QPoint(6, 1), QPoint(11, 6), QPoint(6, 11), QPoint(1, 6)]))
+        if self.hasFocus():
+            painter.setPen(QPen(self.palette().text().color(), 1, Qt.PenStyle.DotLine))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(0, 0, 12, 12)
 
 
 class TimeLane(QWidget):
@@ -494,7 +521,7 @@ class TimelineMixin:
             button.setFixedSize(24, button_height)
             if index in (0, len(actions) - 1):
                 edge = "top" if index == 0 else "bottom"
-                button.setToolTip(f"{action}; Shift-click to move to {edge}")
+                button.setToolTip(f"{action} in the initial layer order; Shift-click to move to {edge}")
             self._style_segment(button, index, len(actions), vertical=True)
             layout.addWidget(button)
         return controls
@@ -568,9 +595,11 @@ class TimelineMixin:
             track_rows = {}
             try:
                 timeline_data = self.project.timeline_data()
+                layer_keyframes = self.project.layer_keyframes()
                 sound_schedule = self.project.sound_schedule()
             except ValueError as error:
                 timeline_data = {}
+                layer_keyframes = {}
                 sound_schedule = []
                 signature = None
                 self.statusBar().showMessage(str(error))
@@ -651,6 +680,13 @@ class TimelineMixin:
                     marker.setGeometry(column, 0, 2, 6)
                     marker.setStyleSheet(f"background: {css_color(self.settings.accent)}")
                     marker.setToolTip(f"Code action at tick {tick}")
+                layer_columns = set()
+                for tick, before, after in layer_keyframes.get(track.sprite.id, ()):
+                    column = round(tick * self._tick_scale)
+                    if column in layer_columns:
+                        continue
+                    layer_columns.add(column)
+                    LayerKeyframe(lane, track, tick, before, after)
                 for sound, slot in sound_rows:
                     block = QPushButton(sound.name, lane)
                     x = round(sound.start_tick * self._tick_scale)
@@ -790,11 +826,11 @@ class TimelineMixin:
         self._showing_previous_costume = False
         tick = self._visible_timeline_tick(self._play_tick)
         try:
-            self.project.evaluator().evaluate(tick)
+            evaluation = self.project.evaluator().evaluate(tick)
         except (RuntimeDiagnostic, EvaluationCancelled) as error:
             self.statusBar().showMessage(str(error))
             return False
-        for track in reversed(self.project.visual_tracks):
+        for track in reversed(self.project.layered_tracks(tick, _evaluation=evaluation)):
             costume = track.costume_at_tick(tick, self.project) if track.enabled else None
             if costume is None:
                 continue

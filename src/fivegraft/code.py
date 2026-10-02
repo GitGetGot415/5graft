@@ -627,6 +627,7 @@ class SpriteState:
     opacity_effect: int | float = 0
     brightness_effect: int | float = 0
     rotation: int | float = 0
+    layer: int = 1
 
 
 @lru_cache(maxsize=128)

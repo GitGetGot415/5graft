@@ -518,7 +518,8 @@ def test_expanded_calculate_roundtrip_duplicate_and_export(tmp_path, monkeypatch
     assert [loaded.state_at(loaded_sprite, t) for t in range(4)] == states
     copy = loaded.duplicate_sprite(loaded.active_track.id).sprite
     assert set(copy.program.ids()).isdisjoint(s.program.ids())
-    assert [loaded.state_at(copy, t) for t in range(4)] == [replace(state, costume_id=copy.active_costume_id) for state in states]
+    assert [loaded.state_at(copy, t) for t in range(4)] == [
+        replace(state, costume_id=copy.active_costume_id, layer=2) for state in states]
     loaded.validate()
     frames = []
     monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames",
