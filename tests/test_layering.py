@@ -178,7 +178,7 @@ def test_layering_palette_workspace_and_reporter_dropdown(window):
     assert locate_node(editor.program, node.id)[3].inputs["ticks"] == 8
     combo = next(widget for sid, spec, widget in editor.sockets if sid == reporter.id and spec.name == "property")
     assert [combo.itemText(i) for i in range(combo.count())] == list(GET_PROPERTIES)
-    assert list(GET_PROPERTIES)[1:4] == ["y position", "layer", "costume name"]
+    assert list(GET_PROPERTIES)[1:4] == ["y position", "costume name", "layer"]
 
 
 def test_layer_keyframe_ui_keeps_one_row_and_seeks_using_runtime_order(window):

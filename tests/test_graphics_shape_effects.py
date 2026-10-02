@@ -37,7 +37,7 @@ def shape_project():
 def test_effect_and_reporter_choices_have_the_requested_order():
     expected = ("color", "fisheye", "whirl", "pixelate", "mosaic", "brightness", "opacity")
     assert GRAPHICS_EFFECTS == INPUT_CHOICES["graphics_effect"] == expected
-    assert GET_PROPERTIES == ("x position", "y position", "layer", "costume name", *expected)
+    assert GET_PROPERTIES == ("x position", "y position", "costume name", "layer", *expected)
 
 
 @pytest.mark.parametrize("effect, amount, source", [("fisheye", 100, (4, 3)), ("fisheye", -50, (6, 3)),

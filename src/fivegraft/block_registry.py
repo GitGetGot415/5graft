@@ -48,7 +48,7 @@ define("rotation", "Animation", "rotation", [N("mode", "position_mode", "set"), 
             "Displayed rotation wraps to 0–359 degrees. A negative change turns counterclockwise. "
             "Tween uses type and easing, and the stack resumes at completion. Later rotation writes cancel its tween.")
 GRAPHICS_EFFECTS = ("color", "fisheye", "whirl", "pixelate", "mosaic", "brightness", "opacity")
-GET_PROPERTIES = ("x position", "y position", "layer", "costume name", *GRAPHICS_EFFECTS)
+GET_PROPERTIES = ("x position", "y position", "costume name", "layer", *GRAPHICS_EFFECTS)
 define("tick", "Reporters", "tick", result="number",
        help="Read the current timeline tick (120 ticks per second), starting at 0.")
 define("get", "Reporters", "get", [N("property", "sprite_property", "x position"), N("sprite_id", "sprite", "@self")], result="value",

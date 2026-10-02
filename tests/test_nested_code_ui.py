@@ -1556,7 +1556,7 @@ def test_get_dropdown_changes_property_undo_and_save(window, tmp_path):
     flush()
     assert window.project.random_seed == 0
     assert e.seed_button in e.findChildren(QPushButton)
-    for property_name, expected in zip(GET_PROPERTIES, (10, 20, 1, 42, 64, 0, 0, 0, 0, -25, 30), strict=True):
+    for property_name, expected in zip(GET_PROPERTIES, (10, 20, 42, 1, 64, 0, 0, 0, 0, -25, 30), strict=True):
         header = e.items[command.id].header
         selector = next(control for control in header.findChildren(ReferenceInput)
                         if control.block_id == reporter.id)
