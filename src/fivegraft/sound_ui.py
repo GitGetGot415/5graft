@@ -6,51 +6,87 @@ from pathlib import Path
 import sys
 import tempfile
 
-from PySide6.QtCore import QProcess, QRectF, QSize, Qt, QUrl
+from PySide6.QtCore import QProcess, QRectF, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPalette, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMenu, QMessageBox, QPushButton, QSpinBox, QStyle, QVBoxLayout, QWidget)
 
-from .animation import new_id
+from .animation import MAX_SOUNDS, new_id
 from .appearance import color_from_hex
-from .media_io import ffmpeg_executable
-from .loading_ui import LoadingOverlay
+from .media_io import crop_audio, ffmpeg_executable
+from .loading_ui import LoadingOverlay, run_loading
+from .project import MAX_PROJECT_AUDIO_BYTES
 from .resources import accent_asset_pixmap, asset_path, qt_standard_icon, recolor_accent_pixels
 
 
 class SoundWaveform(QWidget):
+    rangeChanged = Signal(int, int)
+
     def __init__(self, panel):
         super().__init__()
         self.panel = panel
         self.peaks = [0.0] * 1024
         self.message = "Add a sound to this sprite"
         self.position = 0.0
+        self.selection = (0, 0)
+        self.interactive = True
+        self._drag_handle = None
         self.setMinimumSize(180, 160)
-        self.setAccessibleName("Selected sound waveform; click or drag to seek")
-        self.setToolTip("Click or drag to choose the preview position")
+        self.setAccessibleName("Sound waveform; drag end handles to crop, click to seek")
+        self.setToolTip("Drag the start and end handles to select audio to keep; click elsewhere to seek")
+
+    def set_selection(self, start, end):
+        self.selection = (start, end)
+        self.update()
+
+    def _time_at(self, x):
+        fraction = max(0.0, min(1.0, (x - 8) / max(1, self.width() - 16)))
+        return round(self.panel.waveform_length * fraction)
 
     def _seek_at(self, x):
-        clip = self.panel._clip
-        if clip is None:
-            return
-        width = max(1, self.width() - 16)
-        fraction = max(0.0, min(1.0, (x - 8) / width))
-        self.panel._seek(round((clip.duration_ms - clip.trim_ms) * fraction))
+        self.panel._seek(self._time_at(x))
+
+    def _drag_to(self, x):
+        start, end = self.selection
+        time = self._time_at(x)
+        if self._drag_handle == "start":
+            start = max(0, min(end - 1, time))
+        else:
+            end = min(self.panel.waveform_length, max(start + 1, time))
+        self.set_selection(start, end)
+        self.rangeChanged.emit(start, end)
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton and self.panel._clip is not None:
-            self._seek_at(event.position().x())
+        if event.button() == Qt.MouseButton.LeftButton and self.interactive and self.panel.waveform_length > 0:
+            x = event.position().x()
+            start, end = self.selection
+            left = 8 + (self.width() - 16) * start / self.panel.waveform_length
+            right = 8 + (self.width() - 16) * end / self.panel.waveform_length
+            self._drag_handle = ("start" if abs(x - left) <= 10 and abs(x - left) <= abs(x - right)
+                                 else "end" if abs(x - right) <= 10 else None)
+            if self._drag_handle:
+                self._drag_to(x)
+            else:
+                self._seek_at(x)
             event.accept()
         else:
             super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
-        if event.buttons() & Qt.MouseButton.LeftButton and self.panel._clip is not None:
-            self._seek_at(event.position().x())
+        if event.buttons() & Qt.MouseButton.LeftButton and self.interactive and self.panel.waveform_length > 0:
+            if self._drag_handle:
+                self._drag_to(event.position().x())
+            else:
+                self._seek_at(event.position().x())
             event.accept()
         else:
             super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_handle = None
+        super().mouseReleaseEvent(event)
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -69,10 +105,11 @@ class SoundWaveform(QWidget):
         center = rect.center().y()
         path = QPainterPath()
         path.moveTo(rect.left(), center)
+        last = max(1, len(self.peaks) - 1)
         for index, peak in enumerate(self.peaks):
-            path.lineTo(rect.left() + rect.width() * index / 1023, center - peak * rect.height() / 2)
-        for index in range(1023, -1, -1):
-            path.lineTo(rect.left() + rect.width() * index / 1023, center + self.peaks[index] * rect.height() / 2)
+            path.lineTo(rect.left() + rect.width() * index / last, center - peak * rect.height() / 2)
+        for index in range(len(self.peaks) - 1, -1, -1):
+            path.lineTo(rect.left() + rect.width() * index / last, center + self.peaks[index] * rect.height() / 2)
         path.closeSubpath()
         painter.setPen(QPen(color, 1))
         painter.setBrush(color)
@@ -80,6 +117,21 @@ class SoundWaveform(QWidget):
         x = rect.left() + rect.width() * self.position
         painter.setPen(QPen(self.palette().text().color(), 1))
         painter.drawLine(int(x), int(rect.top()), int(x), int(rect.bottom()))
+        length = self.panel.waveform_length
+        if self.interactive and length > 0:
+            start, end = self.selection
+            left, right = rect.left() + rect.width() * start / length, rect.left() + rect.width() * end / length
+            accent = color_from_hex(self.panel.editor.settings.accent)
+            shade = QColor(accent)
+            shade.setAlpha(75)
+            painter.fillRect(QRectF(rect.left(), rect.top(), left - rect.left(), rect.height()), shade)
+            painter.fillRect(QRectF(right, rect.top(), rect.right() - right, rect.height()), shade)
+            painter.setPen(QPen(accent, 2))
+            painter.setBrush(accent)
+            for edge in (left, right):
+                painter.drawLine(int(edge), int(rect.top()), int(edge), int(rect.bottom()))
+                painter.drawEllipse(QRectF(edge - 5, rect.top() - 5, 10, 10))
+                painter.drawEllipse(QRectF(edge - 5, rect.bottom() - 5, 10, 10))
 
 
 class SoundsPanel(QWidget):
@@ -94,9 +146,13 @@ class SoundsPanel(QWidget):
         self._pending = b""
         self._sample_index = 0
         self._sound_menu = None
+        self._recording_dialog = None
         self.setAccessibleName("Sprite sounds editor")
         outer = QHBoxLayout(self)
         sidebar = QVBoxLayout()
+        self.record_button = QPushButton("Record Sound")
+        self.record_button.setAccessibleName("Record a sound from your microphone into this sprite")
+        self.record_button.clicked.connect(self._record_sound)
         self.add_button = QPushButton("Import Sound")
         self.add_button.setAccessibleName("Import sound into this sprite")
         self.add_button.clicked.connect(editor.import_audio)
@@ -108,6 +164,7 @@ class SoundsPanel(QWidget):
         self.browser.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.browser.customContextMenuRequested.connect(self._show_sound_menu)
         sidebar.addWidget(self.browser, 1)
+        sidebar.addWidget(self.record_button)
         sidebar.addWidget(self.add_button)
         outer.addLayout(sidebar)
         main = QVBoxLayout()
@@ -143,6 +200,29 @@ class SoundsPanel(QWidget):
         self.time = QLabel("0.00 / 0.00 s")
         playback.addWidget(self.time)
         main.addLayout(playback)
+        cropping = QHBoxLayout()
+        cropping.addWidget(QLabel("Keep from"))
+        self.crop_start = QSpinBox()
+        self.crop_end = QSpinBox()
+        for widget, label in ((self.crop_start, "Crop selection start in milliseconds"),
+                              (self.crop_end, "Crop selection end in milliseconds")):
+            widget.setSuffix(" ms")
+            widget.setAccessibleName(label)
+            widget.setKeyboardTracking(False)
+            widget.valueChanged.connect(self._crop_controls_changed)
+        cropping.addWidget(self.crop_start)
+        cropping.addWidget(QLabel("to"))
+        cropping.addWidget(self.crop_end)
+        self.crop_button = QPushButton("Crop")
+        self.crop_button.setToolTip("Keep the selected range and remove audio outside it; Undo restores the original")
+        self.crop_button.clicked.connect(self._crop_sound)
+        cropping.addWidget(self.crop_button)
+        self.reset_crop_button = QPushButton("Reset selection")
+        self.reset_crop_button.clicked.connect(self._reset_selection)
+        cropping.addWidget(self.reset_crop_button)
+        cropping.addStretch()
+        main.addLayout(cropping)
+        self.waveform.rangeChanged.connect(self._set_selection)
         outer.addLayout(main, 1)
         self.player = QMediaPlayer(self)
         self.output = QAudioOutput(self)
@@ -155,6 +235,10 @@ class SoundsPanel(QWidget):
     @property
     def sprite(self):
         return self.editor.project.active_track.sprite
+
+    @property
+    def waveform_length(self):
+        return max(0, self._clip.duration_ms - self._clip.trim_ms) if self._clip else 0
 
     def refresh(self):
         sounds = self.sprite.sounds
@@ -211,6 +295,7 @@ class SoundsPanel(QWidget):
             self.dispose()
             self._source_key = key
             self._clip = clip
+            self._reset_selection()
             self._load_source()
         else:
             self._clip = clip
@@ -225,6 +310,80 @@ class SoundsPanel(QWidget):
             widget.blockSignals(False)
         self.output.setVolume(clip.volume / 100 if clip else 1)
         self._position_changed(self.player.position())
+
+    def _reset_selection(self):
+        self._set_selection(0, self.waveform_length)
+
+    def _set_selection(self, start, end):
+        self.stop_preview()
+        length = self.waveform_length
+        for control in (self.crop_start, self.crop_end):
+            control.blockSignals(True)
+        self.crop_start.setRange(0, max(0, end - 1))
+        self.crop_end.setRange(min(length, start + 1), length)
+        self.crop_start.setValue(start)
+        self.crop_end.setValue(end)
+        for control in (self.crop_start, self.crop_end):
+            control.blockSignals(False)
+            control.setEnabled(length > 0)
+        self.waveform.set_selection(start, end)
+        partial = length > 0 and (start > 0 or end < length)
+        self.crop_button.setEnabled(partial)
+        self.reset_crop_button.setEnabled(partial)
+
+    def _crop_controls_changed(self, *_):
+        self._set_selection(self.crop_start.value(), self.crop_end.value())
+
+    def _crop_sound(self):
+        clip, sprite = self._clip, self.sprite
+        if clip is None or not self.crop_button.isEnabled():
+            return
+        start, end = self.waveform.selection
+        self.stop_preview()
+        self.editor.stop_playback()
+        try:
+            cropped = run_loading(self, "Cropping sound…", lambda: crop_audio(clip, clip.trim_ms + start, clip.trim_ms + end))
+            if self.editor.project.audio_bytes - len(clip.data) + len(cropped.data) > MAX_PROJECT_AUDIO_BYTES:
+                raise ValueError("Project embedded audio would exceed 64 MiB")
+            index = sprite.sounds.index(clip)
+            sprite.sounds[index] = cropped
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Sound could not be cropped", str(error))
+            return
+        self.editor._sprite_edited()
+
+    def _record_sound(self):
+        from .sound_recording import RecordSoundDialog
+        self.stop_preview()
+        self.editor.stop_playback()
+        sprite = self.sprite
+        if len(sprite.sounds) >= MAX_SOUNDS:
+            QMessageBox.warning(self, "Cannot record sound", f"A sprite can contain at most {MAX_SOUNDS} sounds.")
+            return
+        dialog = RecordSoundDialog(self.editor)
+        self._recording_dialog = dialog
+        try:
+            if not dialog.exec():
+                return
+            clip = dialog.recorded_clip
+            if clip is None:
+                return
+            names = {s.name for s in sprite.sounds}
+            index = 1
+            while f"Recording {index}" in names:
+                index += 1
+            clip.name = f"Recording {index}"
+            try:
+                self.editor.project.add_sound(sprite, clip)
+            except ValueError as error:
+                QMessageBox.warning(self, "Recording could not be saved", str(error))
+                return
+            self._selected[sprite.id] = clip.id
+            self.editor._sprite_edited()
+        finally:
+            self._recording_dialog = None
+            dialog.dispose()
+            dialog.deleteLater()
 
     def _load_source(self):
         clip = self._clip
@@ -287,14 +446,17 @@ class SoundsPanel(QWidget):
                 self.player.pause()
                 return
             self.editor.stop_playback()
-            if self.player.position() < self._clip.trim_ms or self.player.position() >= self._clip.duration_ms:
-                self.player.setPosition(self._clip.trim_ms)
+            start, end = self.waveform.selection
+            if self.player.position() < self._clip.trim_ms + start or self.player.position() >= self._clip.trim_ms + end:
+                self.player.setPosition(self._clip.trim_ms + start)
             self.player.play()
 
     def _playback_state_changed(self, state):
         self.refresh_play_icon()
 
     def refresh_play_icon(self):
+        if self._recording_dialog is not None:
+            self._recording_dialog.refresh_appearance()
         playing = self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
         pixmap = accent_asset_pixmap("Pause.png" if playing else "Play.png",
                                      color_from_hex(self.editor.settings.accent), 16)
@@ -307,9 +469,15 @@ class SoundsPanel(QWidget):
 
     def _seek(self, value):
         if self._clip:
-            self.player.setPosition(self._clip.trim_ms + value)
+            start, end = self.waveform.selection
+            self.player.setPosition(self._clip.trim_ms + max(start, min(end, value)))
 
     def _position_changed(self, position):
+        if (self._clip and self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+                and position >= self._clip.trim_ms + self.waveform.selection[1]):
+            self.player.pause()
+            self.player.setPosition(self._clip.trim_ms + self.waveform.selection[0])
+            position = self._clip.trim_ms + self.waveform.selection[0]
         length = max(0, self._clip.duration_ms - self._clip.trim_ms) if self._clip else 0
         local = max(0, min(length, position - self._clip.trim_ms)) if self._clip else 0
         self.time.setText(f"{local / 1000:.2f} / {length / 1000:.2f} s")

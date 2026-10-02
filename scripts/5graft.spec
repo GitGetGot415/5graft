@@ -62,5 +62,6 @@ if sys.platform == "darwin":
         name="5graft.app",
         icon=str(icon),
         bundle_identifier="io.github.gitgetgot415.fivegraft",
-        info_plist={"LSMinimumSystemVersion": "12.0"},
+        info_plist={"LSMinimumSystemVersion": "12.0",
+                    "NSMicrophoneUsageDescription": "Record sounds for your 5graft sprites."},
     )

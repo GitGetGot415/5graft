@@ -6,6 +6,7 @@ from pathlib import Path
 from fractions import Fraction
 from dataclasses import replace
 from contextlib import ExitStack
+from io import BytesIO
 from collections.abc import Iterable
 import os
 import re
@@ -89,6 +90,51 @@ def verify_audio(path: str | Path) -> int:
     if not 1 <= milliseconds <= 86_400_000:
         raise MediaError("Audio duration is outside the 24 hour limit")
     return milliseconds
+
+
+def crop_audio(clip: AudioClip, start_ms: int, end_ms: int) -> AudioClip:
+    """Keep an absolute source range, preserving asset identity and playback volume."""
+    integer(start_ms, "Crop start", 0, clip.duration_ms)
+    integer(end_ms, "Crop end", start_ms + 1, clip.duration_ms)
+    if clip.media_type == "audio/wav":
+        try:
+            with wave.open(BytesIO(clip.data), "rb") as source:
+                rate = source.getframerate()
+                first = min(source.getnframes(), start_ms * rate // 1000)
+                last = min(source.getnframes(), (end_ms * rate + 999) // 1000)
+                if first >= last:
+                    raise MediaError("The selected range contains no audio")
+                source.setpos(first)
+                frames = source.readframes(last - first)
+                result = BytesIO()
+                with wave.open(result, "wb") as output:
+                    output.setparams(source.getparams())
+                    output.writeframes(frames)
+                data = result.getvalue()
+                duration = (len(frames) // (source.getnchannels() * source.getsampwidth()) * 1000 + rate - 1) // rate
+            return replace(clip, data=data, duration_ms=duration, trim_ms=0)
+        except (wave.Error, EOFError):
+            pass
+    try:
+        with tempfile.TemporaryDirectory(prefix="5graft-crop-") as folder:
+            source, target = Path(folder) / "source.audio", Path(folder) / "cropped.wav"
+            source.write_bytes(clip.data)
+            result = subprocess.run([ffmpeg_executable(), "-hide_banner", "-loglevel", "error",
+                                     "-ss", str(start_ms / 1000), "-i", str(source),
+                                     "-t", str((end_ms - start_ms) / 1000), "-map", "0:a:0", "-vn",
+                                     "-c:a", "pcm_s16le", "-fs", str(MAX_AUDIO_BYTES + 1), str(target)],
+                                    capture_output=True, timeout=120, creationflags=_flags())
+            if result.returncode:
+                raise MediaError("Audio could not be cropped: " + result.stderr[:1024].decode("utf-8", errors="replace"))
+            if target.stat().st_size > MAX_AUDIO_BYTES:
+                raise MediaError("Cropped sound exceeds the 64 MiB limit")
+            with wave.open(str(target), "rb") as audio:
+                duration = (audio.getnframes() * 1000 + audio.getframerate() - 1) // audio.getframerate()
+            if duration < 1:
+                raise MediaError("The selected range contains no audio")
+            return replace(clip, media_type="audio/wav", data=target.read_bytes(), duration_ms=duration, trim_ms=0)
+    except (OSError, subprocess.TimeoutExpired, wave.Error, EOFError) as error:
+        raise MediaError(f"Audio could not be cropped: {error}") from error
 
 
 def probe_mp4(path: str | Path) -> dict[str, object]:
