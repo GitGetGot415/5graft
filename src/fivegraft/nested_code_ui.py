@@ -148,9 +148,16 @@ class LiteralInput(QLineEdit):
 
     def contextMenuEvent(self, event):
         menu = self.createStandardContextMenu()
+        # A menu parented to an embedded input becomes part of its block's scene stacking.
+        proxy = menu.graphicsProxyWidget()
+        if proxy is not None:
+            proxy.setWidget(None)
+            proxy.deleteLater()
+        menu.setParent(self.editor.view, menu.windowFlags())
         if self.spec.type != "temp_variable":
             self.editor.reporter_menu(menu, self.node_id, self.spec)
         menu.exec(event.globalPos())
+        menu.deleteLater()
 
 
 def widget_scene_point(widget, point):
@@ -228,10 +235,11 @@ class ReporterLabel(BlockLabel):
             event.accept()
 
     def contextMenuEvent(self, event):
-        menu = QMenu(self)
+        menu = QMenu(self.editor.view)
         menu.addAction("Detach reporter", lambda: self.editor.detach_reporter(self.node.id))
         menu.addAction("Delete reporter", lambda: self.editor.delete_node(self.node.id))
         menu.exec(event.globalPos())
+        menu.deleteLater()
 
 
 class StatementLabel(BlockLabel):
@@ -283,12 +291,13 @@ class StatementLabel(BlockLabel):
 
     def contextMenuEvent(self, event):
         self.editor.select(self.node.id)
-        menu = QMenu(self)
+        menu = QMenu(self.editor.view)
         menu.addAction("Duplicate", self.editor.duplicate_selected)
         menu.addAction("Copy", self.editor.copy_selected)
         menu.addAction("Delete", self.editor.delete_selected)
         self.editor.add_input_menu(menu, self.node.id)
         menu.exec(event.globalPos())
+        menu.deleteLater()
 
 
 class InputRow(QWidget):

@@ -306,9 +306,10 @@ class CostumeInput(QComboBox):
     def contextMenuEvent(self, event):
         target = next(((node_id, spec) for node_id, spec, widget in self.editor.sockets if widget is self), None)
         if target is not None:
-            menu = QMenu(self)
+            menu = QMenu(self.editor.view)
             self.editor.reporter_menu(menu, *target)
             menu.exec(event.globalPos())
+            menu.deleteLater()
             event.accept()
 
     def mousePressEvent(self, event):

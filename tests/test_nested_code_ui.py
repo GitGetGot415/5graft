@@ -15,6 +15,48 @@ from fivegraft.nested_code_ui import LiteralInput
 from test_code_ui import window, flush, reset
 
 
+@pytest.mark.parametrize("target_kind", ["statement", "reporter", "literal", "dropdown"])
+def test_block_context_menus_are_above_overlapping_blocks(window, target_kind):
+    from PySide6.QtCore import QTimer
+    from PySide6.QtGui import QContextMenuEvent
+    from fivegraft.code import CodeStack, Program, new_id
+    from fivegraft.code_ui import ReferenceInput
+    from fivegraft.nested_code_ui import ReporterLabel, StatementLabel
+
+    reset(window)
+    editor = window.code_panel
+    node = make_block("go_to", x=make_block("add", a=1, b=2), y=3)
+    blocker = make_block("wait", ticks=30)
+    stacks = [CodeStack(new_id(), 40, 40, commands=[node]),
+              CodeStack(new_id(), 40, 40, commands=[blocker])]
+    editor.commit(Program(stacks, [stack.id for stack in stacks]))
+    flush()
+    editor.items[blocker.id].setZValue(10000)
+    types = {"statement": StatementLabel, "reporter": ReporterLabel,
+             "literal": LiteralInput, "dropdown": ReferenceInput}
+    control = editor.items[node.id].header.findChild(types[target_kind])
+    observations = {}
+
+    def inspect_popup():
+        menus = [w for w in QApplication.allWidgets() if isinstance(w, QMenu) and w.isVisible()]
+        try:
+            if menus:
+                menu = menus[0]
+                point = menu.mapToGlobal(menu.actionGeometry(menu.actions()[0]).center())
+                top = QApplication.widgetAt(point)
+                observations["above_blocks"] = top is menu or menu.isAncestorOf(top) if top is not None else False
+                observations["native"] = menu.graphicsProxyWidget() is None
+        finally:
+            for menu in menus:
+                menu.close()
+
+    point = control.rect().center()
+    event = QContextMenuEvent(QContextMenuEvent.Reason.Mouse, point, control.mapToGlobal(point))
+    QTimer.singleShot(20, inspect_popup)
+    control.contextMenuEvent(event)
+    assert observations == {"above_blocks": True, "native": True}
+
+
 def test_block_selectors_and_literals_fit_their_contents(window):
     from fivegraft.code import Program, CodeStack, EventHat, new_id
     from fivegraft.code_ui import ReferenceInput, MathInput
