@@ -82,9 +82,9 @@ def test_temp_var_modes_names_and_icons_follow_live_font_and_appearance_settings
                         QTest.keyClick(child, Qt.Key.Key_Escape)
                         assert child.text() == "counter"
                 labels = row.findChildren(BlockLabel)
-                assert not any(getattr(label, "has_variable_icon", False) for label in labels)
-                assert not editor.palette_blocks["temp_var"].has_variable_icon
-                assert not editor.palette_blocks["get_temp_var"].has_variable_icon
+                assert all(label.has_variable_icon and label.temporary_variable_icon for label in labels)
+                assert editor.palette_blocks["temp_var"].has_variable_icon
+                assert editor.palette_blocks["get_temp_var"].has_variable_icon
                 assert "Temporary" in editor.palette_headers
     finally:
         app.setFont(original_font)

@@ -138,18 +138,19 @@ def paint_cloud_icon(painter, rect, color):
 
 
 @lru_cache(maxsize=4)
-def variable_block_pixmap(color):
-    pixmap = recolor_accent_pixels(QPixmap(str(asset_path("Variable.png"))), QColor(color))
+def variable_block_pixmap(color, temporary=False):
+    filename = "Temp Variable.png" if temporary else "Variable.png"
+    pixmap = recolor_accent_pixels(QPixmap(str(asset_path(filename))), QColor(color))
     return pixmap.scaled(VARIABLE_ICON_WIDTH, VARIABLE_ICON_HEIGHT, Qt.AspectRatioMode.KeepAspectRatio,
                          Qt.TransformationMode.FastTransformation) if not pixmap.isNull() else pixmap
 
 
-def paint_variable_icon(painter, rect, color):
-    pixmap = variable_block_pixmap(color.name(QColor.NameFormat.HexArgb))
+def paint_variable_icon(painter, rect, color, temporary=False):
+    pixmap = variable_block_pixmap(color.name(QColor.NameFormat.HexArgb), temporary)
     painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
     if pixmap.isNull():
         painter.setPen(color)
-        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "V")
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "T" if temporary else "V")
     else:
         painter.drawPixmap(rect.topLeft(), pixmap)
 
@@ -950,7 +951,7 @@ class PaletteBlock(QWidget):
         show_icons = self.editor.window.settings.block_icons
         self.has_sound_icon = show_icons and definition.category == "Sound"
         self.has_animation_icon = show_icons and definition.category == "Animation"
-        self.has_variable_icon = show_icons and definition.category == "Variables"
+        self.has_variable_icon = show_icons and definition.category in ("Variables", "Temporary")
         self.icon_space = (SOUND_ICON_WIDTH + SOUND_ICON_GAP if self.has_sound_icon else
                            ANIMATION_ICON_WIDTH + ANIMATION_ICON_GAP if self.has_animation_icon else
                            VARIABLE_ICON_WIDTH + VARIABLE_ICON_GAP if self.has_variable_icon else 0)
@@ -1003,7 +1004,8 @@ class PaletteBlock(QWidget):
                                                 ANIMATION_ICON_WIDTH, ANIMATION_ICON_HEIGHT), painter.pen().color())
         elif self.has_variable_icon:
             paint_variable_icon(painter, QRectF(self.label_padding, (BLOCK_HEIGHT - VARIABLE_ICON_HEIGHT) // 2,
-                                               VARIABLE_ICON_WIDTH, VARIABLE_ICON_HEIGHT), painter.pen().color())
+                                               VARIABLE_ICON_WIDTH, VARIABLE_ICON_HEIGHT), painter.pen().color(),
+                                temporary=category(self.kind) == "Temporary")
         if self.preview_parts:
             x, y = self.label_padding + self.icon_space, HAT_RISE if self.hat else 0
             for (part, value), width in zip(self.preview_parts, self.preview_widths):

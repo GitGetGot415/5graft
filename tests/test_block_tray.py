@@ -222,7 +222,7 @@ def test_tray_rows_fit_available_width_and_follow_modes_icons_and_fonts(window):
                 flush()
                 assert editor.palette_blocks["sound"].has_sound_icon is show
                 assert editor.palette_blocks["go_to"].has_animation_icon is show
-                assert not editor.palette_blocks["temp_var"].has_variable_icon
+                assert editor.palette_blocks["temp_var"].has_variable_icon is show
                 assert editor.palette_blocks["var"].has_variable_icon is show
     finally:
         app.setFont(original_font)
