@@ -25,13 +25,13 @@ def test_block_tray_setting_switches_shapes_and_layout_while_visible():
         cavity = QPointF(c_block.block_width - 5, BLOCK_HEIGHT + 5)
         assert not tick.hat
         assert c_block.block_height == BLOCK_HEIGHT
-        assert c_block.y() == tick.y() == wait.y()
-        assert tick.x() < wait.x() < c_block.x()
+        control = [tick, wait, c_block, editor.palette_blocks["broadcast"]]
+        assert sorted(control, key=lambda block: (block.y(), block.x())) == control
         assert "receive" not in editor.palette_blocks
-        assert c_block.x() < editor.palette_blocks["broadcast"].x()
 
         def choose(mode):
             def save(dialog):
+                assert [dialog.block_tray.itemText(index) for index in range(dialog.block_tray.count())] == ["Full", "Lite", "Compact"]
                 dialog.block_tray.setCurrentText(mode)
                 dialog._save()
                 return dialog.result()
@@ -48,13 +48,20 @@ def test_block_tray_setting_switches_shapes_and_layout_while_visible():
         assert tick.y() < wait.y() < c_block.y()
         assert c_block.y() < editor.palette_blocks["broadcast"].y()
 
+        full_width = editor.palette_blocks["go_to"].width()
+        choose("Lite")
+        assert tick.hat and c_block.block_height > BLOCK_HEIGHT
+        assert tick.y() < wait.y() < c_block.y()
+        assert not editor.palette_blocks["go_to"].preview_parts
+        lite_width = editor.palette_blocks["go_to"].width()
+        assert lite_width < full_width
+
         choose("Compact")
         assert window.settings.block_tray == "Compact"
         assert not tick.hat
         assert c_block.block_height == BLOCK_HEIGHT
-        assert c_block.y() == tick.y() == wait.y()
-        assert tick.x() < wait.x() < c_block.x()
-        assert c_block.x() < editor.palette_blocks["broadcast"].x()
+        assert sorted(control, key=lambda block: (block.y(), block.x())) == control
+        assert editor.palette_blocks["go_to"].width() == lite_width
     finally:
         with patch.object(window, "_confirm_unsaved", return_value=True):
             window.close()
@@ -139,7 +146,7 @@ def test_tray_divider_drag_preserves_width_until_display_mode_changes(window):
         editor.palette_scroll.widget().width() <= editor.palette_scroll.viewport().width()
 
 
-def test_compact_rows_hold_at_most_five_blocks_and_follow_icons_and_fonts(window):
+def test_tray_rows_fit_available_width_and_follow_modes_icons_and_fonts(window):
     from fivegraft.app import apply_app_font
     from fivegraft.block_registry import CATEGORIES
     from fivegraft.code_ui import category
@@ -149,7 +156,7 @@ def test_compact_rows_hold_at_most_five_blocks_and_follow_icons_and_fonts(window
     try:
         for font in ("W95F.otf", "Roboto-Regular.ttf"):
             apply_app_font(app, font)
-            for mode in ("Compact", "Full", "Compact"):
+            for mode in ("Compact", "Full", "Lite", "Compact"):
                 window.settings.block_tray = mode
                 editor.refresh_block_tray()
                 window._apply_appearance(font_changed=True)
@@ -159,9 +166,11 @@ def test_compact_rows_hold_at_most_five_blocks_and_follow_icons_and_fonts(window
                     rows = {}
                     for block in blocks:
                         rows.setdefault(block.y(), []).append(block)
-                    assert max(map(len, rows.values())) <= (5 if mode == "Compact" and name != "Custom" else 1)
-                    if name == "Reporters" and mode == "Compact":
-                        assert sorted(map(len, rows.values())) == [5, 5]
+                    if mode != "Compact":
+                        assert max(map(len, rows.values())) == 1
+                    else:
+                        assert all(block.x() + block.width() <= editor.palette_scroll.viewport().width() - 4
+                                   for block in blocks)
                     for row in rows.values():
                         ordered = sorted(row, key=lambda block: block.x())
                         assert all(left.x() + left.width() <= right.x() for left, right in zip(ordered, ordered[1:]))
@@ -175,6 +184,82 @@ def test_compact_rows_hold_at_most_five_blocks_and_follow_icons_and_fonts(window
                 assert editor.palette_blocks["var"].has_variable_icon is show
     finally:
         app.setFont(original_font)
+
+
+def test_compact_rows_reflow_when_tray_is_dragged_and_can_exceed_five_blocks(window):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from fivegraft.code_ui import category
+    window.resize(2200, 1000)
+    window.stage_editor_splitter.setSizes([300, 1700])
+    editor = window.code_panel
+    window.settings.block_tray = "Compact"
+    editor.refresh_block_tray()
+    flush()
+    originals = dict(editor.palette_blocks)
+
+    def rows():
+        groups = {}
+        for kind, block in editor.palette_blocks.items():
+            if category(kind) == "Reporters":
+                groups.setdefault(block.y(), []).append(block)
+        return list(groups.values())
+
+    narrow = len(rows())
+    handle = editor.tray_splitter.handle(1)
+    point = handle.rect().center()
+    QTest.mousePress(handle, Qt.MouseButton.LeftButton, pos=point)
+    QTest.mouseMove(handle, point + QPoint(700, 0))
+    QTest.mouseRelease(handle, Qt.MouseButton.LeftButton, pos=point + QPoint(700, 0))
+    flush()
+    flush()
+    assert editor._tray_user_sized
+    assert len(rows()) < narrow
+    assert max(map(len, rows())) > 5
+    wide = len(rows())
+    point = handle.rect().center()
+    QTest.mousePress(handle, Qt.MouseButton.LeftButton, pos=point)
+    QTest.mouseMove(handle, point - QPoint(700, 0))
+    QTest.mouseRelease(handle, Qt.MouseButton.LeftButton, pos=point - QPoint(700, 0))
+    flush()
+    flush()
+    assert len(rows()) > wide
+    assert editor.palette_blocks == originals
+    for row in rows():
+        assert max(block.x() + block.width() for block in row) <= editor.palette_scroll.viewport().width() - 4
+    custom = editor.palette_blocks["return"]
+    assert custom.y() >= editor.make_block_button.y() + editor.make_block_button.height()
+
+
+def test_compact_custom_blocks_wrap_without_widening_other_categories(window):
+    from fivegraft.code import CodeStack, CustomHat, Program, new_id
+    from fivegraft.code_ui import category
+    window.resize(1800, 1000)
+    window.stage_editor_splitter.setSizes([300, 1400])
+    editor = window.code_panel
+    stacks = [CodeStack(new_id(), event=CustomHat(new_id(),
+              [{"id": new_id(), "kind": "label", "text": label}]))
+              for label in ("small", "other", "long name " * 20)]
+    window.project.active_track.sprite.program = Program(stacks, [stack.id for stack in stacks])
+    editor.sync(rebuild_now=True)
+    window.settings.block_tray = "Compact"
+    editor.refresh_block_tray()
+    flush()
+    editor.tray_splitter.moveSplitter(400, 1)
+    flush()
+    flush()
+    small, other, long = [editor.palette_blocks["custom:" + stack.event.id] for stack in stacks]
+    assert small.y() == other.y()
+    assert long.y() > other.y()
+    assert editor.palette_scroll.horizontalScrollBar().maximum() > 0
+    for kind, block in editor.palette_blocks.items():
+        if category(kind) != "Custom":
+            assert block.x() + block.width() <= editor.palette_scroll.viewport().width() - 4
+    for mode in ("Lite", "Full"):
+        window.settings.block_tray = mode
+        editor.refresh_block_tray()
+        flush()
+        assert small.y() < other.y() < long.y()
 
 
 def test_block_icons_setting_updates_tray_workspace_custom_blocks_and_drag_previews(window):

@@ -9,12 +9,12 @@ import json
 import math
 from time import perf_counter
 
-from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QDrag, QFont, QFontMetricsF, QIcon, QPalette, QPixmap, QPainter, QPainterPath, QPen, QRegion
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QApplication, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget,
-    QGraphicsScene, QGraphicsView, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMenu, QFrame, QLayout,
+    QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMenu, QFrame, QLayout,
     QMessageBox, QScrollArea, QSplitter, QSpinBox, QComboBox, QStyle, QStyleOptionComboBox,
     QStyleOptionFrame, QStyleOptionGraphicsItem, QStyleOptionSpinBox, QStyledItemDelegate,
     QStyleOptionViewItem, QToolButton, QVBoxLayout, QWidget, QPushButton,
@@ -945,11 +945,11 @@ class PaletteBlock(QWidget):
         self.icon_space = (SOUND_ICON_WIDTH + SOUND_ICON_GAP if self.has_sound_icon else
                            ANIMATION_ICON_WIDTH + ANIMATION_ICON_GAP if self.has_animation_icon else
                            VARIABLE_ICON_WIDTH + VARIABLE_ICON_GAP if self.has_variable_icon else 0)
-        self.hat = full and self.kind == "event"
+        self.hat = self.editor.window.settings.block_tray != "Compact" and self.kind == "event"
         self.preview_parts = (full_preview_parts(self.kind) if full and definition.category != "Custom" else [])
         self.preview_widths = [text_width(value, self.font()) if part == "label" else
                                44 if value in DROPDOWN_TYPES else 30 for part, value in self.preview_parts]
-        c_block = full and self.kind == "if"
+        c_block = self.editor.window.settings.block_tray != "Compact" and self.kind == "if"
         self.block_height = (BLOCK_HEIGHT * 2 + CONTROL_FOOTER_HEIGHT if c_block else
                              HAT_HEIGHT if self.hat else BLOCK_HEIGHT)
         content_width = (sum(self.preview_widths) + 8 * (len(self.preview_parts) - 1)
@@ -1267,6 +1267,75 @@ class BlockDragOverlay(QWidget):
             painter.restore()
 
 
+class _PaletteFlowLayout(QLayout):
+    """Wrap previews to the visible tray width, or stack them in Full/Lite."""
+    def __init__(self, editor):
+        super().__init__()
+        self.editor = editor
+        self._items = []
+
+    def addItem(self, item):
+        self._items.append(item)
+        self.invalidate()
+
+    def count(self):
+        return len(self._items)
+
+    def itemAt(self, index):
+        return self._items[index] if 0 <= index < len(self._items) else None
+
+    def takeAt(self, index):
+        if 0 <= index < len(self._items):
+            item = self._items.pop(index)
+            self.invalidate()
+            return item
+        return None
+
+    def expandingDirections(self):
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return self._arrange(QRect(0, 0, width, 0), measure=True)
+
+    def minimumSize(self):
+        size = QSize()
+        for item in self._items:
+            size = size.expandedTo(item.minimumSize())
+        left, top, right, bottom = self.getContentsMargins()
+        return size + QSize(left + right, top + bottom)
+
+    def sizeHint(self):
+        size = self.minimumSize()
+        return QSize(size.width(), self.heightForWidth(size.width()))
+
+    def setGeometry(self, rect):
+        super().setGeometry(rect)
+        self._arrange(rect, measure=False)
+
+    def _arrange(self, rect, *, measure):
+        left, top, right, bottom = self.getContentsMargins()
+        width = rect.width() - left - right
+        compact = self.editor.window.settings.block_tray == "Compact"
+        if compact:
+            # A wide custom block can make the palette horizontally scrollable;
+            # ordinary rows still wrap to the width the user allocated.
+            width = min(width, max(1, self.editor.palette_scroll.viewport().width() - 8))
+        x, y, row_height = 0, 0, 0
+        spacing = max(0, self.spacing())
+        for item in self._items:
+            size = item.sizeHint()
+            if x and (not compact or x + size.width() > width):
+                x, y, row_height = 0, y + row_height + spacing, 0
+            if not measure:
+                item.setGeometry(QRect(rect.x() + left + x, rect.y() + top + y, size.width(), size.height()))
+            x += size.width() + spacing
+            row_height = max(row_height, size.height())
+        return top + y + row_height + bottom
+
+
 class _PaletteScrollArea(QScrollArea):
     def __init__(self, editor):
         super().__init__()
@@ -1276,6 +1345,12 @@ class _PaletteScrollArea(QScrollArea):
         super().resizeEvent(event)
         if hasattr(self.editor, "palette_end_space"):
             self.editor._resize_palette_end_space()
+
+    def viewportEvent(self, event):
+        result = super().viewportEvent(event)
+        if event.type() == QEvent.Type.Resize and hasattr(self.editor, "palette_rows"):
+            self.editor._queue_palette_reflow()
+        return result
 
 
 class _CodeEditorBase(QWidget):
@@ -1325,6 +1400,8 @@ class _CodeEditorBase(QWidget):
         self.tray_panel.setMinimumWidth(140)
         self._tray_mode = self.window.settings.block_tray
         self._tray_user_sized = False
+        self._palette_reflow_pending = False
+        self._palette_flow_width = None
         self.palette_title = QLabel(CATEGORIES[0])
         palette_column.addWidget(self.palette_title)
         palette_scroll = _PaletteScrollArea(self)
@@ -1356,30 +1433,20 @@ class _CodeEditorBase(QWidget):
             heading.setStyleSheet(f"color: {css_color(category_color(name, self.window.settings))}; font-weight: bold;")
             self.palette_headers[name] = heading
             palette_layout.addWidget(heading)
-            row = QHBoxLayout() if name == "Custom" else QGridLayout()
+            row = _PaletteFlowLayout(self)
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(palette_layout.spacing())
             if name == "Custom":
-                row.setDirection(QHBoxLayout.Direction.TopToBottom)
                 self.make_block_button = QPushButton("Make a Block")
                 self.make_block_button.setAccessibleName("Make a custom block")
                 self.make_block_button.clicked.connect(lambda: self.open_custom_editor())
-                row.addWidget(self.make_block_button)
+                palette_layout.addWidget(self.make_block_button)
             if name == "Control":
                 kinds = ("event", "wait", "if", "broadcast")
             else:
                 kinds = (kind for kind in self.palette_blocks if category(kind) == name)
-            row_columns = 1 if self.window.settings.block_tray == "Full" else 5
-            for index, kind in enumerate(kinds):
-                if name == "Custom":
-                    row.addWidget(self.palette_blocks[kind])
-                else:
-                    row.addWidget(self.palette_blocks[kind], index // row_columns, index % row_columns,
-                                  Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-            if name == "Custom":
-                row.addStretch()
-            else:
-                row.setColumnStretch(row_columns, 1)
+            for kind in kinds:
+                row.addWidget(self.palette_blocks[kind])
             palette_layout.addLayout(row)
             self.palette_rows[name] = row
         self.palette_end_space = QWidget()
@@ -1527,29 +1594,36 @@ class _CodeEditorBase(QWidget):
         self._tray_mode = self.window.settings.block_tray
         if mode_changed:
             self._tray_user_sized = False
-        full = self.window.settings.block_tray == "Full"
-        for name, row in self.palette_rows.items():
-            if name == "Custom":
-                continue
-            widgets = [row.itemAt(index).widget() for index in range(row.count())]
-            while row.count():
-                row.takeAt(0)
-            columns = 1 if full else 5
-            for column in range(6):
-                row.setColumnStretch(column, int(column == columns))
-            for index, widget in enumerate(widgets):
-                row.addWidget(widget, index // columns, index % columns,
-                              Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         for block in self.palette_blocks.values():
             block.refresh_font()
+        for row in self.palette_rows.values():
+            row.invalidate()
         layout = self.palette_scroll.widget().layout()
         layout.invalidate()
         layout.activate()
         self._resize_tray_to_content()
         self._resize_palette_end_space()
 
+    def _queue_palette_reflow(self):
+        width = self.palette_scroll.viewport().width()
+        if self._palette_reflow_pending or width == self._palette_flow_width:
+            return
+        self._palette_reflow_pending = True
+        QTimer.singleShot(0, self._reflow_palette)
+
+    def _reflow_palette(self):
+        self._palette_reflow_pending = False
+        self._palette_flow_width = self.palette_scroll.viewport().width()
+        for row in self.palette_rows.values():
+            row.invalidate()
+        layout = self.palette_scroll.widget().layout()
+        layout.invalidate()
+        layout.activate()
+        self._resize_palette_end_space()
+
     def _tray_divider_moved(self, position, index):
         self._tray_user_sized = True
+        self._queue_palette_reflow()
 
     def _resize_tray_to_content(self):
         if self._tray_user_sized:

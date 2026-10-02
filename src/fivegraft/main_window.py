@@ -33,7 +33,7 @@ from .project import Project
 from .timeline_ui import TimelineMixin
 from .project_io import ProjectError, load_project, save_project
 from .resources import accent_asset_pixmap, asset_path, recolor_accent_pixels
-from .settings import (ACTION_LABELS, DEFAULT_TOOL_SHORTCUTS, MAX_ROTATION_SNAP_RANGE, RECENT_COLOR_LIMIT,
+from .settings import (ACTION_LABELS, BLOCK_TRAY_MODES, DEFAULT_TOOL_SHORTCUTS, MAX_ROTATION_SNAP_RANGE, RECENT_COLOR_LIMIT,
                        AppSettings, default_block_colors, default_shortcuts, load_settings, save_settings,
                        shortcut_conflict, validated_block_colors)
 from .tools import TOOL_INFO, TOOLS
@@ -468,7 +468,7 @@ class SettingsDialog(QDialog):
         self.edit_custom_button.setVisible(self.draft.appearance == "Custom")
         form.addRow("Appearance", appearance_row)
         self.block_tray = QComboBox()
-        self.block_tray.addItems(("Compact", "Full"))
+        self.block_tray.addItems(BLOCK_TRAY_MODES)
         self.block_tray.setCurrentText(self.draft.block_tray)
         self.block_tray.setAccessibleName("Block Tray display")
         form.addRow("Block Tray", self.block_tray)

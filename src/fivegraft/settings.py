@@ -18,6 +18,7 @@ from .tools import TOOL_INFO
 from .block_registry import CATEGORIES
 
 SETTING_VERSION = 1
+BLOCK_TRAY_MODES = ("Full", "Lite", "Compact")
 RECENT_COLOR_LIMIT = 8
 DEFAULT_ROTATION_SNAP_RANGE = 3.0
 MAX_ROTATION_SNAP_RANGE = 22.5
@@ -130,7 +131,7 @@ class AppSettings:
         from .appearance import appearance_options
         if appearance in appearance_options():
             settings.appearance = appearance
-        if data.get("block_tray") in ("Compact", "Full"):
+        if data.get("block_tray") in BLOCK_TRAY_MODES:
             settings.block_tray = data["block_tray"]
         if type(data.get("block_icons")) is bool:
             settings.block_icons = data["block_icons"]

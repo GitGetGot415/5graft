@@ -641,7 +641,7 @@ class NestedEditorMixin:
             token = "custom:" + ref
             widget = CustomPaletteBlock(self, token, make_call(stack), signature(stack.event), stack.event.parts)
             self.palette_blocks[token] = widget
-            row.insertWidget(row.count() - 1, widget)
+            row.addWidget(widget)
         self.refresh_block_tray()
 
     def palette_kind(self, token):

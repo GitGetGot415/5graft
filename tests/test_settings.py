@@ -50,8 +50,9 @@ class SettingsTests(unittest.TestCase):
                              "Full")
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "settings.json"
-            save_settings(AppSettings(block_tray="Full"), path)
-            self.assertEqual(load_settings(path).block_tray, "Full")
+            for mode in ("Full", "Lite", "Compact"):
+                save_settings(AppSettings(block_tray=mode), path)
+                self.assertEqual(load_settings(path).block_tray, mode)
 
     def test_named_appearances_follow_the_preset_registry(self):
         from unittest.mock import patch
