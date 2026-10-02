@@ -287,7 +287,7 @@ define("custom_argument", "Custom", "input", result="value")
 define("custom_boolean", "Custom", "input", result="boolean")
 define("return", "Custom", "return", [N("value", "value", 0)],
        help="Return a value from this custom block and stop its invocation.")
-CATEGORIES = ("Animation", "Sound", "Control", "Booleans", "Reporters", "Variables", "Temporary", "Arrays", "Custom")
+CATEGORIES = ("Animation", "Sound", "Control", "Booleans", "Reporters", "Arrays", "Variables", "Temporary", "Custom")
 REPORTERS = tuple(k for k, d in BLOCKS.items() if d.result)
 STATEMENTS = tuple(k for k, d in BLOCKS.items() if not d.result and k not in ("event", "custom_define"))
 

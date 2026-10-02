@@ -62,7 +62,8 @@ def test_array_category_and_blocks_follow_requested_order(window):
     editor = window.code_panel
     categories = [editor.categories.item(i).text() for i in range(editor.categories.count())]
     assert categories == list(CATEGORIES)
-    assert categories[categories.index("Temporary") + 1] == "Arrays"
+    assert categories[categories.index("Reporters") + 1] == "Arrays"
+    assert categories[categories.index("Arrays") + 1] == "Variables"
     assert [kind for kind in PALETTE_KINDS if BLOCKS[kind].category == "Arrays"] == [entry[0] for entry in ARRAY_BLOCKS]
     assert [kind for kind in editor.palette_blocks if BLOCKS[kind].category == "Arrays"] == [entry[0] for entry in ARRAY_BLOCKS]
 
