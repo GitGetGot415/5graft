@@ -23,7 +23,7 @@ DARK_COLORS = {"background": "#242424", "primary": "#9B69FF", "secondary": "#CD6
                "block_colors": {"Animation": "primary", "Sound": "secondary", "Control": "#E6AA32",
                                 "Booleans": "#4C963E", "Reporters": "#0099E6", "Arrays": "#0078F0", "Variables": "#E67300", 
                                 "Temporary": "#DC5BDC", "Custom": "#FF4BA5"}}
-MIDNIGHT_COLORS = {"background": "#200020", "primary": "#865BDC", "secondary": "#A152C8",
+MIDNIGHT_COLORS = {"background": "#240024", "primary": "#865BDC", "secondary": "#A152C8",
                    "text": "#F5F5F7", "block_text": "#FFFFFF",
                    "block_colors": {"Animation": "primary", "Sound": "secondary", "Control": "#C8942B",
                                     "Booleans": "#428236", "Reporters": "#008CD2", "Arrays": "#006EDC", "Variables": "#D26900", 
