@@ -15,18 +15,18 @@ from .settings import AppSettings
 # Each block_colors entry accepts primary, secondary, or a hex color.
 LIGHT_COLORS = {"background": "#EEEEEE", "primary": "#AA7FFF", "secondary": "#D47FFF",
                 "text": "#000000", "block_text": "#FFFFFF",
-                "block_colors": {"Animation": "primary", "Sound": "primary", "Control": "secondary",
-                                 "Booleans": "secondary", "Reporters": "secondary", "Arrays": "#FF69FF", "Variables": "#FF69FF", 
-                                 "Temporary": "#FF69FF", "Custom": "#F55FAF"}}
+                "block_colors": {"Animation": "primary", "Sound": "secondary", "Control": "#F0A000",
+                                 "Booleans": "#4AB435", "Reporters": "#00AAFF", "Arrays": "#0080FF", "Variables": "#FF8000", 
+                                 "Temporary": "#FF69FF", "Custom": "#F55FAA"}}
 DARK_COLORS = {"background": "#242424", "primary": "#9B69FF", "secondary": "#CD69FF",
                "text": "#F5F5F7", "block_text": "#FFFFFF",
-               "block_colors": {"Animation": "primary", "Sound": "primary", "Control": "secondary",
-                                "Booleans": "secondary", "Reporters": "secondary", "Arrays": "#DC5BDC", "Variables": "#DC5BDC", 
+               "block_colors": {"Animation": "primary", "Sound": "secondary", "Control": "#E6AA32",
+                                "Booleans": "#4C963E", "Reporters": "#0099E6", "Arrays": "#0078F0", "Variables": "#E67300", 
                                 "Temporary": "#DC5BDC", "Custom": "#FF4BA5"}}
 MIDNIGHT_COLORS = {"background": "#200020", "primary": "#865BDC", "secondary": "#A152C8",
                    "text": "#F5F5F7", "block_text": "#FFFFFF",
-                   "block_colors": {"Animation": "primary", "Sound": "primary", "Control": "secondary",
-                                    "Booleans": "secondary", "Reporters": "secondary", "Arrays": "#C852C8", "Variables": "#C852C8", 
+                   "block_colors": {"Animation": "primary", "Sound": "secondary", "Control": "#C8942B",
+                                    "Booleans": "#428236", "Reporters": "#008CD2", "Arrays": "#006EDC", "Variables": "#D26900", 
                                     "Temporary": "#C852C8", "Custom": "#C82B7A"}}
 
 # Add or remove a named appearance here. System and Custom are always available.
