@@ -134,7 +134,7 @@ if sys.version_info[:2] != (3, 13) or sysconfig.get_platform() != 'win-amd64':
     }
     $zip = [System.IO.Compression.ZipFile]::OpenRead($stagedArchive)
     try {
-        foreach ($required in @('5graft/5graft.exe', '5graft/_internal/LICENSE', '5graft/_internal/version.txt')) {
+        foreach ($required in @('5graft/5graft.exe', '5graft/_internal/LICENSE', '5graft/_internal/version.txt', '5graft/_internal/docs/licenses/INVENTORY.json')) {
             if ($null -eq $zip.GetEntry($required)) { throw "Release archive is missing $required." }
         }
     } finally {
@@ -142,7 +142,8 @@ if sys.version_info[:2] != (3, 13) or sysconfig.get_platform() != 'win-amd64':
     }
     if (Test-Path -LiteralPath $archivePath) {
         if (-not $ReplaceArchive) { throw "Archive was created by another process: $archivePath." }
-        [System.IO.File]::Replace($stagedArchive, $archivePath, $null)
+        # PowerShell converts $null to an empty string for .NET string arguments.
+        [System.IO.File]::Replace($stagedArchive, $archivePath, [System.Management.Automation.Language.NullString]::Value)
     } else {
         Move-Item -LiteralPath $stagedArchive -Destination $archivePath
     }

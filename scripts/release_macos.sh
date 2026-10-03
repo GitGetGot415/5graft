@@ -99,6 +99,10 @@ versions = [path for path in (bundle / "Contents/Resources/version.txt",
                              bundle / "Contents/Frameworks/version.txt") if path.is_file()]
 if not versions or any(path.read_text().strip() != version for path in versions):
     sys.exit("The bundled version is missing or changed during the build.")
+inventories = [path for path in (bundle / "Contents/Resources/docs/licenses/INVENTORY.json",
+                                bundle / "Contents/Frameworks/docs/licenses/INVENTORY.json") if path.is_file()]
+if not inventories:
+    sys.exit("The bundled dependency license inventory is missing.")
 PY
 
 echo 'Packaging the complete application bundle...'

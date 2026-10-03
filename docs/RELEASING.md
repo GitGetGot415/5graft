@@ -45,7 +45,9 @@ Before publishing binary downloads, complete the dependency notices and correspo
 
 5graft's own source and supplied icon assets use [GPL-3.0-only](../LICENSE). Include the full `LICENSE` and applicable third-party notices with each distribution; the PyInstaller spec bundles 5graft's license automatically. For binary downloads distributed through GitHub, provide the matching GPL corresponding source alongside them with clear download instructions, including the build scripts and resources needed to build that release. Keep the source tied to the exact release tag. See [GPLv3 section 6](https://www.gnu.org/licenses/gpl-3.0.html#section6) for source distribution terms.
 
-Bundled dependencies keep their own licenses. In particular, 5graft's source archive does not supply FFmpeg's corresponding source; handle the exact bundled FFmpeg build and other dependency notices as described in [third-party notices](THIRD_PARTY_NOTICES.md).
+The shared PyInstaller spec automatically collects dependency license texts and a version/checksum inventory into `docs/licenses` inside the packaged app. On Windows this is `5graft/_internal/docs/licenses`; on macOS it is `5graft.app/Contents/Resources/docs/licenses`. It works for direct builds and both release scripts without network access. The frozen smoke check verifies every inventoried file. Refresh the checked-in notices and `docs/licenses/SOURCES.json` when changing Qt or W95FA; a mismatch stops the build.
+
+Bundled dependencies keep their own licenses. In particular, 5graft's source archive does not supply FFmpeg's corresponding source; handle the exact bundled FFmpeg build and any additional codec/platform notices as described in [third-party notices](THIRD_PARTY_NOTICES.md). Including license texts does not provide corresponding source.
 
 ## Public project format
 

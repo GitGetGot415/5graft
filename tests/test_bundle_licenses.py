@@ -1,0 +1,85 @@
+"""Release builds must fail rather than silently omit dependency notices."""
+
+from hashlib import sha256
+import json
+from pathlib import Path
+import runpy
+import shutil
+from types import SimpleNamespace
+
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+collector = runpy.run_path(str(ROOT / "scripts" / "bundle_licenses.py"))
+collect_licenses = collector["collect_licenses"]
+validate_sources = collector["validate_sources"]
+
+
+@pytest.fixture
+def source_root(tmp_path):
+    shutil.copytree(ROOT / "docs" / "licenses", tmp_path / "docs" / "licenses")
+    (tmp_path / "fonts").mkdir()
+    shutil.copyfile(ROOT / "fonts" / "W95F.otf", tmp_path / "fonts" / "W95F.otf")
+    shutil.copyfile(ROOT / "fonts" / "Roboto-Regular.ttf", tmp_path / "fonts" / "Roboto-Regular.ttf")
+    shutil.copyfile(ROOT / "docs" / "ROBOTO_NOTICE.txt", tmp_path / "docs" / "ROBOTO_NOTICE.txt")
+    (tmp_path / "version.txt").write_text("1\n")
+    return tmp_path
+
+
+@pytest.mark.parametrize("change", ["missing", "edited", "font"])
+def test_missing_or_stale_notices_stop_packaging(source_root, change):
+    notice = source_root / "docs" / "licenses" / "W95FA-OFL.txt"
+    if change == "missing":
+        notice.unlink()
+    elif change == "edited":
+        notice.write_text("Incomplete replacement")
+    else:
+        (source_root / "fonts" / "W95F.otf").write_bytes(b"Different font")
+    with pytest.raises(RuntimeError, match="notice|W95FA"):
+        validate_sources(source_root)
+
+
+def test_dependency_upgrade_requires_matching_notices(source_root, monkeypatch):
+    monkeypatch.setitem(collect_licenses.__globals__, "distribution", lambda name: SimpleNamespace(version="6.9.0"))
+    with pytest.raises(RuntimeError, match="matching Qt notices"):
+        collect_licenses(source_root, source_root / "ffmpeg")
+
+
+def test_inventory_includes_actual_wheel_licenses_and_ffmpeg_build(source_root, monkeypatch):
+    def package(name):
+        license_path = Path(name + ".dist-info") / "licenses" / "LICENSE.txt"
+        source = source_root / "wheels" / license_path
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text(name + " original license")
+        return SimpleNamespace(version="6.8.3", files=[license_path],
+                               locate_file=lambda item: source_root / "wheels" / item)
+
+    monkeypatch.setitem(collect_licenses.__globals__, "distribution", package)
+    monkeypatch.setitem(collect_licenses.__globals__, "python_license", lambda manifest: None)
+    monkeypatch.setattr(collect_licenses.__globals__["ssl"], "OPENSSL_VERSION", "OpenSSL 3.0.16")
+    calls = []
+
+    def ffmpeg_command(args, **kwargs):
+        calls.append(args[-1])
+        return SimpleNamespace(stdout="Actual build --enable-gpl\n", stderr="Original license notice\n")
+
+    monkeypatch.setattr(collect_licenses.__globals__["subprocess"], "run", ffmpeg_command)
+    ffmpeg = source_root / "ffmpeg"
+    ffmpeg.write_bytes(b"Bundled FFmpeg binary")
+    target = collect_licenses(source_root, ffmpeg)
+    inventory = json.loads((target / "INVENTORY.json").read_text())
+    assert calls == ["-version", "-L"]
+    assert "Actual build --enable-gpl" in (target / "FFmpeg-VERSION.txt").read_text()
+    assert "Original license notice" in (target / "FFmpeg-LICENSE.txt").read_text()
+    assert (target / "packages" / "Pillow" / "licenses" / "LICENSE.txt").read_text() == "Pillow original license"
+    assert next(item for item in inventory["components"] if item["name"] == "FFmpeg executable")["sha256"] == sha256(ffmpeg.read_bytes()).hexdigest()
+    for name, expected in inventory["files"].items():
+        assert sha256((target / name).read_bytes()).hexdigest() == expected
+    assert str(source_root) not in json.dumps(inventory)
+
+
+def test_missing_wheel_license_stops_packaging(source_root, monkeypatch):
+    monkeypatch.setitem(collect_licenses.__globals__, "distribution", lambda name: SimpleNamespace(version="6.8.3", files=[]))
+    with pytest.raises(RuntimeError, match="No license files found"):
+        collect_licenses(source_root, source_root / "ffmpeg")

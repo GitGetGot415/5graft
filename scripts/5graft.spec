@@ -5,6 +5,12 @@ import imageio_ffmpeg
 from PIL import Image
 
 project_root = Path(SPECPATH).resolve().parent
+# Spec files run outside normal package imports, including through smoke.spec.
+sys.path.insert(0, str(project_root / "scripts"))
+from bundle_licenses import collect_licenses
+
+ffmpeg_exe = Path(imageio_ffmpeg.get_ffmpeg_exe())
+license_bundle = collect_licenses(project_root, ffmpeg_exe)
 app_version = (project_root / "version.txt").read_text().strip()
 icon_source = project_root / "assets" / "icon.png"
 icon_output = project_root / "build" / "5graft-icon"
@@ -28,7 +34,7 @@ with Image.open(icon_source) as source:
 a = Analysis(
     [str(project_root / "scripts" / "entrypoint.py")],
     pathex=[str(project_root / "src")],
-    binaries=[(str(Path(imageio_ffmpeg.get_ffmpeg_exe())), "imageio_ffmpeg/binaries")],
+    binaries=[(str(ffmpeg_exe), "imageio_ffmpeg/binaries")],
     datas=[
         (str(project_root / "LICENSE"), "."),
         (str(project_root / "version.txt"), "."),
@@ -36,6 +42,7 @@ a = Analysis(
         (str(project_root / "fonts"), "fonts"),
         (str(project_root / "docs" / "THIRD_PARTY_NOTICES.md"), "docs"),
         (str(project_root / "docs" / "ROBOTO_NOTICE.txt"), "docs"),
+        (str(license_bundle), "docs/licenses"),
     ],
     hiddenimports=[],
     hookspath=[],

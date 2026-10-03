@@ -1,6 +1,8 @@
 """Only smoke.spec installs this hook; exercise frozen imports, resources, UI and media."""
 
 import io
+from hashlib import sha256
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -50,6 +52,12 @@ class SmokeWindow(main_window.MainWindow):
             assert resource_path("docs/THIRD_PARTY_NOTICES.md").is_file()
             assert "GNU GENERAL PUBLIC LICENSE" in resource_path("LICENSE").read_text(encoding="utf-8")
             assert resource_path("docs/ROBOTO_NOTICE.txt").is_file()
+            license_folder = resource_path("docs/licenses")
+            inventory = json.loads((license_folder / "INVENTORY.json").read_text(encoding="utf-8"))
+            assert inventory["app_version"] == __version__
+            for name, expected in inventory["files"].items():
+                assert sha256((license_folder / name).read_bytes()).hexdigest() == expected, name
+            assert {"Python", "Pillow", "PySide6", "shiboken6", "PyInstaller", "imageio-ffmpeg", "FFmpeg executable"} <= {item["name"] for item in inventory["components"]}
             assert QApplication.instance().applicationVersion() == __version__
             assert resource_path("version.txt").read_text(encoding="utf-8").strip() == __version__
             assert version_number(__version__) >= 1
