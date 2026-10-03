@@ -91,10 +91,13 @@ def collect_licenses(project_root, ffmpeg_exe):
             output.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(package.locate_file(item), output)
             notices.append(destination.as_posix())
+        if name in QT_DEPENDENCIES:
+            # Some Qt wheels (including macOS 6.8.3) omit license files from
+            # dist-info. The checked-in upstream texts cover these packages;
+            # validate_sources and the version check above verify that snapshot.
+            notices.append(f"Qt-for-Python-{manifest['qt_version']}-NOTICES.txt")
         if not notices:
             raise RuntimeError(f"No license files found for {name} {package.version}; do not distribute this build.")
-        if name in QT_DEPENDENCIES:
-            notices.append(f"Qt-for-Python-{manifest['qt_version']}-NOTICES.txt")
         components.append({"name": name, "version": package.version, "notices": sorted(notices)})
 
     components.append({"name": "Qt", "version": manifest["qt_version"],

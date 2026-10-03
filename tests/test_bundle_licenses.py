@@ -46,8 +46,11 @@ def test_dependency_upgrade_requires_matching_notices(source_root, monkeypatch):
         collect_licenses(source_root, source_root / "ffmpeg")
 
 
-def test_inventory_includes_actual_wheel_licenses_and_ffmpeg_build(source_root, monkeypatch):
+@pytest.mark.parametrize("missing_qt_wheel_notices", [False, True])
+def test_inventory_includes_actual_wheel_licenses_and_ffmpeg_build(source_root, monkeypatch, missing_qt_wheel_notices):
     def package(name):
+        if missing_qt_wheel_notices and name in collector["QT_DEPENDENCIES"]:
+            return SimpleNamespace(version="6.8.3", files=[])
         license_path = Path(name + ".dist-info") / "licenses" / "LICENSE.txt"
         source = source_root / "wheels" / license_path
         source.parent.mkdir(parents=True, exist_ok=True)
@@ -74,6 +77,10 @@ def test_inventory_includes_actual_wheel_licenses_and_ffmpeg_build(source_root, 
     assert "Original license notice" in (target / "FFmpeg-LICENSE.txt").read_text()
     assert (target / "packages" / "Pillow" / "licenses" / "LICENSE.txt").read_text() == "Pillow original license"
     assert next(item for item in inventory["components"] if item["name"] == "FFmpeg executable")["sha256"] == sha256(ffmpeg.read_bytes()).hexdigest()
+    for name in collector["QT_DEPENDENCIES"]:
+        notices = next(item for item in inventory["components"] if item["name"] == name)["notices"]
+        assert "Qt-for-Python-6.8.3-NOTICES.txt" in notices
+        assert len(notices) == (1 if missing_qt_wheel_notices else 2)
     for name, expected in inventory["files"].items():
         assert sha256((target / name).read_bytes()).hexdigest() == expected
     assert str(source_root) not in json.dumps(inventory)
@@ -81,5 +88,17 @@ def test_inventory_includes_actual_wheel_licenses_and_ffmpeg_build(source_root, 
 
 def test_missing_wheel_license_stops_packaging(source_root, monkeypatch):
     monkeypatch.setitem(collect_licenses.__globals__, "distribution", lambda name: SimpleNamespace(version="6.8.3", files=[]))
-    with pytest.raises(RuntimeError, match="No license files found"):
+    with pytest.raises(RuntimeError, match="No license files found for Pillow"):
+        collect_licenses(source_root, source_root / "ffmpeg")
+
+
+@pytest.mark.parametrize("change", ["missing", "edited"])
+def test_qt_fallback_requires_verified_license_texts(source_root, monkeypatch, change):
+    notice = source_root / "docs" / "licenses" / "Qt-for-Python-6.8.3-NOTICES.txt"
+    if change == "missing":
+        notice.unlink()
+    else:
+        notice.write_text("Incomplete replacement")
+    monkeypatch.setitem(collect_licenses.__globals__, "distribution", lambda name: SimpleNamespace(version="6.8.3", files=[]))
+    with pytest.raises(RuntimeError, match="Missing or changed dependency notice: Qt-for-Python"):
         collect_licenses(source_root, source_root / "ffmpeg")
