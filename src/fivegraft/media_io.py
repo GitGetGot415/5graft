@@ -156,7 +156,7 @@ def probe_mp4(path: str | Path) -> dict[str, object]:
         raise MediaError("Could not probe MP4 dimensions or duration")
     width, height = map(int, dimensions.groups())
     if not 1 <= width <= MAX_SIZE or not 1 <= height <= MAX_SIZE:
-        raise MediaError("MP4 dimensions must be 1–4096 pixels")
+        raise MediaError(f"MP4 dimensions must be 1–{MAX_SIZE} pixels")
     seconds = int(duration[1]) * 3600 + int(duration[2]) * 60 + float(duration[3])
     if seconds <= 0 or seconds > 256:
         raise MediaError("MP4 duration must be between 0 and 256 seconds")

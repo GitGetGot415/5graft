@@ -12,6 +12,7 @@ from PIL import Image
 
 from script_helpers import script_costumes
 from fivegraft.animation import AudioClip, Sprite, new_id
+from fivegraft.model import MAX_SIZE
 from fivegraft.project import SpriteTrack, Project
 from fivegraft.project_io import (FORMAT_ID, SCHEMA_VERSION, ProjectFormatError,
                                   ProjectSaveError, load_project, save_project)
@@ -235,7 +236,7 @@ class ProjectIoTests(unittest.TestCase):
             for field in ("width", "height"):
                 values = [None, True, 1.5, "1"]
                 if field in ("width", "height"):
-                    values += [0, -1, 4097]
+                    values += [0, -1, MAX_SIZE + 1]
                 for value in values:
                     with self.subTest(field=field, value=value):
                         data = manifest()

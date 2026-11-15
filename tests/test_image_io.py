@@ -40,14 +40,27 @@ def test_svg_is_rasterized_at_its_dimensions_with_transparency(tmp_path):
     assert (load_image(path).width, load_image(path).height) == (4, 3)
 
 
-@pytest.mark.parametrize("suffix", ["svg", "bmp"])
-def test_image_import_enforces_canvas_size_before_allocation(tmp_path, suffix):
+@pytest.mark.parametrize("suffix", ["svg", "bmp", "png"])
+@pytest.mark.parametrize("size", [(8192, 1), (1, 8192)])
+def test_image_import_accepts_8192_pixel_dimensions(tmp_path, suffix, size):
+    path = tmp_path / ("large." + suffix)
+    if suffix == "svg":
+        path.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" width="{size[0]}" height="{size[1]}"/>')
+    else:
+        Image.new("RGBA" if suffix == "png" else "RGB", size).save(path)
+    drawing = load_image(path)
+    assert (drawing.width, drawing.height) == size
+
+
+@pytest.mark.parametrize("suffix", ["svg", "bmp", "png"])
+@pytest.mark.parametrize("size", [(MAX_SIZE + 1, 1), (1, MAX_SIZE + 1)])
+def test_image_import_enforces_canvas_size_before_allocation(tmp_path, suffix, size):
     path = tmp_path / ("oversize." + suffix)
     if suffix == "svg":
-        path.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" width="{MAX_SIZE + 1}" height="1"/>')
+        path.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" width="{size[0]}" height="{size[1]}"/>')
     else:
-        Image.new("RGB", (MAX_SIZE + 1, 1)).save(path)
-    with pytest.raises(ImageError, match="4096"):
+        Image.new("RGB", size).save(path)
+    with pytest.raises(ImageError, match=str(MAX_SIZE)):
         load_image(path)
 
 

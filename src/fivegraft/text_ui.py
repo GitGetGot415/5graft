@@ -46,7 +46,7 @@ def render_text(text: str, size: int, color: RGBA, font_name: str = "W95F.otf") 
                 for bound, line in zip(bounds, lines)) - left
     height = (len(lines) - 1) * metrics.lineSpacing() + max(metrics.descent(), bounds[-1].bottom() + 1) - top
     if not 1 <= width <= MAX_SIZE or not 1 <= height <= MAX_SIZE:
-        raise ValueError("Rendered text exceeds the 4096-pixel limit; reduce the size or shorten the text.")
+        raise ValueError(f"Rendered text exceeds the {MAX_SIZE}-pixel limit; reduce the size or shorten the text.")
     image = QImage(width, height, QImage.Format.Format_RGBA8888)
     image.fill(Qt.GlobalColor.transparent)
     painter = QPainter(image)
