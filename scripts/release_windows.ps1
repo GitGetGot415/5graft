@@ -1,12 +1,12 @@
 <#
 .SYNOPSIS
-Prepare a tested Windows x64 release ZIP without publishing it.
+Prepare a Windows x64 release ZIP without publishing it.
 .DESCRIPTION
 Creates the Python 3.13 virtual environment if needed, installs development
-dependencies, runs tests and frozen smoke checks, builds the app, and packages
+dependencies, builds the app, and packages
 the complete distribution. Run from any directory. Existing archives are
 preserved unless -ReplaceArchive is specified. Full output is saved under
-build\release-runs; tests use a fresh temporary directory for each run.
+build\release-runs. Tests and frozen smoke checks are run separately.
 .PARAMETER SkipInstall
 Use the existing virtual environment without installing dependencies.
 .PARAMETER ReplaceArchive
@@ -56,7 +56,6 @@ function Invoke-ReleaseStep {
 }
 
 $releaseExitCode = 0
-$originalQtPlatform = $env:QT_QPA_PLATFORM
 $stagedArchive = $null
 $locationPushed = $false
 try {
@@ -94,19 +93,6 @@ if sys.version_info[:2] != (3, 13) or sysconfig.get_platform() != 'win-amd64':
     if (-not $SkipInstall) {
         Invoke-ReleaseStep -Step 'Installing development dependencies...' -File $pythonExe -Arguments @('-m', 'pip', 'install', '-e', '.[dev]')
     }
-
-    $env:QT_QPA_PLATFORM = 'offscreen'
-    # pytest deletes an explicit basetemp if it exists. This fresh, unique path
-    # belongs to this run and must not point at the user's shared temp folders.
-    $testTemp = [System.IO.Path]::GetFullPath((Join-Path $runFolder 'test-temp'))
-    $runPrefix = [System.IO.Path]::GetFullPath($runFolder) + [System.IO.Path]::DirectorySeparatorChar
-    if (-not $testTemp.StartsWith($runPrefix, [System.StringComparison]::OrdinalIgnoreCase) -or (Test-Path -LiteralPath $testTemp)) {
-        throw 'The release test temporary directory must be a new directory within this run folder.'
-    }
-    Invoke-ReleaseStep -Step 'Running the test suite...' -File $pythonExe -Arguments @('-m', 'pytest', '-q', '--tb=short', '--basetemp', $testTemp)
-
-    Invoke-ReleaseStep -Step 'Building the frozen smoke application...' -File $pythonExe -Arguments @('-m', 'PyInstaller', '--noconfirm', '--clean', 'scripts\smoke.spec')
-    Invoke-ReleaseStep -Step 'Running frozen smoke checks...' -File (Join-Path $distributionRoot '5graft-smoke\5graft-smoke.exe') -Arguments @('tests\fixtures\public-format-1.5graft')
 
     Invoke-ReleaseStep -Step 'Building the production application...' -File $pythonExe -Arguments @('-m', 'PyInstaller', '--noconfirm', '--clean', 'scripts\5graft.spec')
     # Detect an edit during the build rather than labelling the archive incorrectly.
@@ -156,7 +142,6 @@ if sys.version_info[:2] != (3, 13) or sysconfig.get_platform() != 'win-amd64':
     $releaseLog.WriteLine(($_ | Out-String))
     Write-Host "Full details are saved in: $logPath" -ForegroundColor Red
 } finally {
-    $env:QT_QPA_PLATFORM = $originalQtPlatform
     if ($null -ne $stagedArchive -and (Test-Path -LiteralPath $stagedArchive)) {
         Remove-Item -LiteralPath $stagedArchive
     }

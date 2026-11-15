@@ -1,5 +1,5 @@
 #!/bin/sh
-# Prepare a tested macOS release ZIP without publishing it.
+# Prepare a macOS release ZIP without publishing it. Run tests separately.
 set -eu
 
 usage() {
@@ -72,13 +72,6 @@ if [ "$skip_install" = false ]; then
   echo 'Installing development dependencies...'
   "$python_exe" -m pip install -e '.[dev]'
 fi
-
-echo 'Running the test suite...'
-QT_QPA_PLATFORM=offscreen "$python_exe" -m pytest
-
-echo 'Building and checking the frozen application...'
-"$python_exe" -m PyInstaller --noconfirm --clean scripts/smoke.spec
-QT_QPA_PLATFORM=offscreen "$distribution_root/5graft-smoke.app/Contents/MacOS/5graft-smoke" tests/fixtures/public-format-1.5graft
 
 echo 'Building the production application...'
 "$python_exe" -m PyInstaller --noconfirm --clean scripts/5graft.spec

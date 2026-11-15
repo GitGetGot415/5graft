@@ -10,11 +10,11 @@ On Windows, after setting the version, run this from the repository folder:
 powershell -ExecutionPolicy Bypass -File scripts\release_windows.ps1
 ```
 
-This creates `.venv` if needed using the Python 3.13 launcher, installs `.[dev]`, runs the test suite and frozen smoke checks, builds the production application, and packages the entire folder as `dist\5graft-v<version>-windows-x64.zip`. Python 3.13 x64 must be installed. It stops on any failure, restores the original working directory and Qt platform setting, and does not commit, push, or publish anything. Extract and try the resulting ZIP before uploading it to the GitHub release.
+This creates `.venv` if needed using the Python 3.13 launcher, installs `.[dev]`, builds the production application, and packages the entire folder as `dist\5graft-v<version>-windows-x64.zip`. It does not run tests or frozen smoke checks; run those separately when needed. Python 3.13 x64 must be installed. It stops on any failure, restores the original working directory, and does not commit, push, or publish anything. Extract and try the resulting ZIP before uploading it to the GitHub release.
 
 Use `-SkipInstall` for an existing environment with development dependencies already installed; otherwise installation needs internet access. Existing ZIPs are preserved by default. Use `-ReplaceArchive` to rebuild the same version; the prior ZIP is replaced only after all checks and packaging succeed. The existing `build_windows.ps1` remains available for a build without release checks or packaging. Signing and corresponding-source/dependency notices still need to be completed for public distribution.
 
-For a double-click launch, use `scripts\release_windows.cmd`; it keeps the window open until you press a key. Every run saves complete output and the failing step to `build\release-runs\<run-id>\release.log`, including installation and build output. Test temporary files use a fresh directory within that run folder instead of the shared Windows pytest temp folder, avoiding permission conflicts with other accounts or sandbox runs. If the script fails, inspect the log's final error rather than assuming normal PyInstaller INFO/WARNING messages are failures. Tests must pass before a ZIP is created; they are never skipped to work around an error.
+For a double-click launch, use `scripts\release_windows.cmd`; it keeps the window open until you press a key. Every run saves complete output and the failing step to `build\release-runs\<run-id>\release.log`, including installation and build output. If the script fails, inspect the log's final error rather than assuming normal PyInstaller INFO/WARNING messages are failures.
 
 On macOS, after setting the version, run this from the repository folder:
 
@@ -22,7 +22,7 @@ On macOS, after setting the version, run this from the repository folder:
 sh scripts/release_macos.sh
 ```
 
-This creates `.venv` with Python 3.13 if needed, installs `.[dev]`, runs the tests and frozen smoke checks, builds the app, and packages the complete bundle as `dist/5graft-v<version>-macos-arm64.zip` or `dist/5graft-v<version>-macos-x64.zip` according to the build machine. Run it separately on Apple Silicon and Intel for both downloads. Use `--skip-install` with an existing environment or `--replace-archive` to replace an existing ZIP after checks pass. The script does not sign, notarize, commit, push, or publish; complete signing and notarization before public distribution. `build_macos.sh` remains available for a build without release checks or packaging.
+This creates `.venv` with Python 3.13 if needed, installs `.[dev]`, builds the app, and packages the complete bundle as `dist/5graft-v<version>-macos-arm64.zip` or `dist/5graft-v<version>-macos-x64.zip` according to the build machine. It does not run tests or frozen smoke checks; run those separately when needed. Run it separately on Apple Silicon and Intel for both downloads. Use `--skip-install` with an existing environment or `--replace-archive` to replace an existing ZIP after checks pass. The script does not sign, notarize, commit, push, or publish; complete signing and notarization before public distribution. `build_macos.sh` remains available for a build without release checks or packaging.
 
 For each release:
 

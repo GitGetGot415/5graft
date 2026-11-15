@@ -56,7 +56,7 @@ After installing `.[dev]`, build on Windows with:
 
 Or run `powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1`. Launch `dist\5graft\5graft.exe`.
 
-For a tested Windows release ZIP, run `powershell -ExecutionPolicy Bypass -File scripts\release_windows.ps1`, or double-click `scripts\release_windows.cmd` to keep the window open afterward. It installs dependencies, runs tests and frozen smoke checks, builds the app, and creates `dist\5graft-v<version>-windows-x64.zip`. Each run saves a log under `build\release-runs`; see [releasing updates](docs/RELEASING.md) for options and troubleshooting.
+For a Windows release ZIP, run `powershell -ExecutionPolicy Bypass -File scripts\release_windows.ps1`, or double-click `scripts\release_windows.cmd` to keep the window open afterward. It installs dependencies, builds the app, and creates `dist\5graft-v<version>-windows-x64.zip` without running tests or frozen smoke checks. Each run saves a log under `build\release-runs`; see [releasing updates](docs/RELEASING.md) for options and troubleshooting.
 
 On macOS, install Xcode Command Line Tools and run:
 
@@ -66,7 +66,7 @@ On macOS, install Xcode Command Line Tools and run:
 
 Or run `sh scripts/build_macos.sh`. Launch `dist/5graft.app`. Build separately on Intel and Apple Silicon, preferably on macOS 12 to check compatibility. Local bundles can use ad-hoc signing; public macOS distribution requires Developer ID signing and notarization. Public Windows releases should be code-signed.
 
-For a tested macOS release ZIP, run `sh scripts/release_macos.sh`. It runs the tests and frozen smoke checks, builds the app, and creates `dist/5graft-v<version>-macos-<architecture>.zip`; see [releasing updates](docs/RELEASING.md) for options.
+For a macOS release ZIP, run `sh scripts/release_macos.sh`. It installs dependencies, builds the app, and creates `dist/5graft-v<version>-macos-<architecture>.zip` without running tests or frozen smoke checks; see [releasing updates](docs/RELEASING.md) for options.
 
 Measure the resulting distribution with `python scripts/audit_bundle.py dist/5graft`. See the [packaging audit](docs/PACKAGING_AUDIT.md) for exclusions and repeatable frozen-build smoke checks.
 
