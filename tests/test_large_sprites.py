@@ -181,6 +181,7 @@ def test_canvas_reuses_image_on_hover_and_detaches_selection_preview(app):
     try:
         canvas.show()
         app.processEvents()
+        canvas.grab()  # Fill the display cache before counting renders.
         with patch("fivegraft.canvas.image_for", wraps=image_for) as render:
             original = canvas.grab().toImage()
             canvas.grab()

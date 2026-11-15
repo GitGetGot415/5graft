@@ -1,0 +1,28 @@
+"""Shared pytest setup for 5graft tests."""
+
+import sys
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _destroy_leftover_qt_widgets():
+    """Destroy every top-level widget after each test.
+
+    Closing a window only hides it, so without this every editor window and
+    dialog stays alive for the rest of the session. Thousands of hidden
+    widgets make each later font, palette, and event-loop update slower.
+    """
+    yield
+    if "PySide6.QtWidgets" not in sys.modules:
+        return
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    if app is None:
+        return
+    for widget in app.topLevelWidgets():
+        widget.hide()
+        widget.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
