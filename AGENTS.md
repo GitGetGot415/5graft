@@ -6,6 +6,9 @@ Use the spelling "5graft" throughout this project. Correct misspellings immediat
 
 Check `git status` and preserve unrelated user changes. Never discard or overwrite work just to obtain a clean tree.
 
+**You are not allowed to touch the git.**
+- Never stage changes, commit to `main`, or create a branch.
+
 **Do not push anything to git without explicitly asking the user beforehand.**
 
 ## Where to work
