@@ -9,17 +9,15 @@ from PySide6.QtGui import (QBrush, QColor, QImage, QKeyEvent, QMouseEvent, QPain
                            QPen, QPolygonF, QTransform, QWheelEvent)
 from PySide6.QtWidgets import QWidget
 
-from .model import (PixelBlock, PixelDocument, RGBA, TRANSPARENT, thick_line_points,
-                    outlined_rectangle_points, ellipse_points)
-from .settings import AppSettings, DEFAULT_ROTATION_SNAP_RANGE
+from .model import PixelBlock, PixelDocument, RGBA, SHAPE_TOOLS, TRANSPARENT, shape_points
+from .settings import DEFAULT_ROTATION_SNAP_RANGE
 from .tools import TOOLS
 
 ZOOM_LEVELS = (0.25, 0.5, 1, 2, 4, 8, 16, 32)
 GRID_ZOOM_THRESHOLD = 8
 CHECKER_TILE_PIXELS = 8
 DEFAULT_DRAW_COLOR: RGBA = QColor("#AA7FFF").getRgb()
-HOVER_TOOLS = ("brush", "eraser", "line", "rectangle", "outlined_rectangle",
-               "filled_ellipse", "outlined_ellipse")
+HOVER_TOOLS = ("brush", "eraser", *SHAPE_TOOLS)
 SIZED_HOVER_TOOLS = ("brush", "eraser", "line")
 ROTATION_ICON_SIZE = 26
 ROTATION_HANDLE_GAP = 10
@@ -569,8 +567,7 @@ class CanvasWidget(QWidget):
                 painter.drawImage(self._onion_rect(rect, onion_document),
                                   self._onion_image(onion_document, self.onion_future_tint))
             painter.restore()
-        if self._drawing and self.tool in ("line", "rectangle", "outlined_rectangle",
-                                          "filled_ellipse", "outlined_ellipse") and self._start and self._end:
+        if self._drawing and self.tool in SHAPE_TOOLS and self._start and self._end:
             self._paint_preview(painter, rect)
         if self.grid_enabled and self.zoom >= GRID_ZOOM_THRESHOLD:
             grid_pen = QPen(QColor(90, 90, 90, 105))
@@ -915,21 +912,16 @@ class CanvasWidget(QWidget):
         preview = QColor(*self.color)
         preview.setAlpha(max(90, self.color[3] // 2))
         painter.setPen(Qt.PenStyle.NoPen)
-        if self.tool == "line":
-            points = thick_line_points(self._start, self._end, self.stroke_size)
-        elif self.tool in ("filled_ellipse", "outlined_ellipse"):
-            end = self._ellipse_end(self._end, self._shift_pressed)
-            thickness = self.stroke_size if self.tool == "outlined_ellipse" else 0
-            points = ellipse_points(self._start, end, thickness)
-        elif self.tool == "rectangle":
+        if self.tool == "rectangle":
             x0, x1 = sorted((self._start[0], self._end[0]))
             y0, y1 = sorted((self._start[1], self._end[1]))
             painter.fillRect(QRectF(rect.x() + x0 * self.zoom, rect.y() + y0 * self.zoom,
                                     (x1 - x0 + 1) * self.zoom, (y1 - y0 + 1) * self.zoom), preview)
             return
-        else:
-            points = outlined_rectangle_points(self._start, self._end, self.stroke_size)
-        for x, y in points:
+        end = self._end
+        if self.tool in ("filled_ellipse", "outlined_ellipse"):
+            end = self._ellipse_end(end, self._shift_pressed)
+        for x, y in shape_points(self.tool, self._start, end, self.stroke_size):
             if self.document.in_bounds(x, y):
                 painter.fillRect(QRectF(rect.x() + x * self.zoom, rect.y() + y * self.zoom,
                                         self.zoom, self.zoom), preview)
@@ -1173,17 +1165,11 @@ class CanvasWidget(QWidget):
         if self.tool in ("brush", "eraser") and self._last is not None:
             self.document.draw_line(self._last, end, TRANSPARENT if self.tool == "eraser" else self.color,
                                     self.stroke_size)
-        elif self.tool == "line":
-            self.document.draw_line(self._start, end, self.color, self.stroke_size)
-        elif self.tool == "rectangle":
-            self.document.draw_rectangle(self._start, end, self.color)
-        elif self.tool == "outlined_rectangle":
-            self.document.draw_outlined_rectangle(self._start, end, self.color, self.stroke_size)
-        elif self.tool in ("filled_ellipse", "outlined_ellipse"):
-            end = self._ellipse_end(end, self._shift_pressed or bool(
-                event.modifiers() & Qt.KeyboardModifier.ShiftModifier))
-            thickness = self.stroke_size if self.tool == "outlined_ellipse" else 0
-            self.document.draw_ellipse(self._start, end, self.color, thickness)
+        elif self.tool in SHAPE_TOOLS:
+            if self.tool in ("filled_ellipse", "outlined_ellipse"):
+                end = self._ellipse_end(end, self._shift_pressed or bool(
+                    event.modifiers() & Qt.KeyboardModifier.ShiftModifier))
+            self.document.draw_shape(self.tool, self._start, end, self.color, self.stroke_size)
         self._drawing = False
         self._start = self._last = self._end = None
         if self.document.commit_action():

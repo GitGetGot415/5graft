@@ -6,21 +6,25 @@ from typing import NamedTuple
 class ToolInfo(NamedTuple):
     symbol: str
     label: str
-    icon: str
     shortcut: bool = False
 
 
 TOOL_INFO = {
-    "brush": ToolInfo("B", "Brush", "Brush.png", True),
-    "eraser": ToolInfo("E", "Eraser", "Eraser.png", True),
-    "line": ToolInfo("L", "Straight line", "Line.png"),
-    "select": ToolInfo("S", "Select and move", "Select.png", True),
-    "fill": ToolInfo("G", "Fill bucket", "Fill Bucket.png", True),
-    "eyedropper": ToolInfo("I", "Eyedropper", "Eyedrop.png", True),
-    "text": ToolInfo("T", "Text", "Text.png", True),
-    "rectangle": ToolInfo("R", "Filled rectangle", "Filled Rectangle.png"),
-    "outlined_rectangle": ToolInfo("O", "Outlined rectangle", "Outlined Rectangle.png"),
-    "filled_ellipse": ToolInfo("C", "Filled ellipse", "Filled Ellipse.png"),
-    "outlined_ellipse": ToolInfo("Q", "Outlined ellipse", "Outlined Ellipse.png"),
+    "brush": ToolInfo("B", "Brush", True),
+    "eraser": ToolInfo("E", "Eraser", True),
+    "line": ToolInfo("L", "Straight line"),
+    "select": ToolInfo("S", "Select and move", True),
+    "fill": ToolInfo("G", "Fill bucket", True),
+    "eyedropper": ToolInfo("I", "Eyedropper", True),
+    "text": ToolInfo("T", "Text", True),
+    "rectangle": ToolInfo("R", "Filled rectangle"),
+    "outlined_rectangle": ToolInfo("O", "Outlined rectangle"),
+    "filled_ellipse": ToolInfo("C", "Filled ellipse"),
+    "outlined_ellipse": ToolInfo("Q", "Outlined ellipse"),
 }
 TOOLS = tuple(TOOL_INFO)
+
+
+def tool_icon(tool: str) -> str:
+    """Each tool's icon is named after its ID in assets/."""
+    return f"{tool}.png"

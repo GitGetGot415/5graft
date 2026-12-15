@@ -18,25 +18,25 @@ from fivegraft import settings
 from fivegraft import __version__
 from fivegraft.updates import Release, RELEASES_URL, version_number
 from fivegraft.animation import AudioClip, new_id
-from fivegraft.apng_io import load_apng, save_timeline_apng
+from fivegraft.apng_io import load_apng, save_apng
 from fivegraft.app import available_fonts, apply_app_font
 from fivegraft.code import CodeStack, EventHat, Program, make_block
 from fivegraft.color_picker import ColorPicker
 from fivegraft.custom_block_ui import CustomBlockDialog
-from fivegraft.gif_io import load_gif, save_timeline_gif
+from fivegraft.gif_io import load_gif, save_gif
 from fivegraft.image_io import load_image
-from fivegraft import main_window
+from fivegraft import dialogs as fivegraft_dialogs, main_window
 from fivegraft.media_io import load_mp4, probe_mp4, verify_audio
 from fivegraft.png_io import load_png, save_png
 from fivegraft.project import Project
 from fivegraft.project_io import load_project, save_project
 from fivegraft.resources import resource_path
-from fivegraft.timeline_export import save_timeline_mp4
+from fivegraft.media_io import save_mp4
 
 # Use temporary preferences and projects; never write the user's settings.
 settings.load_settings = lambda: settings.AppSettings(check_updates_on_startup=False)
 settings.save_settings = lambda *args, **kwargs: None
-main_window.save_settings = settings.save_settings
+main_window.save_settings = fivegraft_dialogs.save_settings = settings.save_settings
 
 
 class SmokeWindow(main_window.MainWindow):
@@ -65,7 +65,7 @@ class SmokeWindow(main_window.MainWindow):
                 load_project(Path(path)).validate()
             print("PASS frozen startup, fonts, icons, notices and sample projects", flush=True)
 
-            dialogs = [main_window.SettingsDialog(self.settings, self),
+            dialogs = [fivegraft_dialogs.SettingsDialog(self.settings, self),
                        ColorPicker((12, 34, 56, 128), [], self),
                        CustomBlockDialog(self.settings, parent=self)]
             self.updates._completed(Release(version_number(__version__) + 1, RELEASES_URL))
@@ -124,12 +124,12 @@ class SmokeWindow(main_window.MainWindow):
             assert load_image(svg).pixel(0, 0) == (255, 0, 0, 255)
             print("PASS code workspace, timeline, project storage, exact PNG and still-image/SVG imports", flush=True)
 
-            save_timeline_apng(folder / "animation.png", project)
+            save_apng(folder / "animation.png", project)
             apng = load_apng(folder / "animation.png", sample_ticks=6)
             assert apng.costumes[0].drawing.pixel(0, 0) == (12, 34, 56, 128)
-            save_timeline_gif(folder / "animation.gif", project)
+            save_gif(folder / "animation.gif", project)
             assert load_gif(folder / "animation.gif", sample_ticks=6).costume_count == 2
-            save_timeline_mp4(folder / "animation.mp4", project)
+            save_mp4(folder / "animation.mp4", project)
             assert probe_mp4(folder / "animation.mp4")["has_audio"]
             imported, audio = load_mp4(folder / "animation.mp4", sample_ticks=6)
             assert imported.costume_count == 2 and audio is not None

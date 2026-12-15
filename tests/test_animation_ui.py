@@ -14,7 +14,8 @@ from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
 
 from fivegraft.animation import Sprite, new_id
-from fivegraft.main_window import CanvasResizeDialog, MainWindow
+from fivegraft.main_window import MainWindow
+from fivegraft.dialogs import CanvasResizeDialog
 from fivegraft.project import SpriteTrack, Project
 from fivegraft.project_io import load_project, save_project
 from fivegraft.settings import AppSettings
@@ -417,7 +418,7 @@ class SpriteUiTests(unittest.TestCase):
                 self.assertEqual(project.active_visual_track_id, original.id)
                 self.assertEqual((sprite.costumes[-1].drawing.width, sprite.costumes[-1].drawing.height), (2, 1))
                 self.assertEqual(bytes(sprite.costumes[-1].drawing.pixels), bytes((1, 2, 3, 0)) * 2)
-                with patch("fivegraft.main_window.MAX_PROJECT_RGBA_BYTES", 96), patch.object(QMessageBox, "information") as warning:
+                with patch("fivegraft.main_window.MAX_PROJECT_RGBA_BYTES", 96), patch.object(QMessageBox, "warning") as warning:
                     window.add_costume(track_id=small.id)
                     warning.assert_called_once()
                 self.assertEqual(sprite.costume_count, 2)
@@ -450,7 +451,7 @@ class SpriteUiTests(unittest.TestCase):
                     "fivegraft.media_ui.probe_mp4", return_value={"fps": 12, "duration": 1}), patch(
                     "fivegraft.timeline_ui.QInputDialog.getInt", return_value=(12, True)), patch(
                     "fivegraft.media_ui.load_mp4", return_value=(imported, None)) as decode:
-                window.media.import_mp4()
+                window.media.import_animation("MP4")
             self.assertNotIn("width", decode.call_args.kwargs)
             self.assertNotIn("height", decode.call_args.kwargs)
             self.assertEqual((window.document.width, window.document.height), (4, 6))

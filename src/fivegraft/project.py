@@ -14,8 +14,8 @@ from .code import (Block, TICKS_PER_SECOND, MAX_PROJECT_TICK, MAX_PROJECT_CODE_B
 from .runtime import ProjectEvaluator, pixel_position
 from .graphics import graphics_image, render_graphics
 from .block_registry import GRAPHICS_EFFECTS
+from .values import MAX_NAME_LENGTH, check_name, size_text
 
-MAX_NAME_LENGTH = 255
 MAX_VISUAL_TRACKS = 64
 MAX_PROJECT_RGBA_BYTES = 512 * 1024 * 1024
 MAX_PROJECT_AUDIO_BYTES = 64 * 1024 * 1024
@@ -23,20 +23,6 @@ MAX_PROJECT_AUDIO_BYTES = 64 * 1024 * 1024
 
 def utc_timestamp() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-
-
-def _name(value: str, kind: str) -> str:
-    if not isinstance(value, str) or not value.strip() or len(value.strip()) > MAX_NAME_LENGTH:
-        raise ValueError(f"{kind} name must contain 1–{MAX_NAME_LENGTH} characters")
-    return value.strip()
-
-
-def _track_common(track: object, kind: str) -> None:
-    if not isinstance(track.id, str) or not ID_PATTERN.fullmatch(track.id):
-        raise ValueError(f"{kind} has an invalid ID")
-    track.name = _name(track.name, kind)
-    if type(track.enabled) is not bool:
-        raise ValueError(f"{kind} enabled must be boolean")
 
 
 @dataclass
@@ -47,9 +33,13 @@ class SpriteTrack:
     enabled: bool = True
 
     def __post_init__(self) -> None:
-        _track_common(self, "Sprite track")
+        if not isinstance(self.id, str) or not ID_PATTERN.fullmatch(self.id):
+            raise ValueError("Sprite track has an invalid ID")
+        self.name = check_name(self.name, "Sprite name")
+        if type(self.enabled) is not bool:
+            raise ValueError("Sprite track enabled must be boolean")
         if not isinstance(self.sprite, Sprite):
-            raise ValueError("Visual track needs an sprite")
+            raise ValueError("Sprite track needs a sprite")
         self.sprite.validate()
 
     @property
@@ -109,15 +99,21 @@ class Project:
                  duration_ticks: int = 5 * TICKS_PER_SECOND,
                  execution_order=None, random_seed: int = 0,
                  variables: list[str] | None = None, broadcasts: list[str] | None = None):
-        self.name = _name(name, "Project")
+        self.name = check_name(name, "Project name")
         PixelDocument._validate_size(width, height)
         self.width, self.height = width, height
         self.visual_tracks = list(visual_tracks)
         self.execution_order = ([t.sprite.id for t in self.visual_tracks] if execution_order is None else list(execution_order))
         self._evaluation_cache = None
         self._timeline_cache = None
-        self.timeline_order = ([t.id for t in reversed(self.visual_tracks)]
-                               if timeline_order is None else list(timeline_order))
+        if timeline_order is not None:
+            # Saved for public format 1; always the reverse of visual_tracks.
+            track_ids = [t.id for t in self.visual_tracks]
+            if (any(not isinstance(tid, str) for tid in timeline_order)
+                    or len(timeline_order) != len(track_ids) or set(timeline_order) != set(track_ids)):
+                raise ValueError("Timeline order must contain every track exactly once")
+            if list(reversed(timeline_order)) != track_ids:
+                raise ValueError("Timeline order differs from track order")
         self.active_visual_track_id = (self.visual_tracks[0].id if self.visual_tracks else None) if active_visual_track_id is None else active_visual_track_id
         self.playhead_tick = playhead_tick
         self._duration_ticks = duration_ticks
@@ -179,13 +175,13 @@ class Project:
             raise ValueError("Project execution order must contain every sprite exactly once")
         if type(self._duration_ticks) is not int or not 1 <= self._duration_ticks <= MAX_PROJECT_TICK:
             raise ValueError("Project duration is outside the project clock limit")
-        _name(self.name, "Project")
+        check_name(self.name, "Project name")
         PixelDocument._validate_size(self.width, self.height)
         for label, timestamp in (("Created", self.created_at), ("Modified", self.modified_at)):
             if not isinstance(timestamp, str) or not timestamp or len(timestamp) > 64:
                 raise ValueError(f"{label} timestamp is invalid")
         if not 1 <= len(self.visual_tracks) <= MAX_VISUAL_TRACKS:
-            raise ValueError("Project needs 1–64 visual tracks")
+            raise ValueError("Project needs 1–64 sprites")
         ids = []
         rgba_bytes = audio_bytes = 0
         for track in self.visual_tracks:
@@ -212,18 +208,10 @@ class Project:
         validate_custom_blocks(self)
         if len(ids) != len(set(ids)):
             raise ValueError("Duplicate project ID")
-        visual_ids = [t.id for t in self.visual_tracks]
-        track_ids = set(visual_ids)
-        if (any(not isinstance(tid, str) for tid in self.timeline_order)
-                or len(self.timeline_order) != len(track_ids)
-                or set(self.timeline_order) != track_ids):
-            raise ValueError("Timeline order must contain every track exactly once")
-        if list(reversed(self.timeline_order)) != visual_ids:
-            raise ValueError("Timeline order differs from track order")
         if rgba_bytes > MAX_PROJECT_RGBA_BYTES:
-            raise ValueError("Project RGBA costumes exceed 512 MiB")
+            raise ValueError(f"Project RGBA costumes exceed {size_text(MAX_PROJECT_RGBA_BYTES)}")
         if audio_bytes > MAX_PROJECT_AUDIO_BYTES:
-            raise ValueError("Project embedded audio exceeds 64 MiB")
+            raise ValueError(f"Project embedded audio exceeds {size_text(MAX_PROJECT_AUDIO_BYTES)}")
         if self.active_visual_track_id not in {track.id for track in self.visual_tracks}:
             raise ValueError("Active visual track is missing")
         if type(self.playhead_tick) is not int or not 0 <= self.playhead_tick <= self.duration_ticks:
@@ -231,12 +219,11 @@ class Project:
 
     def add_visual_track(self, track: SpriteTrack, *, select: bool = True) -> None:
         if len(self.visual_tracks) >= MAX_VISUAL_TRACKS:
-            raise ValueError("Project exceeds the 64 visual track limit")
+            raise ValueError("Project exceeds the 64 sprite limit")
         track.__post_init__()
         previous = self.active_visual_track_id
         self.visual_tracks.append(track)
         self.execution_order.append(track.sprite.id)
-        self.timeline_order.insert(0, track.id)
         if select:
             self.active_visual_track_id = track.id
         try:
@@ -244,7 +231,6 @@ class Project:
         except ValueError:
             self.visual_tracks.pop()
             self.execution_order.pop()
-            self.timeline_order.pop(0)
             self.active_visual_track_id = previous
             raise
 
@@ -253,9 +239,9 @@ class Project:
         source = self.visual_tracks[self._visual_index(track_id)]
         sprite = source.sprite
         if len(self.visual_tracks) >= MAX_VISUAL_TRACKS:
-            raise ValueError("Project exceeds the 64 visual track limit")
+            raise ValueError("Project exceeds the 64 sprite limit")
         if self.rgba_bytes + sprite.costume_count * sprite.width * sprite.height * 4 > MAX_PROJECT_RGBA_BYTES:
-            raise ValueError("Duplicated sprite would exceed the project 512 MiB RGBA limit")
+            raise ValueError(f"Duplicated sprite would exceed the project {size_text(MAX_PROJECT_RGBA_BYTES)} RGBA limit")
         names = {track.name for track in self.visual_tracks}
         number = 1
         while True:
@@ -290,7 +276,7 @@ class Project:
 
     def remove_visual_track(self, track_id: str) -> SpriteTrack:
         if len(self.visual_tracks) == 1:
-            raise ValueError("The final visual track cannot be removed")
+            raise ValueError("The final sprite cannot be deleted")
         index = self._visual_index(track_id)
         from .code import CustomHat
         from .custom_blocks import delete_definition
@@ -304,30 +290,27 @@ class Project:
                 if node.kind == "get" and node.inputs["sprite_id"] == removed.sprite.id:
                     node.inputs["sprite_id"] = "@self"
         self.execution_order.remove(removed.sprite.id)
-        self.timeline_order.remove(track_id)
         if self.active_visual_track_id == track_id:
             self.active_visual_track_id = self.visual_tracks[min(index, len(self.visual_tracks) - 1)].id
         self.playhead_tick = min(self.playhead_tick, self.duration_ticks)
         return removed
 
-    def move_visual_track(self, track_id: str, destination: int) -> bool:
-        if not 0 <= destination < len(self.visual_tracks):
-            raise ValueError("Visual track destination is invalid")
-        index = self._visual_index(track_id)
-        if index == destination:
-            return False
-        return self.move_track(track_id, self.timeline_order.index(self.visual_tracks[destination].id))
+    @property
+    def timeline_order(self) -> list[str]:
+        """Track IDs as timeline rows, top to bottom: front-most sprite first."""
+        return [track.id for track in reversed(self.visual_tracks)]
 
     def move_track(self, track_id: str, destination: int) -> bool:
         """Move a timeline row and update the sprites' initial layer order."""
-        if not 0 <= destination < len(self.timeline_order):
+        order = self.timeline_order
+        if not 0 <= destination < len(order):
             raise ValueError("Track destination is invalid")
-        index = self.timeline_order.index(track_id)
+        index = order.index(track_id)
         if index == destination:
             return False
-        self.timeline_order.insert(destination, self.timeline_order.pop(index))
-        positions = {tid: index for index, tid in enumerate(self.timeline_order)}
-        self.visual_tracks.sort(key=lambda track: positions[track.id], reverse=True)
+        order.insert(destination, order.pop(index))
+        tracks = {track.id: track for track in self.visual_tracks}
+        self.visual_tracks[:] = [tracks[tid] for tid in reversed(order)]
         return True
 
     def select_visual_track(self, track_id: str, costume_id: str | None = None) -> None:
@@ -349,7 +332,7 @@ class Project:
         self.track(track_id).enabled = enabled
 
     def rename_track(self, track_id: str, name: str) -> None:
-        name = _name(name, "Track")
+        name = check_name(name, "Sprite name")
         track = self.track(track_id)
         track.name = name
         if isinstance(track, SpriteTrack):
@@ -373,7 +356,7 @@ class Project:
         sprite = self.visual_tracks[self._visual_index(track_id)].sprite
         total = self.rgba_bytes + sprite.costume_count * (width * height - sprite.width * sprite.height) * 4
         if total > MAX_PROJECT_RGBA_BYTES:
-            raise ValueError("Resized project RGBA costumes exceed 512 MiB")
+            raise ValueError(f"Resized project RGBA costumes exceed {size_text(MAX_PROJECT_RGBA_BYTES)}")
         return sprite.resize_canvas(width, height)
 
     def crop_sprite_to_content(self, track_id: str) -> bool:
@@ -417,19 +400,6 @@ class Project:
                     bounds = current if bounds is None else (min(bounds[0], current[0]), min(bounds[1], current[1]),
                                                              max(bounds[2], current[2]), max(bounds[3], current[3]))
         return bounds
-
-    @staticmethod
-    def track_visual_boundaries(track: SpriteTrack) -> set[int]:
-        return {0, *track.sprite.program.event_ticks()}
-
-    def visual_boundaries(self, *, cancel=None) -> list[int]:
-        evaluator = self.evaluator(fresh=True)
-        boundaries = []
-        for tick in evaluator.change_ticks(cancel=cancel):
-            boundaries.append(tick)
-            if len(boundaries) > 432000:
-                raise ValueError("Animation sampling exceeds 432000 boundaries")
-        return [*boundaries, self.duration_ticks]
 
     def evaluation_key(self):
         return (self.width, self.height, self.duration_ticks, self.random_seed,
@@ -492,7 +462,7 @@ class Project:
     def add_sound(self, sprite, sound):
         sound.__post_init__()
         if self.audio_bytes + len(sound.data) > MAX_PROJECT_AUDIO_BYTES:
-            raise ValueError("Project embedded audio would exceed 64 MiB")
+            raise ValueError(f"Project embedded audio would exceed {size_text(MAX_PROJECT_AUDIO_BYTES)}")
         sprite.sounds.append(sound)
         try:
             self.validate()
@@ -595,27 +565,24 @@ class Project:
                        tuple((s.id, s.name, s.media_type, s.data, s.duration_ms, s.trim_ms, s.volume)
                              for s in t.sprite.sounds))
                       for t in self.visual_tracks),
-                tuple(self.timeline_order), tuple(self.execution_order))
+                tuple(self.execution_order))
 
     @property
     def dirty(self) -> bool:
         return self._saved_content is None or self._content() != self._saved_content
 
     def mark_saved(self) -> None:
-        for track in self.visual_tracks:
-            for costume in track.sprite.costumes:
-                costume.drawing.mark_saved()
         self._saved_content = self._content()
 
     def snapshot(self):
         return deepcopy((self.width, self.height, self.visual_tracks,
-                         self.active_visual_track_id, self.playhead_tick, self.timeline_order,
+                         self.active_visual_track_id, self.playhead_tick,
                          self._duration_ticks, self.execution_order, self.random_seed,
                          self.variables, self.broadcasts))
 
     def restore(self, snapshot) -> None:
         (self.width, self.height, self.visual_tracks,
-         self.active_visual_track_id, self.playhead_tick, self.timeline_order,
+         self.active_visual_track_id, self.playhead_tick,
          self._duration_ticks, self.execution_order, self.random_seed,
          self.variables, self.broadcasts) = deepcopy(snapshot)
         self._evaluation_cache = None

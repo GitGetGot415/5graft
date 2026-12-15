@@ -82,7 +82,7 @@ class ProjectUiTests(unittest.TestCase):
                   patch("fivegraft.app.sys.argv", ["5graft.exe", str(path)]),
                   patch("fivegraft.settings.load_settings", return_value=AppSettings()),
                   patch("fivegraft.app.apply_app_font"),
-                  patch("fivegraft.app.QMessageBox.warning") as warning,
+                  patch("fivegraft.messages.QMessageBox.warning") as warning,
                   patch("fivegraft.main_window.MainWindow") as editor_type):
                 main()
             editor_type.assert_called_once()

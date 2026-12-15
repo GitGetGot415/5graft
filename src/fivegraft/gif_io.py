@@ -2,13 +2,12 @@
 
 from fractions import Fraction
 from pathlib import Path
-import os
-import tempfile
 
 from PIL import GifImagePlugin, Image, UnidentifiedImageError
 
-from .animation import Sprite
-from .media_io import MAX_EXPORT_TICKS, MAX_VIDEO_FILE_BYTES, MediaError, _sprite_visible_range
+from .values import size_text
+from .files import atomic_path
+from .media_io import MAX_VIDEO_FILE_BYTES, MediaError, export_frames, export_range
 from .model import PixelDocument
 from .animation_sampling import animation_info, sample_costumes, validate_sampling
 from .project import TICKS_PER_SECOND
@@ -19,7 +18,7 @@ GIF_FPS = 50  # Use 20 ms frames; common GIF readers stretch shorter delays.
 def _open_gif(path):
     source = Path(path)
     if not source.is_file() or not 0 < source.stat().st_size <= MAX_VIDEO_FILE_BYTES:
-        raise MediaError("GIF input must be an existing file of at most 256 MiB")
+        raise MediaError(f"GIF input must be an existing file of at most {size_text(MAX_VIDEO_FILE_BYTES)}")
     image = Image.open(source)
     try:
         if image.format != "GIF":
@@ -78,11 +77,8 @@ def _save_frames(path, width, height, count, frames, *, enlarge=1, progress=None
         PixelDocument._validate_size(output_width, output_height)
     except ValueError as error:
         raise MediaError(str(error)) from error
-    destination = Path(path)
-    temporary = None
     try:
-        descriptor, temporary = tempfile.mkstemp(prefix=".gif-save-", suffix=".gif", dir=destination.parent)
-        with os.fdopen(descriptor, "wb") as stream:
+        with atomic_path(path, ".gif") as temporary, open(temporary, "wb") as stream:
             started = False
 
             def write_frame(payload, delay):
@@ -111,17 +107,9 @@ def _save_frames(path, width, height, count, frames, *, enlarge=1, progress=None
                 raise MediaError("GIF export did not produce the expected frames")
             write_frame(pending, delay)
             stream.write(b";")
-        os.replace(temporary, destination)
-        temporary = None
         return output_width, output_height
     except OSError as error:
         raise MediaError(f"GIF export failed: {error}") from error
-    finally:
-        if temporary is not None:
-            try:
-                os.unlink(temporary)
-            except OSError:
-                pass
 
 
 def _sample_ticks(start, end):
@@ -130,23 +118,9 @@ def _sample_ticks(start, end):
     return count, (start + min(duration - 1, index * TICKS_PER_SECOND // GIF_FPS) for index in range(count))
 
 
-def save_gif(path, sprite, *, duration_ticks=None, project=None, enlarge=1, trim_visible=False, progress=None):
-    if duration_ticks is None and project is None and not sprite.program.is_static:
-        raise MediaError("Dynamic sprite export requires the project's End (duration_ticks)")
-    duration = (project.duration_ticks if project is not None else max(1, sprite.program.schedule().end_tick)) if duration_ticks is None else duration_ticks
-    if type(duration) is not int or not 1 <= duration <= MAX_EXPORT_TICKS:
-        raise MediaError("GIF export is limited to one hour (432000 ticks)")
-    start, end = (_sprite_visible_range(sprite, duration, project, progress, format="GIF")
-                  if trim_visible else (0, duration))
+def save_gif(path, project, sprite=None, *, enlarge=1, trim_visible=False, progress=None):
+    """Export the stage, or one sprite at its local origin, sampled at GIF_FPS."""
+    start, end = export_range(project, sprite, trim_visible=trim_visible, progress=progress, format="GIF")
     count, ticks = _sample_ticks(start, end)
-    frames = project.render_sprite_ticks(sprite, ticks) if project is not None else sprite.render_ticks(ticks)
-    return _save_frames(path, sprite.width, sprite.height, count, frames, enlarge=enlarge, progress=progress)
-
-
-def save_timeline_gif(path, project, *, enlarge=1, progress=None):
-    duration = project.duration_ticks
-    if type(duration) is not int or not 1 <= duration <= MAX_EXPORT_TICKS:
-        raise MediaError("GIF export is limited to one hour (432000 ticks)")
-    count, ticks = _sample_ticks(0, duration)
-    return _save_frames(path, project.width, project.height, count, project.render_ticks(ticks),
-                        enlarge=enlarge, progress=progress)
+    (width, height), frames = export_frames(project, sprite, ticks)
+    return _save_frames(path, width, height, count, frames, enlarge=enlarge, progress=progress)

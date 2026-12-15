@@ -5,12 +5,13 @@ import zipfile
 import pytest
 
 from fivegraft.animation import Sprite, new_id
-from fivegraft.code import (CodeStack, EventHat, Block, Program, evaluate_position,
+from fivegraft.code import (CodeStack, EventHat, Block, Program,
                             translate_path, clamp_translation, MAX_POSITION, MIN_POSITION,
                             MAX_PROJECT_TICK, MAX_COMMANDS, MAX_STACKS)
+from script_helpers import evaluate_position
 from fivegraft.project import SpriteTrack, Project
 from fivegraft.project_io import load_project, save_project, ProjectFormatError
-from fivegraft.timeline_export import save_timeline_mp4
+from fivegraft.media_io import save_mp4
 
 
 def stack(tick, *commands, x=30, y=30):
@@ -144,8 +145,8 @@ def test_mp4_skipped_events(monkeypatch, tmp_path):
     mp4 = {}
     def capture_mp4(path, width, height, fps, count, costumes, *args, **kwargs):
         mp4["costumes"] = list(costumes)
-    monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames", capture_mp4)
-    save_timeline_mp4(tmp_path / "out.mp4", project)
+    monkeypatch.setattr("fivegraft.media_io._save_mp4_frames", capture_mp4)
+    save_mp4(tmp_path / "out.mp4", project)
     assert [d.visible_bounds() for d in mp4["costumes"]] == [(15, 20, 15, 20)] * 13 + [(40, 20, 40, 20)] * 4 + [(37, 15, 37, 15)] * 103 + [(80, 15, 80, 15)]
 
 
@@ -160,7 +161,7 @@ def test_delayed_costume_and_end_events():
     a.program.stacks[-1].commands.append(Block(new_id(), "graphics", {"mode": "hide", "effect": "color", "value": 0}))
     assert track.duration_ticks == 46
     project.set_duration_ticks(46)
-    assert project.visual_boundaries() == [0, 3, 10, 27, 28, 45, 46]
+    assert list(project.evaluator(fresh=True).change_ticks()) == [0, 3, 10, 27, 28, 45]
     assert project.composite(10).pixel(25, 20)[3] == 255
     assert project.composite(27).pixel(29, 20)[3] == 255
     assert project.composite(28).pixel(35, 20)[3] == 255

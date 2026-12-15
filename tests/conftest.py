@@ -6,6 +6,12 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def _isolate_settings(monkeypatch, tmp_path):
+    """Never read or write the developer's real preferences, whatever a test patches."""
+    monkeypatch.setattr("fivegraft.settings.settings_path", lambda: tmp_path / "settings.json")
+
+
+@pytest.fixture(autouse=True)
 def _destroy_leftover_qt_widgets():
     """Destroy every top-level widget after each test.
 

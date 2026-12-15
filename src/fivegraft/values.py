@@ -3,6 +3,23 @@
 import math
 
 MAX_TEXT = 1_048_576
+MAX_NAME_LENGTH = 255
+
+
+def size_text(size: int) -> str:
+    """Describe a byte limit such as 64 MiB or 4 GiB."""
+    return f"{size // 2**30} GiB" if size >= 2**30 and size % 2**30 == 0 else f"{size // 2**20} MiB"
+
+
+def check_name(value, label, *, strip=True):
+    """Return a name of 1–255 characters, stripped unless strip is False."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{label} must contain 1–{MAX_NAME_LENGTH} characters")
+    if strip:
+        value = value.strip()
+    if len(value) > MAX_NAME_LENGTH:
+        raise ValueError(f"{label} must contain 1–{MAX_NAME_LENGTH} characters")
+    return value
 
 
 def value(v):
@@ -16,7 +33,7 @@ def value(v):
         if not finite:
             raise ValueError("Numbers must be finite")
     if isinstance(v, str) and len(v.encode("utf-8")) > MAX_TEXT:
-        raise ValueError("Text exceeds 1 MiB")
+        raise ValueError(f"Text exceeds {size_text(MAX_TEXT)}")
     return v
 
 
@@ -68,7 +85,7 @@ def join_text(inputs):
         part = text(item)
         size += len(part.encode("utf-8"))
         if size > MAX_TEXT:
-            raise ValueError("Text exceeds 1 MiB")
+            raise ValueError(f"Text exceeds {size_text(MAX_TEXT)}")
         parts.append(part)
     return "".join(parts)
 
@@ -79,7 +96,7 @@ def replace_text(source, search, replacement, mode):
     count = source.count(search) if mode == "all" else int(search in source)
     size = len(source.encode("utf-8")) + count * (len(replacement.encode("utf-8")) - len(search.encode("utf-8")))
     if size > MAX_TEXT:
-        raise ValueError("Text exceeds 1 MiB")
+        raise ValueError(f"Text exceeds {size_text(MAX_TEXT)}")
     if mode == "last" and count:
         position = source.rfind(search)
         return source[:position] + replacement + source[position + len(search):]

@@ -7,8 +7,9 @@ from functools import lru_cache
 from pathlib import Path
 
 from PySide6.QtGui import QFont, QFontDatabase
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication
 
+from .messages import show_error
 from .resources import resource_path
 from . import __version__
 
@@ -85,6 +86,6 @@ def main() -> int:
     window = MainWindow(project, project_path, settings=settings)
     window.show()
     if startup_error is not None:
-        QMessageBox.warning(window, "Project could not be opened", startup_error)
+        show_error(window, "Project", "opened", startup_error)
     window.updates.schedule_startup()
     return app.exec()

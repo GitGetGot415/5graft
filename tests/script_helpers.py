@@ -1,6 +1,8 @@
 """Explicit Code fixtures for tests that need timed costumes and sounds."""
 
-from fivegraft.code import CodeStack, EventHat, Program, Block, new_id, make_block
+from fivegraft.code import CodeStack, EventHat, Program, Block, evaluate_sprite, new_id, make_block
+from fivegraft.graphics import render_graphics
+from fivegraft.model import PixelDocument
 
 
 def script_costumes(sprite, lengths=None, *, start=0, hide=False):
@@ -27,3 +29,27 @@ def script_sound(project, clip, *, start=0, sprite=None):
     sprite.program.stacks.append(stack)
     sprite.program.execution_order.append(stack.id)
     return clip
+
+
+def render_local(sprite, tick):
+    """Render one sprite by itself, at its local origin."""
+    state = evaluate_sprite(sprite, tick)
+    if not state.visible or state.costume_id is None:
+        return PixelDocument(sprite.width, sprite.height)
+    costume = next(c for c in sprite.costumes if c.id == state.costume_id)
+    return render_graphics(costume.drawing, state)
+
+
+def evaluate_position(sprite, tick):
+    state = evaluate_sprite(sprite, tick)
+    return state.x, state.y
+
+
+def block_icon_pixmap(name, color):
+    """The recolored asset a block icon paints, at its block size."""
+    from PySide6.QtCore import QSize
+    from PySide6.QtGui import QColor
+    from fivegraft.block_style import BLOCK_ICONS
+    from fivegraft.resources import accent_asset_pixmap
+    icon = BLOCK_ICONS[name]
+    return accent_asset_pixmap(icon.asset, QColor(color), QSize(icon.width, icon.height))

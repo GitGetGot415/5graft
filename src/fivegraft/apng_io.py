@@ -4,24 +4,23 @@ from __future__ import annotations
 
 from fractions import Fraction
 from pathlib import Path
-import os
 import struct
-import tempfile
 import zlib
 
 from PIL import Image, UnidentifiedImageError
 
+from .values import size_text
 from .animation import Sprite
-from .media_io import MAX_EXPORT_TICKS, MAX_VIDEO_FILE_BYTES, MediaError, _sprite_visible_range
+from .files import atomic_path
+from .media_io import MAX_EXPORT_TICKS, MAX_VIDEO_FILE_BYTES, MediaError, export_frames, export_range
 from .model import PixelDocument
 from .animation_sampling import animation_info, sample_costumes, validate_sampling
-from .project import TICKS_PER_SECOND
 
 
 def _open_apng(path):
     source = Path(path)
     if not source.is_file() or source.stat().st_size > MAX_VIDEO_FILE_BYTES:
-        raise MediaError("APNG input must be an existing file of at most 256 MiB")
+        raise MediaError(f"APNG input must be an existing file of at most {size_text(MAX_VIDEO_FILE_BYTES)}")
     image = Image.open(source)
     if image.format != "PNG" or "loop" not in image.info:
         image.close()
@@ -68,16 +67,13 @@ def _chunk(stream, name: bytes, payload: bytes):
 
 def _save_frames(path, width, height, count, frames, *, enlarge=1, progress=None):
     if type(count) is not int or not 1 <= count <= MAX_EXPORT_TICKS:
-        raise MediaError("APNG export is limited to one hour (432000 ticks)")
+        raise MediaError(f"APNG export is limited to one hour ({MAX_EXPORT_TICKS} ticks)")
     if type(enlarge) is not int or not 1 <= enlarge <= 8:
         raise MediaError("APNG enlargement must be an integer from 1 to 8")
     output_width, output_height = width * enlarge, height * enlarge
     PixelDocument._validate_size(output_width, output_height)
-    destination = Path(path)
-    temporary = None
     try:
-        descriptor, temporary = tempfile.mkstemp(prefix=".apng-save-", suffix=".png", dir=destination.parent)
-        with os.fdopen(descriptor, "wb") as stream:
+        with atomic_path(path, ".png") as temporary, open(temporary, "wb") as stream:
             stream.write(b"\x89PNG\r\n\x1a\n")
             _chunk(stream, b"IHDR", struct.pack(">IIBBBBB", output_width, output_height, 8, 6, 0, 0, 0))
             _chunk(stream, b"acTL", struct.pack(">II", count, 0))
@@ -103,35 +99,13 @@ def _save_frames(path, width, height, count, frames, *, enlarge=1, progress=None
                 if progress is not None and not progress(index + 1, count):
                     raise MediaError("APNG export was canceled")
             _chunk(stream, b"IEND", b"")
-        os.replace(temporary, destination)
-        temporary = None
         return output_width, output_height
     except OSError as error:
         raise MediaError(f"APNG export failed: {error}") from error
-    finally:
-        if temporary is not None:
-            try:
-                os.unlink(temporary)
-            except OSError:
-                pass
 
 
-def save_apng(path, sprite: Sprite, *, duration_ticks=None, project=None, enlarge=1,
-              trim_visible=False, progress=None):
-    if duration_ticks is None and project is None and not sprite.program.is_static:
-        raise MediaError("Dynamic sprite export requires the project's End (duration_ticks)")
-    duration = (project.duration_ticks if project is not None else max(1, sprite.program.schedule().end_tick)) if duration_ticks is None else duration_ticks
-    if type(duration) is not int or not 1 <= duration <= MAX_EXPORT_TICKS:
-        raise MediaError("APNG export is limited to one hour (432000 ticks)")
-    start, end = (_sprite_visible_range(sprite, duration, project, progress, format="APNG")
-                  if trim_visible else (0, duration))
-    frames = (project.render_sprite_ticks(sprite, range(start, end)) if project is not None
-              else sprite.render_ticks(range(start, end)))
-    return _save_frames(path, sprite.width, sprite.height, end - start, frames,
-                        enlarge=enlarge, progress=progress)
-
-
-def save_timeline_apng(path, project, *, enlarge=1, progress=None):
-    count = project.duration_ticks
-    return _save_frames(path, project.width, project.height, count,
-                        project.render_ticks(range(count)), enlarge=enlarge, progress=progress)
+def save_apng(path, project, sprite: Sprite | None = None, *, enlarge=1, trim_visible=False, progress=None):
+    """Export the stage, or one sprite at its local origin, with one frame per tick."""
+    start, end = export_range(project, sprite, trim_visible=trim_visible, progress=progress, format="APNG")
+    (width, height), frames = export_frames(project, sprite, range(start, end))
+    return _save_frames(path, width, height, end - start, frames, enlarge=enlarge, progress=progress)

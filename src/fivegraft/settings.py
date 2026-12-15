@@ -5,16 +5,15 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 import json
 import math
-import os
 from pathlib import Path
 import re
 import sys
-import tempfile
 
 from PySide6.QtCore import QStandardPaths
 from PySide6.QtGui import QKeySequence
 
 from .appearance import LIGHT_COLORS, appearance_options
+from .files import atomic_path
 from .tools import TOOL_INFO
 from .block_registry import CATEGORIES
 
@@ -202,13 +201,6 @@ def save_settings(settings: AppSettings, path: Path | None = None) -> None:
         raise ValueError(f"Duplicate shortcut: {ACTION_LABELS[conflict[0]]} and {ACTION_LABELS[conflict[1]]}")
     location = path or settings_path()
     location.parent.mkdir(parents=True, exist_ok=True)
-    temporary: str | None = None
-    try:
-        descriptor, temporary = tempfile.mkstemp(prefix=".settings-", suffix=".json", dir=location.parent)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            json.dump(asdict(settings), stream, indent=2)
-            stream.write("\n")
-        os.replace(temporary, location)
-    finally:
-        if temporary is not None and os.path.exists(temporary):
-            os.unlink(temporary)
+    with atomic_path(location, ".json") as temporary, open(temporary, "w", encoding="utf-8") as stream:
+        json.dump(asdict(settings), stream, indent=2)
+        stream.write("\n")

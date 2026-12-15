@@ -116,10 +116,10 @@ class ProjectTests(unittest.TestCase):
             project.validate()
             self.assertTrue(project.resize_sprite(track.id, 4, 2))
             self.assertEqual(project.rgba_bytes, 36)
-            with self.assertRaisesRegex(ValueError, "512 MiB"):
+            with self.assertRaisesRegex(ValueError, "RGBA costumes exceed"):
                 project.resize_sprite(track.id, 4, 3)
             self.assertEqual((track.sprite.width, track.sprite.height), (4, 2))
-            with self.assertRaisesRegex(ValueError, "512 MiB"):
+            with self.assertRaisesRegex(ValueError, "RGBA costumes exceed"):
                 project.add_visual_track(SpriteTrack(new_id(), "Extra", Sprite(new_id(), "Extra", 1, 1)))
             self.assertEqual(len(project.visual_tracks), 2)
 
@@ -219,7 +219,7 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(project.composite(3).pixel(0, 0), (255, 0, 0, 255))
         self.assertEqual(top_sprite.active_costume.drawing.pixel(0, 0), (0, 0, 255, 128))
         top.enabled = True
-        project.move_visual_track(bottom.id, 1)
+        project.move_track(bottom.id, 0)
         self.assertEqual(project.composite(3).pixel(0, 0), (255, 0, 0, 255))
         self.assertTrue(project.dirty)
         project.select_visual_track(bottom.id)
@@ -238,7 +238,7 @@ class ProjectTests(unittest.TestCase):
 
     def test_validation_removal_snapshots_and_dirty(self):
         project = Project.create(width=2, height=2, initially_saved=True)
-        with self.assertRaisesRegex(ValueError, "final visual"):
+        with self.assertRaisesRegex(ValueError, "final sprite"):
             project.remove_visual_track(project.active_track.id)
         with self.assertRaises(ValueError):
             Project.create(width=True)
@@ -306,7 +306,7 @@ class ProjectTests(unittest.TestCase):
         for index in range(63):
             project.add_visual_track(SpriteTrack(new_id(), f"Visual {index}",
                                                     Sprite(new_id(), "A", 1, 1)))
-        with self.assertRaisesRegex(ValueError, "64 visual"):
+        with self.assertRaisesRegex(ValueError, "64 sprite"):
             project.add_visual_track(SpriteTrack(new_id(), "Extra",
                                                     Sprite(new_id(), "A", 1, 1)))
         for index in range(64):

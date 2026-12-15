@@ -32,7 +32,7 @@ with Image.open(icon_source) as source:
         icon = icon_source
 
 a = Analysis(
-    [str(project_root / "scripts" / "entrypoint.py")],
+    [str(project_root / "src" / "fivegraft" / "__main__.py")],
     pathex=[str(project_root / "src")],
     binaries=[(str(ffmpeg_exe), "imageio_ffmpeg/binaries")],
     datas=[

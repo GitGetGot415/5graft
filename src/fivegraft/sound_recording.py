@@ -42,7 +42,7 @@ class RecordSoundDialog(QDialog):
     def __init__(self, editor):
         super().__init__(editor)
         self.editor = editor
-        self.setWindowTitle("Record Sound")
+        self.setWindowTitle("Record sound")
         self.setMinimumSize(560, 390)
         self.resize(720, 440)
         self._state = "ready"

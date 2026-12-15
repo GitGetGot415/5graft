@@ -72,5 +72,5 @@ def test_image_import_rejects_invalid_images_and_animation(tmp_path):
     path = tmp_path / "animated.gif"
     Image.new("RGB", (1, 1), "red").save(path, save_all=True,
         append_images=[Image.new("RGB", (1, 1), "blue")], duration=100)
-    with pytest.raises(ImageError, match="Add row"):
+    with pytest.raises(ImageError, match="Add sprite"):
         load_image(path)

@@ -14,7 +14,6 @@ TRANSPARENT: RGBA = (0, 0, 0, 0)
 MAX_SIZE = 8192
 DEFAULT_SIZE = 256
 DEFAULT_STAGE_SIZE = 512
-HISTORY_LIMIT = 32
 
 
 @dataclass(frozen=True)
@@ -192,6 +191,20 @@ def ellipse_points(start: tuple[int, int], end: tuple[int, int],
                 yield x, y
 
 
+SHAPE_TOOLS = ("line", "rectangle", "outlined_rectangle", "filled_ellipse", "outlined_ellipse")
+
+
+def shape_points(tool: str, start: tuple[int, int], end: tuple[int, int], size: int) -> Iterator[tuple[int, int]]:
+    """Pixels covered by a shape tool other than the filled rectangle."""
+    if tool == "line":
+        return thick_line_points(start, end, size)
+    if tool == "outlined_rectangle":
+        return outlined_rectangle_points(start, end, size)
+    if tool in ("filled_ellipse", "outlined_ellipse"):
+        return ellipse_points(start, end, size if tool == "outlined_ellipse" else 0)
+    raise ValueError(f"{tool} has no shape points")
+
+
 class PixelDocument:
     def __init__(self, width: int = DEFAULT_SIZE, height: int = DEFAULT_SIZE, pixels: bytes | None = None):
         self._validate_size(width, height)
@@ -205,30 +218,12 @@ class PixelDocument:
         # history. Drawing operations detach them before the first write.
         self.pixels: bytes | bytearray = bytes(pixels)
         self.revision = 0
-        self.saved_state = self._snapshot()
-        self.undo_stack: deque[DocumentState] = deque(maxlen=HISTORY_LIMIT)
-        self.redo_stack: deque[DocumentState] = deque(maxlen=HISTORY_LIMIT)
         self._pending: DocumentState | None = None
 
     @staticmethod
     def _validate_size(width: int, height: int) -> None:
         if type(width) is not int or type(height) is not int or not 1 <= width <= MAX_SIZE or not 1 <= height <= MAX_SIZE:
             raise ValueError(f"Canvas dimensions must each be between 1 and {MAX_SIZE} pixels")
-
-    @property
-    def dirty(self) -> bool:
-        return self._snapshot() != self.saved_state
-
-    @property
-    def can_undo(self) -> bool:
-        return bool(self.undo_stack)
-
-    @property
-    def can_redo(self) -> bool:
-        return bool(self.redo_stack)
-
-    def mark_saved(self) -> None:
-        self.saved_state = self._snapshot()
 
     def _snapshot(self) -> DocumentState:
         return self.width, self.height, self.pixel_bytes()
@@ -240,8 +235,8 @@ class PixelDocument:
         return self.pixels
 
     def __deepcopy__(self, memo):
-        # A project checkpoint copies metadata and history containers, but never
-        # duplicates the pixel payload of an unchanged costume.
+        # A project checkpoint copies metadata, but never duplicates the pixel
+        # payload of an unchanged costume.
         self._snapshot()
         result = type(self).__new__(type(self))
         memo[id(self)] = result
@@ -266,7 +261,6 @@ class PixelDocument:
         if (width, height) == (self.width, self.height):
             return False
 
-        before = self._snapshot()
         resized = bytearray(width * height * 4)
         copy_width = min(self.width, width)
         for y in range(min(self.height, height)):
@@ -277,8 +271,6 @@ class PixelDocument:
         self.height = height
         self.pixels = resized
         self.revision += 1
-        self.undo_stack.append(before)
-        self.redo_stack.clear()
         return True
 
     def visible_bounds(self) -> tuple[int, int, int, int] | None:
@@ -310,7 +302,6 @@ class PixelDocument:
         if (left, top, width, height) == (0, 0, self.width, self.height):
             return False
 
-        before = self._snapshot()
         cropped = bytearray(width * height * 4)
         row_bytes = width * 4
         for y in range(height):
@@ -319,8 +310,6 @@ class PixelDocument:
             cropped[target:target + row_bytes] = self.pixels[source:source + row_bytes]
         self.width, self.height, self.pixels = width, height, cropped
         self.revision += 1
-        self.undo_stack.append(before)
-        self.redo_stack.clear()
         return True
 
     def pixel(self, x: int, y: int) -> RGBA:
@@ -354,28 +343,12 @@ class PixelDocument:
         if before == self._snapshot():
             return False
         self.revision += 1
-        self.undo_stack.append(before)
-        self.redo_stack.clear()
         return True
 
     def cancel_action(self) -> None:
         if self._pending is not None:
             self._restore(self._pending)
             self._pending = None
-
-    def undo(self) -> bool:
-        if self._pending is not None or not self.undo_stack:
-            return False
-        self.redo_stack.append(self._snapshot())
-        self._restore(self.undo_stack.pop())
-        return True
-
-    def redo(self) -> bool:
-        if self._pending is not None or not self.redo_stack:
-            return False
-        self.undo_stack.append(self._snapshot())
-        self._restore(self.redo_stack.pop())
-        return True
 
     def draw_line(self, start: tuple[int, int], end: tuple[int, int], color: RGBA,
                   size: int = 1) -> None:
@@ -389,14 +362,13 @@ class PixelDocument:
             for x in range(max(0, left), min(self.width - 1, right) + 1):
                 self.set_pixel(x, y, color)
 
-    def draw_outlined_rectangle(self, start: tuple[int, int], end: tuple[int, int],
-                                color: RGBA, size: int = 1) -> None:
-        for x, y in outlined_rectangle_points(start, end, size):
-            self.set_pixel(x, y, color)
-
-    def draw_ellipse(self, start: tuple[int, int], end: tuple[int, int],
-                     color: RGBA, outline_size: int = 0) -> None:
-        for x, y in ellipse_points(start, end, outline_size):
+    def draw_shape(self, tool: str, start: tuple[int, int], end: tuple[int, int],
+                   color: RGBA, size: int = 1) -> None:
+        """Draw a shape tool's drag; previews use the same shape_points."""
+        if tool == "rectangle":
+            self.draw_rectangle(start, end, color)
+            return
+        for x, y in shape_points(tool, start, end, size):
             self.set_pixel(x, y, color)
 
     def copy_region(self, left: int, top: int, right: int, bottom: int) -> PixelBlock:

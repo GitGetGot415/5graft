@@ -1,7 +1,9 @@
 """Project-wide variable and broadcast definitions."""
 
 from PySide6.QtWidgets import (QGroupBox, QHBoxLayout, QInputDialog, QLabel,
-                               QListWidget, QMessageBox, QPushButton, QVBoxLayout, QWidget)
+                               QListWidget, QPushButton, QVBoxLayout, QWidget)
+
+from .messages import show_error
 
 
 class VariablesPanel(QWidget):
@@ -42,7 +44,7 @@ class VariablesPanel(QWidget):
             try:
                 self.add_name(kind, name)
             except ValueError as error:
-                QMessageBox.warning(self, "Name could not be created", str(error))
+                show_error(self, "Name", "created", error)
 
     def add_name(self, kind, name):
         if kind not in self.lists:

@@ -10,12 +10,12 @@ import operator
 import pickle
 import random
 
-from .code import (Block, CustomHat, SpriteState, MAX_PROJECT_TICK, integer, node_inputs,
+from .code import (Block, CustomHat, MOTION_KINDS, SpriteState, MAX_PROJECT_TICK, integer, node_inputs,
                    sprite_evaluator, conditional_branches, resolve_costume, ALL_SOUNDS, block_input_specs, COSTUME_CHOICES)
 from .values import number, boolean, whole, rounded, comparable, value, text, join_text, replace_text, text_item, text_test
 from .array_values import array_reporter
 from .easing import eased_progress
-from .block_registry import (BLOCKS, CALCULATE_KINDS, CALCULATE_SYMBOLS, INPUT_CHOICES, DROPDOWN_TYPES, GRAPHICS_EFFECTS,
+from .block_registry import (CALCULATE_KINDS, CALCULATE_SYMBOLS, INPUT_CHOICES, DROPDOWN_TYPES, GRAPHICS_EFFECTS,
                              C_BLOCK_CHOICES, WAIT_MODES)
 from .audio_effects import SoundEffects, SoundChange, sound_changes, MAX_SOUND_CHANGES
 from .custom_blocks import argument_specs
@@ -610,7 +610,7 @@ class ProjectEvaluator:
                 result = read("value")
                 self._finish_task(task, result)
                 return
-            elif kind in ("set_x", "set_y", "change_x", "change_y"):
+            elif kind in MOTION_KINDS:
                 axis, v = kind[-1], num("value")
                 if kind.startswith("change"):
                     v += getattr(state, axis)

@@ -16,6 +16,7 @@ from PySide6.QtGui import QColor, QMouseEvent, QDropEvent
 from fivegraft.animation import AudioClip, Sprite, new_id
 from fivegraft.app import apply_app_font
 from fivegraft.main_window import MainWindow
+from fivegraft.playback_audio import AudioPlayback
 from fivegraft.media_io import import_mp4_timing
 from fivegraft.model import PixelDocument
 from fivegraft.png_io import load_png
@@ -27,11 +28,19 @@ from script_helpers import script_costumes
 def test_audio_cleanup_retries_when_windows_decoder_holds_file():
     path = Mock()
     path.unlink.side_effect = [PermissionError("decoder still open"), None]
-    with patch("fivegraft.main_window.QTimer.singleShot") as retry:
-        MainWindow._remove_audio_file(path)
+    with patch("fivegraft.playback_audio.QTimer.singleShot") as retry:
+        AudioPlayback.remove_file(path)
         assert retry.call_args.args[0] == 250
         retry.call_args.args[1]()
     assert path.unlink.call_count == 2
+
+
+def accept_scale(scale):
+    """Accept the export options dialog with the given nearest-neighbor scale."""
+    def accept(options):
+        options.enlarge_spin.setValue(scale)
+        return QDialog.DialogCode.Accepted
+    return accept
 
 
 class FakeClock:
@@ -152,7 +161,7 @@ class MultitrackUiTests(unittest.TestCase):
             with patch("fivegraft.main_window.save_settings"):
                 for filename, family in (("Roboto-Regular.ttf", "Roboto"),
                                          ("W95F.otf", "W95FA")):
-                    with patch("fivegraft.main_window.SettingsDialog.exec",
+                    with patch("fivegraft.dialogs.SettingsDialog.exec",
                                lambda dialog, name=filename: choose_font(dialog, name)):
                         window.open_settings()
                     self.assertEqual(window.save_reminder_button.font().family(), family)
@@ -642,17 +651,17 @@ class MultitrackUiTests(unittest.TestCase):
             window.show()
             self.app.processEvents()
             buttons = window.timeline.timeline_panel.findChildren(QPushButton)
-            add_row = window.add_row_button
+            add_row = window.add_sprite_button
             self.assertEqual([action.text() for action in add_row.menu().actions()],
-                             ["Sprite", "MP4", "APNG", "GIF"])
+                             ["Blank sprite", "MP4", "APNG", "GIF"])
             self.assertIs(add_row.parentWidget(), window.sprites_panel)
             self.assertTrue(add_row.isVisible())
-            self.assertFalse(any(button.text() == "Add row" for button in buttons))
+            self.assertFalse(any(button.text() == "Add sprite" for button in buttons))
             self.assertFalse(any(button.text() in ("+", "Add PNG") for button in buttons))
             self.assertFalse(any(button.accessibleName().startswith("Move costume ") for button in buttons))
             toolbar_labels = [button.text() for button in buttons
                               if button.parentWidget() is window.timeline.timeline_panel]
-            self.assertNotIn("Add row", toolbar_labels)
+            self.assertNotIn("Add sprite", toolbar_labels)
             self.assertNotIn("Add PNG", toolbar_labels)
 
             name = window.project.active_track.name
@@ -1037,7 +1046,7 @@ class MultitrackUiTests(unittest.TestCase):
             window.redo()
             self.assertEqual(window._stage_display().pixel(0, 0), (255, 0, 0, 255))
             window.undo()
-            window._move_track(bottom.id, 1)
+            window._step_track(bottom.id, 1)
             self.assertEqual(window._stage_display().pixel(0, 0), (255, 0, 0, 255))
             window._select_costume(top.id, top.sprite.active_costume_id, 0)
             self.assertIs(window.document, project.active_document)
@@ -1119,8 +1128,8 @@ class MultitrackUiTests(unittest.TestCase):
         window = self.make_window(project)
         try:
             window.seek(30)
-            self.assertEqual(len(window._audio_players), 2)
-            paths = [entry[2] for entry in window._audio_players.values()]
+            self.assertEqual(len(window.audio.players), 2)
+            paths = [entry[2] for entry in window.audio.players.values()]
             self.assertTrue(all(path.exists() for path in paths))
             window.seek(30)
             self.assertEqual(window.project.playhead_tick, 30)
@@ -1131,7 +1140,7 @@ class MultitrackUiTests(unittest.TestCase):
             window._play_step()
             self.assertEqual(window._play_tick, project.duration_ticks)
             self.assertFalse(window._play_timer.isActive())
-            self.assertEqual(len(window._audio_players), 0)
+            self.assertEqual(len(window.audio.players), 0)
         finally:
             self.close_window(window)
         self.assertTrue(all(not path.exists() for path in paths))
@@ -1149,13 +1158,13 @@ class MultitrackUiTests(unittest.TestCase):
             progress = Mock()
             update = lambda current, total: True
             destination = Path("timeline.mp4")
-            with (patch.object(window, "_choose_sprite_export", return_value=destination),
+            with (patch.object(window, "_choose_export_path", return_value=destination),
                   patch.object(window, "_progress_callback", return_value=(progress, update)),
-                  patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(2, True)),
+                  patch("fivegraft.media_ui.ExportDialog.exec", new=accept_scale(2)),
                   patch("fivegraft.media_ui.QColorDialog.getColor", return_value=QColor("#123456")),
-                  patch("fivegraft.timeline_export.save_timeline_mp4") as export):
+                  patch("fivegraft.media_io.save_mp4") as export):
                 actions[0].trigger()
-                export.assert_called_once_with(destination, project,
+                export.assert_called_once_with(destination, project, None,
                                                background=(18, 52, 86), enlarge=2, progress=update)
                 progress.close.assert_called_once()
             self.assertFalse(project.dirty)
@@ -1168,24 +1177,23 @@ class MultitrackUiTests(unittest.TestCase):
         try:
             progress = Mock()
             update = lambda current, total: True
-            with (patch.object(window, "_choose_sprite_export", return_value=Path("stage.png")),
+            with (patch.object(window, "_choose_export_path", return_value=Path("stage.png")),
                   patch.object(window, "_progress_callback", return_value=(progress, update)),
-                  patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(2, True)),
-                  patch("fivegraft.apng_io.save_timeline_apng") as export):
+                  patch("fivegraft.media_ui.ExportDialog.exec", new=accept_scale(2)),
+                  patch("fivegraft.apng_io.save_apng") as export):
                 next(action for action in window.export_button.menu().actions()
                      if action.text() == "APNG").trigger()
-                export.assert_called_once_with(Path("stage.png"), project, enlarge=2, progress=update)
+                export.assert_called_once_with(Path("stage.png"), project, None, enlarge=2, progress=update)
                 progress.close.assert_called_once()
             progress.reset_mock()
-            with (patch("fivegraft.media_ui.SpriteMp4ExportDialog.exec",
+            with (patch("fivegraft.media_ui.ExportDialog.exec",
                         return_value=QDialog.DialogCode.Accepted),
-                  patch.object(window, "_choose_sprite_export", return_value=Path("sprite.png")),
+                  patch.object(window, "_choose_export_path", return_value=Path("sprite.png")),
                   patch.object(window, "_progress_callback", return_value=(progress, update)),
                   patch("fivegraft.apng_io.save_apng") as export):
                 next(action for action in window._sprite_menu(project.active_track.id).actions()
                      if action.text() == "Export APNG").trigger()
-                export.assert_called_once_with(Path("sprite.png"), project.active_track.sprite,
-                                               project=project, duration_ticks=project.duration_ticks,
+                export.assert_called_once_with(Path("sprite.png"), project, project.active_track.sprite,
                                                enlarge=1, trim_visible=False, progress=update)
                 progress.close.assert_called_once()
             self.assertFalse(project.dirty)
@@ -1212,21 +1220,20 @@ class MultitrackUiTests(unittest.TestCase):
                     progress = Mock()
                     update = lambda current, total: True
                     destination = Path("sprite.mp4")
-                    with (patch("fivegraft.media_ui.SpriteMp4ExportDialog.exec", new=accept),
-                          patch.object(window, "_choose_sprite_export", return_value=destination) as choose,
+                    with (patch("fivegraft.media_ui.ExportDialog.exec", new=accept),
+                          patch.object(window, "_choose_export_path", return_value=destination) as choose,
                           patch.object(window, "_progress_callback", return_value=(progress, update)),
                           patch("fivegraft.media_ui.QColorDialog.getColor", return_value=QColor("#123456")),
                           patch("fivegraft.media_io.save_mp4") as export):
                         action.trigger()
-                        export.assert_called_once_with(destination, source.sprite, project=window.project,
-                            duration_ticks=window.project.duration_ticks, background=(18, 52, 86),
-                            enlarge=2, trim_visible=trim, progress=update)
+                        export.assert_called_once_with(destination, window.project, source.sprite,
+                            background=(18, 52, 86), enlarge=2, trim_visible=trim, progress=update)
                         self.assertEqual(choose.call_args.kwargs["name"], source.sprite.name)
                         progress.close.assert_called_once()
                     self.assertEqual(window.project.active_visual_track_id, active_id)
                     self.assertIs(window.document, document)
                     self.assertFalse(window.project.dirty)
-            with (patch("fivegraft.media_ui.SpriteMp4ExportDialog.exec", return_value=QDialog.DialogCode.Rejected),
+            with (patch("fivegraft.media_ui.ExportDialog.exec", return_value=QDialog.DialogCode.Rejected),
                   patch("fivegraft.media_io.save_mp4") as export):
                 action.trigger()
                 export.assert_not_called()
@@ -1254,7 +1261,7 @@ class MultitrackUiTests(unittest.TestCase):
                                return_value=(type("Progress", (), {"close": lambda self: None})(),
                                              lambda current, total: True)),
                   patch("fivegraft.media_ui.load_mp4", return_value=(movie, clip))):
-                window.media.import_mp4()
+                window.media.import_animation("MP4")
             self.assertEqual(len(window.project.visual_tracks), 2)
             self.assertIs(window.project.active_track.sprite, movie)
             self.assertEqual(sum(len(t.sprite.sounds) for t in window.project.visual_tracks), 1)
@@ -1288,11 +1295,11 @@ class MultitrackUiTests(unittest.TestCase):
                                return_value=(type("Progress", (), {"close": lambda self: None})(),
                                              lambda current, total: True)),
                   patch("fivegraft.media_ui.load_mp4", return_value=(second_movie, second_clip))):
-                window.media.import_mp4()
+                window.media.import_animation("MP4")
             self.assertEqual(len(window.project.visual_tracks), 3)
             self.assertIs(window.project.active_track.sprite, second_movie)
             self.assertEqual(sum(len(t.sprite.sounds) for t in window.project.visual_tracks), 2)
-            self.assertEqual(len(window._audio_players), 2)
+            self.assertEqual(len(window.audio.players), 2)
             before = window.project.snapshot()
             with (patch("fivegraft.media_ui.QFileDialog.getOpenFileName",
                         return_value=("broken.mp4", "")),
@@ -1304,7 +1311,7 @@ class MultitrackUiTests(unittest.TestCase):
                                              lambda current, total: True)),
                   patch("fivegraft.media_ui.load_mp4", side_effect=ValueError("audio failed")),
                   patch("fivegraft.main_window.QMessageBox.warning")):
-                window.media.import_mp4()
+                window.media.import_animation("MP4")
             self.assertEqual(len(window.project.visual_tracks), len(before[2]))
             self.assertEqual(sum(len(t.sprite.sounds) for t in window.project.visual_tracks), sum(len(t.sprite.sounds) for t in before[2]))
         finally:

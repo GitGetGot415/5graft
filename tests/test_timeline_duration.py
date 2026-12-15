@@ -14,7 +14,7 @@ from fivegraft.main_window import MainWindow
 from fivegraft.project import Project
 from fivegraft.project_io import load_project, save_project
 from fivegraft.settings import AppSettings
-from fivegraft.timeline_export import save_timeline_mp4
+from fivegraft.media_io import save_mp4
 from script_helpers import script_costumes
 
 
@@ -161,8 +161,8 @@ def test_exports_trim_or_hold_to_endpoint(tmp_path, monkeypatch, end):
         assert duration == end / 120
         assert [bytes(frame.pixels) for frame in frames] == expected
 
-    monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames", capture)
-    save_timeline_mp4(tmp_path / "out.mp4", project)
+    monkeypatch.setattr("fivegraft.media_io._save_mp4_frames", capture)
+    save_mp4(tmp_path / "out.mp4", project)
 
 
 @pytest.mark.parametrize("value", [0, -1, True, 1.5, None, MAX_PROJECT_TICK + 1])

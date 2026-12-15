@@ -7,10 +7,11 @@ import re
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
+    QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QSlider, QSpinBox, QToolButton, QVBoxLayout, QWidget,
 )
 
+from .messages import show_error
 from .appearance import contrast_text, css_color
 from .model import RGBA
 from .settings import RECENT_COLOR_LIMIT
@@ -178,7 +179,7 @@ class ColorPicker(QDialog):
     def _accept_color(self) -> None:
         parsed = parse_hex(self.hex_edit.text(), self.current[3])
         if parsed is None:
-            QMessageBox.warning(self, "Invalid color", "Enter #RRGGBB or #RRGGBBAA.")
+            show_error(self, "Color", "used", "Enter #RRGGBB or #RRGGBBAA")
             return
         self._set_color(parsed)
         self.accept()

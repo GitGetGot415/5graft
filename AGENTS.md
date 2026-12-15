@@ -13,32 +13,33 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 
 ## Where to work
 
-- `src/fivegraft/model.py`: RGBA pixel storage, drawing operations, undo and redo. Keep drawing behavior here when it does not need Qt.
+- `src/fivegraft/model.py`: RGBA pixel storage and drawing operations, including the shape points shared by canvas previews and commits. Keep drawing behavior here when it does not need Qt. Undo and redo restore whole-project snapshots in `main_window.py`.
 - `src/fivegraft/canvas.py`: canvas painting, pointer handling, and drag previews.
-- `src/fivegraft/tools.py`: ordered tool IDs, labels, icons, and fallbacks.
+- `src/fivegraft/tools.py`: ordered tool IDs, labels, and letter fallbacks. Each tool's icon is `assets/<tool id>.png`.
 - `src/fivegraft/animation.py`: independent RGBA costumes, costume browser order, sprites, and sprite-owned sound assets. Each visual timeline row owns one editable sprite.
-- `src/fivegraft/media_io.py`: MP4 import and export.
+- `src/fivegraft/media_io.py`: MP4 import and export, plus the export range and frames shared by MP4, APNG, and GIF. Each `save_<format>(path, project, sprite=None)` exports the whole stage or one sprite.
 - `src/fivegraft/animation_sampling.py`: shared bounded APNG/GIF sampling; their decoders and encoders stay in `apng_io.py` and `gif_io.py`.
 - `src/fivegraft/project.py` and `src/fivegraft/project_io.py`: multitrack project state, compositing, and the public format 1 PNG/audio archive.
 - `version.txt`: public app version at the project root, independent of the project format. `updates.py` and `update_ui.py` check published GitHub releases and show download links.
-- `src/fivegraft/code.py`, `src/fivegraft/block_registry.py`, and `src/fivegraft/values.py`: nested program nodes, block definitions, and finite values.
+- `src/fivegraft/code.py`, `src/fivegraft/block_registry.py`, and `src/fivegraft/values.py`: nested program nodes, block definitions (including input labels shared by the workspace and tray previews), finite values, name checks, and size text.
 - `src/fivegraft/runtime.py`: shared deterministic project evaluation, tweens, timeline scheduling, and bounded checkpoints.
 - `src/fivegraft/easing.py`: Qt-free tween curves shared by preview and export through the evaluator.
 - `src/fivegraft/code_ui.py`: block workspace, scene cache, and tray; `nested_code_ui.py` subclasses that workspace for editing, nested insertion, and diagnostics. Shared geometry/painting, inputs, simple items, and nested rows live in `block_style.py`, `block_inputs.py`, `block_items.py`, and `block_rows.py`.
 - `src/fivegraft/custom_blocks.py` and `src/fivegraft/custom_block_ui.py`: custom definitions, sprite scope, call signatures, definition editor, and project-wide deletion.
-- `src/fivegraft/main_window.py`: project/editor state, playback and audio, tool rail, dialogs, and shortcuts. `timeline_ui.py` owns timeline widgets/display state through `TimelineController` and requests editor actions through signals. `media_ui.py` owns native media import/export workflows through `MediaController`.
+- `src/fivegraft/main_window.py`: project/editor state, the playback clock, tool rail, and shortcuts. `timeline_ui.py` owns timeline widgets/display state through `TimelineController` and requests editor actions through signals. `media_ui.py` owns native media import/export workflows through `MediaController`. `playback_audio.py` owns sound voices during playback through `AudioPlayback`. `dialogs.py` holds the settings, custom appearance, and canvas size dialogs. `browsers.py` holds the costume and sprite card lists.
 - `src/fivegraft/sound_ui.py`: sprite sound browser, waveform decoding, preview, trim, and volume.
 - `src/fivegraft/settings.py`: settings schema and shortcut names.
 - `src/fivegraft/appearance.py`: pure preference-to-theme resolution; palette application and visible-widget refresh are separate operations.
 - `src/fivegraft/resources.py`: development/PyInstaller paths and shared cached icon recoloring/scaling/painting. `assets/` contains app and tool icons; `fonts/` contains interface fonts.
 - `src/fivegraft/app.py`: application startup and font registration.
+- `src/fivegraft/files.py`: atomic file replacement for every saved file. `messages.py`: `show_error`, the one wording for failed actions ("Costume could not be added").
 - `scripts/5graft.spec`: resources bundled by PyInstaller. Include new runtime assets here when their location is outside `assets/`.
 - `.vscode/launch.json`: launches the source app from VS Code with the project virtual environment; keep its entry point aligned with `src/fivegraft/__main__.py`.
 - `tests/`: model and offscreen Qt smoke tests.
 
 ## Working rules
 
-- Keep tool IDs consistent across `TOOLS`, `TOOL_LABELS`, `TOOL_ICONS`, canvas handling, and shortcut settings where applicable. Tool icons should use nearest-neighbor scaling, have accessible names, and leave a letter fallback when an asset is missing or invalid.
+- Keep tool IDs consistent across `TOOL_INFO`, icon file names, canvas handling, and shortcut settings where applicable. Tool icons should use nearest-neighbor scaling, have accessible names, and leave a letter fallback when an asset is missing or invalid.
 - Treat exact red (`#FF0000`) pixels in icon assets as accent markers. Recolor them to the current project accent wherever icons appear, including canvas controls. Preserve alpha and other colors, keep source assets unchanged, and refresh displayed icons when the accent changes.
 - A drag action should commit once on release; previews must not change document pixels. Keep rectangle endpoints inclusive and handle reverse drags, one-pixel shapes, and edges of the canvas.
 - Preserve exact 8-bit RGBA values in PNG import/export. The checkerboard, pixel grid, and shape preview are display-only.

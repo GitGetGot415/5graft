@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .model import PixelDocument
+from .values import check_name, size_text
 from .code import Block, ID_PATTERN, MIN_POSITION, MAX_POSITION, MOTION_KINDS, Program, CodeStack, EventHat, new_id, node_inputs, sprite_evaluator
 
 MAX_COSTUMES = 4096
@@ -32,8 +33,7 @@ class Costume:
 
     def __post_init__(self) -> None:
         _id(self.id, "Costume")
-        if not isinstance(self.name, str) or not self.name.strip() or len(self.name) > 255:
-            raise ValueError("Costume name must contain 1–255 characters")
+        check_name(self.name, "Costume name", strip=False)
 
 
 @dataclass
@@ -48,12 +48,11 @@ class AudioClip:
 
     def __post_init__(self) -> None:
         _id(self.id, "Audio clip")
-        if not isinstance(self.name, str) or not self.name.strip() or len(self.name) > 255:
-            raise ValueError("Sound name must contain 1–255 characters")
+        check_name(self.name, "Sound name", strip=False)
         if self.media_type not in ("audio/wav", "audio/mpeg", "audio/mp4", "audio/aac"):
             raise ValueError("Unsupported audio media type")
         if type(self.data) is not bytes or not self.data or len(self.data) > MAX_AUDIO_BYTES:
-            raise ValueError("Audio clip size is outside the 64 MiB limit")
+            raise ValueError(f"Audio clip size is outside the {size_text(MAX_AUDIO_BYTES)} limit")
         _integer(self.duration_ms, "Audio duration", 1, 24 * 60 * 60 * 1000)
         _integer(self.trim_ms, "Audio trim", 0, 24 * 60 * 60 * 1000)
         _integer(self.volume, "Audio volume", 0, 200)
@@ -72,9 +71,7 @@ class Sprite:
 
     def __post_init__(self) -> None:
         _id(self.id, "Sprite")
-        if not isinstance(self.name, str) or not self.name.strip() or len(self.name.strip()) > 255:
-            raise ValueError("Sprite name must contain 1–255 characters")
-        self.name = self.name.strip()
+        self.name = check_name(self.name, "Sprite name")
         PixelDocument._validate_size(self.width, self.height)
         if not self.costumes:
             self.costumes = [Costume(new_id(), PixelDocument(self.width, self.height))]
@@ -93,13 +90,12 @@ class Sprite:
         for sound in self.sounds:
             sound.__post_init__()
         _id(self.id, "Sprite")
-        if not isinstance(self.name, str) or not self.name.strip() or len(self.name.strip()) > 255:
-            raise ValueError("Sprite name must contain 1–255 characters")
+        check_name(self.name, "Sprite name")
         PixelDocument._validate_size(self.width, self.height)
         if not 1 <= len(self.costumes) <= MAX_COSTUMES:
             raise ValueError(f"A sprite needs 1–{MAX_COSTUMES} costumes")
         if len(self.costumes) * self.width * self.height * 4 > MAX_SPRITE_RGBA_BYTES:
-            raise ValueError("Sprite RGBA costumes exceed the 512 MiB limit")
+            raise ValueError(f"Sprite RGBA costumes exceed the {size_text(MAX_SPRITE_RGBA_BYTES)} limit")
         ids = [costume.id for costume in self.costumes]
         if len(ids) != len(set(ids)):
             raise ValueError("Duplicate costume IDs")
@@ -122,40 +118,17 @@ class Sprite:
     def active_costume(self) -> Costume:
         return next(costume for costume in self.costumes if costume.id == self.active_costume_id)
 
-    def render_local(self, tick: int) -> PixelDocument:
-        return next(self.render_ticks([tick]))
-
-    def render_ticks(self, ticks):
-        from .graphics import render_graphics
-        evaluate = sprite_evaluator(self)
-        costumes = {c.id: c.drawing for c in self.costumes}
-        blank = None
-        for tick in ticks:
-            state = evaluate(tick)
-            if state.visible and state.costume_id is not None:
-                yield render_graphics(costumes[state.costume_id], state)
-            else:
-                if blank is None:
-                    blank = PixelDocument(self.width, self.height)
-                yield blank
-
     def rename_costume(self, costume_id: str, name: str) -> bool:
         costume = self.costumes[self.costume_index(costume_id)]
-        if not isinstance(name, str) or not name.strip() or len(name.strip()) > 255:
-            raise ValueError("Costume name must contain 1–255 characters")
-        name = name.strip()
+        name = check_name(name, "Costume name")
         changed = costume.name != name
         costume.name = name
         return changed
 
     def delete_sound(self, sound_id: str) -> None:
         if any(node_inputs(n).get("sound_id") == sound_id for n in self.program.nodes()):
-            raise ValueError("Sound is used by code. Retarget or remove its sound blocks first.")
+            raise ValueError("Sound is used by code. Retarget or remove its sound blocks first")
         self.sounds.remove(next(s for s in self.sounds if s.id == sound_id))
-
-    def costume_at(self, index: int) -> Costume:
-        _integer(index, "Costume", 0, self.costume_count - 1)
-        return self.costumes[index]
 
     def costume_index(self, costume_id: str) -> int:
         for index, costume in enumerate(self.costumes):
@@ -168,7 +141,7 @@ class Sprite:
         if self.costume_count >= MAX_COSTUMES:
             raise ValueError("Sprite costume limit reached")
         if (self.costume_count + 1) * self.width * self.height * 4 > MAX_SPRITE_RGBA_BYTES:
-            raise ValueError("Sprite costumes would exceed 512 MiB")
+            raise ValueError(f"Sprite costumes would exceed {size_text(MAX_SPRITE_RGBA_BYTES)}")
         if index is None:
             index = self.costume_index(self.active_costume_id) + 1
         if not 0 <= index <= self.costume_count:
@@ -248,7 +221,7 @@ class Sprite:
         if (width, height) == (self.width, self.height):
             return False
         if self.costume_count * width * height * 4 > MAX_SPRITE_RGBA_BYTES:
-            raise ValueError("Resized costumes would exceed 512 MiB")
+            raise ValueError(f"Resized costumes would exceed {size_text(MAX_SPRITE_RGBA_BYTES)}")
         for costume in self.costumes:
             costume.drawing.resize_canvas(width, height)
         self.width, self.height = width, height
@@ -271,7 +244,7 @@ class Sprite:
         if (left, top, width, height) == (0, 0, self.width, self.height):
             return False
         if self.costume_count * width * height * 4 > MAX_SPRITE_RGBA_BYTES:
-            raise ValueError("Cropped costumes would exceed 512 MiB")
+            raise ValueError(f"Cropped costumes would exceed {size_text(MAX_SPRITE_RGBA_BYTES)}")
         for costume in self.costumes:
             source = costume.drawing
             pixels = bytearray(width * height * 4)

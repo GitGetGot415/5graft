@@ -5,16 +5,17 @@ from copy import deepcopy
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QFontMetricsF, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout,
-                               QLineEdit, QMessageBox, QPushButton, QScrollArea,
+                               QLineEdit, QPushButton, QScrollArea,
                                QToolButton, QVBoxLayout, QWidget, QGraphicsPathItem, QGraphicsProxyWidget)
 
+from .messages import show_error
 from .custom_blocks import definitions
 
 from .appearance import contrast_text, css_color, resolve_theme, system_is_dark
 from .code import Block, CustomHat, new_id
 from .block_style import (
     BLOCK_HEIGHT, HAT_RISE, block_font, block_path, category_color,
-    CLOUD_ICON_WIDTH, CLOUD_ICON_HEIGHT, CLOUD_ICON_GAP, paint_cloud_icon,
+    block_icon_space, paint_block_icon,
 )
 from .block_items import BlockItem, PaletteBlock
 from .block_rows import StatementLabel
@@ -72,7 +73,7 @@ class CustomBlockDialog(QDialog):
         self.draft = deepcopy(hat) if hat else CustomHat(new_id(), [
             {"id": new_id(), "kind": "label", "text": "custom block"}])
         self.selected_part = self.draft.parts[0]["id"]
-        self.setWindowTitle("Make a Block" if hat is None else "Edit custom block")
+        self.setWindowTitle("Make a block" if hat is None else "Edit custom block")
         self.resize(660, 350)
         layout = QVBoxLayout(self)
         self.preview_scroll = QScrollArea()
@@ -180,7 +181,7 @@ class CustomBlockDialog(QDialog):
         try:
             self.draft.validate()
         except ValueError as error:
-            QMessageBox.warning(self, "Invalid custom block", str(error))
+            show_error(self, "Custom block", "saved", error)
             return
         super().accept()
 
@@ -210,7 +211,7 @@ class CustomPaletteBlock(PaletteBlock):
         if self.signature_parts is None:
             return
         padding = 16 if self.result == "boolean" else 10
-        self.icon_space = CLOUD_ICON_WIDTH + CLOUD_ICON_GAP if self.has_cloud_icon else 0
+        self.icon_space = block_icon_space("cloud" if self.has_cloud_icon else None)
         metrics = QFontMetricsF(self.font())
         self.block_width = int(sum(metrics.horizontalAdvance(p["text"]) if p["kind"] == "label" else 30
                                    for p in self.signature_parts) + 10 * (len(self.signature_parts) - 1)
@@ -237,9 +238,7 @@ class CustomPaletteBlock(PaletteBlock):
         metrics = QFontMetricsF(self.font())
         x = 16 if self.result == "boolean" else 10
         if self.has_cloud_icon:
-            paint_cloud_icon(painter, QRectF(x, (BLOCK_HEIGHT - CLOUD_ICON_HEIGHT) // 2,
-                                            CLOUD_ICON_WIDTH, CLOUD_ICON_HEIGHT),
-                             self.editor.window.theme.block_text)
+            paint_block_icon(painter, "cloud", x, BLOCK_HEIGHT, self.editor.window.theme.block_text)
             x += self.icon_space
         for part in self.signature_parts:
             if part["kind"] == "label":

@@ -612,7 +612,8 @@ def test_boolean_custom_calls_refresh_palette_workspace_nested_inputs_and_undo(w
 @pytest.mark.parametrize("reporter", [False, True])
 def test_global_cloud_icons_in_definitions_calls_and_previews_follow_appearance(window, reporter):
     from PySide6.QtGui import QColor
-    from fivegraft.block_style import CLOUD_ICON_HEIGHT, cloud_block_pixmap
+    from fivegraft.block_style import BLOCK_ICONS
+    from script_helpers import block_icon_pixmap
     from fivegraft.block_rows import BlockLabel
     from fivegraft.resources import asset_path
     project, editor = window.project, window.code_panel
@@ -644,18 +645,18 @@ def test_global_cloud_icons_in_definitions_calls_and_previews_follow_appearance(
         window._apply_appearance()
         flush()
         assert window.theme.block_text == QColor(foreground)
-        expected = cloud_block_pixmap(foreground).toImage()
+        expected = block_icon_pixmap("cloud", foreground).toImage()
         ink = [(x, y) for y in range(expected.height()) for x in range(expected.width())
                if expected.pixelColor(x, y).alpha()]
         assert ink and all(expected.pixelColor(x, y) == QColor(foreground) for x, y in ink)
         for label in labels:
             image = label.grab().toImage()
-            top = (label.height() - CLOUD_ICON_HEIGHT) // 2
+            top = (label.height() - BLOCK_ICONS["cloud"].height) // 2
             assert all(image.pixelColor(x, top + y) == window.theme.block_text for x, y in ink)
         palette = editor.palette_blocks[token]
         image = palette.grab().toImage()
         left = 3 + (16 if palette.result == "boolean" else 10)
-        top = 3 + (26 - CLOUD_ICON_HEIGHT) // 2
+        top = 3 + (26 - BLOCK_ICONS["cloud"].height) // 2
         assert all(image.pixelColor(left + x, top + y) == QColor(foreground) for x, y in ink)
         preview, _ = editor.palette_drag_pixmap(token)
         assert not preview.isNull()
@@ -667,15 +668,16 @@ def test_global_cloud_icons_in_definitions_calls_and_previews_follow_appearance(
 
 
 def test_cloud_icon_has_fallback_when_asset_is_missing(window, tmp_path):
-    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtCore import Qt
     from PySide6.QtGui import QColor, QPainter, QPixmap
-    from fivegraft.block_style import cloud_block_pixmap, paint_cloud_icon
+    from fivegraft.block_style import paint_block_icon
+    from script_helpers import block_icon_pixmap
     with patch("fivegraft.resources.asset_path", return_value=tmp_path / "missing.png"):
-        assert cloud_block_pixmap("#FFFFFF").isNull()
+        assert block_icon_pixmap("cloud", "#FFFFFF").isNull()
         pixmap = QPixmap(26, 26)
         pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
-        paint_cloud_icon(painter, QRectF(0, 0, 26, 26), QColor("white"))
+        paint_block_icon(painter, "cloud", 0, 26, QColor("white"))
         painter.end()
         image = pixmap.toImage()
         assert any(image.pixelColor(x, y).alpha() for y in range(26) for x in range(26))

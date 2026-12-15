@@ -291,6 +291,40 @@ ARRAY_PALETTE_LABELS = dict(zip(ARRAY_BLOCK_LAYOUTS, (
     "delete item of array", "delete all in array", "item # in array", "array from text", "reverse array",
     "flat array", "array concat", "create array")))
 BLOCK_LAYOUTS = {**TEXT_BLOCK_LAYOUTS, **ARRAY_BLOCK_LAYOUTS}
+
+# Mode-based blocks: words shown before an input, in the workspace and in Full tray previews.
+# A pair holds the set/tween wording and the change wording.
+TWEEN_INPUTS = ("ticks", "curve", "easing")
+_TWEEN_LABELS = {"ticks": "ticks", "curve": "type", "easing": "easing"}
+_TO_BY = ("to", "by")
+_SOUND_EFFECT_LABELS = {"sound_id": "of sound", "value": _TO_BY, "frequency": ("to frequency", "by frequency"),
+                        "peak": "Hz peak (Q)", **_TWEEN_LABELS}
+INPUT_LABELS = {
+    "go_to": {"x": "x", "y": "y", **_TWEEN_LABELS},
+    "rotation": {"value": _TO_BY, **_TWEEN_LABELS},
+    "layering": {"value": _TO_BY, **_TWEEN_LABELS},
+    "graphics": {"value": ("effect to", "effect by"), **_TWEEN_LABELS},
+    "sound": {"start_time": "from"},
+    "sound_effect": _SOUND_EFFECT_LABELS,
+    "sound_filter": _SOUND_EFFECT_LABELS,
+    "var": {"value": _TO_BY, **_TWEEN_LABELS},
+    "temp_var": {"value": _TO_BY, **_TWEEN_LABELS},
+    "get": {"sprite_id": "of"},
+}
+TWEEN_KINDS = tuple(kind for kind, labels in INPUT_LABELS.items() if "ticks" in labels)
+
+
+def input_label(kind, name, mode):
+    """The word shown before an input of a mode-based block, if any."""
+    label = INPUT_LABELS.get(kind, {}).get(name)
+    return label[mode == "change"] if isinstance(label, tuple) else label
+
+
+def input_suffix(kind, name, inputs):
+    """The unit shown after an input, if any."""
+    if kind == "sound_effect" and name == "value":
+        return "%" if inputs.get("effect") == "volume" else "semitones"
+    return None
 define("broadcast", "Control", "broadcast", [N("broadcast", "broadcast", "")],
        help="Start every matching receive stack, including stacks on this sprite.")
 define("custom_define", "Custom", "define")
@@ -298,6 +332,7 @@ define("custom_call", "Custom", "custom block")
 define("custom_reporter", "Custom", "custom block", result="value")
 define("custom_argument", "Custom", "input", result="value")
 define("custom_boolean", "Custom", "input", result="boolean")
+CUSTOM_NODE_KINDS = ("custom_call", "custom_reporter", "custom_argument", "custom_boolean")
 define("return", "Custom", "return", [N("value", "value", 0)],
        help="Return a value from this custom block and stop its invocation.")
 CATEGORIES = ("Animation", "Sound", "Control", "Booleans", "Reporters", "Arrays", "Variables", "Temporary", "Custom")

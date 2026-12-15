@@ -1,7 +1,7 @@
 import pytest
 from PIL import Image
 
-from fivegraft.apng_io import load_apng, probe_apng, save_apng, save_timeline_apng
+from fivegraft.apng_io import load_apng, probe_apng, save_apng
 from fivegraft.media_io import MediaError
 from fivegraft.project import Project
 from script_helpers import script_costumes
@@ -14,7 +14,7 @@ def test_apng_round_trip_preserves_rgba_timing_and_stage(tmp_path):
     script_costumes(sprite, [2])
     sprite.active_costume.drawing.set_pixel(0, 0, (12, 34, 56, 128))
     path = tmp_path / "stage.png"
-    assert save_timeline_apng(path, project) == (2, 2)
+    assert save_apng(path, project) == (2, 2)
     with Image.open(path) as image:
         assert image.n_frames == 2
         assert image.info["duration"] == pytest.approx(1000 / 120)
@@ -33,7 +33,7 @@ def test_apng_export_cancel_keeps_existing_destination(tmp_path):
     path = tmp_path / "stage.png"
     path.write_bytes(b"existing")
     with pytest.raises(MediaError, match="canceled"):
-        save_timeline_apng(path, project, progress=lambda current, total: False)
+        save_apng(path, project, progress=lambda current, total: False)
     assert path.read_bytes() == b"existing"
 
 
@@ -48,7 +48,7 @@ def test_single_tick_apng_can_be_imported(tmp_path):
     project = Project.create(width=1, height=1)
     project.set_duration_ticks(1)
     path = tmp_path / "one-frame.png"
-    save_timeline_apng(path, project)
+    save_apng(path, project)
     assert load_apng(path).costume_count == 1
 
 

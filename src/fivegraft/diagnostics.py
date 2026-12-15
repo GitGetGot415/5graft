@@ -21,7 +21,7 @@ def log_directory():
 def open_error_logs(parent) -> None:
     from PySide6.QtCore import QUrl
     from PySide6.QtGui import QDesktopServices
-    from PySide6.QtWidgets import QMessageBox
+    from .messages import show_error
 
     folder = log_directory()
     try:
@@ -29,7 +29,7 @@ def open_error_logs(parent) -> None:
         if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))):
             raise OSError(f"Open this folder to view error logs:\n{folder}")
     except OSError as error:
-        QMessageBox.warning(parent, "Error logs", str(error))
+        show_error(parent, "Error logs", "opened", error)
 
 
 def install_diagnostics(directory=None):

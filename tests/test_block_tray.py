@@ -9,7 +9,8 @@ from PySide6.QtCore import QPointF
 from PySide6.QtWidgets import QApplication
 
 from fivegraft.block_style import BLOCK_HEIGHT
-from fivegraft.main_window import MainWindow, SettingsDialog
+from fivegraft.main_window import MainWindow
+from fivegraft.dialogs import SettingsDialog
 from fivegraft.project import Project
 from fivegraft.settings import AppSettings
 from test_code_ui import window, flush

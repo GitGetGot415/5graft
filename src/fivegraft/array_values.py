@@ -2,7 +2,7 @@
 
 import json
 
-from .values import MAX_TEXT, text, value, whole
+from .values import MAX_TEXT, text, value, whole, size_text
 
 
 def _invalid_constant(token):
@@ -53,7 +53,7 @@ def _json(item):
         for part in encoder.iterencode(item):
             size += len(part.encode("utf-8"))
             if size > MAX_TEXT:
-                raise ValueError("Text exceeds 1 MiB")
+                raise ValueError(f"Text exceeds {size_text(MAX_TEXT)}")
             parts.append(part)
     except (RecursionError, OverflowError, UnicodeError) as error:
         raise ValueError("Array cannot be represented as JSON text") from error
@@ -108,7 +108,7 @@ def array_reporter(kind, inputs):
             # Extending a sparse array fills its missing entries with JSON null.
             missing = max(0, index - len(array))
             if missing * 5 > MAX_TEXT:
-                raise ValueError("Text exceeds 1 MiB")
+                raise ValueError(f"Text exceeds {size_text(MAX_TEXT)}")
             array.extend([None] * missing)
             array[index - 1] = _item(inputs["item"])
     elif kind in ("array_delete_all", "array_index"):

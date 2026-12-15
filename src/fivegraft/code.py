@@ -9,9 +9,9 @@ from functools import lru_cache
 import json
 import re
 from uuid import uuid4
-from .block_registry import (BLOCKS, REPORTERS, STATEMENTS, accepts, INPUT_CHOICES, CONDITIONALS,
+from .block_registry import (BLOCKS, CUSTOM_NODE_KINDS, REPORTERS, STATEMENTS, accepts, INPUT_CHOICES, CONDITIONALS,
                              CHAIN_KINDS, CALCULATE_KINDS, CALCULATE_SYMBOLS, C_BLOCK_KINDS, Input)
-from .values import value, number, boolean, whole
+from .values import MAX_NAME_LENGTH, check_name, value, number, boolean, whole
 
 ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
 MIN_POSITION = -(2 ** 31)
@@ -25,10 +25,9 @@ MAX_WORKSPACE_COORDINATE = 100_000
 MAX_PROGRAM_BYTES = 2_000_000
 MAX_PROJECT_CODE_BYTES = 8_000_000
 MOTION_KINDS = ("set_x", "set_y", "change_x", "change_y")
-LOOKS_KINDS = ("switch_costume", "graphics")
 NEXT_COSTUME = "@next"
 PREVIOUS_COSTUME = "@previous"
-COSTUME_CHOICES = (("Next costume", NEXT_COSTUME), ("Prev costume", PREVIOUS_COSTUME))
+COSTUME_CHOICES = (("Next costume", NEXT_COSTUME), ("Previous costume", PREVIOUS_COSTUME))
 RELATIVE_COSTUMES = (NEXT_COSTUME, PREVIOUS_COSTUME)
 ALL_SOUNDS = "@all"
 MAX_DEPTH = 32
@@ -308,8 +307,8 @@ class CustomHat(EventHat):
             if (type(part) is not dict or set(part) != {"id", "kind", "text"} or
                     not isinstance(part["id"], str) or not ID_PATTERN.fullmatch(part["id"]) or
                     part["id"] in seen or part["kind"] not in ("label", "value", "boolean") or
-                    not isinstance(part["text"], str) or not part["text"].strip() or len(part["text"]) > 255):
-                raise ValueError("Custom block labels and input names must contain 1–255 characters")
+                    not isinstance(part["text"], str) or not part["text"].strip() or len(part["text"]) > MAX_NAME_LENGTH):
+                raise ValueError(f"Custom block labels and input names must contain 1–{MAX_NAME_LENGTH} characters")
             seen.add(part["id"])
         if not any(part["kind"] == "label" for part in self.parts):
             raise ValueError("A custom block needs at least one text label")
@@ -491,7 +490,7 @@ class Program:
                         part["id"] = mapping[part["id"]]
             for command in walk_nodes([v for v in node_inputs(stack.event).values() if isinstance(v, Block)] + stack.commands):
                 command.id = mapping[command.id]
-                if command.kind in ("custom_call", "custom_reporter", "custom_argument", "custom_boolean"):
+                if command.kind in CUSTOM_NODE_KINDS:
                     command.inputs = {("arg_" + mapping.get(key[4:], key[4:]) if key.startswith("arg_") else key):
                                       mapping.get(v, v) if key in ("definition", "parameter") else v
                                       for key, v in command.inputs.items()}
@@ -618,16 +617,10 @@ def sprite_evaluator(sprite):
     return evaluate
 
 
-def evaluate_position(sprite, tick: int) -> tuple[int | float, int | float]:
-    """Reconstruct from saved code, even when timer callbacks skip events."""
-    state = evaluate_sprite(sprite, tick)
-    return state.x, state.y
-
-
 def translation_limits(sprite, axis):
     if any(isinstance(v, Block) for n in sprite.program.nodes()
            if n.kind in (*MOTION_KINDS, "go_to") for v in node_inputs(n).values()):
-        raise ValueError("Whole-path translation is unavailable for expression-driven motion. Edit its inputs instead.")
+        raise ValueError("Whole-path translation is unavailable for expression-driven motion. Edit its inputs instead")
     values = [getattr(sprite, axis)] + [
         node_inputs(c)["value"] for c in sprite.program.nodes() if c.kind == f"set_{axis}"] + [
         node_inputs(c)[axis] for c in sprite.program.nodes()
@@ -683,8 +676,7 @@ def validate_socket(v, socket):
     elif socket == "number":
         number(v)
     elif socket == "temp_variable":
-        if not isinstance(v, str) or not v.strip() or len(v) > 255:
-            raise ValueError("Temporary variable names must contain 1–255 characters")
+        check_name(v, "Temporary variable names", strip=False)
     elif socket == "sound" and v in ("", ALL_SOUNDS):
         return
     elif socket in ("sprite", "variable", "broadcast"):

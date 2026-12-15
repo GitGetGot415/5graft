@@ -235,7 +235,7 @@ def test_looks_wait_palette_selectors_names_and_undo(editor_window):
     stack = sprite.program.stacks[0]
     selector = editor.items[stack.commands[0].id].input
     assert isinstance(selector, QComboBox)
-    assert [selector.itemText(i) for i in range(4)] == ["Next costume", "Prev costume", "Idle", "Blink"]
+    assert [selector.itemText(i) for i in range(4)] == ["Next costume", "Previous costume", "Idle", "Blink"]
     assert all(not selector.itemIcon(selector.findData(c.id)).isNull() for c in sprite.costumes)
     for command in (stack.commands[4], stack.commands[6]):
         controls = editor.items[command.id].header.findChildren(QComboBox)
@@ -274,7 +274,7 @@ def test_costume_field_caps_long_names_and_undo(editor_window):
     item = editor.items[command.id]
     selector = item.input
     original_index = selector.currentIndex()
-    selector.setCurrentIndex(selector.findText("Prev costume"))
+    selector.setCurrentIndex(selector.findText("Previous costume"))
     maximum_width = selector.width()
     selector.setCurrentIndex(original_index)
     compact_width = item.width
@@ -367,7 +367,7 @@ def test_referenced_delete_is_explained_and_does_not_commit(editor_window):
     sprite = window.project.active_track.sprite
     before = window.project._content()
     history = len(window._sprite_undo)
-    with patch("fivegraft.main_window.QMessageBox.information") as message:
+    with patch("fivegraft.messages.QMessageBox.warning") as message:
         window.delete_costume()
     assert "Retarget or remove" in message.call_args.args[2]
     assert window.project._content() == before
@@ -378,7 +378,7 @@ def test_audio_trim_volume_dialogs_are_undoable_and_preserve_range(editor_window
     window = editor_window
     clip = AudioClip(new_id(), "audio/wav", b"x", 2000)
     window.project.add_sound(window.project.active_track.sprite, clip)
-    with patch.object(window, "_sync_audio"):
+    with patch.object(window.audio, "sync"):
         window._sprite_edited()
         window.seek(250)
         history = len(window._sprite_undo)

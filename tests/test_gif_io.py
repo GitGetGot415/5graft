@@ -1,7 +1,7 @@
 import pytest
 from PIL import Image
 
-from fivegraft.gif_io import load_gif, probe_gif, save_gif, save_timeline_gif
+from fivegraft.gif_io import load_gif, probe_gif, save_gif
 from fivegraft.media_io import MediaError
 from fivegraft.project import Project
 from script_helpers import script_costumes
@@ -34,7 +34,7 @@ def test_gif_timeline_export_uses_code_timing_palette_alpha_and_nearest_scale(tm
     sprite.costumes[1].drawing.set_pixel(1, 0, (0, 0, 255, 255))
     script_costumes(sprite, [6, 6])
     path = tmp_path / "timeline.gif"
-    assert save_timeline_gif(path, project, enlarge=2) == (4, 2)
+    assert save_gif(path, project, enlarge=2) == (4, 2)
     with Image.open(path) as image:
         assert image.n_frames == 2
         assert image.info["loop"] == 0
@@ -56,7 +56,7 @@ def test_gif_timing_rounds_to_twenty_ms_and_coalesces_identical_frames(tmp_path,
     project = Project.create(width=1, height=1)
     project.set_duration_ticks(duration)
     path = tmp_path / "timing.gif"
-    save_timeline_gif(path, project)
+    save_gif(path, project)
     with Image.open(path) as image:
         assert image.n_frames == 1
         expected_ms = max(1, (duration * 50 + 60) // 120) * 20
@@ -73,7 +73,7 @@ def test_gif_playback_reader_observes_the_encoded_frame_delays(tmp_path):
     sprite.active_costume.drawing.set_pixel(0, 0, (0, 0, 255, 255))
     script_costumes(sprite, [1, 1])
     path = tmp_path / "playback.gif"
-    save_timeline_gif(path, project)
+    save_gif(path, project)
     reader = QImageReader(str(path))
     displayed = []
     while reader.canRead():
@@ -95,14 +95,15 @@ def test_gif_export_cancel_and_invalid_options_leave_destination_unchanged(tmp_p
     path = tmp_path / "existing.gif"
     path.write_bytes(b"existing")
     with pytest.raises(MediaError, match="canceled"):
-        save_timeline_gif(path, project, progress=lambda current, total: False)
+        save_gif(path, project, progress=lambda current, total: False)
     assert path.read_bytes() == b"existing"
-    assert not list(tmp_path.glob(".gif-save-*"))
+    assert not list(tmp_path.glob(".existing-*"))
     for enlarge in (0, 9, 1.5, True):
         with pytest.raises(MediaError, match="enlargement"):
-            save_timeline_gif(path, project, enlarge=enlarge)
+            save_gif(path, project, enlarge=enlarge)
     with pytest.raises(MediaError, match="one hour"):
-        save_gif(path, project.active_track.sprite, duration_ticks=432001)
+        project.set_duration_ticks(432001)
+        save_gif(path, project, project.active_track.sprite)
     assert path.read_bytes() == b"existing"
 
 

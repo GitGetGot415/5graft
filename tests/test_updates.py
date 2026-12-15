@@ -247,13 +247,13 @@ def test_update_preference_validates_and_round_trips(tmp_path):
 
 
 def test_settings_dialog_saves_and_restores_update_preference(app):
-    from fivegraft.main_window import SettingsDialog
+    from fivegraft.dialogs import SettingsDialog
     dialog = SettingsDialog(AppSettings(check_updates_on_startup=False))
     assert not dialog.check_updates_on_startup.isChecked()
     dialog._restore_defaults()
     assert dialog.check_updates_on_startup.isChecked()
     dialog.check_updates_on_startup.setChecked(False)
-    with patch("fivegraft.main_window.save_settings") as save:
+    with patch("fivegraft.dialogs.save_settings") as save:
         dialog._save()
     assert dialog.result() == QDialog.DialogCode.Accepted
     assert not save.call_args.args[0].check_updates_on_startup

@@ -7,6 +7,7 @@ from PySide6.QtCore import QByteArray, Qt
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtSvg import QSvgRenderer
 
+from .values import size_text
 from .model import PixelDocument
 from .png_io import PngError, load_png
 
@@ -22,7 +23,7 @@ def load_image(path) -> PixelDocument:
     source = Path(path)
     try:
         if not source.is_file() or not 0 < source.stat().st_size <= MAX_IMAGE_FILE_BYTES:
-            raise ImageError("Choose an image of at most 256 MiB")
+            raise ImageError(f"Choose an image of at most {size_text(MAX_IMAGE_FILE_BYTES)}")
         if source.suffix.lower() == ".svg":
             renderer = QSvgRenderer(QByteArray(source.read_bytes()))
             if not renderer.isValid():
@@ -45,7 +46,7 @@ def load_image(path) -> PixelDocument:
                 raise ImageError("Choose a PNG, JPEG, JFIF, WebP, BMP, SVG, or still GIF image")
             PixelDocument._validate_size(*image.size)
             if getattr(image, "n_frames", 1) != 1:
-                raise ImageError("Import animated images through Add row instead of Import Costume")
+                raise ImageError("Import animated images with Add sprite instead of Import costume")
             rgba = ImageOps.exif_transpose(image).convert("RGBA")
             return PixelDocument(rgba.width, rgba.height, rgba.tobytes())
     except (OSError, UnidentifiedImageError, Image.DecompressionBombError, PngError, ValueError) as error:

@@ -11,6 +11,7 @@ from fivegraft.media_io import import_mp4_timing
 from fivegraft.project import Project
 from fivegraft.project_io import load_project, save_project
 from fivegraft.runtime import ProjectEvaluator
+from script_helpers import render_local
 from test_code_ui import window, flush
 
 
@@ -86,7 +87,7 @@ def test_relative_dropdown_choices_and_undo(window):
     def selector():
         item = editor.items[node.id]
         return item.input
-    assert [selector().itemText(i) for i in range(2)] == ["Next costume", "Prev costume"]
+    assert [selector().itemText(i) for i in range(2)] == ["Next costume", "Previous costume"]
     control = selector()
     control.showPopup()
     flush()
@@ -152,8 +153,8 @@ def test_compact_mp4_limits_and_export_round_trip(tmp_path):
     import_mp4_timing(sprite, 1, Fraction(4096, 120))
     assert len(list(sprite.program.nodes())) == 6
     assert sprite.program.stacks[0].commands[2].inputs["count"] == 4096
-    assert sprite.render_local(4095).pixel(0, 0) == (255, 15, 0, 255)
-    assert sprite.render_local(4096).pixel(0, 0) == (0, 0, 0, 0)
+    assert render_local(sprite, 4095).pixel(0, 0) == (255, 15, 0, 255)
+    assert render_local(sprite, 4096).pixel(0, 0) == (0, 0, 0, 0)
     with pytest.raises(ValueError):
         import_mp4_timing(sprite, 1, Fraction(1, 120), start_tick=MAX_PROJECT_TICK - 1)
     project, sprite = project_with_costumes()

@@ -7,10 +7,11 @@ from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QGraphicsOpacityEffect, QGraphicsProxyWidget, QGraphicsScene,
-    QHBoxLayout, QLabel, QInputDialog, QMessageBox,
+    QHBoxLayout, QLabel, QInputDialog, QMenu, QMessageBox,
     QDialog, QPushButton,
 )
 
+from .messages import show_error
 from .custom_block_ui import CustomBlockDialog, CustomDefinitionItem, CustomPaletteBlock
 from .custom_blocks import (
     available_definitions, definitions, delete_definition, make_call,
@@ -88,7 +89,7 @@ class CodeEditor(CodeWorkspace):
             self.window._sprite_edited()
         except ValueError as error:
             self.window.project.restore(checkpoint)
-            QMessageBox.warning(self, "Custom block could not be changed", str(error))
+            show_error(self, "Custom block", "changed", error)
         finally:
             self._commit_depth -= 1
             self._sync_deferred = False
@@ -622,6 +623,25 @@ class CodeEditor(CodeWorkspace):
         selector = selector_spec(node)
         if selector is not None and "_selector" not in node_inputs(node):
             self.reporter_menu(menu, node_id, selector)
+
+    def show_block_menu(self, node_id, global_pos, scene_pos, *, hat=False):
+        """The context menu shared by every statement block and hat."""
+        self.select(node_id)
+        menu = QMenu(self.view)
+        menu.addAction("Duplicate", self.duplicate_selected)
+        menu.addAction("Copy", self.copy_selected)
+        self.add_paste_action(menu, scene_pos)
+        if not isinstance(locate_node(self.program, node_id)[3], CustomHat):
+            menu.addSeparator()
+            self.add_input_menu(menu, node_id)
+        menu.addSeparator()
+        if hat:
+            menu.addAction("Delete stack", self.delete_selected)
+        else:
+            menu.addAction("Delete block", self.delete_selected)
+            menu.addAction("Delete entire stack", lambda: self.delete_selected(whole_stack=True))
+        menu.exec(global_pos)
+        menu.deleteLater()
 
     def insert_reporter(self, node_id, name, kind):
         try:

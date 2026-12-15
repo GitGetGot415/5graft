@@ -14,11 +14,12 @@ from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QApplication, QGraphicsScene, QGraphicsView, QHBoxLayout,
     QLabel, QListWidget, QMenu, QFrame,
-    QLayout, QMessageBox, QScrollArea, QSplitter,
+    QLayout, QScrollArea, QSplitter,
     QStyleOptionGraphicsItem, QToolButton, QVBoxLayout, QWidget,
     QPushButton,
 )
 
+from .messages import show_error
 from .custom_block_ui import CustomPaletteBlock
 
 from .custom_blocks import normalize_calls
@@ -446,7 +447,7 @@ class CodeWorkspace(QWidget):
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(palette_layout.spacing())
             if name == "Custom":
-                self.make_block_button = QPushButton("Make a Block")
+                self.make_block_button = QPushButton("Make a block")
                 self.make_block_button.setAccessibleName("Make a custom block")
                 self.make_block_button.clicked.connect(lambda: self.open_custom_editor())
                 palette_layout.addWidget(self.make_block_button, alignment=Qt.AlignmentFlag.AlignLeft)
@@ -990,7 +991,7 @@ class CodeWorkspace(QWidget):
                 self._signature = self._layout_signature = None
                 self._building = (self.iter_build_stacks(), signature, layout_signature, state)
                 self.setEnabled(False)
-                self.name_label.setText(f"Code: {track.name} (loading...)")
+                self.name_label.setText(f"Code: {track.name} (loading…)")
                 self._build_timer.start(0)
                 return
             self.build_stacks(reuse=not switching)
@@ -1047,7 +1048,7 @@ class CodeWorkspace(QWidget):
             self.window.project.validate()
         except ValueError as error:
             self.window.project.restore(checkpoint)
-            QMessageBox.warning(self, "Code could not be changed", str(error))
+            show_error(self, "Code", "changed", error)
             self.rebuild()
             return
         self.window._sprite_checkpoint = checkpoint

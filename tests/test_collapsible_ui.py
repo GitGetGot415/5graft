@@ -10,7 +10,8 @@ from PySide6.QtWidgets import QApplication, QPushButton
 
 from fivegraft.app import apply_app_font
 from fivegraft.appearance import resolve_theme
-from fivegraft.main_window import MainWindow, SettingsDialog
+from fivegraft.main_window import MainWindow
+from fivegraft.dialogs import SettingsDialog
 from fivegraft.project import Project
 from fivegraft.settings import AppSettings
 
@@ -116,7 +117,7 @@ class CollapsibleUiTests(unittest.TestCase):
                 layout = dict(settings.section_expanded)
                 layout["timeline"] = False
                 with (patch("fivegraft.main_window.load_settings", return_value=settings),
-                      patch("fivegraft.main_window.save_settings") as save):
+                      patch("fivegraft.dialogs.save_settings") as save):
                     window = MainWindow(Project.create(initially_saved=True))
                     try:
                         window.show()
@@ -125,7 +126,7 @@ class CollapsibleUiTests(unittest.TestCase):
 
                         def restore_and_save(dialog):
                             next(button for button in dialog.findChildren(QPushButton)
-                                 if button.text() == "Restore Defaults").click()
+                                 if button.text() == "Restore defaults").click()
                             dialog._save()
                             return dialog.result()
 

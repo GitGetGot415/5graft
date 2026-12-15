@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import math
+from typing import NamedTuple
 
-from PySide6.QtCore import QPointF, QRectF, QSize
+from PySide6.QtCore import QPointF, QRectF
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPalette, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QApplication
 
-from .resources import accent_asset_pixmap, paint_asset_icon
+from .resources import paint_asset_icon
 from .appearance import color_from_hex
 from .code import MOTION_KINDS
 from .block_registry import BLOCKS, REPORTERS
@@ -22,18 +23,23 @@ HAT_HEIGHT = BLOCK_HEIGHT + HAT_RISE
 INPUT_HEIGHT = 22
 BLOCK_PADDING = 10
 CONTENT_GAP = 8
-SOUND_ICON_WIDTH = 18
-SOUND_ICON_HEIGHT = 16
-SOUND_ICON_GAP = 5
-ANIMATION_ICON_WIDTH = 15
-ANIMATION_ICON_HEIGHT = 15
-ANIMATION_ICON_GAP = 5
-CLOUD_ICON_WIDTH = 18
-CLOUD_ICON_HEIGHT = 12
-CLOUD_ICON_GAP = 5
-VARIABLE_ICON_WIDTH = 22
-VARIABLE_ICON_HEIGHT = 14
-VARIABLE_ICON_GAP = 5
+ICON_GAP = 5
+
+
+class BlockIcon(NamedTuple):
+    asset: str
+    fallback: str
+    width: int
+    height: int
+
+
+BLOCK_ICONS = {
+    "sound": BlockIcon("Sound.png", "S", 18, 16),
+    "animation": BlockIcon("Animation.png", "A", 15, 15),
+    "cloud": BlockIcon("Cloud.png", "G", 18, 12),
+    "variable": BlockIcon("Variable.png", "V", 22, 14),
+    "temporary": BlockIcon("Temp Variable.png", "T", 22, 14),
+}
 CODE_ZOOM_LEVELS = (.25, .5, .75, 1, 1.25, 1.5, 2, 3, 4)
 LABELS = {"set_x": "set x to", "set_y": "set y to",
           "change_x": "change x by", "change_y": "change y by",
@@ -60,36 +66,16 @@ def block_font():
     return font
 
 
-def sound_block_pixmap(color):
-    return accent_asset_pixmap('Sound.png', QColor(color), QSize(SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT))
+def block_icon_space(name):
+    """Room an icon takes before its label, including the gap; 0 without an icon."""
+    return BLOCK_ICONS[name].width + ICON_GAP if name else 0
 
 
-def paint_sound_icon(painter, rect, color):
-    paint_asset_icon(painter, rect, 'Sound.png', color, 'S')
-
-
-def animation_block_pixmap(color):
-    return accent_asset_pixmap('Animation.png', QColor(color), QSize(ANIMATION_ICON_WIDTH, ANIMATION_ICON_HEIGHT))
-
-
-def paint_animation_icon(painter, rect, color):
-    paint_asset_icon(painter, rect, 'Animation.png', color, 'A')
-
-
-def cloud_block_pixmap(color):
-    return accent_asset_pixmap('Cloud.png', QColor(color), QSize(CLOUD_ICON_WIDTH, CLOUD_ICON_HEIGHT))
-
-
-def paint_cloud_icon(painter, rect, color):
-    paint_asset_icon(painter, rect, 'Cloud.png', color, 'G')
-
-
-def variable_block_pixmap(color, temporary=False):
-    return accent_asset_pixmap("Temp Variable.png" if temporary else "Variable.png", QColor(color), QSize(VARIABLE_ICON_WIDTH, VARIABLE_ICON_HEIGHT))
-
-
-def paint_variable_icon(painter, rect, color, temporary=False):
-    paint_asset_icon(painter, rect, "Temp Variable.png" if temporary else "Variable.png", color, "T" if temporary else "V")
+def paint_block_icon(painter, name, x, row_height, color):
+    """Paint a block icon at x, vertically centered in a row of row_height."""
+    icon = BLOCK_ICONS[name]
+    paint_asset_icon(painter, QRectF(x, (row_height - icon.height) // 2, icon.width, icon.height),
+                     icon.asset, color, icon.fallback)
 
 
 def input_palette(control):

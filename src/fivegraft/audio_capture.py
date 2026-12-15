@@ -6,6 +6,7 @@ import math
 import sys
 import wave
 
+from .values import size_text
 from .animation import AudioClip, MAX_AUDIO_BYTES, new_id
 
 
@@ -32,7 +33,7 @@ def recording_clip(pcm, rate, channels, name="Recording"):
     if rate <= 0 or channels <= 0 or not pcm or len(pcm) % frame_size:
         raise ValueError("No complete audio frames were recorded")
     if len(pcm) + 44 > MAX_AUDIO_BYTES:
-        raise ValueError("Recording exceeds the 64 MiB sound limit")
+        raise ValueError(f"Recording exceeds the {size_text(MAX_AUDIO_BYTES)} sound limit")
     output = BytesIO()
     with wave.open(output, "wb") as audio:
         audio.setnchannels(channels)

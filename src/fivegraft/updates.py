@@ -20,7 +20,7 @@ CHECK_TIMEOUT_MS = 10_000
 def version_number(value: str) -> int:
     """Public releases use positive integer versions, optionally prefixed by v."""
     if not isinstance(value, str) or not re.fullmatch(r"v?[1-9][0-9]{0,8}", value):
-        raise ValueError("The release version must be a positive whole number, such as v2.")
+        raise ValueError("The release version must be a positive whole number, such as v2")
     return int(value.removeprefix("v"))
 
 
@@ -32,10 +32,10 @@ class Release:
 
 def parse_release(payload: bytes) -> Release:
     if len(payload) > MAX_RESPONSE_BYTES:
-        raise ValueError("GitHub's release response was too large.")
+        raise ValueError("GitHub's release response was too large")
     data = json.loads(payload)
     if not isinstance(data, dict) or data.get("draft") is not False or data.get("prerelease") is not False:
-        raise ValueError("GitHub did not return a published stable release.")
+        raise ValueError("GitHub did not return a published stable release")
     tag = data.get("tag_name")
     version = version_number(tag)
     # Construct the URL ourselves: remote release text cannot redirect users elsewhere.

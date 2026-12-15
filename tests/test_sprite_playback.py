@@ -16,7 +16,6 @@ from fivegraft.media_io import import_mp4_timing, save_mp4
 from fivegraft.png_io import PngError, load_png
 from fivegraft.project import Project
 from fivegraft.project_io import SCHEMA_VERSION, ProjectFormatError, load_project, save_project
-from fivegraft.timeline_export import save_timeline_mp4
 
 
 def attach(sprite, commands, tick=0):
@@ -107,9 +106,9 @@ def test_example_forward_reverse_direct_seek_spans_and_exports(tmp_path, monkeyp
     def capture(path, width, height, fps, count, drawings, *args, **kwargs):
         frames.extend(d.pixel(0, 0) for d in drawings)
     monkeypatch.setattr("fivegraft.media_io._save_mp4_frames", capture)
-    monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames", capture)
-    save_timeline_mp4(tmp_path / "project.mp4", project)
-    save_mp4(tmp_path / "sprite.mp4", sprite, duration_ticks=120)
+    monkeypatch.setattr("fivegraft.media_io._save_mp4_frames", capture)
+    save_mp4(tmp_path / "project.mp4", project)
+    save_mp4(tmp_path / "sprite.mp4", project, sprite)
     assert frames == expected * 2
     before = [evaluate_sprite(sprite, t) for t in range(120)]
     sprite.move_costume(sprite.costumes[1].id, -1)

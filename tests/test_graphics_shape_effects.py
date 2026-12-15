@@ -13,7 +13,6 @@ from fivegraft.project import Project, SpriteTrack
 from fivegraft.project_io import load_project, save_project
 from fivegraft.runtime import ProjectEvaluator
 from fivegraft.media_io import save_mp4
-from fivegraft.timeline_export import save_timeline_mp4
 from test_sound_runtime import add_stack
 
 
@@ -138,13 +137,12 @@ def test_shape_tween_preview_exports_and_save_share_exact_frames(effect, amount,
     stage = [project.composite(tick).pixel_bytes() for tick in range(12)]
     local = [drawing.pixel_bytes() for drawing in project.render_sprite_ticks(sprite, range(12))]
     assert stage[0] != stage[8]
-    for module, exporter, expected in [("timeline_export", lambda path: save_timeline_mp4(path, project), stage),
-                                       ("media_io", lambda path: save_mp4(path, sprite, project=project), local)]:
+    for name, source, expected in [("timeline", None, stage), ("sprite", sprite, local)]:
         frames = []
-        monkeypatch.setattr(f"fivegraft.{module}._save_mp4_frames",
+        monkeypatch.setattr("fivegraft.media_io._save_mp4_frames",
             lambda path, width, height, fps, count, drawings, *args, **kwargs:
                 frames.extend(drawing.pixel_bytes() for drawing in drawings))
-        exporter(tmp_path / f"{module}.mp4")
+        save_mp4(tmp_path / f"{name}.mp4", project, source)
         assert frames == expected
     path = tmp_path / "shapes.5graft"
     save_project(path, project)

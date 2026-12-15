@@ -10,7 +10,8 @@ import pytest
 
 from fivegraft import media_io
 from fivegraft.media_io import MediaError, ffmpeg_executable, load_mp4, probe_mp4, save_mp4, verify_audio
-from fivegraft.project import Project
+from fivegraft.animation import new_id
+from fivegraft.project import Project, SpriteTrack
 from script_helpers import script_costumes
 
 
@@ -19,10 +20,11 @@ class MediaIoTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             silent = Path(folder) / "silent.mp4"
             project = Project.create(width=3, height=3)
+            project.set_duration_ticks(60)
             sprite = project.active_track.sprite
             script_costumes(sprite, [60])
             sprite.active_costume.drawing.set_pixel(0, 0, (255, 0, 0, 255))
-            self.assertEqual(save_mp4(silent, sprite), (4, 4))
+            self.assertEqual(save_mp4(silent, project, sprite), (4, 4))
             self.assertEqual(probe_mp4(silent)["width"], 4)
             imported, audio = load_mp4(silent, sample_ticks=60)
             self.assertEqual(imported.costume_count, 1)
@@ -31,7 +33,7 @@ class MediaIoTests(unittest.TestCase):
                 load_mp4(silent, sample_ticks=60, progress=lambda current, total: False)
             canceled = Path(folder) / "canceled.mp4"
             with self.assertRaisesRegex(MediaError, "canceled"):
-                save_mp4(canceled, sprite, progress=lambda current, total: False)
+                save_mp4(canceled, project, sprite, progress=lambda current, total: False)
             self.assertFalse(canceled.exists())
 
             sound = Path(folder) / "sound.mp4"
@@ -47,7 +49,10 @@ class MediaIoTests(unittest.TestCase):
             self.assertEqual(imported.costume_count, 2)
             self.assertIsNotNone(audio)
             self.assertGreaterEqual(audio.duration_ms, 900)
-            save_mp4(output, imported, duration_ticks=120)
+            imported_project = Project.create(width=imported.width, height=imported.height)
+            imported_project.add_visual_track(SpriteTrack(new_id(), imported.name, imported))
+            imported_project.set_duration_ticks(120)
+            save_mp4(output, imported_project, imported)
             self.assertFalse(probe_mp4(output)["has_audio"])
 
     def test_corrupt_video_is_rejected(self):

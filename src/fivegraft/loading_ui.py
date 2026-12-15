@@ -92,15 +92,7 @@ class LoadingOverlay(QWidget):
     def cancel(self):
         self._cancelled = True
         self.cancel_button.setEnabled(False)
-        self.label.setText("Cancelling…")
-
-    @contextmanager
-    def working(self, message):
-        self.start(message)
-        try:
-            yield
-        finally:
-            self.hide()
+        self.label.setText("Canceling…")
 
 
 class LoadingDialog(QDialog):

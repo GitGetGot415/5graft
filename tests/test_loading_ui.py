@@ -133,18 +133,18 @@ def test_file_worker_closes_feedback_and_reraises_failure(app):
         parent.close()
 
 
-def test_overlay_tracks_busy_region_and_cleans_up_after_error(app):
+def test_overlay_tracks_busy_region(app):
     parent = QWidget()
     parent.resize(400, 250)
     overlay = LoadingOverlay(parent)
     parent.show()
     app.processEvents()
     try:
-        with pytest.raises(ValueError), overlay.working("Rendering code…"):
-            assert overlay.isVisible()
-            parent.resize(500, 300)
-            assert overlay.geometry() == parent.rect()
-            raise ValueError()
+        overlay.start("Rendering code…")
+        assert overlay.isVisible()
+        parent.resize(500, 300)
+        assert overlay.geometry() == parent.rect()
+        overlay.hide()
         assert not overlay.isVisible()
     finally:
         parent.close()

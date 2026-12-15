@@ -47,7 +47,7 @@ class PngTests(unittest.TestCase):
             save_png(destination, first)
             original = destination.read_bytes()
             second = PixelDocument(1, 1, bytes((5, 6, 7, 8)))
-            with patch("fivegraft.png_io.os.replace", side_effect=OSError("simulated write failure")):
+            with patch("fivegraft.files.os.replace", side_effect=OSError("simulated write failure")):
                 with self.assertRaises(PngError):
                     save_png(destination, second)
             self.assertEqual(destination.read_bytes(), original)

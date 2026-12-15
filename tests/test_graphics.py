@@ -8,8 +8,7 @@ from fivegraft.project import Project, SpriteTrack
 from fivegraft.project_io import load_project, save_project
 from fivegraft.runtime import ProjectEvaluator, RuntimeDiagnostic
 from fivegraft.easing import eased_progress
-from fivegraft.timeline_export import save_timeline_mp4
-from script_helpers import script_costumes
+from script_helpers import render_local, script_costumes
 from test_sound_runtime import add_stack
 
 
@@ -30,12 +29,12 @@ def test_color_rotates_hue_without_changing_brightness_or_alpha(amount, expected
     project, sprite = graphics_project()
     sprite.active_costume.drawing = PixelDocument(2, 2, bytes((255, 0, 0, 128)) * 4)
     add_stack(sprite, make_block("graphics", value=amount))
-    result = sprite.render_local(0).pixel(0, 0)
+    result = render_local(sprite, 0).pixel(0, 0)
     assert result == (*expected, 128)
     assert max(result[:3]) == 255
     assert sprite.active_costume.drawing.pixel(0, 0) == (255, 0, 0, 128)
     sprite.active_costume.drawing.set_pixel(0, 0, (90, 90, 90, 255))
-    assert sprite.render_local(0).pixel(0, 0) == (90, 90, 90, 255)
+    assert render_local(sprite, 0).pixel(0, 0) == (90, 90, 90, 255)
 
 
 @pytest.mark.parametrize("amount, expected", [(64, (128, 255, 0)), (128, (0, 255, 255)),
@@ -44,7 +43,7 @@ def test_color_uses_a_256_step_cycle(amount, expected):
     project, sprite = graphics_project()
     sprite.active_costume.drawing = PixelDocument(2, 2, bytes((255, 0, 0, 128)) * 4)
     add_stack(sprite, make_block("graphics", mode="change", value=amount))
-    actual = sprite.render_local(0).pixel(0, 0)
+    actual = render_local(sprite, 0).pixel(0, 0)
     assert all(abs(channel - target) <= 3 for channel, target in zip(actual[:3], expected))
     assert actual[3] == 128
 
@@ -55,7 +54,7 @@ def test_positive_opacity_changes_increase_transparency_and_reset_restores_alpha
     add_stack(sprite, make_block("graphics", mode="change", effect="opacity", value=25), tick=1)
     add_stack(sprite, make_block("graphics", mode="change", effect="opacity", value=-10), tick=2)
     add_stack(sprite, make_block("graphics", mode="reset"), tick=3)
-    assert [sprite.render_local(tick).pixel(0, 0)[3] for tick in range(4)] == [96, 64, 77, 128]
+    assert [render_local(sprite, tick).pixel(0, 0)[3] for tick in range(4)] == [96, 64, 77, 128]
 
 
 @pytest.mark.parametrize("amount, expected", [(-100, (0, 0, 0)), (-20, (0, 49, 189)),
@@ -64,7 +63,7 @@ def test_positive_opacity_changes_increase_transparency_and_reset_restores_alpha
 def test_brightness_changes_lightness_without_changing_alpha(amount, expected):
     project, sprite = graphics_project()
     add_stack(sprite, make_block("graphics", effect="brightness", value=amount))
-    assert sprite.render_local(0).pixel(0, 0) == (*expected, 128)
+    assert render_local(sprite, 0).pixel(0, 0) == (*expected, 128)
 
 
 def test_graphics_set_change_reset_and_random_seek_preserve_pixels_and_sprite_state(tmp_path):
@@ -85,9 +84,9 @@ def test_graphics_set_change_reset_and_random_seek_preserve_pixels_and_sprite_st
                     (256, 20.5, 50) if tick < 4 else (256, -10, 75) if tick < 6 else (0, 15, 0))
         assert (state.color_effect, state.brightness_effect, state.opacity_effect) == expected
         assert (state.x, state.y, state.costume_id, state.visible) == (0, 0, sprite.active_costume_id, True)
-    assert sprite.render_local(2).pixel(0, 0) == (72, 152, 255, 64)
-    assert sprite.render_local(4).pixel(0, 0) == (0, 75, 215, 32)
-    assert sprite.render_local(6).pixel_bytes() == original
+    assert render_local(sprite, 2).pixel(0, 0) == (72, 152, 255, 64)
+    assert render_local(sprite, 4).pixel(0, 0) == (0, 75, 215, 32)
+    assert render_local(sprite, 6).pixel_bytes() == original
     assert sprite.active_costume.drawing.pixel_bytes() == original
     path = tmp_path / "graphics.5graft"
     save_project(path, project)
@@ -113,11 +112,11 @@ def test_brightness_clamps_output_channels_and_effects_belong_to_each_sprite():
     other.active_costume.drawing = PixelDocument(2, 2, bytes((80, 90, 100, 255)) * 4)
     script_costumes(other)
     project.add_visual_track(SpriteTrack(new_id(), "Other", other))
-    assert sprite.render_local(0).pixel(0, 0) == (0, 0, 0, 128)
-    assert sprite.render_local(2).pixel(0, 0) == (255, 255, 255, 128)
+    assert render_local(sprite, 0).pixel(0, 0) == (0, 0, 0, 128)
+    assert render_local(sprite, 2).pixel(0, 0) == (255, 255, 255, 128)
     assert project.state_at(other, 0).brightness_effect == 0
     assert project.composite(0).pixel(0, 0) == (80, 90, 100, 255)
-    assert other.render_local(0).pixel(0, 0) == (80, 90, 100, 255)
+    assert render_local(other, 0).pixel(0, 0) == (80, 90, 100, 255)
 
 
 def test_graphics_survive_costume_switches_and_hide_show():
@@ -128,8 +127,8 @@ def test_graphics_survive_costume_switches_and_hide_show():
     add_stack(sprite, make_block("graphics", mode="hide"),
               make_block("switch_costume", costume_id=second.id), tick=2)
     add_stack(sprite, make_block("graphics", mode="show"), tick=3)
-    assert sprite.render_local(2).pixel(0, 0)[3] == 0
-    assert sprite.render_local(3).pixel(0, 0) == (76, 96, 116, 128)
+    assert render_local(sprite, 2).pixel(0, 0)[3] == 0
+    assert render_local(sprite, 3).pixel(0, 0) == (76, 96, 116, 128)
     assert sprite.costumes[0].drawing.pixel(0, 0) == (20, 100, 240, 128)
     assert second.drawing.pixel(0, 0) == (50, 70, 90, 255)
 
@@ -150,7 +149,7 @@ def test_effect_compositing_markers_bounds_and_time_trim_respect_full_transparen
     add_stack(sprite, make_block("graphics", effect="opacity", value=100), tick=3)
     assert project.visible_bounds() is None
     with pytest.raises(MediaError, match="never visible"):
-        save_mp4(tmp_path / "invisible.mp4", sprite, project=project, trim_visible=True)
+        save_mp4(tmp_path / "invisible.mp4", project, sprite, trim_visible=True)
 
 
 def test_graphics_reject_nonfinite_inputs_and_overflow():
@@ -170,9 +169,9 @@ def test_sprite_and_timeline_mp4_include_all_graphics_effects(tmp_path):
     for name in ("sprite", "timeline"):
         path = tmp_path / f"{name}.mp4"
         if name == "sprite":
-            save_mp4(path, sprite, project=project)
+            save_mp4(path, project, sprite)
         else:
-            save_timeline_mp4(path, project)
+            save_mp4(path, project)
         decoded, _ = load_mp4(path, sample_ticks=12)
         assert all(abs(actual - expected) < 8 for actual, expected in
                    zip(decoded.costumes[0].drawing.pixel(0, 0)[:3], (127, 229, 127)))
@@ -268,10 +267,10 @@ def test_graphics_tween_preview_and_export_share_frames_and_save(tmp_path, monke
     expected = [project.composite(tick).pixel_bytes() for tick in range(9)]
     assert expected[0] != expected[4] != expected[8]
     frames = []
-    monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames",
+    monkeypatch.setattr("fivegraft.media_io._save_mp4_frames",
                         lambda path, w, h, fps, count, drawings, *args, **kwargs:
                         frames.extend(d.pixel_bytes() for d in drawings))
-    save_timeline_mp4(tmp_path / "graphics.mp4", project)
+    save_mp4(tmp_path / "graphics.mp4", project)
     assert frames == expected
     path = tmp_path / "graphics-tween.5graft"
     save_project(path, project)

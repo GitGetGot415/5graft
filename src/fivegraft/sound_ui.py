@@ -7,17 +7,19 @@ import sys
 import tempfile
 
 from PySide6.QtCore import QProcess, QRectF, QSize, Qt, QUrl, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPalette, QPen, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPalette, QPen
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-                               QMenu, QMessageBox, QPushButton, QSpinBox, QStyle, QVBoxLayout, QWidget)
+                               QMenu, QPushButton, QSpinBox, QStyle, QVBoxLayout, QWidget)
 
+from .values import size_text
+from .messages import show_error
 from .animation import MAX_SOUNDS, new_id
 from .appearance import color_from_hex
 from .media_io import crop_audio, ffmpeg_executable
 from .loading_ui import LoadingOverlay, run_loading
 from .project import MAX_PROJECT_AUDIO_BYTES
-from .resources import accent_asset_pixmap, asset_path, qt_standard_icon, recolor_accent_pixels
+from .resources import accent_asset_pixmap, qt_standard_icon
 
 
 class SoundWaveform(QWidget):
@@ -150,10 +152,10 @@ class SoundsPanel(QWidget):
         self.setAccessibleName("Sprite sounds editor")
         outer = QHBoxLayout(self)
         sidebar = QVBoxLayout()
-        self.record_button = QPushButton("Record Sound")
+        self.record_button = QPushButton("Record sound")
         self.record_button.setAccessibleName("Record a sound from your microphone into this sprite")
         self.record_button.clicked.connect(self._record_sound)
-        self.add_button = QPushButton("Import Sound")
+        self.add_button = QPushButton("Import sound")
         self.add_button.setAccessibleName("Import sound into this sprite")
         self.add_button.clicked.connect(editor.media.import_audio)
         self.browser = QListWidget()
@@ -343,11 +345,11 @@ class SoundsPanel(QWidget):
         try:
             cropped = run_loading(self, "Cropping sound…", lambda: crop_audio(clip, clip.trim_ms + start, clip.trim_ms + end))
             if self.editor.project.audio_bytes - len(clip.data) + len(cropped.data) > MAX_PROJECT_AUDIO_BYTES:
-                raise ValueError("Project embedded audio would exceed 64 MiB")
+                raise ValueError(f"Project embedded audio would exceed {size_text(MAX_PROJECT_AUDIO_BYTES)}")
             index = sprite.sounds.index(clip)
             sprite.sounds[index] = cropped
         except (OSError, ValueError) as error:
-            QMessageBox.warning(self, "Sound could not be cropped", str(error))
+            show_error(self, "Sound", "cropped", error)
             return
         self.editor._sprite_edited()
 
@@ -357,7 +359,7 @@ class SoundsPanel(QWidget):
         self.editor.stop_playback()
         sprite = self.sprite
         if len(sprite.sounds) >= MAX_SOUNDS:
-            QMessageBox.warning(self, "Cannot record sound", f"A sprite can contain at most {MAX_SOUNDS} sounds.")
+            show_error(self, "Sound", "recorded", f"A sprite can contain at most {MAX_SOUNDS} sounds")
             return
         dialog = RecordSoundDialog(self.editor)
         self._recording_dialog = dialog
@@ -375,7 +377,7 @@ class SoundsPanel(QWidget):
             try:
                 self.editor.project.add_sound(sprite, clip)
             except ValueError as error:
-                QMessageBox.warning(self, "Recording could not be saved", str(error))
+                show_error(self, "Recording", "saved", error)
                 return
             self._selected[sprite.id] = clip.id
             self.editor._sprite_edited()
@@ -506,7 +508,7 @@ class SoundsPanel(QWidget):
             try:
                 self.sprite.delete_sound(self._clip.id)
             except ValueError as error:
-                QMessageBox.warning(self, "Cannot delete sound", str(error))
+                show_error(self, "Sound", "deleted", error)
                 return
             self.editor.stop_playback()
             self.editor._sprite_edited()
@@ -520,7 +522,7 @@ class SoundsPanel(QWidget):
         try:
             self.editor.project.add_sound(self.sprite, duplicate)
         except ValueError as error:
-            QMessageBox.warning(self, "Cannot duplicate sound", str(error))
+            show_error(self, "Sound", "duplicated", error)
             return
         self.sprite.sounds.insert(self.sprite.sounds.index(source) + 1, self.sprite.sounds.pop())
         self._selected[self.sprite.id] = duplicate.id

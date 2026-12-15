@@ -1,43 +1,30 @@
-"""Editor window, native dialogs, appearance, and settings UI."""
+"""Editor window: project and editor state, playback, tool rail, and shortcuts."""
 
 from __future__ import annotations
 
-from copy import copy, deepcopy
-import json
-import os
+from copy import copy
 from pathlib import Path
-import tempfile
-from typing import Callable
 
-from PySide6.QtCore import QEvent, QSignalBlocker, QRect, QSize, Qt, QTimer, QElapsedTimer, QUrl
-from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
-from PySide6.QtGui import (
-    QColor, QGuiApplication, QIcon, QImage,
-    QKeySequence, QPixmap, QPainter, QPalette,
-    QShortcut, QPen,
-)
+from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer, QElapsedTimer
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QCheckBox, QComboBox,
-    QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
-    QGridLayout, QHBoxLayout, QKeySequenceEdit, QLabel,
-    QMainWindow, QMessageBox, QPushButton, QDoubleSpinBox,
-    QSpinBox, QToolButton, QVBoxLayout, QWidget,
-    QInputDialog, QLineEdit, QSlider, QStyleFactory,
-    QMenu, QScrollArea, QSplitter, QTabWidget,
-    QSizePolicy, QRadioButton,
+    QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QGridLayout,
+    QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPushButton, QSpinBox, QToolButton,
+    QVBoxLayout, QWidget, QInputDialog, QLineEdit, QSlider, QStyleFactory, QMenu, QScrollArea,
+    QSplitter, QTabWidget, QSizePolicy,
 )
 
-from .canvas import CanvasWidget, StagePreviewWidget, GRID_ZOOM_THRESHOLD, image_for
+from .values import size_text
+from .messages import show_error
+from .canvas import CanvasWidget, StagePreviewWidget, image_for
 from . import __version__
-from .frame_browser import CostumeBrowser
-from .sprite_browser import SpriteBrowser
+from .browsers import CostumeBrowser, SpriteBrowser
 from .appearance import (
-    appearance_options, apply_palette, apply_window_icon, color_from_hex,
-    contrast_text, css_color, resolve_theme, system_is_dark,
+    apply_palette, apply_window_icon, color_from_hex, contrast_text, css_color, resolve_theme,
+    system_is_dark,
 )
-from .color_picker import ColorPicker, color_to_hex, parse_hex
-from .block_registry import CATEGORIES
-from .model import DEFAULT_SIZE, MAX_SIZE, PixelDocument, RGBA
+from .color_picker import ColorPicker, color_to_hex
+from .model import DEFAULT_SIZE, PixelDocument, RGBA
 from .menu_button import MenuButton
 from .loading_ui import LoadingDialog, loading_screen, run_loading
 from .png_io import PngError, save_png
@@ -45,21 +32,19 @@ from .project import Project, SpriteTrack, TICKS_PER_SECOND, MAX_PROJECT_RGBA_BY
 from .animation import Sprite, new_id
 from .code import clamp_translation, translate_path
 from .runtime import pixel_position, RuntimeDiagnostic, EvaluationCancelled
-from .media_io import render_sound_audio
-from .audio_effects import needs_processing
 from .graphics import render_graphics
 from .timeline_ui import TimelineController
 from .media_ui import MediaController
 from .project_io import ProjectError, load_project, save_project
 from .resources import accent_asset_pixmap
 from .settings import (
-    ACTION_LABELS, BLOCK_TRAY_MODES, DEFAULT_TOOL_SHORTCUTS, MAX_ROTATION_SNAP_RANGE,
-    RECENT_COLOR_LIMIT, AppSettings, load_settings, save_settings,
-    shortcut_conflict, validated_block_colors,
+    DEFAULT_TOOL_SHORTCUTS, RECENT_COLOR_LIMIT, AppSettings, load_settings, save_settings,
 )
-from .tools import TOOL_INFO, TOOLS
+from .tools import TOOL_INFO, TOOLS, tool_icon
 from .text_ui import TextDialog
 from .nested_code_ui import CodeEditor
+from .playback_audio import AudioPlayback
+from .dialogs import CanvasResizeDialog, SettingsDialog
 
 
 CONTROL_ICONS = {
@@ -71,35 +56,6 @@ CONTROL_ICONS = {
 
 
 ZOOM_BUTTON_SIZE = 30
-
-
-def _canvas_resize_preview(image: QImage, width: int, height: int,
-                           crop_bounds: tuple[int, int, int, int] | None = None) -> QPixmap:
-    """Show the proposed canvas and the pixels it will contain."""
-    source = image
-    if crop_bounds is not None:
-        left, top, right, bottom = crop_bounds
-        source = image.copy(QRect(left, top, right - left + 1, bottom - top + 1))
-        scale = min(220 / width, 155 / height)
-    else:
-        scale = min(220 / max(width, image.width()), 155 / max(height, image.height()))
-    target_width = max(1, round(width * scale))
-    target_height = max(1, round(height * scale))
-    pixmap = QPixmap(240, 175)
-    pixmap.fill(QColor("#777777"))
-    painter = QPainter(pixmap)
-    target = QRect(10, 10, target_width, target_height)
-    painter.fillRect(target, QColor("#D0D0D0"))
-    painter.setClipRect(target)
-    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
-    painter.drawImage(QRect(10, 10, max(1, round(source.width() * scale)),
-                            max(1, round(source.height() * scale))), source)
-    painter.setClipping(False)
-    shrinking = crop_bounds is not None or width < image.width() or height < image.height()
-    painter.setPen(QPen(QColor("#EE7777" if shrinking else "#77DDAA"), 2))
-    painter.drawRect(target)
-    painter.end()
-    return pixmap
 
 
 class SectionHeaderButton(QToolButton):
@@ -176,454 +132,6 @@ class CollapsibleSection(QWidget):
         )
 
 
-class CanvasSizeDialog(QDialog):
-    def __init__(self, title: str, width: int, height: int, parent: QWidget | None = None,
-                 explanation: str | None = None):
-        super().__init__(parent)
-        self.setWindowTitle(title)
-        layout = QVBoxLayout(self)
-        if explanation:
-            label = QLabel(explanation)
-            label.setWordWrap(True)
-            layout.addWidget(label)
-        form = QFormLayout()
-        self.width_input = QSpinBox()
-        self.height_input = QSpinBox()
-        for control, value in ((self.width_input, width), (self.height_input, height)):
-            control.setRange(1, MAX_SIZE)
-            control.setValue(value)
-        form.addRow("Width (pixels)", self.width_input)
-        form.addRow("Height (pixels)", self.height_input)
-        layout.addLayout(form)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
-
-
-class CanvasResizeDialog(CanvasSizeDialog):
-    def __init__(self, width: int, height: int, parent: QWidget | None = None,
-                 *, crop_document: PixelDocument | None = None,
-                 crop_bounds: tuple[int, int, int, int] | None = None,
-                 explanation: str | None = None,
-                 canvas_document: PixelDocument | None = None,
-                 preview_document: Callable[[int, int], PixelDocument] | None = None):
-        super().__init__(
-            "Resize canvas", width, height, parent,
-            explanation or ("Manual resizing keeps pixels anchored at the top-left without scaling. "
-                            "Growing adds transparency; shrinking crops the right or bottom edge."),
-        )
-        self.crop_to_content_checkbox: QCheckBox | None = None
-        if crop_document is not None:
-            checkbox = QCheckBox("Crop to visible pixels (minimum size)")
-            checkbox.setAccessibleName("Crop sprite costumes to visible pixels")
-            checkbox.setToolTip("Crop all costumes to their shared visible bounds. "
-                               "A fully transparent image becomes 1 x 1.")
-            self.layout().insertWidget(self.layout().count() - 1, checkbox)
-            self.crop_to_content_checkbox = checkbox
-            self.preview_label = QLabel()
-            self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.preview_label.setAccessibleName("Sprite canvas resize crop and padding preview")
-            self.preview_label.setToolTip("Selected costume preview; all costumes use the same crop")
-            self.layout().insertWidget(self.layout().count() - 1, self.preview_label)
-            current_image = image_for(crop_document)
-            effective_bounds = crop_bounds if crop_bounds is not None else crop_document.visible_bounds()
-            manual_size = (width, height)
-
-            def toggle_crop(checked: bool) -> None:
-                nonlocal manual_size
-                if checked:
-                    manual_size = (self.width_input.value(), self.height_input.value())
-                    bounds = effective_bounds
-                    crop_width, crop_height = ((1, 1) if bounds is None else
-                                               (bounds[2] - bounds[0] + 1, bounds[3] - bounds[1] + 1))
-                    self.width_input.setValue(crop_width)
-                    self.height_input.setValue(crop_height)
-                else:
-                    self.width_input.setValue(manual_size[0])
-                    self.height_input.setValue(manual_size[1])
-                self.width_input.setEnabled(not checked)
-                self.height_input.setEnabled(not checked)
-
-            checkbox.toggled.connect(toggle_crop)
-
-            def update_preview() -> None:
-                bounds = effective_bounds if checkbox.isChecked() else None
-                if checkbox.isChecked() and bounds is None:
-                    bounds = (0, 0, 0, 0)
-                image = current_image
-                if not checkbox.isChecked() and preview_document is not None:
-                    image = image_for(preview_document(self.width_input.value(), self.height_input.value()))
-                self.preview_label.setPixmap(_canvas_resize_preview(
-                    image, self.width_input.value(), self.height_input.value(), bounds))
-
-            self.width_input.valueChanged.connect(update_preview)
-            self.height_input.valueChanged.connect(update_preview)
-            checkbox.toggled.connect(update_preview)
-            update_preview()
-        elif canvas_document is not None:
-            self.preview_label = QLabel()
-            self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.preview_label.setAccessibleName("Stage resize and padding preview" if preview_document is not None
-                                                 else "Canvas resize crop and padding preview")
-            if preview_document is None:
-                self.preview_label.setToolTip("Selected costume after resizing; all costumes will be resized on OK")
-            self.layout().insertWidget(self.layout().count() - 1, self.preview_label)
-            current_image = image_for(canvas_document)
-
-            def update_canvas_preview() -> None:
-                image = (image_for(preview_document(self.width_input.value(), self.height_input.value()))
-                         if preview_document is not None else current_image)
-                self.preview_label.setPixmap(_canvas_resize_preview(
-                    image, self.width_input.value(), self.height_input.value()))
-
-            self.width_input.valueChanged.connect(update_canvas_preview)
-            self.height_input.valueChanged.connect(update_canvas_preview)
-            update_canvas_preview()
-
-
-class CustomAppearanceDialog(QDialog):
-    """Edit a draft of the Custom interface and block category colors."""
-
-    COLOR_LABELS = (("background", "Background color"), ("primary", "Primary color"),
-                    ("secondary", "Secondary color"), ("text", "Text color"),
-                    ("block_text", "Block text color"))
-
-    def __init__(self, settings: AppSettings, parent: QWidget | None = None):
-        super().__init__(parent)
-        self.setWindowTitle("Custom appearance")
-        self.draft = deepcopy(settings)
-        layout = QVBoxLayout(self)
-        scroll = QScrollArea()
-        self.color_scroll = scroll
-        scroll.setWidgetResizable(True)
-        content = QWidget()
-        form = QFormLayout(content)
-        self.color_form = form
-        scroll.setWidget(content)
-        layout.addWidget(scroll, 1)
-        self.color_buttons: dict[str, QPushButton] = {}
-        for name, label in self.COLOR_LABELS:
-            button = QPushButton()
-            button.setAccessibleName(f"Choose {label.lower()}")
-            button.clicked.connect(lambda checked=False, key=name: self._choose_interface_color(key))
-            self.color_buttons[name] = button
-            form.addRow(label, button)
-        self.category_groups: dict[str, QButtonGroup] = {}
-        self.category_color_buttons: dict[str, QPushButton] = {}
-        for name in CATEGORIES:
-            row = QWidget()
-            row_layout = QHBoxLayout(row)
-            row_layout.setContentsMargins(0, 0, 0, 0)
-            group = QButtonGroup(row)
-            self.category_groups[name] = group
-            for source, label in (("primary", "Primary color"), ("secondary", "Secondary color"),
-                                  ("custom", "Custom")):
-                option = QRadioButton(label)
-                option.setAccessibleName(f"{name} blocks: {label.lower()}")
-                option.setProperty("color_source", source)
-                group.addButton(option)
-                row_layout.addWidget(option)
-                option.toggled.connect(lambda checked, key=name, value=source:
-                                       self._category_source_changed(key, value) if checked else None)
-            button = QPushButton()
-            button.setAccessibleName(f"Choose {name.lower()} block color")
-            button.clicked.connect(lambda checked=False, key=name: self._choose_category_color(key))
-            self.category_color_buttons[name] = button
-            button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-            row_layout.addWidget(button)
-            row_layout.addStretch()
-            form.addRow(f"{name} blocks", row)
-        transfer = QHBoxLayout()
-        self.import_colors = QPushButton("Import custom colors")
-        self.export_colors = QPushButton("Export custom colors")
-        self.import_colors.clicked.connect(self._import_custom_colors)
-        self.export_colors.clicked.connect(self._export_custom_colors)
-        transfer.addWidget(self.import_colors)
-        transfer.addWidget(self.export_colors)
-        layout.addLayout(transfer)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
-        self._refresh_colors()
-        self.resize(self.minimumWidth(), 620)
-
-    def _fit_editor_width(self):
-        # Reserve the swatch even while hidden, so choosing Custom stays on one row.
-        form = self.color_form
-        label_width = max(form.itemAt(i, QFormLayout.ItemRole.LabelRole).widget().sizeHint().width()
-                          for i in range(form.rowCount()))
-        field_width = max(button.sizeHint().width() for button in self.color_buttons.values())
-        for name, group in self.category_groups.items():
-            row = self.category_color_buttons[name].parentWidget().layout()
-            widgets = [*group.buttons(), self.category_color_buttons[name]]
-            field_width = max(field_width, sum(w.sizeHint().width() for w in widgets)
-                              + row.spacing() * (len(widgets) - 1))
-        margins = form.contentsMargins()
-        outer = self.layout().contentsMargins()
-        width = (label_width + form.horizontalSpacing() + field_width + margins.left() + margins.right()
-                 + outer.left() + outer.right() + 2 * self.color_scroll.frameWidth()
-                 + self.color_scroll.verticalScrollBar().sizeHint().width())
-        self.setMinimumWidth(max(width, self.layout().minimumSize().width()))
-
-    def changeEvent(self, event):
-        super().changeEvent(event)
-        if event.type() in (QEvent.Type.FontChange, QEvent.Type.ApplicationFontChange, QEvent.Type.StyleChange):
-            if hasattr(self, "category_color_buttons"):
-                QTimer.singleShot(0, self._fit_editor_width)
-
-    def _refresh_colors(self) -> None:
-        swatches = [(button, getattr(self.draft, f"custom_{name}"))
-                    for name, button in self.color_buttons.items()]
-        for name, group in self.category_groups.items():
-            entry = self.draft.custom_block_colors[name]
-            for option in group.buttons():
-                with QSignalBlocker(option):
-                    option.setChecked(option.property("color_source") == entry["source"])
-            button = self.category_color_buttons[name]
-            button.setVisible(entry["source"] == "custom")
-            swatches.append((button, entry["color"]))
-        for button, value in swatches:
-            color = color_from_hex(value)
-            button.setText(value)
-            button.setStyleSheet(f"background-color: {css_color(color)}; "
-                                 f"color: {contrast_text(color, self.palette().color(QPalette.ColorRole.Window)).name()}; "
-                                 "font-weight: bold;")
-        self._fit_editor_width()
-
-    def _category_source_changed(self, name: str, source: str) -> None:
-        self.draft.custom_block_colors[name]["source"] = source
-        self.category_color_buttons[name].setVisible(source == "custom")
-
-    def _choose_category_color(self, name: str) -> None:
-        chosen = parse_hex(self.draft.custom_block_colors[name]["color"], 255)
-        assert chosen is not None
-        picker = ColorPicker(chosen, self.draft.recent_colors, self)
-        result = picker.exec()
-        self.draft.recent_colors = picker.recent_colors
-        if result == QDialog.DialogCode.Accepted:
-            self.draft.custom_block_colors[name]["color"] = color_to_hex(picker.current)
-            self._refresh_colors()
-
-    def _choose_interface_color(self, name: str) -> None:
-        chosen = parse_hex(getattr(self.draft, f"custom_{name}"), 255)
-        assert chosen is not None
-        picker = ColorPicker(chosen, self.draft.recent_colors, self)
-        result = picker.exec()
-        self.draft.recent_colors = picker.recent_colors
-        if result == QDialog.DialogCode.Accepted:
-            setattr(self.draft, f"custom_{name}", color_to_hex(picker.current))
-            self._refresh_colors()
-
-    def _import_custom_colors(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Import custom colors", "", "JSON files (*.json)")
-        if not path:
-            return
-        try:
-            data = json.loads(Path(path).read_text(encoding="utf-8"))
-            names = tuple(name for name, _ in self.COLOR_LABELS)
-            if not isinstance(data, dict) or set(data) != {*names, "block_colors"} or any(
-                    not isinstance(data[name], str) or parse_hex(data[name], 255) is None for name in names):
-                raise ValueError("Expected interface hex colors and block_colors category choices.")
-            block_colors = validated_block_colors(data["block_colors"])
-            if block_colors is None:
-                raise ValueError("Expected a primary, secondary, or custom source and hex color for every block category.")
-        except (OSError, UnicodeError, ValueError, TypeError) as error:
-            QMessageBox.warning(self, "Could not import custom colors", str(error))
-            return
-        for name in names:
-            setattr(self.draft, f"custom_{name}", data[name].upper())
-        self.draft.custom_block_colors = block_colors
-        self._refresh_colors()
-
-    def _export_custom_colors(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(self, "Export custom colors", "5graft-colors.json", "JSON files (*.json)")
-        if not path:
-            return
-        colors = {name: getattr(self.draft, f"custom_{name}") for name, _ in self.COLOR_LABELS}
-        colors["block_colors"] = self.draft.custom_block_colors
-        try:
-            Path(path).write_text(json.dumps(colors, indent=2) + "\n", encoding="utf-8")
-        except OSError as error:
-            QMessageBox.warning(self, "Could not export custom colors", str(error))
-
-
-class SettingsDialog(QDialog):
-    def __init__(self, settings: AppSettings, parent: QWidget | None = None):
-        super().__init__(parent)
-        self.setWindowTitle("Settings")
-        self.setMinimumWidth(410)
-        self.draft = deepcopy(settings)
-        layout = QVBoxLayout(self)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        content = QWidget()
-        content_layout = QVBoxLayout(content)
-        scroll.setWidget(content)
-        layout.addWidget(scroll, 1)
-        self.resize(460, 700)
-        form = QFormLayout()
-        self.appearance = QComboBox()
-        self.appearance.addItems(appearance_options())
-        self.appearance.setCurrentText(self.draft.appearance)
-        self.appearance.currentTextChanged.connect(self._appearance_changed)
-        self.appearance.activated.connect(self._appearance_activated)
-        appearance_row = QWidget()
-        appearance_layout = QHBoxLayout(appearance_row)
-        appearance_layout.setContentsMargins(0, 0, 0, 0)
-        self.edit_custom_button = QPushButton("Edit colors…")
-        self.edit_custom_button.setAccessibleName("Edit custom appearance colors")
-        self.edit_custom_button.clicked.connect(self._edit_custom_colors)
-        appearance_layout.addWidget(self.appearance, 1)
-        appearance_layout.addWidget(self.edit_custom_button)
-        self.edit_custom_button.setVisible(self.draft.appearance == "Custom")
-        form.addRow("Appearance", appearance_row)
-        self.block_tray = QComboBox()
-        self.block_tray.addItems(BLOCK_TRAY_MODES)
-        self.block_tray.setCurrentText(self.draft.block_tray)
-        self.block_tray.setAccessibleName("Block Tray display")
-        form.addRow("Block Tray", self.block_tray)
-        self.block_icons = QComboBox()
-        self.block_icons.addItems(("Show", "Hide"))
-        self.block_icons.setCurrentIndex(0 if self.draft.block_icons else 1)
-        self.block_icons.setAccessibleName("Block Icons")
-        form.addRow("Block Icons", self.block_icons)
-        from .app import available_fonts
-        self.font = QComboBox()
-        for label, filename in available_fonts():
-            self.font.addItem(label, filename)
-        self.font.setCurrentIndex(max(0, self.font.findData(self.draft.font)))
-        self.font.setAccessibleName("Font")
-        form.addRow("Font", self.font)
-
-        self.check_updates_on_startup = QCheckBox("Check GitHub automatically at startup")
-        self.check_updates_on_startup.setChecked(self.draft.check_updates_on_startup)
-        self.check_updates_on_startup.setAccessibleName("Check for updates at startup")
-        self.check_updates_on_startup.setToolTip("Only release information is requested; projects are never uploaded.")
-        form.addRow("Updates", self.check_updates_on_startup)
-
-        self.grid = QCheckBox(f"Show pixel grid from {GRID_ZOOM_THRESHOLD * 100}% zoom")
-        self.grid.setChecked(self.draft.grid_enabled)
-        form.addRow("Grid", self.grid)
-        self.rotation_snap_enabled = QCheckBox("Snap rotation near 45° increments")
-        self.rotation_snap_enabled.setChecked(self.draft.rotation_snap_enabled)
-        form.addRow("Rotation", self.rotation_snap_enabled)
-        self.rotation_snap_range = QDoubleSpinBox()
-        self.rotation_snap_range.setRange(0, MAX_ROTATION_SNAP_RANGE)
-        self.rotation_snap_range.setSingleStep(0.5)
-        self.rotation_snap_range.setDecimals(1)
-        self.rotation_snap_range.setSuffix("°")
-        self.rotation_snap_range.setValue(self.draft.rotation_snap_range)
-        self.rotation_snap_range.setAccessibleName("Rotation snap range in degrees")
-        self.rotation_snap_range.setToolTip("Snap when the angle is within this many degrees of a 45° increment")
-        self.rotation_snap_range.setEnabled(self.rotation_snap_enabled.isChecked())
-        self.rotation_snap_enabled.toggled.connect(self.rotation_snap_range.setEnabled)
-        form.addRow("Snap range (±)", self.rotation_snap_range)
-        self.rotation_handle_placement = QComboBox()
-        for label, value in (
-            ("Above selection", "top"),
-            ("Below selection", "bottom"),
-            ("Closest to mouse", "closest"),
-            ("Left of selection", "left"),
-            ("Right of selection", "right"),
-        ):
-            self.rotation_handle_placement.addItem(label, value)
-        self.rotation_handle_placement.setCurrentIndex(
-            self.rotation_handle_placement.findData(self.draft.rotation_handle_placement))
-        self.rotation_handle_placement.setAccessibleName("Initial rotation handle position")
-        form.addRow("Rotation handle starts", self.rotation_handle_placement)
-        content_layout.addLayout(form)
-        self.shortcuts_heading = QLabel("Keyboard shortcuts")
-        content_layout.addWidget(self.shortcuts_heading)
-
-        shortcut_form = QFormLayout()
-        self.edits: dict[str, QKeySequenceEdit] = {}
-        for action, label in ACTION_LABELS.items():
-            edit = QKeySequenceEdit(QKeySequence(self.draft.shortcuts.get(action, "")))
-            edit.setAccessibleName(f"{label} shortcut")
-            shortcut_form.addRow(label, edit)
-            self.edits[action] = edit
-        content_layout.addLayout(shortcut_form)
-        content_layout.addStretch()
-
-        bottom = QHBoxLayout()
-        restore = QPushButton("Restore Defaults")
-        restore.clicked.connect(self._restore_defaults)
-        bottom.addWidget(restore)
-        bottom.addStretch()
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(self._save)
-        buttons.rejected.connect(self.reject)
-        bottom.addWidget(buttons)
-        layout.addLayout(bottom)
-
-    def _appearance_changed(self, appearance: str) -> None:
-        if appearance == "Custom" and self.draft.appearance != "Custom":
-            theme = resolve_theme(self.draft, system_dark=system_is_dark())
-            colors = theme.colors
-            for name, _ in CustomAppearanceDialog.COLOR_LABELS:
-                setattr(self.draft, f"custom_{name}", colors[name])
-            self.draft.custom_block_colors = {name: {"source": theme.block_sources[name], "color": color}
-                                             for name, color in theme.block_colors.items()}
-        self.draft.appearance = appearance
-        self.edit_custom_button.setVisible(appearance == "Custom")
-
-    def _appearance_activated(self, index: int) -> None:
-        if self.appearance.itemText(index) == "Custom":
-            self._edit_custom_colors()
-
-    def _edit_custom_colors(self) -> None:
-        editor = CustomAppearanceDialog(self.draft, self)
-        if editor.exec() == QDialog.DialogCode.Accepted:
-            for name, _ in CustomAppearanceDialog.COLOR_LABELS:
-                setattr(self.draft, f"custom_{name}", getattr(editor.draft, f"custom_{name}"))
-            self.draft.custom_block_colors = deepcopy(editor.draft.custom_block_colors)
-            self.draft.recent_colors = editor.draft.recent_colors
-
-    def _restore_defaults(self) -> None:
-        self.draft = AppSettings(section_expanded=dict(self.draft.section_expanded))
-        with QSignalBlocker(self.appearance):
-            self.appearance.setCurrentText(self.draft.appearance)
-        self.block_tray.setCurrentText(self.draft.block_tray)
-        self.block_icons.setCurrentIndex(0 if self.draft.block_icons else 1)
-        self.font.setCurrentIndex(max(0, self.font.findData(self.draft.font)))
-        self.grid.setChecked(self.draft.grid_enabled)
-        self.check_updates_on_startup.setChecked(self.draft.check_updates_on_startup)
-        self.rotation_snap_enabled.setChecked(self.draft.rotation_snap_enabled)
-        self.rotation_snap_range.setValue(self.draft.rotation_snap_range)
-        self.rotation_handle_placement.setCurrentIndex(
-            self.rotation_handle_placement.findData(self.draft.rotation_handle_placement))
-        self.edit_custom_button.setVisible(False)
-        for action, edit in self.edits.items():
-            edit.setKeySequence(QKeySequence(self.draft.shortcuts[action]))
-
-    def _save(self) -> None:
-        self.draft.appearance = self.appearance.currentText()
-        self.draft.block_tray = self.block_tray.currentText()
-        self.draft.block_icons = self.block_icons.currentText() == "Show"
-        self.draft.font = self.font.currentData() or "W95F.otf"
-        self.draft.check_updates_on_startup = self.check_updates_on_startup.isChecked()
-        self.draft.grid_enabled = self.grid.isChecked()
-        self.draft.rotation_snap_enabled = self.rotation_snap_enabled.isChecked()
-        self.draft.rotation_snap_range = self.rotation_snap_range.value()
-        self.draft.rotation_handle_placement = self.rotation_handle_placement.currentData()
-        self.draft.shortcuts = {
-            action: edit.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
-            for action, edit in self.edits.items()
-        }
-        if conflict := shortcut_conflict(self.draft.shortcuts):
-            first, second = (ACTION_LABELS[key] for key in conflict)
-            QMessageBox.warning(self, "Duplicate shortcut", f"{first} and {second} use the same shortcut. Change one before saving.")
-            return
-        try:
-            save_settings(self.draft)
-        except OSError as error:
-            QMessageBox.warning(self, "Settings could not be saved", str(error))
-            return
-        self.accept()
-
-
 class MainWindow(QMainWindow):
     def __init__(self, project: Project | None = None, project_path: str | Path | None = None,
                  *, settings: AppSettings | None = None):
@@ -650,10 +158,7 @@ class MainWindow(QMainWindow):
         self._play_timer.timeout.connect(self._play_step)
         self._play_clock = QElapsedTimer()
         self._play_base_tick = 0
-        self._audio_players = {}
-        self._audio_pending = {}
-        self._processed_audio = {}
-        self._audio_failed = set()
+        self.audio = AudioPlayback(self)
         self.timeline = TimelineController(self)
         self.media = MediaController(self)
         self.timeline.playback_toggle_requested.connect(self.toggle_play)
@@ -746,9 +251,8 @@ class MainWindow(QMainWindow):
         self.export_button = MenuButton("Export")
         self.export_button.setAccessibleName("Export menu")
         export_menu = QMenu(self.export_button)
-        export_menu.addAction("MP4").triggered.connect(self.media.export_timeline_mp4)
-        export_menu.addAction("APNG").triggered.connect(self.media.export_timeline_apng)
-        export_menu.addAction("GIF").triggered.connect(self.media.export_timeline_gif)
+        for format in ("MP4", "APNG", "GIF"):
+            export_menu.addAction(format).triggered.connect(lambda _=False, f=format: self.media.export(f))
         self.export_button.setMenu(export_menu)
         top.addWidget(self.export_button)
         top.addSpacing(8)
@@ -878,22 +382,20 @@ class MainWindow(QMainWindow):
         sprites_layout.setSpacing(5)
         self.stage_sprites_splitter.addWidget(self.sprites_panel)
         self.sprite_search = QLineEdit()
-        self.sprite_search.setPlaceholderText("Search sprites...")
+        self.sprite_search.setPlaceholderText("Search sprites…")
         self.sprite_search.setAccessibleName("Search sprites")
         self.sprite_search.setClearButtonEnabled(True)
         sprite_commands = QHBoxLayout()
         sprite_commands.addWidget(self.sprite_search, 1)
-        self.add_row_button = MenuButton("Add row")
-        self.add_row_button.setAccessibleName("Add row")
-        self.add_row_button.setFixedWidth(100)
-        add_menu = QMenu(self.add_row_button)
-        for label, callback in (("Sprite", self.add_sprite_track),
-                                ("MP4", self.media.import_mp4),
-                                ("APNG", self.media.import_apng),
-                                ("GIF", self.media.import_gif)):
-            add_menu.addAction(label).triggered.connect(callback)
-        self.add_row_button.setMenu(add_menu)
-        sprite_commands.addWidget(self.add_row_button)
+        self.add_sprite_button = MenuButton("Add sprite")
+        self.add_sprite_button.setAccessibleName("Add sprite")
+        self.add_sprite_button.setFixedWidth(100)
+        add_menu = QMenu(self.add_sprite_button)
+        add_menu.addAction("Blank sprite").triggered.connect(self.add_sprite_track)
+        for format in ("MP4", "APNG", "GIF"):
+            add_menu.addAction(format).triggered.connect(lambda _=False, f=format: self.media.import_animation(f))
+        self.add_sprite_button.setMenu(add_menu)
+        sprite_commands.addWidget(self.add_sprite_button)
         sprites_layout.addLayout(sprite_commands)
         self.sprite_browser = SpriteBrowser()
         self.sprite_search.textChanged.connect(self.sprite_browser.set_search)
@@ -1083,12 +585,12 @@ class MainWindow(QMainWindow):
         costume_browser_layout = QVBoxLayout(self.costume_browser_panel)
         costume_browser_layout.setContentsMargins(0, 0, 0, 0)
         costume_browser_layout.addWidget(self.costume_browser, 1)
-        self.add_preview_costume_button = QPushButton("New Costume")
+        self.add_preview_costume_button = QPushButton("New costume")
         self.add_preview_costume_button.setAccessibleName("Append costume to selected sprite")
         self.add_preview_costume_button.setToolTip("Append a blank costume to the selected sprite")
         self.add_preview_costume_button.clicked.connect(lambda: self.add_costume(at_end=True))
         costume_browser_layout.addWidget(self.add_preview_costume_button)
-        self.import_costume_button = QPushButton("Import Costume")
+        self.import_costume_button = QPushButton("Import costume")
         self.import_costume_button.setAccessibleName("Import images as costumes into selected sprite")
         self.import_costume_button.setToolTip("Import images as costumes after the selected costume; SVGs become pixels")
         self.import_costume_button.clicked.connect(self.media.import_costumes)
@@ -1229,8 +731,8 @@ class MainWindow(QMainWindow):
             grid.addWidget(tint, 5, column)
             grid.setColumnStretch(column, 1)
         layout.addLayout(grid)
-        self.onion_reset_button = QPushButton("Reset to defaults")
-        self.onion_reset_button.setAccessibleName("Reset onion skins to defaults")
+        self.onion_reset_button = QPushButton("Restore defaults")
+        self.onion_reset_button.setAccessibleName("Restore onion skin defaults")
         self.onion_reset_button.clicked.connect(self._reset_onion_skins)
         layout.addWidget(self.onion_reset_button)
 
@@ -1263,7 +765,7 @@ class MainWindow(QMainWindow):
         try:
             sprite.delete_costume(sprite.active_costume_id)
         except ValueError as error:
-            QMessageBox.information(self, "Cannot delete costume", str(error))
+            show_error(self, "Costume", "deleted", error)
             return
         self._costume_list_changed()
 
@@ -1303,7 +805,7 @@ class MainWindow(QMainWindow):
         return dialog, update
 
 
-    def _choose_sprite_export(self, title: str, suffix: str, *, name: str | None = None) -> Path | None:
+    def _choose_export_path(self, title: str, suffix: str, *, name: str | None = None) -> Path | None:
         sprite = self.project.active_track.sprite
         path, _ = QFileDialog.getSaveFileName(self, title,
                                               str(Path(self.last_folder) / f"{name or sprite.name}{suffix}"),
@@ -1323,7 +825,7 @@ class MainWindow(QMainWindow):
     def export_costume_png(self, *, track_id=None, costume_id=None) -> bool:
         sprite = (self._visual_track(track_id) if track_id is not None else self.project.active_track).sprite
         costume = sprite.costumes[sprite.costume_index(costume_id)] if costume_id is not None else sprite.active_costume
-        destination = self._choose_sprite_export("Export costume as PNG", ".png", name=costume.name)
+        destination = self._choose_export_path("Export costume PNG", ".png", name=costume.name)
         if destination is None:
             return False
         if costume.drawing is self.document:
@@ -1331,7 +833,7 @@ class MainWindow(QMainWindow):
         try:
             run_loading(self, "Exporting costume…", lambda: save_png(destination, costume.drawing))
         except (PngError, OSError) as error:
-            QMessageBox.warning(self, "Costume could not be exported", str(error))
+            show_error(self, "Costume", "exported", error)
             return False
         self.last_folder = str(destination.parent)
         return True
@@ -1536,7 +1038,7 @@ class MainWindow(QMainWindow):
             button.setIcon(QIcon())
             button.setText(label)
         for tool, button in self.tool_buttons.items():
-            self._set_accent_button_icon(button, TOOL_INFO[tool].icon, accent, 16 if tool == "eyedropper" else 22)
+            self._set_accent_button_icon(button, tool_icon(tool), accent, 16 if tool == "eyedropper" else 22)
         for name, button in (
             ("zoom_out", self.zoom_out_button), ("fit", self.fit_button),
             ("zoom_in", self.zoom_in_button),
@@ -1734,7 +1236,7 @@ class MainWindow(QMainWindow):
         try:
             project = run_loading(self, "Opening project…", lambda: load_project(path))
         except ProjectError as error:
-            QMessageBox.warning(self, "Project could not be opened", str(error))
+            show_error(self, "Project", "opened", error)
             return
         with loading_screen(self, "Preparing project…"):
             self._replace_project(project, Path(path))
@@ -1768,7 +1270,7 @@ class MainWindow(QMainWindow):
         try:
             run_loading(self, "Saving project…", lambda: save_project(self.project_path, self.project))
         except ProjectError as error:
-            QMessageBox.warning(self, "Project could not be saved", str(error))
+            show_error(self, "Project", "saved", error)
             return False
         self._sprite_checkpoint = self._sprite_state()
         self._refresh()
@@ -1784,7 +1286,7 @@ class MainWindow(QMainWindow):
         try:
             run_loading(self, "Saving project…", lambda: save_project(destination, self.project))
         except ProjectError as error:
-            QMessageBox.warning(self, "Project could not be saved", str(error))
+            show_error(self, "Project", "saved", error)
             return False
         self.project_path = destination
         self.settings.project_folder = str(destination.parent)
@@ -1847,7 +1349,7 @@ class MainWindow(QMainWindow):
                 self._refresh_stage_preview()
             self.code_panel.sync()
         else:
-            self._sync_audio()
+            self.audio.sync()
             self._refresh()
 
 
@@ -1864,7 +1366,7 @@ class MainWindow(QMainWindow):
         self.canvas.set_document(self.document)
         self.canvas.set_display_provider(self._sprite_display)
         self._sprite_checkpoint = self._sprite_state()
-        self._sync_audio()
+        self.audio.sync()
         self._refresh()
 
 
@@ -1973,12 +1475,6 @@ class MainWindow(QMainWindow):
         return render_graphics(costume.drawing, state) if costume is not None else PixelDocument(track.sprite.width, track.sprite.height)
 
 
-    def _hover_costume(self, item):
-        self._hover_tick = item.data(Qt.ItemDataRole.UserRole)
-        self._refresh_stage_preview()
-        self.canvas.update()
-
-
     def _preview_hover_tick(self, tick):
         self._hover_tick = tick
         self.canvas.update()
@@ -2037,7 +1533,7 @@ class MainWindow(QMainWindow):
                 if sprite.rename_costume(costume_id, name):
                     self._sprite_edited()
             except ValueError as error:
-                QMessageBox.warning(self, "Cannot rename costume", str(error))
+                show_error(self, "Costume", "renamed", error)
 
 
     def _apply_costume_menu_action(self, track_id, costume_id, tick, action):
@@ -2051,7 +1547,7 @@ class MainWindow(QMainWindow):
         self._play_tick = min(max(0, tick), self.project.duration_ticks)
         self.project.playhead_tick = self._play_tick
         self._hover_tick = None
-        self._seek_audio()
+        self.audio.seek()
         for lane in self.timeline._timeline_lanes:
             lane.update()
         self.timeline._position_playhead()
@@ -2084,9 +1580,9 @@ class MainWindow(QMainWindow):
         delete = menu.addAction("Delete")
         delete.setEnabled(len(self.project.visual_tracks) > 1)
         delete.triggered.connect(lambda: self._remove_visual(track_id))
-        menu.addAction("Export MP4").triggered.connect(lambda: self.media.export_sprite_mp4(track_id))
-        menu.addAction("Export APNG").triggered.connect(lambda: self.media.export_sprite_apng(track_id))
-        menu.addAction("Export GIF").triggered.connect(lambda: self.media.export_sprite_gif(track_id))
+        for format in ("MP4", "APNG", "GIF"):
+            menu.addAction(f"Export {format}").triggered.connect(
+                lambda _=False, f=format: self.media.export(f, track_id))
         return menu
 
 
@@ -2101,11 +1597,12 @@ class MainWindow(QMainWindow):
         track = self.project.track(track_id)
         if name.strip() == track.name:
             return
-        if not name.strip() or len(name.strip()) > 255:
-            QMessageBox.warning(self, "Invalid row name", "Use a name of 1–255 characters.")
+        try:
+            self.project.rename_track(track_id, name)
+        except ValueError as error:
+            show_error(self, "Sprite", "renamed", error)
             self._refresh_sprite_ui()
             return
-        self.project.rename_track(track_id, name)
         self._sprite_edited()
 
 
@@ -2120,20 +1617,14 @@ class MainWindow(QMainWindow):
             self._sprite_edited()
 
 
-    def _move_track(self, track_id, destination):
-        destination = max(0, min(len(self.project.visual_tracks) - 1, destination))
-        if self.project.move_visual_track(track_id, destination):
-            self._sprite_edited()
-
-
     def _remove_visual(self, track_id):
         self.stop_playback()
         if len(self.project.visual_tracks) == 1:
-            QMessageBox.information(self, "Cannot remove row", "The final visual row cannot be removed.")
+            show_error(self, "Sprite", "deleted", "The final sprite cannot be deleted")
             return
         track = self._visual_track(track_id)
         if self.project.dirty and QMessageBox.question(
-                self, "Remove visual row?", f"Remove {track.name} and its costumes? Unsaved work in this row will be lost.",
+                self, "Delete sprite?", f"Delete {track.name} and its costumes? Unsaved work in this sprite will be lost.",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return
@@ -2150,7 +1641,7 @@ class MainWindow(QMainWindow):
         try:
             self.project.duplicate_sprite(self.project.active_visual_track_id if track_id is None else track_id)
         except ValueError as error:
-            QMessageBox.warning(self, "Cannot duplicate sprite", str(error))
+            show_error(self, "Sprite", "duplicated", error)
             return
         self.document = self.project.active_document
         self.canvas.set_document(self.document)
@@ -2164,7 +1655,7 @@ class MainWindow(QMainWindow):
         try:
             self.project.add_visual_track(track)
         except ValueError as error:
-            QMessageBox.warning(self, "Cannot add row", str(error))
+            show_error(self, "Sprite", "added", error)
             return
         self.document = self.project.active_document
         self.canvas.set_document(self.document)
@@ -2180,7 +1671,7 @@ class MainWindow(QMainWindow):
     def _check_new_costumes(self, count, sprite=None):
         sprite = sprite or self.project.active_track.sprite
         if self.project.rgba_bytes + count * sprite.width * sprite.height * 4 > MAX_PROJECT_RGBA_BYTES:
-            raise ValueError("Project RGBA costumes would exceed 512 MiB")
+            raise ValueError(f"Project RGBA costumes would exceed {size_text(MAX_PROJECT_RGBA_BYTES)}")
 
 
     def add_costume(self, *, track_id=None, at_end=False):
@@ -2191,7 +1682,7 @@ class MainWindow(QMainWindow):
             self._check_new_costumes(1, track.sprite)
             track.sprite.add_costume(index=track.sprite.costume_count if at_end else None)
         except ValueError as error:
-            QMessageBox.information(self, "Cannot add costume", str(error))
+            show_error(self, "Costume", "added", error)
             return
         if track.id == self.project.active_visual_track_id:
             self._costume_list_changed()
@@ -2206,7 +1697,7 @@ class MainWindow(QMainWindow):
             self._check_new_costumes(1)
             self.project.active_track.sprite.add_costume(duplicate=True)
         except ValueError as error:
-            QMessageBox.information(self, "Cannot duplicate costume", str(error))
+            show_error(self, "Costume", "duplicated", error)
             return
         self._costume_list_changed()
 
@@ -2266,7 +1757,7 @@ class MainWindow(QMainWindow):
         self.document = self.project.active_document
         self.canvas.set_document(self.document, preserve_view=True)
         self._sprite_checkpoint = self._sprite_state()
-        self._sync_audio()
+        self.audio.sync()
         self._refresh(preserve_view=True)
 
 
@@ -2290,7 +1781,7 @@ class MainWindow(QMainWindow):
                 changed = self.project.resize_sprite(
                     self.project.active_visual_track_id, dialog.width_input.value(), dialog.height_input.value())
         except ValueError as error:
-            QMessageBox.warning(self, "Sprite could not be resized", str(error))
+            show_error(self, "Sprite", "resized", error)
             return
         if changed:
             if crop:
@@ -2314,7 +1805,7 @@ class MainWindow(QMainWindow):
         try:
             changed = self.project.resize_stage(dialog.width_input.value(), dialog.height_input.value())
         except ValueError as error:
-            QMessageBox.warning(self, "Stage could not be resized", str(error))
+            show_error(self, "Stage", "resized", error)
             return
         if changed:
             self._sprite_edited()
@@ -2331,17 +1822,12 @@ class MainWindow(QMainWindow):
         self.sounds_panel.stop_preview()
         try:
             # Prepare future voices before starting the clock; effect boundaries never decode on a timer tick.
-            schedule = self.project.sound_schedule()
-            self._prune_processed_audio(schedule)
-            pending = [s for s in schedule if s.enabled and s.end_tick > self._play_tick and needs_processing(s)
-                       and s.id not in self._processed_audio]
-            if pending:
-                run_loading(self, "Preparing sound effects…", lambda: [self._render_processed_audio(s) for s in pending])
+            self.audio.prepare(self.project.sound_schedule(), self._play_tick)
         except (OSError, ValueError) as error:
             self.statusBar().showMessage(str(error), 8000)
             return
         self._play_base_tick = self._play_tick
-        self._seek_audio(play=True)
+        self.audio.seek(play=True)
         self._play_clock.start()
         self._play_timer.start(16)
         self.timeline.play_button.setText("Pause")
@@ -2351,9 +1837,7 @@ class MainWindow(QMainWindow):
 
     def stop_playback(self):
         self._play_timer.stop()
-        self._audio_pending.clear()
-        for player, output, path, signature in self._audio_players.values():
-            player.stop()
+        self.audio.stop()
         self.timeline.play_button.setText("Play")
         self.timeline.stage_play_button.setText("Play")
         self.timeline._refresh_play_icons()
@@ -2366,7 +1850,7 @@ class MainWindow(QMainWindow):
             return
         self._play_tick = tick
         self.project.playhead_tick = tick
-        self._seek_audio(play=True, drift_only=True)
+        self.audio.seek(play=True, drift_only=True)
         for lane in self.timeline._timeline_lanes:
             lane.update()
         self.timeline._position_playhead()
@@ -2375,162 +1859,6 @@ class MainWindow(QMainWindow):
         self.canvas.update()
         if tick >= self.project.duration_ticks:
             self.stop_playback()
-
-
-    def _dispose_audio_player(self, track_id):
-        player, output, path, signature = self._audio_players.pop(track_id)
-        self._audio_pending.pop(track_id, None)
-        self._audio_failed.discard(track_id)
-        player.stop()
-        player.setSource(QUrl())
-        player.deleteLater()
-        output.deleteLater()
-        if not any(entry[1] == path for entry in self._processed_audio.values()):
-            self._remove_audio_file(path)
-
-
-    @staticmethod
-    def _remove_audio_file(path, attempts=8):
-        try:
-            path.unlink(missing_ok=True)
-        except OSError:
-            # Qt releases the decoder asynchronously, so Windows may still hold the file.
-            if attempts:
-                QTimer.singleShot(250, lambda: MainWindow._remove_audio_file(path, attempts - 1))
-
-
-    @staticmethod
-    def _audio_signature(sound):
-        return (sound.clip.id, sound.clip.data, sound.clip.trim_ms, sound.clip.volume,
-                sound.start_tick, sound.end_tick, sound.source_offset, sound.changes)
-
-
-    def _prune_processed_audio(self, schedule):
-        wanted = {s.id: self._audio_signature(s) for s in schedule if s.enabled and needs_processing(s)}
-        for voice_id, (signature, path) in list(self._processed_audio.items()):
-            if wanted.get(voice_id) != signature:
-                if voice_id in self._audio_players:
-                    self._dispose_audio_player(voice_id)
-                self._remove_audio_file(path)
-                del self._processed_audio[voice_id]
-
-
-    def _render_processed_audio(self, sound):
-        descriptor, filename = tempfile.mkstemp(prefix="5graft-sound-processed-", suffix=".wav")
-        os.close(descriptor)
-        path = Path(filename)
-        try:
-            render_sound_audio(sound, path)
-        except BaseException:
-            path.unlink(missing_ok=True)
-            raise
-        self._processed_audio[sound.id] = self._audio_signature(sound), path
-        return path
-
-
-    def _sync_audio(self):
-        playing = self._play_timer.isActive()
-        # Defer uncached effects while editing paused code. Preparing effects
-        # belongs to playback or an explicit seek, not a dropdown's signal.
-        self._seek_audio(play=playing, prepare=playing)
-
-
-    def _position_audio_player(self, voice_id, position, *, play=False):
-        player = self._audio_players[voice_id][0]
-        if player.mediaStatus() in (QMediaPlayer.MediaStatus.NoMedia, QMediaPlayer.MediaStatus.LoadingMedia):
-            # Qt ignores seeks before loading finishes. Keep the latest explicit request.
-            self._audio_pending[voice_id] = position, self._play_tick, play
-            return
-        self._audio_pending.pop(voice_id, None)
-        player.setPosition(position)
-        if play and player.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
-            player.play()
-        elif not play and player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
-            player.pause()
-
-
-    def _audio_media_status(self, voice_id, status):
-        if status != QMediaPlayer.MediaStatus.LoadedMedia:
-            return
-        # Leave Qt's loading state transition before seeking or starting the decoder.
-        if voice_id in self._audio_pending:
-            QTimer.singleShot(0, lambda: self._audio_ready(voice_id))
-
-
-    def _audio_ready(self, voice_id):
-        pending = self._audio_pending.pop(voice_id, None)
-        if pending is None or voice_id not in self._audio_players or voice_id in self._audio_failed:
-            return
-        position, tick, play = pending
-        if play:
-            position += max(0, self._play_tick - tick) * 1000 // TICKS_PER_SECOND
-        self._position_audio_player(voice_id, position, play=play)
-
-
-    def _seek_audio(self, *, play=False, drift_only=False, prepare=True):
-        try:
-            schedule = self.project.sound_schedule()
-        except ValueError as error:
-            schedule = []
-            self.statusBar().showMessage(str(error), 8000)
-        if not drift_only:
-            self._prune_processed_audio(schedule)
-        wanted = {s.id: s for s in schedule if s.enabled and s.start_tick <= self._play_tick < s.end_tick
-                  and self._play_tick < self.project.duration_ticks}
-        for voice_id in list(self._audio_players):
-            sound = wanted.get(voice_id)
-            if sound is None or self._audio_players[voice_id][3] != self._audio_signature(sound):
-                self._dispose_audio_player(voice_id)
-        for voice_id, sound in wanted.items():
-            created = voice_id not in self._audio_players
-            if created:
-                extension = {"audio/wav": ".wav", "audio/mpeg": ".mp3",
-                             "audio/mp4": ".m4a", "audio/aac": ".aac"}[sound.clip.media_type]
-                path = None
-                try:
-                    if needs_processing(sound):
-                        cached = self._processed_audio.get(voice_id)
-                        if cached is None and not prepare:
-                            continue
-                        path = str(cached[1] if cached else run_loading(
-                            self, "Preparing sound effects…", lambda: self._render_processed_audio(sound)))
-                    else:
-                        descriptor, path = tempfile.mkstemp(prefix="5graft-sound-", suffix=extension)
-                        with os.fdopen(descriptor, "wb") as stream:
-                            stream.write(sound.clip.data)
-                except (OSError, ValueError) as error:
-                    if path is not None:
-                        Path(path).unlink(missing_ok=True)
-                    self.statusBar().showMessage(f"Sound {sound.name}: {error}", 8000)
-                    continue
-                player, output = QMediaPlayer(self), QAudioOutput(self)
-                player.setAudioOutput(output)
-                player.errorOccurred.connect(lambda error, message, vid=voice_id: self._audio_error(vid, message))
-                player.mediaStatusChanged.connect(lambda status, vid=voice_id: self._audio_media_status(vid, status))
-                self._audio_players[voice_id] = (player, output, Path(path), self._audio_signature(sound))
-                player.setSource(QUrl.fromLocalFile(path))
-            player, output, path, signature = self._audio_players[voice_id]
-            if voice_id in self._audio_failed:
-                continue
-            processed = needs_processing(sound)
-            output.setVolume(1 if processed else sound.clip.volume / 100)
-            position = (self._play_tick - sound.start_tick) * 1000 // TICKS_PER_SECOND
-            if not processed:
-                position += sound.clip.trim_ms + round(sound.source_offset * 1000)
-            # Qt reports position periodically, behind the audio device's clock.
-            # Chasing those reports with seeks interrupts buffered audio on every update.
-            if created or not drift_only:
-                self._position_audio_player(voice_id, position, play=play)
-            elif not play:
-                player.pause()
-
-
-    def _audio_error(self, track_id, message):
-        self._audio_failed.add(track_id)
-        self._audio_pending.pop(track_id, None)
-        if track_id in self._audio_players:
-            self._audio_players[track_id][0].stop()
-        self.statusBar().showMessage(f"Sound playback: {message}", 8000)
 
 
     def _show_sound(self, track_id, sound_id):
@@ -2542,9 +1870,7 @@ class MainWindow(QMainWindow):
     def _replace_project(self, project, path):
         self.preview.cancel_drag()
         self.stop_playback()
-        for track_id in list(self._audio_players):
-            self._dispose_audio_player(track_id)
-        self._prune_processed_audio([])
+        self.audio.release()
         self.project = project
         from .evaluation_ui import EvaluationProgress
         self.project.evaluation_progress = EvaluationProgress(self)
@@ -2566,9 +1892,7 @@ class MainWindow(QMainWindow):
             self.updates.dispose()
             self.stop_playback()
             self.sounds_panel.dispose()
-            for track_id in list(self._audio_players):
-                self._dispose_audio_player(track_id)
-            self._prune_processed_audio([])
+            self.audio.release()
         else:
             event.ignore()
 

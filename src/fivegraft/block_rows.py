@@ -15,16 +15,12 @@ from .custom_blocks import definitions, argument_specs
 from .block_registry import (
     BLOCKS, REPORTERS, INPUT_CHOICES, OPERATOR_CHOICES,
     OPERATOR_LABELS, CONDITIONALS, CHAIN_KINDS, C_BLOCK_KINDS,
-    BLOCK_LAYOUTS, DROPDOWN_TYPES,
+    BLOCK_LAYOUTS, CUSTOM_NODE_KINDS, DROPDOWN_TYPES, INPUT_LABELS, TWEEN_INPUTS, TWEEN_KINDS, input_label, input_suffix,
 )
 from .code import Block, node_inputs, block_input_specs, chain_input_count, MAX_COMMANDS, selector_spec
 from .block_style import (
-    ANIMATION_ICON_GAP, ANIMATION_ICON_HEIGHT, ANIMATION_ICON_WIDTH, BLOCK_HEIGHT,
-    CLOUD_ICON_GAP, CLOUD_ICON_HEIGHT, CLOUD_ICON_WIDTH, HAT_RISE,
-    SOUND_ICON_GAP, SOUND_ICON_HEIGHT, SOUND_ICON_WIDTH, VARIABLE_ICON_GAP,
-    VARIABLE_ICON_HEIGHT, VARIABLE_ICON_WIDTH, block_font, block_path,
-    category, category_color, paint_animation_icon, paint_cloud_icon,
-    paint_sound_icon, paint_variable_icon,
+    BLOCK_HEIGHT, HAT_RISE, block_font, block_icon_space, block_path,
+    category, category_color, paint_block_icon,
 )
 from .block_items import BlockItem
 from .block_inputs import CBlockInput, LiteralInput, MathInput, OperatorInput, ReferenceInput, WaitModeInput
@@ -93,26 +89,23 @@ class BlockLabel(QLabel):
     def set_variable_icon(self, temporary=False):
         self.has_variable_icon = self.editor.window.settings.block_icons
         self.temporary_variable_icon = temporary
-        self.setContentsMargins(VARIABLE_ICON_WIDTH + VARIABLE_ICON_GAP if self.has_variable_icon else 0, 0, 0, 0)
+        self.setContentsMargins(block_icon_space("variable" if self.has_variable_icon else None), 0, 0, 0)
         self.setAccessibleName(("Temporary variables: " if temporary else "Variables: ") + self.accessibleName())
 
     def set_global_icon(self):
         self.has_cloud_icon = self.editor.window.settings.block_icons
-        self.setContentsMargins(CLOUD_ICON_WIDTH + CLOUD_ICON_GAP if self.has_cloud_icon else 0, 0, 0, 0)
+        self.setContentsMargins(block_icon_space("cloud" if self.has_cloud_icon else None), 0, 0, 0)
         self.setAccessibleName("Global custom block: " + self.text())
 
     def paintEvent(self, event):
         super().paintEvent(event)
         if getattr(self, "has_variable_icon", False):
             painter = QPainter(self)
-            paint_variable_icon(painter, QRectF(0, (self.height() - VARIABLE_ICON_HEIGHT) // 2,
-                                               VARIABLE_ICON_WIDTH, VARIABLE_ICON_HEIGHT),
-                                self.editor.window.theme.block_text, self.temporary_variable_icon)
+            paint_block_icon(painter, "temporary" if self.temporary_variable_icon else "variable", 0,
+                             self.height(), self.editor.window.theme.block_text)
         if getattr(self, "has_cloud_icon", False):
             painter = QPainter(self)
-            paint_cloud_icon(painter, QRectF(0, (self.height() - CLOUD_ICON_HEIGHT) // 2,
-                                            CLOUD_ICON_WIDTH, CLOUD_ICON_HEIGHT),
-                             self.editor.window.theme.block_text)
+            paint_block_icon(painter, "cloud", 0, self.height(), self.editor.window.theme.block_text)
 
     def point(self, event):
         # QGraphicsProxyWidget synthesizes globalPosition without the view's
@@ -169,9 +162,7 @@ class StatementLabel(BlockLabel):
             self.setAccessibleName(self.text() + " block")
             self.set_variable_icon(temporary=BLOCKS[node.kind].category == "Temporary")
         if self.has_sound_icon or self.has_animation_icon:
-            icon_width = (SOUND_ICON_WIDTH + SOUND_ICON_GAP if self.has_sound_icon else
-                          ANIMATION_ICON_WIDTH + ANIMATION_ICON_GAP)
-            self.setContentsMargins(icon_width, 0, 0, 0)
+            self.setContentsMargins(block_icon_space("sound" if self.has_sound_icon else "animation"), 0, 0, 0)
             self.setAccessibleName(("Sound" if self.has_sound_icon else "Animation") + ": " + self.text() + " block")
 
     def paintEvent(self, event):
@@ -179,12 +170,7 @@ class StatementLabel(BlockLabel):
         if self.has_sound_icon or self.has_animation_icon:
             painter = QPainter(self)
             color = self.editor.window.theme.block_text
-            if self.has_sound_icon:
-                paint_sound_icon(painter, QRectF(0, (self.height() - SOUND_ICON_HEIGHT) / 2,
-                                               SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT), color)
-            else:
-                paint_animation_icon(painter, QRectF(0, (self.height() - ANIMATION_ICON_HEIGHT) // 2,
-                                                   ANIMATION_ICON_WIDTH, ANIMATION_ICON_HEIGHT), color)
+            paint_block_icon(painter, "sound" if self.has_sound_icon else "animation", 0, self.height(), color)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -202,14 +188,8 @@ class StatementLabel(BlockLabel):
         self.editor.finish_move(point, self.screen_point(point))
 
     def contextMenuEvent(self, event):
-        self.editor.select(self.node.id)
-        menu = QMenu(self.editor.view)
-        menu.addAction("Duplicate", self.editor.duplicate_selected)
-        menu.addAction("Copy", self.editor.copy_selected)
-        menu.addAction("Delete", self.editor.delete_selected)
-        self.editor.add_input_menu(menu, self.node.id)
-        menu.exec(event.globalPos())
-        menu.deleteLater()
+        self.editor.show_block_menu(self.node.id, event.globalPos(), widget_scene_point(self, QPointF(event.pos())),
+                                    hat=self.node.kind == "event")
 
 
 class InputRow(QWidget):
@@ -228,7 +208,7 @@ class InputRow(QWidget):
         row.setContentsMargins(14 if reporter else 8, 2, 14 if reporter else 8, 2)
         row.setSpacing(5)
         main_header = specs is None
-        if node.kind in ("custom_call", "custom_reporter", "custom_argument", "custom_boolean"):
+        if node.kind in CUSTOM_NODE_KINDS:
             self._custom_contents(row, node, reporter)
             self.adjustSize()
             return
@@ -277,13 +257,11 @@ class InputRow(QWidget):
                 continue
             if node.kind == "graphics" and node.inputs["mode"] in ("reset", "show", "hide") and spec.name != "mode":
                 continue
-            if (node.kind in ("go_to", "rotation", "layering", "graphics", "sound_effect", "sound_filter", "var", "temp_var") and
-                    spec.name in ("ticks", "curve", "easing") and not isinstance(node.inputs["mode"], Block) and node.inputs["mode"] != "tween"):
+            if (node.kind in TWEEN_KINDS and spec.name in TWEEN_INPUTS
+                    and not isinstance(node.inputs["mode"], Block) and node.inputs["mode"] != "tween"):
                 continue
-            if node.kind == "sound" and spec.name == "start_time":
-                if node.inputs.get("mode") in ("stop", "reset"):
-                    continue
-                row.addWidget(QLabel("from"))
+            if node.kind == "sound" and spec.name == "start_time" and node.inputs.get("mode") in ("stop", "reset"):
+                continue
             if node.kind == "math" and spec.name == "function":
                 continue
             if node.kind in OPERATOR_CHOICES and spec.name == "b":
@@ -294,35 +272,14 @@ class InputRow(QWidget):
                     row.addWidget(widget)
                     editor.sockets.append((node.id, selector_spec(node), widget))
             elif (len(specs) > 1 and node.kind not in OPERATOR_CHOICES and
-                  node.kind not in (*CHAIN_KINDS, "math", "graphics", "rotation", "layering", "sound", "sound_effect", "sound_filter",
-                                    "var", "temp_var", "get") and spec.name != "mode"):
+                  node.kind not in (*CHAIN_KINDS, "math", *INPUT_LABELS) and spec.name != "mode"):
                 row.addWidget(QLabel("costume" if spec.type == "costume" else
                                      "type" if spec.name == "curve" else spec.name.replace("_id", "")))
-            if node.kind == "graphics" and spec.name == "value":
-                row.addWidget(QLabel("effect by" if node.inputs["mode"] == "change" else "effect to"))
-            if node.kind == "graphics" and spec.name in ("ticks", "curve", "easing"):
-                row.addWidget(QLabel("type" if spec.name == "curve" else spec.name))
-            if node.kind in ("sound_effect", "sound_filter"):
-                change = node.inputs["mode"] == "change"
-                label = {"sound_id": "of sound", "value": "by" if change else "to",
-                         "frequency": "by frequency" if change else "to frequency", "peak": "Hz peak (Q)",
-                         "ticks": "ticks", "curve": "type", "easing": "easing"}.get(spec.name)
-                if label:
-                    row.addWidget(QLabel(label))
-            if node.kind in ("var", "temp_var") and spec.name == "value":
-                row.addWidget(QLabel("by" if node.inputs["mode"] == "change" else "to"))
-            if node.kind in ("var", "temp_var") and spec.name in ("ticks", "curve", "easing"):
-                row.addWidget(QLabel("type" if spec.name == "curve" else spec.name))
-            if node.kind in ("rotation", "layering"):
-                label = {"value": "by" if node.inputs["mode"] == "change" else "to",
-                         "ticks": "ticks", "curve": "type", "easing": "easing"}.get(spec.name)
-                if label:
-                    row.addWidget(QLabel(label))
-            if node.kind == "get" and spec.name == "sprite_id":
-                row.addWidget(QLabel("of"))
+            if label := input_label(node.kind, spec.name, node.inputs.get("mode")):
+                row.addWidget(QLabel(label))
             self._add_socket(row, node, spec)
-            if node.kind == "sound_effect" and spec.name == "value":
-                row.addWidget(QLabel("%" if node.inputs["effect"] == "volume" else "semitones"))
+            if suffix := input_suffix(node.kind, spec.name, node.inputs):
+                row.addWidget(QLabel(suffix))
         if main_header and node.kind in CHAIN_KINDS:
             self._add_input_controls(row, node)
         self.adjustSize()
@@ -505,12 +462,6 @@ class RichBlockItem(QGraphicsPathItem):
         self.editor.finish_move(event.scenePos(), event.screenPos())
 
     def contextMenuEvent(self, event):
-        self.editor.select(self.block_id)
-        menu = QMenu()
-        menu.addAction("Duplicate", self.editor.duplicate_selected)
-        menu.addAction("Copy", self.editor.copy_selected)
-        self.editor.add_paste_action(menu, event.scenePos())
-        menu.addAction("Delete", self.editor.delete_selected)
-        self.editor.add_input_menu(menu, self.block_id)
-        menu.exec(event.screenPos())
+        self.editor.show_block_menu(self.block_id, event.screenPos(), event.scenePos(), hat=self.hat)
+        event.accept()
 

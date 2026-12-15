@@ -136,7 +136,7 @@ class ProjectIoTests(unittest.TestCase):
             costume_path = "tracks/track_one/costumes/costume_one.png"
             for version in (0, -1):
                 self._write_archive(path, manifest(schema_version=version), {costume_path: png_bytes()})
-                with self.assertRaisesRegex(ProjectFormatError, "unsupported schema"):
+                with self.assertRaisesRegex(ProjectFormatError, "unsupported project format"):
                     load_project(path)
             for value in (0, -1, 4097, True, 1.5, None):
                 data = manifest()
@@ -152,7 +152,7 @@ class ProjectIoTests(unittest.TestCase):
             save_project(path, project)
             before = path.read_bytes()
             project.active_document.set_pixel(0, 0, (9, 9, 9, 9))
-            with patch("fivegraft.project_io.os.replace", side_effect=OSError("disk full")):
+            with patch("fivegraft.files.os.replace", side_effect=OSError("disk full")):
                 with self.assertRaises(ProjectSaveError):
                     save_project(path, project)
             self.assertEqual(path.read_bytes(), before)
@@ -175,10 +175,10 @@ class ProjectIoTests(unittest.TestCase):
             path = Path(folder) / "bad.5graft"
             costume_path = "tracks/track_one/costumes/costume_one.png"
             self._write_archive(path, manifest(schema_version=0), {costume_path: png_bytes()})
-            with self.assertRaisesRegex(ProjectFormatError, "unsupported schema version"):
+            with self.assertRaisesRegex(ProjectFormatError, "unsupported project format"):
                 load_project(path)
             self._write_archive(path, manifest(schema_version=99), {costume_path: png_bytes()})
-            with self.assertRaisesRegex(ProjectFormatError, "newer schema"):
+            with self.assertRaisesRegex(ProjectFormatError, "newer project format"):
                 load_project(path)
             self._write_archive(path, manifest(), {costume_path: png_bytes(), "../escape": b"x"})
             with self.assertRaisesRegex(ProjectFormatError, "unsafe"):

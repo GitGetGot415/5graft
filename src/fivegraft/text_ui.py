@@ -21,23 +21,23 @@ def text_font_family(font_name: str = "W95F.otf") -> str:
                 return loaded_family
     if QFontDatabase.hasFamily(font_name):
         return font_name
-    raise ValueError(f"The font {font_name} is unavailable.")
+    raise ValueError(f"The font {font_name} is unavailable")
 
 
 def render_text(text: str, size: int, color: RGBA, font_name: str = "W95F.otf") -> PixelBlock:
     if not text.strip():
-        raise ValueError("Enter some text.")
+        raise ValueError("Enter some text")
     if len(text) > 4096 or text.count("\n") >= 128:
-        raise ValueError("Text is limited to 4096 characters and 128 lines.")
+        raise ValueError("Text is limited to 4096 characters and 128 lines")
     if not 1 <= size <= 256:
-        raise ValueError("Text size must be 1 to 256 pixels.")
+        raise ValueError("Text size must be 1 to 256 pixels")
     font = QFont(text_font_family(font_name))
     font.setPixelSize(size)
     font.setStyleStrategy(QFont.StyleStrategy.NoAntialias | QFont.StyleStrategy.NoFontMerging)
     metrics = QFontMetrics(font)
     text = text.replace("\t", "    ")
     if any(not metrics.inFontUcs4(ord(char)) for char in text if char != "\n"):
-        raise ValueError("Some characters are not available in the selected font.")
+        raise ValueError("Some characters are not available in the selected font")
     lines = text.split("\n")
     bounds = [metrics.boundingRect(line) for line in lines]
     left = min(0, *(bound.left() for bound in bounds))
@@ -46,7 +46,7 @@ def render_text(text: str, size: int, color: RGBA, font_name: str = "W95F.otf") 
                 for bound, line in zip(bounds, lines)) - left
     height = (len(lines) - 1) * metrics.lineSpacing() + max(metrics.descent(), bounds[-1].bottom() + 1) - top
     if not 1 <= width <= MAX_SIZE or not 1 <= height <= MAX_SIZE:
-        raise ValueError(f"Rendered text exceeds the {MAX_SIZE}-pixel limit; reduce the size or shorten the text.")
+        raise ValueError(f"Rendered text exceeds the {MAX_SIZE}-pixel limit; reduce the size or shorten the text")
     image = QImage(width, height, QImage.Format.Format_RGBA8888)
     image.fill(Qt.GlobalColor.transparent)
     painter = QPainter(image)
@@ -146,7 +146,7 @@ class TextDialog(QDialog):
                 block = render_text(self.text_input.toPlainText(), self.size_input.value(), color,
                                     self.font_input.currentData() or "W95F.otf")
                 if block.width > width or block.height > height:
-                    raise ValueError("Text does not fit this sprite. Reduce its size or use shorter lines.")
+                    raise ValueError("Text does not fit this sprite. Reduce its size or use shorter lines")
                 self.block = block
                 image = QImage(block.pixels, block.width, block.height, block.width * 4,
                                QImage.Format.Format_RGBA8888).copy()

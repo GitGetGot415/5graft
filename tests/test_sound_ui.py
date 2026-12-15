@@ -76,14 +76,15 @@ def test_sound_icons_match_block_text_in_palette_workspace_and_drag_preview(wind
     from PySide6.QtCore import QPointF
     from PySide6.QtGui import QColor
     from fivegraft.appearance import contrast_text
-    from fivegraft.block_style import SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT, sound_block_pixmap
+    from fivegraft.block_style import BLOCK_ICONS
+    from script_helpers import block_icon_pixmap
     from fivegraft.resources import asset_path
 
     reset(window)
     editor = window.code_panel
     source = asset_path("Sound.png").read_bytes()
-    expected = sound_block_pixmap("#ffffff").toImage()
-    assert (expected.width(), expected.height()) == (SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT)
+    expected = block_icon_pixmap("sound", "#ffffff").toImage()
+    assert (expected.width(), expected.height()) == (BLOCK_ICONS["sound"].width, BLOCK_ICONS["sound"].height)
     pixels = [(x, y) for y in range(expected.height()) for x in range(expected.width())
               if expected.pixelColor(x, y).alpha()]
     assert len(pixels) == 128  # Each original pixel scales to a crisp 2x2 square.
@@ -103,7 +104,7 @@ def test_sound_icons_match_block_text_in_palette_workspace_and_drag_preview(wind
         flush()
         foreground = contrast_text(QColor(accent))
         image = label.grab().toImage()
-        top = (label.height() - SOUND_ICON_HEIGHT) // 2
+        top = (label.height() - BLOCK_ICONS["sound"].height) // 2
         assert all(image.pixelColor(x, top + y) == foreground for x, y in pixels)
         palette = editor.palette_blocks[kind]
         image = palette.grab().toImage()
@@ -114,8 +115,8 @@ def test_sound_icons_match_block_text_in_palette_workspace_and_drag_preview(wind
         # Before the label text, the Sound.png shape is the only contrasting ink.
         left = round((8 - offset.x()) * ratio)
         top = round((5 - offset.y()) * ratio)
-        ink = [(x, y) for y in range(top, top + round(SOUND_ICON_HEIGHT * ratio))
-                 for x in range(left, left + round(SOUND_ICON_WIDTH * ratio))
+        ink = [(x, y) for y in range(top, top + round(BLOCK_ICONS["sound"].height * ratio))
+                 for x in range(left, left + round(BLOCK_ICONS["sound"].width * ratio))
                  if image.pixelColor(x, y) == foreground]
         assert len(ink) >= 100 * ratio * ratio
     # The icon remains part of the label's drag handle, leaving code intact on a click.
@@ -133,7 +134,7 @@ def test_sound_import_waveform_and_undo_are_sprite_local(window, tmp_path):
     path = wav_file(tmp_path)
     panel = window.sounds_panel
     assert [window.editor_tabs.tabText(i) for i in range(window.editor_tabs.count())] == ["Code", "Costumes", "Sound", "Variables"]
-    assert "Audio" not in [a.text() for a in window.add_row_button.menu().actions()]
+    assert "Audio" not in [a.text() for a in window.add_sprite_button.menu().actions()]
     window.editor_tabs.setCurrentWidget(panel)
     with patch("fivegraft.media_ui.QFileDialog.getOpenFileName", return_value=(str(path), "")):
         panel.add_button.click()
@@ -192,7 +193,7 @@ def test_sound_dropdown_rename_refresh_timeline_locality_and_referenced_delete(w
     cells[0].click()
     assert window.editor_tabs.currentWidget() is panel
     point = panel.browser.visualItemRect(panel.browser.currentItem()).center()
-    with patch("fivegraft.sound_ui.QMessageBox.warning") as warning:
+    with patch("fivegraft.messages.QMessageBox.warning") as warning:
         panel._show_sound_menu(point)
         panel._sound_menu.actions()[1].trigger()
     assert warning.called
@@ -242,23 +243,23 @@ def test_sound_players_seek_overlap_stop_at_end_and_cleanup(window, tmp_path):
     add_stack(sprite, make_block("sound", sound_id=clip.id), tick=20)
     add_stack(sprite, make_block("sound", mode="stop", sound_id=clip.id), tick=30)
     window.project.set_duration_ticks(50)
-    with patch("fivegraft.main_window.QMediaPlayer") as players, patch("fivegraft.main_window.QAudioOutput"):
+    with patch("fivegraft.playback_audio.QMediaPlayer") as players, patch("fivegraft.playback_audio.QAudioOutput"):
         players.PlaybackState = QMediaPlayer.PlaybackState
         window._sprite_edited()
         window.seek(15)
-        assert len(window._audio_players) == 1
+        assert len(window.audio.players) == 1
         players.return_value.setPosition.assert_called_with(25 + 50 + 5 * 1000 // 120)
         window.seek(25)
-        assert len(window._audio_players) == 2
-        paths = [entry[2] for entry in window._audio_players.values()]
+        assert len(window.audio.players) == 2
+        paths = [entry[2] for entry in window.audio.players.values()]
         assert all(p.exists() for p in paths)
         window.seek(30)
-        assert window._audio_players == {}
+        assert window.audio.players == {}
         assert all(not p.exists() for p in paths)
         window.seek(25)
-        assert len(window._audio_players) == 2
+        assert len(window.audio.players) == 2
         window.seek(50)
-        assert window._audio_players == {}
+        assert window.audio.players == {}
 
 
 def test_sound_copy_between_sprites_retargets_by_name_or_becomes_unselected(window, tmp_path):
@@ -426,33 +427,33 @@ def test_processed_timeline_audio_seeks_caches_prepares_future_voices_and_cleans
               make_block("sound", sound_id=clip.id, start_time=.05), tick=10)
     add_stack(sprite, make_block("sound", sound_id=clip.id), tick=40)
     window.project.set_duration_ticks(80)
-    with patch("fivegraft.main_window.QMediaPlayer") as players, patch("fivegraft.main_window.QAudioOutput") as outputs:
+    with patch("fivegraft.playback_audio.QMediaPlayer") as players, patch("fivegraft.playback_audio.QAudioOutput") as outputs:
         players.PlaybackState = QMediaPlayer.PlaybackState
         players.return_value.position.return_value = 0
         window._sprite_edited()
         window.seek(15)
         players.return_value.setPosition.assert_called_with(5 * 1000 // 120)
         outputs.return_value.setVolume.assert_called_with(1)
-        assert len(window._processed_audio) == 1
-        path = next(iter(window._processed_audio.values()))[1]
+        assert len(window.audio.processed) == 1
+        path = next(iter(window.audio.processed.values()))[1]
         assert path.exists()
         window.seek(31)
-        assert not window._audio_players
+        assert not window.audio.players
         assert path.exists()  # Reuse across scrubs.
         window.seek(15)
-        assert window._audio_players[next(iter(window._audio_players))][2] == path
+        assert window.audio.players[next(iter(window.audio.players))][2] == path
         window.seek(0)
-        with patch("fivegraft.main_window.render_sound_audio", wraps=render_sound_audio) as render:
+        with patch("fivegraft.playback_audio.render_sound_audio", wraps=render_sound_audio) as render:
             window.toggle_play()
             window._play_timer.stop()
             assert render.call_count == 1  # Future voice prepared before starting the clock.
             window._play_tick = 45
-            window._seek_audio(play=True, drift_only=True)
+            window.audio.seek(play=True, drift_only=True)
             assert render.call_count == 1
-        paths = [entry[1] for entry in window._processed_audio.values()]
+        paths = [entry[1] for entry in window.audio.processed.values()]
         window.stop_playback()
         window._replace_project(window.project, None)
-        assert window._processed_audio == {}
+        assert window.audio.processed == {}
         assert all(not path.exists() for path in paths)
 
 
@@ -466,7 +467,7 @@ def test_running_timeline_does_not_seek_or_restart_for_delayed_player_position(w
         add_stack(sprite, make_block("sound_effect", sound_id=clip.id, value=75))
     add_stack(sprite, make_block("sound", sound_id=clip.id))
     window.project.set_duration_ticks(40)
-    with patch("fivegraft.main_window.QMediaPlayer") as players, patch("fivegraft.main_window.QAudioOutput"):
+    with patch("fivegraft.playback_audio.QMediaPlayer") as players, patch("fivegraft.playback_audio.QAudioOutput"):
         players.PlaybackState = QMediaPlayer.PlaybackState
         player = players.return_value
         player.position.return_value = 0
@@ -480,10 +481,10 @@ def test_running_timeline_does_not_seek_or_restart_for_delayed_player_position(w
         # make the timer repeatedly flush the audio buffer or replay the clip.
         for tick in range(14, 30):
             window._play_tick = tick
-            window._seek_audio(play=True, drift_only=True)
+            window.audio.seek(play=True, drift_only=True)
         player.setPosition.assert_not_called()
         player.play.assert_not_called()
-        assert len(window._audio_players) == 1
+        assert len(window.audio.players) == 1
         # Explicit scrubbing and resuming still position the voice precisely.
         window.seek(18)
         player.setPosition.assert_called_once_with(150)
@@ -493,8 +494,8 @@ def test_running_timeline_does_not_seek_or_restart_for_delayed_player_position(w
         player.setPosition.assert_called_once_with(150)
         player.play.assert_called_once()
         window._play_tick = 30
-        window._seek_audio(play=True, drift_only=True)
-        assert not window._audio_players
+        window.audio.seek(play=True, drift_only=True)
+        assert not window.audio.players
 
 
 @pytest.mark.parametrize("processed", [False, True])
@@ -506,7 +507,7 @@ def test_new_voice_on_timer_is_positioned_once_even_with_small_source_offset(win
     if processed:
         add_stack(sprite, make_block("sound_effect", sound_id=clip.id, value=75))
     add_stack(sprite, make_block("sound", sound_id=clip.id, start_time=.01), tick=10)
-    with patch("fivegraft.main_window.QMediaPlayer") as players, patch("fivegraft.main_window.QAudioOutput"):
+    with patch("fivegraft.playback_audio.QMediaPlayer") as players, patch("fivegraft.playback_audio.QAudioOutput"):
         players.PlaybackState = QMediaPlayer.PlaybackState
         player = players.return_value
         player.playbackState.return_value = QMediaPlayer.PlaybackState.StoppedState
@@ -514,18 +515,18 @@ def test_new_voice_on_timer_is_positioned_once_even_with_small_source_offset(win
         window.toggle_play()
         window._play_timer.stop()
         window._play_tick = 12
-        window._seek_audio(play=True, drift_only=True)
+        window.audio.seek(play=True, drift_only=True)
         player.setPosition.assert_called_once_with(16 if processed else 36)
         player.play.assert_called_once()
         for tick in range(13, 20):
             window._play_tick = tick
-            window._seek_audio(play=True, drift_only=True)
+            window.audio.seek(play=True, drift_only=True)
         assert player.setPosition.call_count == player.play.call_count == 1
 
 
 def test_timeline_clock_starts_after_initial_audio_setup(window):
     calls = []
-    with patch.object(window, "_seek_audio", side_effect=lambda **kwargs: calls.append("audio")), \
+    with patch.object(window.audio, "seek", side_effect=lambda **kwargs: calls.append("audio")), \
             patch.object(window, "_play_clock") as clock:
         clock.start.side_effect = lambda: calls.append("clock")
         window.toggle_play()
@@ -542,7 +543,7 @@ def test_loading_audio_applies_latest_seek_once_when_ready(window, tmp_path, pro
     if processed:
         add_stack(sprite, make_block("sound_effect", sound_id=clip.id, value=75))
     add_stack(sprite, make_block("sound", sound_id=clip.id))
-    with patch("fivegraft.main_window.QMediaPlayer") as players, patch("fivegraft.main_window.QAudioOutput"):
+    with patch("fivegraft.playback_audio.QMediaPlayer") as players, patch("fivegraft.playback_audio.QAudioOutput"):
         players.PlaybackState = QMediaPlayer.PlaybackState
         players.MediaStatus = QMediaPlayer.MediaStatus
         player = players.return_value
@@ -554,8 +555,8 @@ def test_loading_audio_applies_latest_seek_once_when_ready(window, tmp_path, pro
         window._play_timer.stop()
         player.setPosition.assert_not_called()
         player.play.assert_not_called()
-        voice_id, = window._audio_players
-        assert window._audio_pending[voice_id] == (100, 12, True)
+        voice_id, = window.audio.players
+        assert window.audio.pending[voice_id] == (100, 12, True)
         # Catch up once when the decoder is ready, then allow uninterrupted playback.
         window._play_tick = 18
         player.mediaStatus.return_value = QMediaPlayer.MediaStatus.LoadedMedia
@@ -565,10 +566,10 @@ def test_loading_audio_applies_latest_seek_once_when_ready(window, tmp_path, pro
         flush()
         player.setPosition.assert_called_once_with(150)
         player.play.assert_called_once()
-        assert window._audio_pending == {}
+        assert window.audio.pending == {}
         callback(QMediaPlayer.MediaStatus.LoadedMedia)
         window._play_tick = 25
-        window._seek_audio(play=True, drift_only=True)
+        window.audio.seek(play=True, drift_only=True)
         assert player.setPosition.call_count == player.play.call_count == 1
 
 
@@ -579,7 +580,7 @@ def test_loading_audio_cannot_start_after_stop_disposal_or_error(window, tmp_pat
     clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250)
     window.project.add_sound(sprite, clip)
     add_stack(sprite, make_block("sound", sound_id=clip.id))
-    with patch("fivegraft.main_window.QMediaPlayer") as players, patch("fivegraft.main_window.QAudioOutput"):
+    with patch("fivegraft.playback_audio.QMediaPlayer") as players, patch("fivegraft.playback_audio.QAudioOutput"):
         players.PlaybackState = QMediaPlayer.PlaybackState
         players.MediaStatus = QMediaPlayer.MediaStatus
         player = players.return_value
@@ -587,16 +588,16 @@ def test_loading_audio_cannot_start_after_stop_disposal_or_error(window, tmp_pat
         window._sprite_edited()
         window.toggle_play()
         window._play_timer.stop()
-        voice_id, = window._audio_players
-        assert window._audio_pending[voice_id][2]
+        voice_id, = window.audio.players
+        assert window.audio.pending[voice_id][2]
         if action == "stop":
             window.stop_playback()
         elif action == "dispose":
             window._play_tick = 30
-            window._seek_audio(play=True, drift_only=True)
+            window.audio.seek(play=True, drift_only=True)
         else:
-            window._audio_error(voice_id, "Decoder failed")
-        assert window._audio_pending == {}
+            window.audio.error(voice_id, "Decoder failed")
+        assert window.audio.pending == {}
         player.mediaStatus.return_value = QMediaPlayer.MediaStatus.LoadedMedia
         player.mediaStatusChanged.connect.call_args.args[0](QMediaPlayer.MediaStatus.LoadedMedia)
         player.setPosition.assert_not_called()
@@ -685,29 +686,29 @@ def test_sound_mode_edits_defer_effect_processing_until_playback(window, tmp_pat
     flush()
     header = window.code_panel.items[node.id].header
     selector = next(w for w in header.findChildren(ReferenceInput) if w.input_name == "mode")
-    with patch("fivegraft.main_window.render_sound_audio", wraps=render_sound_audio) as render, \
-            patch("fivegraft.main_window.run_loading", side_effect=lambda parent, message, operation: operation()) as loading, \
-            patch("fivegraft.main_window.QMediaPlayer") as players, patch("fivegraft.main_window.QAudioOutput"):
+    with patch("fivegraft.playback_audio.render_sound_audio", wraps=render_sound_audio) as render, \
+            patch("fivegraft.playback_audio.run_loading", side_effect=lambda parent, message, operation: operation()) as loading, \
+            patch("fivegraft.playback_audio.QMediaPlayer") as players, patch("fivegraft.playback_audio.QAudioOutput"):
         players.PlaybackState = QMediaPlayer.PlaybackState
         selector.setCurrentIndex(selector.findData(mode))
         selector.activated.emit(selector.currentIndex())
         flush()
         render.assert_not_called()
         loading.assert_not_called()
-        assert window._processed_audio == {}
-        assert window._audio_players == {}
+        assert window.audio.processed == {}
+        assert window.audio.players == {}
         # The work is still performed before the playback clock starts.
         window.toggle_play()
         window._play_timer.stop()
         render.assert_called_once()
-        assert len(window._audio_players) == 1
-        path = next(iter(window._processed_audio.values()))[1]
+        assert len(window.audio.players) == 1
+        path = next(iter(window.audio.processed.values()))[1]
         assert path.exists()
         # Cached voices remain usable through further edits and undo.
         window.code_panel.edit_input(node.id, "start_time", .05)
         flush()
         assert not path.exists()
-        assert window._audio_players == {}
+        assert window.audio.players == {}
         assert render.call_count == 1
         window.undo()
         flush()

@@ -12,12 +12,14 @@ from PySide6.QtWidgets import QApplication, QDialog, QLabel, QMenu
 
 from fivegraft.animation import AudioClip, new_id
 from fivegraft.app import apply_app_font
-from fivegraft.code import Block, evaluate_position, MAX_POSITION, make_block
+from fivegraft.code import Block, MAX_POSITION, make_block
+from script_helpers import evaluate_position
 from fivegraft.block_registry import BLOCKS, PALETTE_KINDS, MATH_FUNCTIONS
 from fivegraft.block_style import BLOCK_HEIGHT, HAT_HEIGHT, MIME_BLOCK, category_color, category, input_palette
 from fivegraft.block_inputs import MathInput
 from fivegraft.block_rows import AdjustmentButton
-from fivegraft.main_window import MainWindow, SettingsDialog
+from fivegraft.main_window import MainWindow
+from fivegraft.dialogs import SettingsDialog
 from fivegraft.project_io import load_project, save_project
 from fivegraft.settings import AppSettings
 from test_code import moving_project, program, stack
@@ -52,7 +54,7 @@ def reset(window):
 
 def test_theme_dictionary_controls_category_sources_and_custom_color(window):
     from fivegraft.appearance import DARK_COLORS
-    from fivegraft.main_window import SettingsDialog
+    from fivegraft.dialogs import SettingsDialog
     window.settings.appearance = "Dark"
     with patch.dict(DARK_COLORS["block_colors"], {"Variables": "primary", "Custom": "#123456"}):
         window._apply_appearance()
@@ -791,7 +793,7 @@ def context_action(editor, point, label, *, enabled=True):
         def exec(self, *_args):
             choose(self)
 
-    with patch("fivegraft.code_ui.QMenu", ActionMenu), patch("fivegraft.block_items.QMenu", ActionMenu):
+    with patch("fivegraft.code_ui.QMenu", ActionMenu), patch("fivegraft.nested_code_ui.QMenu", ActionMenu):
         QApplication.sendEvent(viewport, event)
     assert event.isAccepted()
     flush()
@@ -926,7 +928,7 @@ def test_paste_rejected_at_stack_limit_is_atomic(window):
     before = editor.program.content()
     history = len(window._sprite_undo)
     with patch("fivegraft.code.MAX_STACKS", len(editor.program.stacks)), \
-            patch("fivegraft.code_ui.QMessageBox.warning") as warning:
+            patch("fivegraft.messages.QMessageBox.warning") as warning:
         editor.paste_blocks(QPointF(400, 300))
     flush()
     warning.assert_called_once()
@@ -966,7 +968,7 @@ def test_row_switch_audio_selection_playback_refresh_and_saved_layout(window, tm
     path = tmp_path / "layout.5graft"
     save_project(path, window.project)
     payload = editor.program.content()
-    with patch.object(window, "_sync_audio"), patch.object(window, "_save_settings_quietly"):
+    with patch.object(window.audio, "sync"), patch.object(window, "_save_settings_quietly"):
         window._replace_project(load_project(path), path)
         flush()
     assert editor.program.content() == payload

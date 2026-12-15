@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication
 from fivegraft.canvas import CanvasWidget, image_for
 from fivegraft.animation import Sprite, new_id
 from fivegraft.code import CodeStack, EventHat, Program, make_block
-from fivegraft.frame_browser import CostumeBrowser
+from fivegraft.browsers import CostumeBrowser
 from fivegraft.main_window import MainWindow
 from fivegraft.model import PixelBlock, PixelDocument
 from fivegraft.project import Project, SpriteTrack
@@ -74,31 +74,26 @@ def test_shared_documents_detach_for_drawing_operations(edit):
     document = PixelDocument(4, 4)
     document.set_pixel(0, 0, (100, 20, 30, 200))
     document.set_pixel(1, 1, (40, 50, 60, 255))
-    document.mark_saved()
     original = document._snapshot()
     copied = deepcopy(document)
     edit(copied)
     assert copied._snapshot() != original
     assert document._snapshot() == original
-    assert not document.dirty
-    assert copied.undo_stack is not document.undo_stack
 
 
-def test_snapshots_and_dirty_checks_during_stroke_do_not_share_mutable_pixels():
+def test_snapshots_during_stroke_do_not_share_mutable_pixels():
     document = PixelDocument(2, 1)
+    blank = document.pixel_bytes()
     document.begin_action()
     document.set_pixel(0, 0, (1, 2, 3, 255))
     copied = deepcopy(document)
-    assert document.dirty
     document.set_pixel(1, 0, (4, 5, 6, 255))
     assert copied.pixel(1, 0) == (0, 0, 0, 0)
     document.cancel_action()
-    assert not document.dirty
+    assert document.pixel_bytes() == blank
     assert copied.pixel(0, 0) == (1, 2, 3, 255)
-    copied.commit_action()
-    assert copied.undo()
-    assert not copied.dirty
-    assert copied.redo()
+    assert copied.commit_action()
+    copied.cancel_action()
     assert copied.pixel(0, 0) == (1, 2, 3, 255)
 
 
@@ -109,7 +104,7 @@ def test_costume_thumbnails_reuse_pixels_and_invalidate_after_edit_or_restore(ap
     sprite.add_costume()
     browser = CostumeBrowser()
     try:
-        with patch("fivegraft.frame_browser.image_for", wraps=image_for) as render:
+        with patch("fivegraft.browsers.image_for", wraps=image_for) as render:
             browser.refresh(track)
             assert render.call_count == 2
             render.reset_mock()

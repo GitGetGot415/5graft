@@ -70,7 +70,7 @@ def test_rotation_turns_clockwise_and_preserves_expanded_stage_artwork():
 
 
 def test_random_seed_replays_through_checkpoints_save_and_export(monkeypatch, tmp_path):
-    from fivegraft.timeline_export import save_timeline_mp4
+    from fivegraft.media_io import save_mp4
 
     p, s = setup()
     p.set_duration_ticks(300)
@@ -90,10 +90,10 @@ def test_random_seed_replays_through_checkpoints_save_and_export(monkeypatch, tm
         assert p.evaluator(fresh=True).evaluate(tick).sprites[s.id] == states[tick]
     expected = [bytes(p.composite(t).pixels) for t in range(300)]
     frames = []
-    monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames",
+    monkeypatch.setattr("fivegraft.media_io._save_mp4_frames",
         lambda path, w, h, fps, count, drawings, *args, **kwargs:
         frames.extend(bytes(d.pixels) for d in drawings))
-    save_timeline_mp4(tmp_path / "random.mp4", p)
+    save_mp4(tmp_path / "random.mp4", p)
     assert frames == expected
     path = tmp_path / "random.5graft"
     save_project(path, p)
@@ -191,7 +191,7 @@ def test_go_to_change_interrupts_tween_at_current_position():
 
 
 def test_go_to_modes_export_matches_preview(monkeypatch, tmp_path):
-    from fivegraft.timeline_export import save_timeline_mp4
+    from fivegraft.media_io import save_mp4
 
     p, s = setup()
     p.set_duration_ticks(6)
@@ -201,10 +201,10 @@ def test_go_to_modes_export_matches_preview(monkeypatch, tmp_path):
     expected = [bytes(p.composite(t).pixels) for t in range(6)]
     assert p.composite(2).pixel(2, 8) == (1, 2, 3, 255)
     frames = []
-    monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames",
+    monkeypatch.setattr("fivegraft.media_io._save_mp4_frames",
                         lambda path, w, h, fps, count, drawings, *args, **kwargs:
                         frames.extend(bytes(d.pixels) for d in drawings))
-    save_timeline_mp4(tmp_path / "motion.mp4", p)
+    save_mp4(tmp_path / "motion.mp4", p)
     assert frames == expected
 
 
@@ -511,7 +511,7 @@ def test_malformed_calculate_chains_are_rejected(mutate):
 
 def test_expanded_calculate_roundtrip_duplicate_and_export(tmp_path, monkeypatch):
     from dataclasses import replace
-    from fivegraft.timeline_export import save_timeline_mp4
+    from fivegraft.media_io import save_mp4
     p, s = setup()
     p.set_duration_ticks(4)
     expr = b("add", a=2, b=b("math", value=-3), operator_1="*", value_2=4,
@@ -532,9 +532,9 @@ def test_expanded_calculate_roundtrip_duplicate_and_export(tmp_path, monkeypatch
         replace(state, costume_id=copy.active_costume_id, layer=2) for state in states]
     loaded.validate()
     frames = []
-    monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames",
+    monkeypatch.setattr("fivegraft.media_io._save_mp4_frames",
         lambda path, w, h, fps, count, drawings, *args, **kwargs: frames.extend(bytes(d.pixels) for d in drawings))
-    save_timeline_mp4(tmp_path / "calculate.mp4", p)
+    save_mp4(tmp_path / "calculate.mp4", p)
     assert frames == [bytes(p.composite(t).pixels) for t in range(4)]
 
 
@@ -760,7 +760,7 @@ def test_math_rejects_removed_binary_functions(function):
 
 @pytest.mark.parametrize("curve, direction", [("linear", "in"), ("sine", "in out"), ("bounce", "out")])
 def test_tween_mp4_matches_preview_and_preserves_destination_on_failure(tmp_path, monkeypatch, curve, direction):
-    from fivegraft.timeline_export import save_timeline_mp4
+    from fivegraft.media_io import save_mp4
     p, s = setup()
     p.set_duration_ticks(6)
     install(s, script(b("graphics", mode="show"), b("switch_costume", costume_id=s.active_costume_id),
@@ -769,14 +769,14 @@ def test_tween_mp4_matches_preview_and_preserves_destination_on_failure(tmp_path
     frames = []
     def capture(_path, _width, _height, _fps, _count, drawings, *_args, **_kwargs):
         frames.extend(bytes(d.pixels) for d in drawings)
-    monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames", capture)
-    save_timeline_mp4(path, p)
+    monkeypatch.setattr("fivegraft.media_io._save_mp4_frames", capture)
+    save_mp4(path, p)
     assert frames == [bytes(p.composite(t).pixels) for t in range(6)]
     path.write_bytes(b"original")
     before = path.read_bytes()
     s.program.stacks[0].commands.append(b("set_x", value=b("divide", a=1, b=0)))
     with pytest.raises(RuntimeDiagnostic):
-        save_timeline_mp4(path, p)
+        save_mp4(path, p)
     assert path.read_bytes() == before
 
 
@@ -785,7 +785,8 @@ def test_selected_row_export_uses_timeline_tick(tmp_path):
     p, s = setup()
     install(s, script(b("graphics", mode="show"), b("switch_costume", costume_id=s.active_costume_id), tick=3))
     path = tmp_path / "row.mp4"
-    save_mp4(path, s, project=p, duration_ticks=20)
+    p.set_duration_ticks(20)
+    save_mp4(path, p, s)
     from fivegraft.media_io import load_mp4
     decoded, _ = load_mp4(path, sample_ticks=1)
     assert all(abs(a - b) < 20 for a, b in zip(decoded.costumes[0].drawing.pixel(0, 0)[:3], (1, 2, 3)))
@@ -873,14 +874,14 @@ def test_malformed_nested_payloads_rejected_before_png_decode(tmp_path, monkeypa
 
 @pytest.mark.parametrize("curve, direction", [("linear", "in"), ("back", "in out"), ("elastic", "out")])
 def test_mp4_preencoding_frames_match_tween_preview(monkeypatch, tmp_path, curve, direction):
-    from fivegraft.timeline_export import save_timeline_mp4
+    from fivegraft.media_io import save_mp4
     p, s = setup()
     install(s, script(b("graphics", mode="show"), b("switch_costume", costume_id=s.active_costume_id),
                       b("go_to", mode="tween", ticks=10, x=10, y=0, curve=curve, easing=direction)))
     frames = []
-    monkeypatch.setattr("fivegraft.timeline_export._save_mp4_frames", lambda path, w, h, fps, count, drawings, *args, **kwargs:
+    monkeypatch.setattr("fivegraft.media_io._save_mp4_frames", lambda path, w, h, fps, count, drawings, *args, **kwargs:
                         frames.extend(bytes(d.pixels) for d in drawings))
-    save_timeline_mp4(tmp_path / "out.mp4", p)
+    save_mp4(tmp_path / "out.mp4", p)
     assert frames == [bytes(p.composite(t).pixels) for t in range(p.duration_ticks)]
 
 
@@ -926,7 +927,7 @@ def test_wait_until_matches_selected_mp4_frames(monkeypatch, tmp_path):
     frames = []
     monkeypatch.setattr("fivegraft.media_io._save_mp4_frames", lambda path, w, h, fps, count, drawings, *args, **kwargs:
                         frames.extend(bytes(d.pixels) for d in drawings))
-    save_mp4(tmp_path / "out.mp4", s, project=p)
+    save_mp4(tmp_path / "out.mp4", p, s)
     assert frames == [b"\0\0\0\0"] * 6 + [bytes(s.active_costume.drawing.pixels)] * 14
 
 

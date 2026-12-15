@@ -17,7 +17,6 @@ from fivegraft.project import Project
 from fivegraft.project_io import load_project, save_project
 from fivegraft.runtime import ProjectEvaluator, RuntimeDiagnostic
 from fivegraft.easing import eased_progress
-from fivegraft.timeline_export import save_timeline_mp4
 from test_sound_runtime import add_stack, sound_project
 
 
@@ -121,7 +120,7 @@ def rms(samples, first=.1, end=.2):
     return math.sqrt(sum(v * v for v in values) / len(values))
 
 
-@pytest.mark.parametrize("mode", ["preview", "sprite", "standalone", "timeline"])
+@pytest.mark.parametrize("mode", ["preview", "sprite", "timeline"])
 def test_pitch_and_volume_automation_are_audible_and_share_all_output_paths(tmp_path, mode):
     project, sprite, clip = tone_project()
     add_stack(sprite, make_block("sound", sound_id=clip.id))
@@ -131,11 +130,9 @@ def test_pitch_and_volume_automation_are_audible_and_share_all_output_paths(tmp_
     if mode == "preview":
         render_sound_audio(project.sound_schedule()[0], path)
     elif mode == "sprite":
-        save_mp4(path, sprite, project=project)
-    elif mode == "standalone":
-        save_mp4(path, sprite, duration_ticks=120)
+        save_mp4(path, project, sprite)
     else:
-        save_timeline_mp4(path, project)
+        save_mp4(path, project)
     samples = decode(path)
     assert .46 < rms(samples, .35, .45) / rms(samples) < .54
     values = samples[16800:21600]
@@ -174,7 +171,7 @@ def test_trimmed_export_seeks_correct_source_after_midplay_pitch_change(tmp_path
     add_stack(sprite, make_block("switch_costume", costume_id=sprite.active_costume_id), make_block("graphics", mode="show"), tick=45)
     add_stack(sprite, make_block("graphics", mode="hide"), tick=75)
     path = tmp_path / "trimmed-effects.mp4"
-    save_mp4(path, sprite, project=project, trim_visible=True)
+    save_mp4(path, project, sprite, trim_visible=True)
     samples = decode(path)
     assert rms(samples, .03, .1) > 3000
     assert rms(samples, .2, .24) < 10
@@ -475,9 +472,9 @@ def test_sound_volume_tween_is_audible_in_preview_and_exports(tmp_path, mode):
     if mode == "preview":
         render_sound_audio(project.sound_schedule()[0], path)
     elif mode == "sprite":
-        save_mp4(path, sprite, project=project)
+        save_mp4(path, project, sprite)
     else:
-        save_timeline_mp4(path, project)
+        save_mp4(path, project)
     samples = decode(path)
     assert rms(samples, .05, .1) > 2500
     assert .15 < rms(samples, .4, .45) / rms(samples, .05, .1) < .22

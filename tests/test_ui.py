@@ -20,7 +20,8 @@ from PIL import Image
 from fivegraft.app import apply_app_font, available_fonts
 from fivegraft.canvas import CanvasWidget
 from fivegraft.color_picker import ColorPicker
-from fivegraft.main_window import CanvasResizeDialog, CanvasSizeDialog, CustomAppearanceDialog, MainWindow, SettingsDialog
+from fivegraft.main_window import MainWindow
+from fivegraft.dialogs import CanvasResizeDialog, CanvasSizeDialog, CustomAppearanceDialog, SettingsDialog
 from fivegraft.model import DEFAULT_SIZE, MAX_SIZE, PixelDocument, TRANSPARENT
 from fivegraft.png_io import load_png
 from fivegraft.project import Project
@@ -40,6 +41,17 @@ class EditorSmokeTests(unittest.TestCase):
         self.window.editor_tabs.setCurrentWidget(self.window.editor_panel)
         self.window.show()
         self.app.processEvents()
+        self.edits = []
+        self.window.canvas.edited.connect(lambda: self.edits.append(1))
+        self.mark_document()
+
+    def mark_document(self, document=None):
+        """Start counting committed canvas actions from the current pixels."""
+        self.edits.clear()
+        self._marked_document = (document or self.window.document)._snapshot()
+
+    def document_changed(self, document=None):
+        return (document or self.window.document)._snapshot() != self._marked_document
 
     def tearDown(self):
         self.window.project.mark_saved()
@@ -84,7 +96,7 @@ class EditorSmokeTests(unittest.TestCase):
             rect = canvas._image_rect()
             self.assertEqual(moved_y.pixelColor(round(rect.left() + 8), round(rect.center().y())),
                              horizontal_guide)
-            self.assertFalse(canvas.document.dirty)
+            self.assertEqual(canvas.document.revision, 0)
         finally:
             canvas.close()
 
@@ -113,7 +125,7 @@ class EditorSmokeTests(unittest.TestCase):
                 else:
                     self.assertNotEqual(image.pixelColor(x + 1, y + 3),
                                         image.pixelColor(x + 3, y + 3))
-            self.assertFalse(canvas.document.dirty)
+            self.assertEqual(canvas.document.revision, 0)
         finally:
             canvas.close()
 
@@ -136,7 +148,7 @@ class EditorSmokeTests(unittest.TestCase):
         QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=last)
         for x in range(6):
             self.assertEqual(self.window.document.pixel(x, 0), self.window.active_color)
-        self.assertTrue(self.window.document.dirty)
+        self.assertTrue(self.document_changed())
         with tempfile.TemporaryDirectory() as folder:
             first_path = str(Path(folder) / "first.png")
             second_path = str(Path(folder) / "second.png")
@@ -146,7 +158,7 @@ class EditorSmokeTests(unittest.TestCase):
                 self.assertTrue(self.window.export_costume_png())
                 self.assertEqual(choose.call_count, 2)
             # PNG export is not a native project save.
-            self.assertTrue(self.window.document.dirty)
+            self.assertTrue(self.document_changed())
             self.assertEqual(bytes(load_png(second_path).pixels), bytes(self.window.document.pixels))
 
     def test_unsaved_cancel_keeps_image(self):
@@ -156,7 +168,7 @@ class EditorSmokeTests(unittest.TestCase):
         with patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Cancel):
             # A canceled message box has no selected Save or Discard button.
             self.assertFalse(self.window._confirm_unsaved())
-        self.assertTrue(self.window.document.dirty)
+        self.assertTrue(self.document_changed())
 
     def test_declined_overwrite_does_not_replace_png(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -585,7 +597,7 @@ class EditorSmokeTests(unittest.TestCase):
                 self.assertTrue(section.header.icon().isNull())
                 self.assertEqual(section.header.arrowType(), Qt.ArrowType.DownArrow)
         for button in (self.window.projects_button, self.window.export_button,
-                       self.window.add_row_button):
+                       self.window.add_sprite_button):
             self.assertFalse(hasattr(button, "_triangle"))
 
         play_icon = self.window.timeline.play_button.icon().pixmap(16, 16).toImage()
@@ -679,7 +691,7 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(self.window.document.pixel(1, 1), self.window.active_color)
         self.assertEqual(self.window.document.pixel(4, 4), self.window.active_color)
         self.assertEqual(self.window.document.pixel(2, 2), TRANSPARENT)
-        self.assertEqual(len(self.window.document.undo_stack), 1)
+        self.assertEqual(len(self.edits), 1)
 
     def test_select_tool_previews_then_moves_rectangular_pixels_once(self):
         document = self.window.document
@@ -687,7 +699,7 @@ class EditorSmokeTests(unittest.TestCase):
         blue = (0, 0, 255, 128)
         document.set_pixel(1, 1, red)
         document.set_pixel(2, 2, blue)
-        document.mark_saved()
+        self.mark_document(document)
         self.window._sprite_checkpoint = self.window._sprite_state()
         self.window.select_tool("select")
         canvas = self.window.canvas
@@ -705,7 +717,7 @@ class EditorSmokeTests(unittest.TestCase):
         QTest.mouseMove(canvas, point(2, 2))
         QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=point(2, 2))
         self.assertEqual(canvas.selection, (1, 1, 2, 2))
-        self.assertEqual(len(document.undo_stack), 0)
+        self.assertEqual(len(self.edits), 0)
 
         QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=point(1, 1))
         QTest.mouseMove(canvas, point(4, 3))
@@ -717,7 +729,7 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(document.pixel(1, 1), TRANSPARENT)
         self.assertEqual(document.pixel(4, 3), red)
         self.assertEqual(document.pixel(5, 4), blue)
-        self.assertEqual(len(document.undo_stack), 1)
+        self.assertEqual(len(self.edits), 1)
         self.window.undo()
         self.assertIsNone(canvas.selection)
         self.assertEqual(self.window.document.pixel(1, 1), red)
@@ -728,7 +740,7 @@ class EditorSmokeTests(unittest.TestCase):
         document = self.window.document
         document.set_pixel(1, 1, (0, 0, 0, 1))
         document.set_pixel(5, 5, (123, 45, 67, 0))
-        document.mark_saved()
+        self.mark_document(document)
         before = bytes(document.pixels)
         self.window.select_tool("select")
         canvas = self.window.canvas
@@ -752,8 +764,8 @@ class EditorSmokeTests(unittest.TestCase):
                 self.assertIsNone(canvas._selection_handle_placement)
                 self.assertFalse(self.window.copy_selection_button.isEnabled())
                 self.assertEqual(bytes(document.pixels), before)
-                self.assertEqual(len(document.undo_stack), 0)
-                self.assertFalse(document.dirty)
+                self.assertEqual(len(self.edits), 0)
+                self.assertFalse(self.document_changed(document))
 
     def test_selection_edge_stretch_rotate_copy_and_paste(self):
         document = self.window.document
@@ -761,7 +773,7 @@ class EditorSmokeTests(unittest.TestCase):
         blue = (0, 0, 255, 255)
         document.set_pixel(1, 1, red)
         document.set_pixel(2, 1, blue)
-        document.mark_saved()
+        self.mark_document(document)
         self.window._sprite_checkpoint = self.window._sprite_state()
         self.window.select_tool("select")
         canvas = self.window.canvas
@@ -785,7 +797,7 @@ class EditorSmokeTests(unittest.TestCase):
         QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=point(4, 1))
         self.assertEqual(canvas.selection, (1, 1, 4, 1))
         self.assertEqual([document.pixel(x, 1) for x in range(1, 5)], [red, red, blue, blue])
-        self.assertEqual(len(document.undo_stack), 1)
+        self.assertEqual(len(self.edits), 1)
 
         self.window.copy_selection()
         canvas._selection_handle_placement = "bottom"
@@ -800,18 +812,18 @@ class EditorSmokeTests(unittest.TestCase):
         QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=end_rotation)
         self.assertEqual(canvas.selection, (3, 0, 3, 3))
         self.assertEqual([document.pixel(3, y) for y in range(4)], [red, red, blue, blue])
-        self.assertEqual(len(document.undo_stack), 2)
+        self.assertEqual(len(self.edits), 2)
         self.window.paste_selection()
         self.assertEqual(canvas.selection, (4, 1, 7, 1))
         self.assertTrue(canvas.has_floating_selection)
-        self.assertEqual(len(document.undo_stack), 2)
+        self.assertEqual(len(self.edits), 2)
         QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=point(4, 1))
         QTest.mouseMove(canvas, point(6, 3))
         self.assertEqual(document.pixel(6, 3), TRANSPARENT)
         QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=point(6, 3))
         self.assertEqual(canvas.selection, (6, 3, 9, 3))
         self.assertEqual([document.pixel(x, 3) for x in range(6, 10)], [red, red, blue, blue])
-        self.assertEqual(len(document.undo_stack), 3)
+        self.assertEqual(len(self.edits), 3)
         self.window.undo()
         self.assertIsNone(canvas.selection)
         self.assertEqual(self.window.document.pixel(6, 3), TRANSPARENT)
@@ -836,7 +848,7 @@ class EditorSmokeTests(unittest.TestCase):
                   (0, 0, 255, 255), (255, 255, 0, 255)]
         for (x, y), color in zip(((2, 2), (3, 2), (2, 3), (3, 3)), colors):
             document.set_pixel(x, y, color)
-        document.mark_saved()
+        self.mark_document(document)
         self.window._sprite_checkpoint = self.window._sprite_state()
         self.window.select_tool("select")
         rect = canvas._image_rect()
@@ -885,9 +897,10 @@ class EditorSmokeTests(unittest.TestCase):
                 for y in (1, 2):
                     for x in (1, 2):
                         document.set_pixel(x, y, color)
-                document.mark_saved()
                 before = bytes(document.pixels)
                 canvas = CanvasWidget(document)
+                edits = []
+                canvas.edited.connect(lambda: edits.append(1))
                 canvas.resize(400, 400)
                 canvas.set_zoom(32)
                 canvas.set_tool("select")
@@ -909,13 +922,11 @@ class EditorSmokeTests(unittest.TestCase):
                     self.assertEqual(canvas._resize_bounds, expected)
                     QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=target.toPoint())
                     self.assertEqual(canvas.selection, expected)
-                    self.assertEqual(len(document.undo_stack), 1)
+                    self.assertEqual(len(edits), 1)
                     left, top, right, bottom = expected
                     for y in range(top, bottom + 1):
                         for x in range(left, right + 1):
                             self.assertEqual(document.pixel(x, y), color)
-                    document.undo()
-                    self.assertEqual(bytes(document.pixels), before)
                 finally:
                     canvas.close()
 
@@ -923,7 +934,7 @@ class EditorSmokeTests(unittest.TestCase):
         document = self.window.document
         color = (12, 34, 56, 78)
         document.set_pixel(0, 0, color)
-        document.mark_saved()
+        self.mark_document(document)
         self.window._sprite_checkpoint = self.window._sprite_state()
         self.window.select_tool("select")
         canvas = self.window.canvas
@@ -938,7 +949,7 @@ class EditorSmokeTests(unittest.TestCase):
         QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=target)
         self.assertEqual(canvas.selection, (0, 0, 0, 3))
         self.assertEqual([document.pixel(0, y) for y in range(4)], [color] * 4)
-        self.assertEqual(len(document.undo_stack), 1)
+        self.assertEqual(len(self.edits), 1)
 
     def test_paste_floats_until_placed_and_preserves_pixels_underneath(self):
         document = self.window.document
@@ -946,7 +957,7 @@ class EditorSmokeTests(unittest.TestCase):
         underneath = (20, 255, 30, 255)
         document.set_pixel(1, 1, source)
         document.set_pixel(5, 4, underneath)
-        document.mark_saved()
+        self.mark_document(document)
         self.window._sprite_checkpoint = self.window._sprite_state()
         before = bytes(document.pixels)
         self.window.select_tool("select")
@@ -963,8 +974,8 @@ class EditorSmokeTests(unittest.TestCase):
         self.window.paste_selection()
         self.assertTrue(canvas.has_floating_selection)
         self.assertEqual(bytes(document.pixels), before)
-        self.assertFalse(document.dirty)
-        self.assertEqual(len(document.undo_stack), 0)
+        self.assertFalse(self.document_changed(document))
+        self.assertEqual(len(self.edits), 0)
         QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=point(2, 2))
         QTest.mouseMove(canvas, point(5, 4))
         self.assertEqual(bytes(document.pixels), before)
@@ -973,7 +984,7 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertFalse(canvas.has_floating_selection)
         self.assertEqual(document.pixel(5, 4), source)
         self.assertEqual(document.pixel(1, 1), source)
-        self.assertEqual(len(document.undo_stack), 1)
+        self.assertEqual(len(self.edits), 1)
         self.window.undo()
         self.assertEqual(bytes(self.window.document.pixels), before)
 
@@ -981,7 +992,7 @@ class EditorSmokeTests(unittest.TestCase):
         document = self.window.document
         color = (31, 41, 59, 128)
         document.set_pixel(3, 3, color)
-        document.mark_saved()
+        self.mark_document(document)
         self.window._sprite_checkpoint = self.window._sprite_state()
         self.window.select_tool("select")
         canvas = self.window.canvas
@@ -994,7 +1005,7 @@ class EditorSmokeTests(unittest.TestCase):
         self.window.paste_selection()
         QTest.keyClick(canvas, Qt.Key.Key_Escape)
         self.assertFalse(canvas.has_floating_selection)
-        self.assertEqual(len(document.undo_stack), 0)
+        self.assertEqual(len(self.edits), 0)
         self.window.select_tool("brush")
         self.window.paste_selection()
         self.assertEqual(canvas.tool, "select")
@@ -1002,13 +1013,13 @@ class EditorSmokeTests(unittest.TestCase):
         QTest.keyClick(canvas, Qt.Key.Key_Return)
         self.assertFalse(canvas.has_floating_selection)
         self.assertEqual(document.pixel(0, 0), color)
-        self.assertEqual(len(document.undo_stack), 1)
+        self.assertEqual(len(self.edits), 1)
 
     def test_rotation_handle_previews_arbitrary_angle_then_commits(self):
         document = self.window.document
         for x in range(3):
             document.set_pixel(5 + x, 5, (100 + x, 20, 30, 255))
-        document.mark_saved()
+        self.mark_document(document)
         self.window._sprite_checkpoint = self.window._sprite_state()
         before = bytes(document.pixels)
         self.window.select_tool("select")
@@ -1030,7 +1041,7 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(bytes(document.pixels), before)
         QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=target)
         self.assertNotEqual(bytes(document.pixels), before)
-        self.assertEqual(len(document.undo_stack), 1)
+        self.assertEqual(len(self.edits), 1)
         left, top, right, bottom = canvas.selection
         self.assertEqual((right - left + 1, bottom - top + 1), (3, 3))
         self.window.undo()
@@ -1059,7 +1070,7 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(canvas._rotation_bounds, (8, 8, 10, 10))
         QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=target)
         self.assertEqual(canvas.selection, (8, 8, 10, 10))
-        self.assertEqual(len(document.undo_stack), 1)
+        self.assertEqual(len(self.edits), 1)
 
     def test_rotation_handle_stays_near_release_side_until_new_selection(self):
         self.window.select_tool("select")
@@ -1096,7 +1107,7 @@ class EditorSmokeTests(unittest.TestCase):
         document = self.window.document
         color = (11, 22, 33, 128)
         document.set_pixel(1, 1, color)
-        document.mark_saved()
+        self.mark_document(document)
         self.window._sprite_checkpoint = self.window._sprite_state()
         self.window.select_tool("select")
         canvas = self.window.canvas
@@ -1114,7 +1125,7 @@ class EditorSmokeTests(unittest.TestCase):
                 self.assertTrue(self.window.export_costume_png())
             self.assertEqual(load_png(path).pixel(2, 2), color)
         self.assertFalse(canvas.has_floating_selection)
-        self.assertEqual(len(document.undo_stack), 1)
+        self.assertEqual(len(self.edits), 1)
 
     def test_rotating_floating_paste_keeps_document_unchanged_until_confirmed(self):
         document = self.window.document
@@ -1122,7 +1133,7 @@ class EditorSmokeTests(unittest.TestCase):
         document.set_pixel(1, 1, red)
         document.set_pixel(2, 1, blue)
         document.set_pixel(3, 2, green)
-        document.mark_saved()
+        self.mark_document(document)
         self.window._sprite_checkpoint = self.window._sprite_state()
         before = bytes(document.pixels)
         self.window.select_tool("select")
@@ -1149,7 +1160,7 @@ class EditorSmokeTests(unittest.TestCase):
         QTest.keyClick(canvas, Qt.Key.Key_Return)
         self.assertEqual(document.pixel(3, 2), red)
         self.assertEqual(document.pixel(3, 3), blue)
-        self.assertEqual(len(document.undo_stack), 1)
+        self.assertEqual(len(self.edits), 1)
         self.window.undo()
         self.assertEqual(bytes(self.window.document.pixels), before)
 
@@ -1159,7 +1170,7 @@ class EditorSmokeTests(unittest.TestCase):
         for y in range(4):
             for x in range(4):
                 document.set_pixel(x, y, (255, 0, 0, 255))
-        document.mark_saved()
+        self.mark_document(document)
         self.window._sprite_checkpoint = self.window._sprite_state()
         self.window.select_tool("select")
         canvas = self.window.canvas
@@ -1175,7 +1186,7 @@ class EditorSmokeTests(unittest.TestCase):
         QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=target)
         self.assertEqual(canvas.selection, (0, 0, 3, 3))
         self.assertEqual(bytes(document.pixels), before)
-        self.assertEqual(len(document.undo_stack), 0)
+        self.assertEqual(len(self.edits), 0)
 
     def test_rotation_trimming_allows_visible_pixels_to_fit_small_canvas(self):
         self.window.document = document = PixelDocument(4, 4)
@@ -1269,7 +1280,7 @@ class EditorSmokeTests(unittest.TestCase):
         for y in range(8, 11):
             for x in range(8, 17):
                 document.set_pixel(x, y, (x, y, 50, 255))
-        document.mark_saved()
+        self.mark_document(document)
         self.window._sprite_checkpoint = self.window._sprite_state()
         canvas.selection = (8, 8, 16, 10)
         block = document.copy_region(*canvas.selection)
@@ -1293,7 +1304,7 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual((canvas.selection[2] - canvas.selection[0] + 1,
                           canvas.selection[3] - canvas.selection[1] + 1),
                          (block.rotated_degrees(45).width, block.rotated_degrees(45).height))
-        self.assertEqual(len(document.undo_stack), 1)
+        self.assertEqual(len(self.edits), 1)
 
     def test_tool_letter_fallback_when_icons_are_missing(self):
         with patch("fivegraft.resources.asset_path", return_value=Path("missing-icon.png")), \
@@ -1377,9 +1388,9 @@ class EditorSmokeTests(unittest.TestCase):
         self.window._refresh_sprite_ui()
         style = ArrowFontStyle(self.window)
         self.app.processEvents()
-        buttons = [self.window.projects_button, self.window.export_button, self.window.add_row_button]
+        buttons = [self.window.projects_button, self.window.export_button, self.window.add_sprite_button]
         self.assertEqual({button.text() for button in buttons},
-                         {"Projects", "Export", "Add row"})
+                         {"Projects", "Export", "Add sprite"})
         for button in buttons:
             button.setStyle(style)
             for enabled in (True, False):
@@ -1415,7 +1426,7 @@ class EditorSmokeTests(unittest.TestCase):
         original_size = self.window.document.width, self.window.document.height
         color = (12, 34, 56, 78)
         self.window.document.set_pixel(1, 1, color)
-        self.window.document.mark_saved()
+        self.mark_document()
         self.window._sprite_checkpoint = self.window._sprite_state()
 
         def accept_with_new_size(dialog):
@@ -1435,11 +1446,11 @@ class EditorSmokeTests(unittest.TestCase):
         self.assertEqual(self.window.document.pixel(1, 1), color)
         self.assertEqual(self.window.project.composite(0).pixel(39, 19), TRANSPARENT)
         self.assertEqual(self.window.dimensions.text(), "Canvas 32 x 32")
-        self.assertFalse(self.window.document.dirty)
+        self.assertFalse(self.document_changed())
         self.assertTrue(self.window.project.dirty)
         self.window.undo()
         self.assertEqual((self.window.document.width, self.window.document.height), original_size)
-        self.assertFalse(self.window.document.dirty)
+        self.assertFalse(self.document_changed())
 
     def test_resize_sprite_can_crop_visible_pixels_without_resizing_stage(self):
         from script_helpers import script_costumes
@@ -1449,7 +1460,7 @@ class EditorSmokeTests(unittest.TestCase):
         color = (12, 34, 56, 255)
         self.window.document.set_pixel(4, 6, color)
         self.window.document.set_pixel(8, 10, (4, 3, 2, 1))
-        self.window.document.mark_saved()
+        self.mark_document()
         self.window._sprite_checkpoint = self.window._sprite_state()
 
         def accept_crop(dialog):
@@ -1480,7 +1491,7 @@ class EditorSmokeTests(unittest.TestCase):
         self.window.undo()
         self.assertEqual((self.window.document.width, self.window.document.height), original_size)
         self.assertEqual(self.window.document.pixel(4, 6), color)
-        self.assertFalse(self.window.document.dirty)
+        self.assertFalse(self.document_changed())
 
     def test_resize_stage_has_no_crop_option(self):
         stage_size = self.window.project.width, self.window.project.height

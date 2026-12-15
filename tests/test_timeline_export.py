@@ -13,11 +13,10 @@ from unittest.mock import patch
 from fivegraft.animation import AudioClip, Sprite, new_id
 from fivegraft.code import make_block
 from test_sound_runtime import add_stack
-from fivegraft.media_io import MediaError, ffmpeg_executable, load_mp4, probe_mp4, save_mp4
+from fivegraft.media_io import MediaError, export_range, ffmpeg_executable, load_mp4, probe_mp4, save_mp4
 from fivegraft.model import PixelDocument
 from script_helpers import script_costumes
 from fivegraft.project import SpriteTrack, Project
-from fivegraft.timeline_export import save_timeline_mp4, timeline_mp4_frame_count
 
 
 class TimelineExportTests(unittest.TestCase):
@@ -31,17 +30,17 @@ class TimelineExportTests(unittest.TestCase):
         add_stack(sprite, make_block("graphics", mode="show"), tick=8)
         add_stack(sprite, make_block("graphics", mode="hide"), tick=9)
         with patch("fivegraft.media_io._save_mp4_frames") as encode:
-            save_mp4("sprite.mp4", sprite, project=project, trim_visible=True)
+            save_mp4("sprite.mp4", project, sprite, trim_visible=True)
             args = encode.call_args.args
             self.assertEqual(args[4], 6)
             self.assertEqual(encode.call_args.kwargs["start_tick"], 3)
             self.assertEqual([frame.pixel(0, 0)[3] for frame in args[5]], [255, 255, 0, 0, 0, 255])
-            save_mp4("sprite.mp4", sprite, project=project)
+            save_mp4("sprite.mp4", project, sprite)
             self.assertEqual(encode.call_args.args[4], 20)
         script_costumes(sprite, [1], start=19, hide=True)
         add_stack(sprite, make_block("graphics", mode="hide"))
         with patch("fivegraft.media_io._save_mp4_frames") as encode:
-            save_mp4("sprite.mp4", sprite, project=project, trim_visible=True)
+            save_mp4("sprite.mp4", project, sprite, trim_visible=True)
             self.assertEqual(encode.call_args.args[4], 1)
             self.assertEqual(encode.call_args.kwargs["start_tick"], 19)
 
@@ -53,10 +52,10 @@ class TimelineExportTests(unittest.TestCase):
             path = Path(folder) / "sprite.mp4"
             path.write_bytes(b"original")
             with self.assertRaisesRegex(MediaError, "never visible"):
-                save_mp4(path, sprite, project=project, trim_visible=True)
+                save_mp4(path, project, sprite, trim_visible=True)
             script_costumes(sprite, [1], start=3, hide=True)
             with self.assertRaisesRegex(MediaError, "canceled"):
-                save_mp4(path, sprite, project=project, trim_visible=True, progress=lambda current, total: False)
+                save_mp4(path, project, sprite, trim_visible=True, progress=lambda current, total: False)
             self.assertEqual(path.read_bytes(), b"original")
 
     def test_positioned_sprite_exports_own_size_and_timeline_exports_stage(self):
@@ -70,8 +69,8 @@ class TimelineExportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             row_video = Path(folder) / "row.mp4"
             timeline_video = Path(folder) / "timeline.mp4"
-            self.assertEqual(save_mp4(row_video, sprite), (4, 2))
-            self.assertEqual(save_timeline_mp4(timeline_video, project), (4, 4))
+            self.assertEqual(save_mp4(row_video, project, sprite), (4, 2))
+            self.assertEqual(save_mp4(timeline_video, project), (4, 4))
             self.assertEqual(probe_mp4(row_video)["height"], 2)
             self.assertEqual(probe_mp4(timeline_video)["height"], 4)
 
@@ -84,9 +83,9 @@ class TimelineExportTests(unittest.TestCase):
         script_costumes(sprite, [30, 10])
         project.set_duration_ticks(40)
         with tempfile.TemporaryDirectory() as folder:
-            for name, exporter, source in (("row", save_mp4, sprite), ("timeline", save_timeline_mp4, project)):
+            for name, source in (("row", sprite), ("timeline", None)):
                 path = Path(folder) / f"{name}.mp4"
-                exporter(path, source)
+                save_mp4(path, project, source)
                 decoded, _ = load_mp4(path, sample_ticks=10)
                 self.assertEqual(decoded.costume_count, 4)
                 self.assertTrue(all(frame.drawing.pixel(0, 0)[0] > 230 for frame in decoded.costumes[:3]))
@@ -118,7 +117,7 @@ class TimelineExportTests(unittest.TestCase):
         project.set_duration_ticks(276)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "timeline.mp4"
-            save_timeline_mp4(path, project)
+            save_mp4(path, project)
             self.assertTrue(probe_mp4(path)["has_audio"])
             sprite, _ = load_mp4(path, sample_ticks=6)
             self.assertEqual(sprite.costume_count, 46)
@@ -140,7 +139,7 @@ class TimelineExportTests(unittest.TestCase):
             self.assertAlmostEqual(rms(1.4, 1.6) / rms(0.6, 0.8), 1, delta=0.2)
             self.assertLess(rms(1.9, 2.1), 10)
             project.set_duration_ticks(90)
-            save_timeline_mp4(path, project)
+            save_mp4(path, project)
             self.assertAlmostEqual(probe_mp4(path)["duration"], 0.75, delta=1 / 120)
             shortened, _ = load_mp4(path, sample_ticks=6)
             self.assertEqual(shortened.costume_count, 15)
@@ -151,11 +150,11 @@ class TimelineExportTests(unittest.TestCase):
             path = Path(folder) / "timeline.mp4"
             path.write_bytes(b"original")
             with self.assertRaisesRegex(MediaError, "canceled"):
-                save_timeline_mp4(path, project, progress=lambda current, total: False)
+                save_mp4(path, project, progress=lambda current, total: False)
             self.assertEqual(path.read_bytes(), b"original")
             self.assertEqual(list(Path(folder).iterdir()), [path])
         project.set_duration_ticks(432001)
         with self.assertRaisesRegex(MediaError, "one hour"):
-            timeline_mp4_frame_count(project)
+            export_range(project, format="MP4")
         project.set_duration_ticks(5000)
-        self.assertEqual(timeline_mp4_frame_count(project), 5000)
+        self.assertEqual(export_range(project, format="MP4"), (0, 5000))

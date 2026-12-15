@@ -7,22 +7,18 @@ from PySide6.QtCore import QMimeData, QPoint, QRectF, Qt
 from PySide6.QtGui import QDrag, QPixmap, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget,
-    QMenu, QWidget,
+    QWidget,
 )
 
 from .code import operand, MOTION_KINDS, Block
 from .block_registry import (
     BLOCKS, OPERATOR_CHOICES, OPERATOR_LABELS, Input,
-    palette_label, BLOCK_LAYOUTS, DROPDOWN_TYPES,
+    palette_label, BLOCK_LAYOUTS, DROPDOWN_TYPES, input_label, input_suffix,
 )
 from .block_style import (
-    ANIMATION_ICON_GAP, ANIMATION_ICON_HEIGHT, ANIMATION_ICON_WIDTH, BLOCK_HEIGHT,
-    BLOCK_PADDING, CONTENT_GAP, CONTROL_FOOTER_HEIGHT, HAT_HEIGHT,
-    HAT_RISE, INPUT_HEIGHT, LABELS, MIME_BLOCK,
-    SOUND_ICON_GAP, SOUND_ICON_HEIGHT, SOUND_ICON_WIDTH, VARIABLE_ICON_GAP,
-    VARIABLE_ICON_HEIGHT, VARIABLE_ICON_WIDTH, block_font, block_path,
-    block_width, category, category_color, paint_animation_icon,
-    paint_sound_icon, paint_variable_icon, socket_path, text_width,
+    BLOCK_HEIGHT, BLOCK_PADDING, CONTENT_GAP, CONTROL_FOOTER_HEIGHT, HAT_HEIGHT,
+    HAT_RISE, INPUT_HEIGHT, LABELS, MIME_BLOCK, block_font, block_icon_space, block_path,
+    block_width, category, category_color, paint_block_icon, socket_path, text_width,
     tooltip,
 )
 from .block_inputs import CostumeInput, EventModeInput, OperandInput, ReferenceInput, WaitModeInput
@@ -67,7 +63,7 @@ class BlockItem(QGraphicsPathItem):
         kind = self.kind
         text_y = HAT_RISE if self.hat else 0
         self.has_animation_icon = self.editor.window.settings.block_icons and category(kind) == "Animation"
-        self.icon_space = ANIMATION_ICON_WIDTH + ANIMATION_ICON_GAP if self.has_animation_icon else 0
+        self.icon_space = block_icon_space("animation" if self.has_animation_icon else None)
         self.label_rect = QRectF(BLOCK_PADDING + self.icon_space, text_y,
                                  text_width(LABELS[kind], block_font()), BLOCK_HEIGHT)
         right = self.label_rect.right()
@@ -99,8 +95,7 @@ class BlockItem(QGraphicsPathItem):
         painter.setFont(block_font())
         painter.setPen(self.editor.window.theme.block_text)
         if self.has_animation_icon:
-            paint_animation_icon(painter, QRectF(BLOCK_PADDING, (BLOCK_HEIGHT - ANIMATION_ICON_HEIGHT) // 2,
-                                                ANIMATION_ICON_WIDTH, ANIMATION_ICON_HEIGHT), painter.pen().color())
+            paint_block_icon(painter, "animation", BLOCK_PADDING, BLOCK_HEIGHT, painter.pen().color())
         painter.drawText(self.label_rect, Qt.AlignmentFlag.AlignVCenter, LABELS[self.kind])
 
     def mousePressEvent(self, event):
@@ -123,19 +118,7 @@ class BlockItem(QGraphicsPathItem):
             event.accept()
 
     def contextMenuEvent(self, event):
-        self.editor.select(self.block_id)
-        menu = QMenu()
-        if self.kind in (*MOTION_KINDS, "wait"):
-            self.editor.add_input_menu(menu, self.block_id)
-        menu.addAction("Duplicate", self.editor.duplicate_selected)
-        menu.addAction("Copy", self.editor.copy_selected)
-        self.editor.add_paste_action(menu, event.scenePos())
-        menu.addSeparator()
-        menu.addAction("Delete stack" if self.hat else "Delete block (reconnect neighbors)",
-                       lambda: self.editor.delete_selected())
-        if not self.hat:
-            menu.addAction("Delete entire stack", lambda: self.editor.delete_selected(whole_stack=True))
-        menu.exec(event.screenPos())
+        self.editor.show_block_menu(self.block_id, event.screenPos(), event.scenePos(), hat=self.hat)
         event.accept()
 
 
@@ -148,26 +131,26 @@ def full_preview_parts(kind):
         layout = BLOCK_LAYOUTS[kind]
         if kind == "join":
             layout += tuple(inputs)
+    elif kind in OPERATOR_CHOICES:
+        layout = ("@label", "a", Input("operator", "calculate_operator"), "b")
     else:
-        layouts = {
+        layout = {
             "event": ("@label", "mode", "tick"),
             "wait": ("@label", Input("mode", "wait_mode"), "ticks"),
             "if": (Input("mode", "c_block_mode"), "condition"),
-            "go_to": ("@label", "mode", "x", "y"),
-            "rotation": ("@label", "mode", "to", "value"),
-            "layering": ("@label", "mode", "to", "value"),
-            "graphics": ("@label", "mode", "effect", "effect to", "value"),
-            "sound": ("@label", "mode", "from", "start_time", "sound_id"),
-            "sound_effect": ("@label", "mode", "effect", "of sound", "sound_id", "to", "value", "%"),
-            "sound_filter": ("@label", "mode", "filter", "of sound", "sound_id",
-                             "to frequency", "frequency", "Hz peak (Q)", "peak"),
-            "var": ("@label", "mode", "variable", "to", "value"),
-            "temp_var": ("@label", "mode", "variable", "to", "value"),
-            "get": ("@label", "property", "of", "sprite_id"),
-        }
-        layout = layouts.get(kind, ("@label", *(spec for spec in definition.inputs if not spec.optional)))
-        if kind in OPERATOR_CHOICES:
-            layout = ("@label", "a", Input("operator", "calculate_operator"), "b")
+        }.get(kind)
+    if layout is None:
+        # Required inputs, each after its set-mode word and before any unit.
+        defaults = {spec.name: spec.default for spec in definition.inputs}
+        parts = [("label", label)]
+        for spec in definition.inputs:
+            if not spec.optional:
+                if word := input_label(kind, spec.name, None):
+                    parts.append(("label", word))
+                parts.append(("input", spec.type))
+                if unit := input_suffix(kind, spec.name, defaults):
+                    parts.append(("label", unit))
+        return parts
     parts = []
     for token in layout:
         if isinstance(token, Input):
@@ -175,8 +158,6 @@ def full_preview_parts(kind):
         elif token == "@label":
             parts.append(("label", label))
         elif token in inputs:
-            if kind == "go_to" and token in ("x", "y"):
-                parts.append(("label", token))
             parts.append(("input", inputs[token].type))
         else:
             parts.append(("label", token))
@@ -213,9 +194,10 @@ class PaletteBlock(QWidget):
         self.has_sound_icon = show_icons and definition.category == "Sound"
         self.has_animation_icon = show_icons and definition.category == "Animation"
         self.has_variable_icon = show_icons and definition.category in ("Variables", "Temporary")
-        self.icon_space = (SOUND_ICON_WIDTH + SOUND_ICON_GAP if self.has_sound_icon else
-                           ANIMATION_ICON_WIDTH + ANIMATION_ICON_GAP if self.has_animation_icon else
-                           VARIABLE_ICON_WIDTH + VARIABLE_ICON_GAP if self.has_variable_icon else 0)
+        self.icon = ("sound" if self.has_sound_icon else "animation" if self.has_animation_icon else
+                     ("temporary" if definition.category == "Temporary" else "variable")
+                     if self.has_variable_icon else None)
+        self.icon_space = block_icon_space(self.icon)
         self.hat = self.editor.window.settings.block_tray != "Compact" and self.kind == "event"
         self.preview_parts = (full_preview_parts(self.kind) if full and definition.category != "Custom" else [])
         self.preview_widths = [text_width(value, self.font()) if part == "label" else
@@ -257,16 +239,8 @@ class PaletteBlock(QWidget):
         painter.setBrush(color)
         painter.drawPath(self.outline)
         painter.setPen(self.editor.window.theme.block_text)
-        if self.has_sound_icon:
-            paint_sound_icon(painter, QRectF(self.label_padding, (BLOCK_HEIGHT - SOUND_ICON_HEIGHT) / 2,
-                                            SOUND_ICON_WIDTH, SOUND_ICON_HEIGHT), painter.pen().color())
-        elif self.has_animation_icon:
-            paint_animation_icon(painter, QRectF(self.label_padding, (BLOCK_HEIGHT - ANIMATION_ICON_HEIGHT) // 2,
-                                                ANIMATION_ICON_WIDTH, ANIMATION_ICON_HEIGHT), painter.pen().color())
-        elif self.has_variable_icon:
-            paint_variable_icon(painter, QRectF(self.label_padding, (BLOCK_HEIGHT - VARIABLE_ICON_HEIGHT) // 2,
-                                               VARIABLE_ICON_WIDTH, VARIABLE_ICON_HEIGHT), painter.pen().color(),
-                                temporary=category(self.kind) == "Temporary")
+        if self.icon:
+            paint_block_icon(painter, self.icon, self.label_padding, BLOCK_HEIGHT, painter.pen().color())
         if self.preview_parts:
             x, y = self.label_padding + self.icon_space, HAT_RISE if self.hat else 0
             for (part, value), width in zip(self.preview_parts, self.preview_widths):

@@ -7,13 +7,14 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import struct
-import tempfile
 import zipfile
 
 from PIL import Image, UnidentifiedImageError
 
+from .values import size_text
 from .animation import (AudioClip, Costume, ID_PATTERN, MAX_SPRITE_RGBA_BYTES, MAX_AUDIO_BYTES, MAX_COSTUMES, MAX_SOUNDS,
-                        MIN_POSITION, MAX_POSITION, Sprite)
+                        Sprite)
+from .files import atomic_path
 from .model import MAX_SIZE, PixelDocument
 from .code import Program, MAX_PROJECT_TICK, MAX_PROJECT_CODE_BYTES
 from .project import (SpriteTrack, MAX_PROJECT_AUDIO_BYTES,
@@ -49,57 +50,57 @@ def _project_name_from_path(path: Path, error_type: type[ProjectError]) -> str:
 
 def _member_path(value: object) -> str:
     if not isinstance(value, str) or not value or "\\" in value or "\x00" in value:
-        raise ProjectFormatError("The project contains an invalid archive path.")
+        raise ProjectFormatError("The project contains an invalid archive path")
     path = PurePosixPath(value)
     if path.is_absolute() or ".." in path.parts or str(path) != value:
-        raise ProjectFormatError("The project contains an unsafe archive path.")
+        raise ProjectFormatError("The project contains an unsafe archive path")
     return value
 
 
 def _fields(value, expected):
     if type(value) is not dict or set(value) != set(expected):
-        raise ProjectFormatError(f"Invalid manifest fields for schema {SCHEMA_VERSION}: expected {sorted(expected)}.")
+        raise ProjectFormatError(f"Invalid manifest fields for project format {SCHEMA_VERSION}: expected {sorted(expected)}")
 
 
 def _required_int(data: dict, key: str, minimum: int, maximum: int) -> int:
     value = data.get(key)
     if type(value) is not int or not minimum <= value <= maximum:
-        raise ProjectFormatError(f"Manifest field '{key}' must be an integer from {minimum} to {maximum}.")
+        raise ProjectFormatError(f"Manifest field '{key}' must be an integer from {minimum} to {maximum}")
     return value
 
 
 def _required_name(data: dict, key: str) -> str:
     value = data.get(key)
     if not isinstance(value, str) or not value.strip() or len(value.strip()) > 255:
-        raise ProjectFormatError(f"Manifest field '{key}' must be a non-empty name up to 255 characters.")
+        raise ProjectFormatError(f"Manifest field '{key}' must be a non-empty name up to 255 characters")
     return value.strip()
 
 
 def _required_id(data: dict, key: str) -> str:
     value = data.get(key)
     if not isinstance(value, str) or not ID_PATTERN.fullmatch(value):
-        raise ProjectFormatError(f"Manifest field '{key}' has an invalid ID.")
+        raise ProjectFormatError(f"Manifest field '{key}' has an invalid ID")
     return value
 
 
 def _required_bool(data: dict, key: str) -> bool:
     value = data.get(key)
     if type(value) is not bool:
-        raise ProjectFormatError(f"Manifest field '{key}' must be boolean.")
+        raise ProjectFormatError(f"Manifest field '{key}' must be boolean")
     return value
 
 
 def _decode_rgba_png(payload: bytes, width: int, height: int, label: str) -> PixelDocument:
     if len(payload) < 29 or payload[:8] != b"\x89PNG\r\n\x1a\n" or payload[12:16] != b"IHDR":
-        raise ProjectFormatError(f"{label} is not a valid PNG image.")
+        raise ProjectFormatError(f"{label} is not a valid PNG image")
     if struct.unpack(">II", payload[16:24]) != (width, height):
-        raise ProjectFormatError(f"{label} does not match sprite dimensions.")
+        raise ProjectFormatError(f"{label} does not match sprite dimensions")
     if payload[24] != 8 or payload[25] != 6:
-        raise ProjectFormatError(f"{label} must be an 8-bit RGBA PNG image.")
+        raise ProjectFormatError(f"{label} must be an 8-bit RGBA PNG image")
     try:
         with Image.open(BytesIO(payload)) as image:
             if image.format != "PNG" or image.mode != "RGBA" or getattr(image, "n_frames", 1) != 1:
-                raise ProjectFormatError(f"{label} must be one 8-bit RGBA PNG image.")
+                raise ProjectFormatError(f"{label} must be one 8-bit RGBA PNG image")
             image.load()
             pixels = image.tobytes()
     except (OSError, UnidentifiedImageError) as error:
@@ -118,17 +119,17 @@ def _object_without_duplicate_keys(pairs):
 
 def _manifest_root(value: object) -> dict:
     if not isinstance(value, dict):
-        raise ProjectFormatError("The project manifest must be a JSON object.")
+        raise ProjectFormatError("The project manifest must be a JSON object")
     if value.get("format") != FORMAT_ID:
-        raise ProjectFormatError("This is not a 5graft project file.")
+        raise ProjectFormatError("This is not a 5graft project file")
     version = value.get("schema_version")
     if type(version) is not int:
-        raise ProjectFormatError("The project schema version is missing or invalid.")
+        raise ProjectFormatError("The project format version is missing or invalid")
     if version != SCHEMA_VERSION:
         qualifier = "newer " if version > SCHEMA_VERSION else ""
-        message = f"This project uses an unsupported {qualifier}schema version ({version})."
+        message = f"This project uses an unsupported {qualifier}project format ({version})"
         if version > SCHEMA_VERSION:
-            message += " Update 5graft through Projects > Check for updates to open newer project formats."
+            message += ". Update 5graft through Projects > Check for updates to open newer project formats"
         raise ProjectFormatError(message)
     _fields(value, ("format", "schema_version", "name", "created_at", "modified_at", "stage",
                     "active_visual_track_id", "playhead_tick", "duration_ticks", "timeline_order", "visual_tracks",
@@ -139,7 +140,7 @@ def _manifest_root(value: object) -> dict:
     for key in ("created_at", "modified_at"):
         timestamp = value.get(key)
         if not isinstance(timestamp, str) or not timestamp or len(timestamp) > 64:
-            raise ProjectFormatError(f"Manifest field '{key}' must be a timestamp string.")
+            raise ProjectFormatError(f"Manifest field '{key}' must be a timestamp string")
     return value
 
 
@@ -150,35 +151,35 @@ def load_project(path: str | Path) -> Project:
         with zipfile.ZipFile(source) as archive:
             entries = archive.infolist()
             if not entries or len(entries) > MAX_VISUAL_TRACKS * (MAX_COSTUMES + MAX_SOUNDS) + 1:
-                raise ProjectFormatError("The project archive contains too many entries.")
+                raise ProjectFormatError("The project archive contains too many entries")
             names = [entry.filename for entry in entries]
             if len(names) != len(set(names)):
-                raise ProjectFormatError("The project archive contains duplicate member paths.")
+                raise ProjectFormatError("The project archive contains duplicate member paths")
             total_size = 0
             for entry in entries:
                 _member_path(entry.filename)
                 if entry.is_dir():
-                    raise ProjectFormatError("The project archive must not contain directory entries.")
+                    raise ProjectFormatError("The project archive must not contain directory entries")
                 limit = (MAX_MANIFEST_BYTES if entry.filename == MANIFEST_NAME else
                          MAX_AUDIO_BYTES if entry.filename.startswith("audio/") else MAX_PNG_BYTES)
                 if entry.file_size < 0 or entry.file_size > limit:
-                    raise ProjectFormatError(f"Archive member '{entry.filename}' is too large.")
+                    raise ProjectFormatError(f"Archive member '{entry.filename}' is too large")
                 total_size += entry.file_size
                 if total_size > MAX_ARCHIVE_UNCOMPRESSED_BYTES:
-                    raise ProjectFormatError("The project archive exceeds 4 GiB uncompressed.")
+                    raise ProjectFormatError(f"The project archive exceeds {size_text(MAX_ARCHIVE_UNCOMPRESSED_BYTES)} uncompressed")
             if MANIFEST_NAME not in names:
-                raise ProjectFormatError("The project archive is missing manifest.json.")
+                raise ProjectFormatError("The project archive is missing manifest.json")
             manifest = _manifest_root(json.loads(archive.read(MANIFEST_NAME).decode("utf-8"),
                                                  object_pairs_hook=_object_without_duplicate_keys))
             stage = manifest.get("stage")
             if not isinstance(stage, dict):
-                raise ProjectFormatError("Project stage is missing.")
+                raise ProjectFormatError("Project stage is missing")
             _fields(stage, ("width", "height"))
             width = _required_int(stage, "width", 1, MAX_SIZE)
             height = _required_int(stage, "height", 1, MAX_SIZE)
             visual_data = manifest.get("visual_tracks")
             if not isinstance(visual_data, list) or not 1 <= len(visual_data) <= MAX_VISUAL_TRACKS:
-                raise ProjectFormatError("Project needs 1–64 visual tracks.")
+                raise ProjectFormatError("Project needs 1–64 sprites")
             ids = set()
             members = {MANIFEST_NAME}
             costume_specs = []
@@ -189,7 +190,7 @@ def load_project(path: str | Path) -> Project:
 
             def claim_id(value):
                 if value in ids:
-                    raise ProjectFormatError("Duplicate project ID.")
+                    raise ProjectFormatError("Duplicate project ID")
                 ids.add(value)
 
             def claim_path(value, expected):
@@ -199,7 +200,7 @@ def load_project(path: str | Path) -> Project:
 
             for row in visual_data:
                 if not isinstance(row, dict):
-                    raise ProjectFormatError("Visual track entry is invalid.")
+                    raise ProjectFormatError("Visual track entry is invalid")
                 track_id = _required_id(row, "id")
                 claim_id(track_id)
                 _required_name(row, "name")
@@ -218,16 +219,16 @@ def load_project(path: str | Path) -> Project:
                     claim_id(code_id)
                 costumes = row.get("costumes")
                 if not isinstance(costumes, list) or not 1 <= len(costumes) <= MAX_COSTUMES:
-                    raise ProjectFormatError("Visual track needs 1–4096 costumes.")
+                    raise ProjectFormatError("Visual track needs 1–4096 costumes")
                 row_size = len(costumes) * row_width * row_height * 4
                 if row_size > MAX_SPRITE_RGBA_BYTES:
-                    raise ProjectFormatError("Sprite RGBA costumes exceed 512 MiB.")
+                    raise ProjectFormatError(f"Sprite RGBA costumes exceed {size_text(MAX_SPRITE_RGBA_BYTES)}")
                 rgba_size += row_size
                 if rgba_size > MAX_PROJECT_RGBA_BYTES:
-                    raise ProjectFormatError("Project RGBA costumes exceed 512 MiB.")
+                    raise ProjectFormatError(f"Project RGBA costumes exceed {size_text(MAX_PROJECT_RGBA_BYTES)}")
                 for costume in costumes:
                     if not isinstance(costume, dict):
-                        raise ProjectFormatError("Costume entry is invalid.")
+                        raise ProjectFormatError("Costume entry is invalid")
                     costume_id = _required_id(costume, "id")
                     _fields(costume, ("id", "name", "path"))
                     _required_name(costume, "name")
@@ -236,7 +237,7 @@ def load_project(path: str | Path) -> Project:
                     claim_path(member, f"tracks/{track_id}/costumes/{costume_id}.png")
                 sounds = row.get("sounds")
                 if not isinstance(sounds, list) or len(sounds) > MAX_SOUNDS:
-                    raise ProjectFormatError("A sprite can contain at most 64 sounds.")
+                    raise ProjectFormatError("A sprite can contain at most 64 sounds")
                 sound_specs[row["sprite_id"]] = sounds
                 for sound in sounds:
                     _fields(sound, ("id", "name", "media_type", "path", "byte_length", "duration_ms", "trim_ms", "volume"))
@@ -249,12 +250,12 @@ def load_project(path: str | Path) -> Project:
                     length = _required_int(sound, "byte_length", 1, MAX_AUDIO_BYTES)
                     audio_size += length
                     if audio_size > MAX_PROJECT_AUDIO_BYTES:
-                        raise ProjectFormatError("Project embedded audio exceeds 64 MiB.")
+                        raise ProjectFormatError(f"Project embedded audio exceeds {size_text(MAX_PROJECT_AUDIO_BYTES)}")
                     claim_path(sound.get("path"), f"audio/{sound_id}.bin")
                 program.validate({c["id"] for c in costumes}, {s["id"] for s in sounds})
                 costume_specs.append(row)
             if set(names) != members:
-                raise ProjectFormatError("The project archive contains unexpected files.")
+                raise ProjectFormatError("The project archive contains unexpected files")
             execution_order = manifest["execution_order"]
             if (type(execution_order) is not list or len(execution_order) != len(programs)
                     or any(type(ref) is not str for ref in execution_order) or set(execution_order) != set(programs)):
@@ -268,7 +269,7 @@ def load_project(path: str | Path) -> Project:
                 for sound in sound_specs[row["sprite_id"]]:
                     data = archive.read(sound["path"])
                     if len(data) != sound["byte_length"]:
-                        raise ProjectFormatError("Audio byte length does not match manifest.")
+                        raise ProjectFormatError("Audio byte length does not match manifest")
                     sounds.append(AudioClip(sound["id"], sound["media_type"], data, sound["duration_ms"],
                                             sound["trim_ms"], sound["volume"], sound["name"]))
                 sprite = Sprite(row["sprite_id"], row["name"], row["width"], row["height"],
@@ -279,10 +280,10 @@ def load_project(path: str | Path) -> Project:
             active_id = _required_id(manifest, "active_visual_track_id")
             selected = next((track for track in visual_tracks if track.id == active_id), None)
             if selected is None:
-                raise ProjectFormatError("Active track or costume reference is invalid.")
+                raise ProjectFormatError("Active track or costume reference is invalid")
             timeline_order = manifest.get("timeline_order")
             if "timeline_order" in manifest and not isinstance(timeline_order, list):
-                raise ProjectFormatError("Timeline order must be a list.")
+                raise ProjectFormatError("Timeline order must be a list")
             project = Project(project_name, width, height, visual_tracks, active_id,
                               _required_int(manifest, "playhead_tick", 0,
                                             MAX_PROJECT_TICK),
@@ -343,44 +344,37 @@ def save_project(path: str | Path, project: Project) -> None:
     if not destination.parent.exists():
         raise ProjectSaveError(f"Project folder does not exist: {destination.parent}")
     modified_at = utc_timestamp()
-    temporary = None
     try:
-        descriptor, temporary = tempfile.mkstemp(prefix=f".{destination.stem}-", suffix=".tmp",
-                                                  dir=destination.parent)
-        os.close(descriptor)
-        with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED,
-                             compresslevel=6, strict_timestamps=False) as archive:
-            manifest_bytes = json.dumps(_manifest(project, modified_at, project_name), indent=2,
-                                        ensure_ascii=False, allow_nan=False).encode("utf-8") + b"\n"
-            if len(manifest_bytes) > MAX_MANIFEST_BYTES:
-                raise ProjectSaveError("Project manifest exceeds the 16 MiB limit")
-            archive.writestr(MANIFEST_NAME, manifest_bytes)
-            total_size = len(manifest_bytes)
-            for track in project.visual_tracks:
-                for costume in track.sprite.costumes:
-                    payload = _png_bytes(costume.drawing)
-                    if len(payload) > MAX_PNG_BYTES:
-                        raise ProjectSaveError("Costume PNG exceeds the 128 MiB member limit")
-                    total_size += len(payload)
-                    archive.writestr(f"tracks/{track.id}/costumes/{costume.id}.png", payload)
-                for sound in track.sprite.sounds:
-                    total_size += len(sound.data)
-                    archive.writestr(f"audio/{sound.id}.bin", sound.data)
-            if total_size > MAX_ARCHIVE_UNCOMPRESSED_BYTES:
-                raise ProjectSaveError("Project archive exceeds 4 GiB uncompressed")
-        with open(temporary, "rb+") as stream:
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, destination)
-        temporary = None
+        with atomic_path(destination) as temporary:
+            _write_archive(temporary, project, modified_at, project_name)
+            with open(temporary, "rb+") as stream:
+                stream.flush()
+                os.fsync(stream.fileno())
     except (OSError, ValueError, zipfile.BadZipFile) as error:
         raise ProjectSaveError(f"Could not save project: {error}") from error
-    finally:
-        if temporary is not None:
-            try:
-                os.unlink(temporary)
-            except OSError:
-                pass
     project.name = project_name
     project.modified_at = modified_at
     project.mark_saved()
+
+
+def _write_archive(temporary, project, modified_at, project_name):
+    with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED,
+                         compresslevel=6, strict_timestamps=False) as archive:
+        manifest_bytes = json.dumps(_manifest(project, modified_at, project_name), indent=2,
+                                    ensure_ascii=False, allow_nan=False).encode("utf-8") + b"\n"
+        if len(manifest_bytes) > MAX_MANIFEST_BYTES:
+            raise ProjectSaveError(f"Project manifest exceeds the {size_text(MAX_MANIFEST_BYTES)} limit")
+        archive.writestr(MANIFEST_NAME, manifest_bytes)
+        total_size = len(manifest_bytes)
+        for track in project.visual_tracks:
+            for costume in track.sprite.costumes:
+                payload = _png_bytes(costume.drawing)
+                if len(payload) > MAX_PNG_BYTES:
+                    raise ProjectSaveError(f"Costume PNG exceeds the {size_text(MAX_PNG_BYTES)} member limit")
+                total_size += len(payload)
+                archive.writestr(f"tracks/{track.id}/costumes/{costume.id}.png", payload)
+            for sound in track.sprite.sounds:
+                total_size += len(sound.data)
+                archive.writestr(f"audio/{sound.id}.bin", sound.data)
+        if total_size > MAX_ARCHIVE_UNCOMPRESSED_BYTES:
+            raise ProjectSaveError(f"Project archive exceeds {size_text(MAX_ARCHIVE_UNCOMPRESSED_BYTES)} uncompressed")

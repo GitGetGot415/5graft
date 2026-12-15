@@ -14,11 +14,10 @@ from fivegraft.project import Project, SpriteTrack
 from fivegraft.animation import Sprite
 from fivegraft.model import PixelDocument
 from script_helpers import script_costumes
-from fivegraft.timeline_export import save_timeline_mp4
 from test_sound_runtime import add_stack
 
 
-@pytest.mark.parametrize("mode", ["sprite", "standalone sprite", "timeline"])
+@pytest.mark.parametrize("mode", ["sprite", "timeline"])
 def test_sound_start_seconds_skip_source_audio_in_exports(tmp_path, mode):
     project = Project.create(width=2, height=2)
     project.set_duration_ticks(120)
@@ -37,11 +36,9 @@ def test_sound_start_seconds_skip_source_audio_in_exports(tmp_path, mode):
     add_stack(sprite, make_block("sound", start_time=.35, sound_id=clip.id), tick=36)
     path = tmp_path / f"{mode}.mp4"
     if mode == "timeline":
-        save_timeline_mp4(path, project)
-    elif mode == "sprite":
-        save_mp4(path, sprite, project=project)
+        save_mp4(path, project)
     else:
-        save_mp4(path, sprite, duration_ticks=120)
+        save_mp4(path, project, sprite)
     decoded = subprocess.run([ffmpeg_executable(), "-v", "error", "-i", str(path),
                               "-map", "0:a:0", "-ac", "1", "-ar", "48000", "-f", "s16le", "pipe:1"],
                              capture_output=True, timeout=20)
@@ -76,9 +73,9 @@ def test_export_reuses_sound_asset_overlaps_and_obeys_stop_for_sprite_and_timeli
     for mode in ("sprite", "timeline"):
         path = tmp_path / f"{mode}.mp4"
         if mode == "sprite":
-            save_mp4(path, sprite, project=project)
+            save_mp4(path, project, sprite)
         else:
-            save_timeline_mp4(path, project)
+            save_mp4(path, project)
         decoded = subprocess.run([ffmpeg_executable(), "-v", "error", "-i", str(path),
                                   "-map", "0:a:0", "-ac", "1", "-ar", "48000", "-f", "s16le", "pipe:1"],
                                  capture_output=True, timeout=20)
@@ -128,7 +125,7 @@ def test_trimmed_sprite_export_crops_audio_source_and_keeps_gaps_overlaps_and_st
     add_stack(other, make_block("sound", sound_id=other_clip.id), tick=61)
     path = tmp_path / "trimmed.mp4"
     before = project._content()
-    save_mp4(path, sprite, project=project, trim_visible=True)
+    save_mp4(path, project, sprite, trim_visible=True)
     assert abs(probe_mp4(path)["duration"] - 1) <= 1 / 120
     imported, _ = load_mp4(path, sample_ticks=30)
     assert imported.costume_count == 4

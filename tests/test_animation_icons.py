@@ -7,7 +7,8 @@ from PySide6.QtGui import QColor
 
 from fivegraft.appearance import contrast_text
 from fivegraft.block_registry import BLOCKS, PALETTE_KINDS
-from fivegraft.block_style import ANIMATION_ICON_WIDTH, ANIMATION_ICON_HEIGHT, animation_block_pixmap
+from fivegraft.block_style import BLOCK_ICONS
+from script_helpers import block_icon_pixmap
 from fivegraft.block_rows import StatementLabel
 from fivegraft.resources import asset_path
 from test_code_ui import window, reset, flush
@@ -19,8 +20,8 @@ def test_animation_icons_match_text_in_palette_workspace_and_preview(window, kin
     reset(window)
     editor = window.code_panel
     source = asset_path("Animation.png").read_bytes()
-    expected = animation_block_pixmap("#ffffff").toImage()
-    assert (expected.width(), expected.height()) == (ANIMATION_ICON_WIDTH, ANIMATION_ICON_HEIGHT)
+    expected = block_icon_pixmap("animation", "#ffffff").toImage()
+    assert (expected.width(), expected.height()) == (BLOCK_ICONS["animation"].width, BLOCK_ICONS["animation"].height)
     ink = [(x, y) for y in range(expected.height()) for x in range(expected.width())
            if expected.pixelColor(x, y).alpha()]
     assert len(ink) == 58
@@ -47,11 +48,11 @@ def test_animation_icons_match_text_in_palette_workspace_and_preview(window, kin
         palette = editor.palette_blocks.get(kind)
         if palette is not None:
             image = palette.grab().toImage()
-            top = 3 + (26 - ANIMATION_ICON_HEIGHT) // 2
+            top = 3 + (26 - BLOCK_ICONS["animation"].height) // 2
             assert all(image.pixelColor(3 + palette.label_padding + x, top + y) == foreground for x, y in ink)
         if label is not None:
             image = label.grab().toImage()
-            top = (label.height() - ANIMATION_ICON_HEIGHT) // 2
+            top = (label.height() - BLOCK_ICONS["animation"].height) // 2
             assert all(image.pixelColor(x, top + y) == foreground for x, y in ink)
         preview, offset = editor.palette_drag_pixmap(kind)
         image = preview.toImage()
@@ -59,8 +60,8 @@ def test_animation_icons_match_text_in_palette_workspace_and_preview(window, kin
         icon_x = 8 if rich else 10
         left = round((icon_x - offset.x()) * ratio)
         top = round((5 - offset.y()) * ratio)
-        pixels = [(x, y) for y in range(top, top + round(ANIMATION_ICON_HEIGHT * ratio))
-                  for x in range(left, left + round(ANIMATION_ICON_WIDTH * ratio))
+        pixels = [(x, y) for y in range(top, top + round(BLOCK_ICONS["animation"].height * ratio))
+                  for x in range(left, left + round(BLOCK_ICONS["animation"].width * ratio))
                   if image.pixelColor(x, y) == foreground]
         assert len(pixels) >= 50 * ratio * ratio
     assert asset_path("Animation.png").read_bytes() == source

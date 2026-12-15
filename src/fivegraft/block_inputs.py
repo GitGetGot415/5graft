@@ -106,7 +106,7 @@ class CostumeInput(QComboBox):
         super().__init__()
         self.editor, self.block_id, self.saved_value = editor, block_id, value
         self.block_category = category("switch_costume")
-        self.width_limit_label = "Prev costume"
+        self.width_limit_label = "Previous costume"
         self.setFixedHeight(INPUT_HEIGHT)
         self.setAccessibleName("Costume target")
         self.setModel(editor.costume_model)
@@ -163,7 +163,7 @@ class CostumeInput(QComboBox):
     def initStyleOption(self, option):
         super().initStyleOption(option)
         # Leave the compact field's full width for the costume name.
-        if getattr(self, "width_limit_label", None) == "Prev costume":
+        if getattr(self, "width_limit_label", None) == "Previous costume":
             option.currentIcon = QIcon()
 
     def paintEvent(self, event):
@@ -291,7 +291,7 @@ class ReferenceInput(CostumeInput):
         self.block_category = category(node.kind)
         self.input_name = spec.name
         self.reference_type = spec.type
-        self.width_limit_label = {"costume": "Prev costume", "sound": "Choose sound"}.get(spec.type)
+        self.width_limit_label = {"costume": "Previous costume", "sound": "Choose sound"}.get(spec.type)
         if spec.type == "costume":
             self.setItemDelegate(BlockMenuDelegate(self))
         self.setFixedHeight(INPUT_HEIGHT)

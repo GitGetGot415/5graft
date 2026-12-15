@@ -157,7 +157,7 @@ def test_sound_event_limit_and_project_audio_limit_fail_cleanly():
             project.sound_schedule()
     count = len(sprite.sounds)
     with patch("fivegraft.project.MAX_PROJECT_AUDIO_BYTES", project.audio_bytes):
-        with pytest.raises(ValueError, match="64 MiB"):
+        with pytest.raises(ValueError, match="embedded audio would exceed"):
             project.add_sound(sprite, replace(sound, id=new_id()))
     assert len(sprite.sounds) == count
 
