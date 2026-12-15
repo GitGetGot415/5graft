@@ -1,8 +1,5 @@
-import os
 from unittest.mock import patch
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
+from qt_helpers import close_window, flush, make_window
 from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
@@ -10,34 +7,27 @@ from PySide6.QtWidgets import QApplication
 import pytest
 
 from fivegraft.code import MAX_PROJECT_TICK
-from fivegraft.main_window import MainWindow
 from fivegraft.project import Project
 from fivegraft.project_io import load_project, save_project
-from fivegraft.settings import AppSettings
 from fivegraft.media_io import save_mp4
 from script_helpers import script_costumes
 
 
 @pytest.fixture
 def window():
-    app = QApplication.instance() or QApplication([])
     project = Project.create(width=1, height=1)
     project.set_duration_ticks(60)
     sprite = project.active_track.sprite
     sprite.active_costume.drawing.set_pixel(0, 0, (255, 0, 0, 255))
     script_costumes(sprite, [20])
     project.mark_saved()
-    with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
-        editor = MainWindow(project)
+    editor = make_window(project)
     editor.timeline.timeline_section.set_expanded(True)
     editor.resize(1400, 900)
     editor.show()
-    app.processEvents()
+    flush()
     yield editor
-    with patch.object(editor, "_confirm_unsaved", return_value=True):
-        editor.close()
-    editor.deleteLater()
-    app.processEvents()
+    close_window(editor)
 
 
 def start_drag(marker, pixels):

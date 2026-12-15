@@ -22,7 +22,6 @@ def source_root(tmp_path):
     (tmp_path / "fonts").mkdir()
     shutil.copyfile(ROOT / "fonts" / "W95F.otf", tmp_path / "fonts" / "W95F.otf")
     shutil.copyfile(ROOT / "fonts" / "Roboto-Regular.ttf", tmp_path / "fonts" / "Roboto-Regular.ttf")
-    shutil.copyfile(ROOT / "docs" / "ROBOTO_NOTICE.txt", tmp_path / "docs" / "ROBOTO_NOTICE.txt")
     (tmp_path / "version.txt").write_text("1\n")
     return tmp_path
 

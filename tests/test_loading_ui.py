@@ -1,26 +1,17 @@
 """Loading feedback remains visible while file work yields to the Qt loop."""
 
-import os
 from threading import Event, get_ident
+from qt_helpers import close_window, make_window
 from unittest.mock import patch
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
 import pytest
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import QApplication, QWidget
 
 from fivegraft.loading_ui import LoadingDialog, LoadingOverlay, run_loading
 from fivegraft.appearance import apply_palette, resolve_theme
-from fivegraft.main_window import MainWindow
 from fivegraft.project import Project
 from fivegraft.project_io import ProjectSaveError, load_project
 from fivegraft.settings import AppSettings
-
-
-@pytest.fixture
-def app():
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.mark.parametrize("dialog_mode", [False, True])
@@ -169,8 +160,7 @@ def test_progress_cancel_keeps_feedback_until_work_has_stopped(app):
 
 def test_editor_save_uses_feedback_and_preserves_error_handling(app, tmp_path):
     project = Project.create(width=2, height=2, initially_saved=True)
-    with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
-        window = MainWindow(project, tmp_path / "Save.5graft")
+    window = make_window(project, path=tmp_path / "Save.5graft")
     window.show()
     project.active_document.set_pixel(0, 0, (1, 2, 3, 4))
     try:
@@ -185,5 +175,4 @@ def test_editor_save_uses_feedback_and_preserves_error_handling(app, tmp_path):
         warning.assert_called_once()
         assert QApplication.activeModalWidget() is None
     finally:
-        with patch.object(window, "_confirm_unsaved", return_value=True):
-            window.close()
+        close_window(window)

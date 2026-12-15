@@ -1,11 +1,10 @@
-import os
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
+from qt_helpers import flush
 
 from fivegraft.block_registry import REPORTERS
 from fivegraft.code import Block, CodeStack, EventHat, Program, make_block, new_id, node_inputs, locate_node
-from test_code_ui import window, reset, flush
+from test_code_ui import window, reset
 from test_nested_code_ui import socket_point
 
 

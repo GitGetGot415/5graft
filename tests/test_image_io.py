@@ -1,9 +1,7 @@
-import os
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
+from qt_helpers import qt_app
 from PIL import Image
-from PySide6.QtWidgets import QApplication
 
 from fivegraft.image_io import ImageError, load_image
 from fivegraft.model import MAX_SIZE
@@ -28,7 +26,7 @@ def test_image_import_preserves_png_alpha_and_rgba(tmp_path):
 
 
 def test_svg_is_rasterized_at_its_dimensions_with_transparency(tmp_path):
-    app = QApplication.instance() or QApplication([])
+    app = qt_app()
     path = tmp_path / "vector.svg"
     path.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="3" height="2">'
                     '<rect width="2" height="2" fill="#123456"/></svg>', encoding="utf-8")

@@ -1,4 +1,5 @@
 from fractions import Fraction
+from qt_helpers import flush
 
 import pytest
 from PySide6.QtCore import QPointF
@@ -6,13 +7,12 @@ from PySide6.QtWidgets import QStyle, QStyleOptionViewItem
 
 from fivegraft.code import (Block, CodeStack, EventHat, Program,
                             NEXT_COSTUME, PREVIOUS_COSTUME, MAX_PROJECT_TICK, make_block, new_id)
-from fivegraft.block_inputs import CostumeInput
 from fivegraft.media_io import import_mp4_timing
 from fivegraft.project import Project
 from fivegraft.project_io import load_project, save_project
 from fivegraft.runtime import ProjectEvaluator
 from script_helpers import render_local
-from test_code_ui import window, flush
+from test_code_ui import window
 
 
 def project_with_costumes(count=3):

@@ -1,14 +1,12 @@
 """Scripted layers share one evaluated order across the stage and timeline."""
-
-import os
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
 import pytest
+from script_helpers import install, script
+from qt_helpers import flush
 from PySide6.QtWidgets import QLabel
 
 from fivegraft.animation import Sprite
 from fivegraft.block_registry import BLOCKS, GET_PROPERTIES, PALETTE_KINDS, palette_label
-from fivegraft.code import Block, CodeStack, EventHat, Program, make_block as b, new_id, locate_node
+from fivegraft.code import Block, Program, make_block as b, new_id, locate_node
 from fivegraft.block_inputs import ReferenceInput
 from fivegraft.block_items import full_preview_parts
 from fivegraft.project import Project, SpriteTrack
@@ -17,15 +15,7 @@ from fivegraft.runtime import ProjectEvaluator
 from fivegraft.timeline_ui import LayerKeyframe
 from fivegraft.values import rounded
 from fivegraft.easing import eased_progress
-from test_code_ui import window, flush, reset
-
-
-def script(*commands, tick=0):
-    return CodeStack(new_id(), event=EventHat(new_id(), tick), commands=list(commands))
-
-
-def install(sprite, *stacks):
-    sprite.program = Program(list(stacks), [stack.id for stack in stacks])
+from test_code_ui import window, reset
 
 
 def project_with_layers():

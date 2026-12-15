@@ -6,7 +6,8 @@ from fivegraft.code import (Block, CodeStack, EventHat, Program, make_block as b
 from fivegraft.runtime import Invocation, RuntimeDiagnostic
 from fivegraft.project_io import save_project, load_project
 from fivegraft.custom_blocks import make_call, delete_definition, normalize_calls, uses
-from test_block_runtime import setup, script, install
+from test_block_runtime import setup
+from script_helpers import install, script
 from test_custom_blocks import definition
 
 

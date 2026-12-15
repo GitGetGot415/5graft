@@ -1,15 +1,12 @@
 """Release checks use fake replies: tests never contact GitHub."""
 
 import json
-import os
+from qt_helpers import qt_app
 from unittest.mock import Mock, patch
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
 import pytest
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtNetwork import QNetworkReply, QNetworkRequest
-from PySide6.QtWidgets import QApplication, QDialog, QMainWindow
+from PySide6.QtWidgets import QDialog, QMainWindow
 
 from fivegraft import __version__
 from fivegraft.settings import AppSettings, load_settings, save_settings
@@ -20,7 +17,7 @@ from fivegraft.update_ui import UpdateController
 
 @pytest.fixture(scope="module")
 def app():
-    return QApplication.instance() or QApplication([])
+    return qt_app()
 
 
 def release_bytes(tag="v2", **changes):

@@ -1,11 +1,7 @@
-import os
 from pathlib import Path
+from qt_helpers import qt_app
 import tempfile
-import unittest
 from unittest.mock import patch
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
 from PySide6.QtWidgets import QApplication
 
 from fivegraft import __version__
@@ -15,12 +11,12 @@ from fivegraft.project_io import load_project, save_project
 from fivegraft.settings import AppSettings
 
 
-class ProjectUiTests(unittest.TestCase):
+class TestProjectUi:
     @classmethod
-    def setUpClass(cls):
-        cls.app = QApplication.instance() or QApplication([])
+    def setup_class(cls):
+        cls.app = qt_app()
 
-    def setUp(self):
+    def setup_method(self):
         self.project = Project.create("UI project", 3, 3, initially_saved=True)
         self.save_settings_patch = patch("fivegraft.main_window.save_settings")
         self.save_settings_patch.start()
@@ -28,15 +24,15 @@ class ProjectUiTests(unittest.TestCase):
         self.window.show()
         self.app.processEvents()
 
-    def tearDown(self):
+    def teardown_method(self):
         self.window.project.mark_saved()
         self.window.close()
         self.save_settings_patch.stop()
 
     def test_default_project_has_large_stage_and_independent_sprite_size(self):
         project = Project.create()
-        self.assertEqual((project.width, project.height), (512, 512))
-        self.assertEqual((project.active_document.width, project.active_document.height), (256, 256))
+        assert (project.width, project.height) == (512, 512)
+        assert (project.active_document.width, project.active_document.height) == (256, 256)
 
     def test_startup_shows_editor_with_saved_settings(self):
         from fivegraft.app import main
@@ -48,7 +44,7 @@ class ProjectUiTests(unittest.TestCase):
               patch("fivegraft.settings.load_settings", return_value=settings),
               patch("fivegraft.app.apply_app_font"),
               patch("fivegraft.main_window.MainWindow") as editor_type):
-            self.assertEqual(main(), app_type.return_value.exec.return_value)
+            assert main() == app_type.return_value.exec.return_value
         editor_type.assert_called_once_with(None, None, settings=settings)
         editor_type.return_value.show.assert_called_once_with()
 
@@ -66,9 +62,9 @@ class ProjectUiTests(unittest.TestCase):
                   patch("fivegraft.main_window.MainWindow") as editor_type):
                 main()
             loaded, opened_path = editor_type.call_args.args
-            self.assertEqual(opened_path, path)
-            self.assertEqual((loaded.width, loaded.height), (2, 3))
-            self.assertEqual(loaded.name, path.stem)
+            assert opened_path == path
+            assert (loaded.width, loaded.height) == (2, 3)
+            assert loaded.name == path.stem
             editor_type.return_value.show.assert_called_once_with()
 
     def test_startup_reports_unreadable_project_and_opens_blank_editor(self):
@@ -86,41 +82,41 @@ class ProjectUiTests(unittest.TestCase):
                   patch("fivegraft.main_window.MainWindow") as editor_type):
                 main()
             editor_type.assert_called_once()
-            self.assertEqual(editor_type.call_args.args, (None, None))
+            assert editor_type.call_args.args == (None, None)
             warning.assert_called_once()
-            self.assertEqual(warning.call_args.args[1], "Project could not be opened")
+            assert warning.call_args.args[1] == "Project could not be opened"
 
     def test_editor_defaults_to_blank_unsaved_project(self):
         editor = MainWindow(settings=AppSettings())
         try:
-            self.assertIsNone(editor.project_path)
-            self.assertEqual(editor.project.name, "Untitled")
-            self.assertFalse(editor.project.dirty)
-            self.assertIsNone(editor.document.visible_bounds())
-            self.assertIs(editor.editor_tabs.currentWidget(), editor.code_panel)
+            assert editor.project_path is None
+            assert editor.project.name == "Untitled"
+            assert not editor.project.dirty
+            assert editor.document.visible_bounds() is None
+            assert editor.editor_tabs.currentWidget() is editor.code_panel
         finally:
             editor.close()
 
     def test_projects_menu_keeps_project_commands_available(self):
         menu = self.window.projects_button.menu()
-        self.assertEqual([action.text() for action in menu.actions() if not action.isSeparator()], [
+        assert ([action.text() for action in menu.actions() if not action.isSeparator()] == ([
             "New Project", "Open Project", "Save Project", "Save As", "Open error logs",
             "Check for updates", f"5graft v{__version__}",
-        ])
+        ]))
         with tempfile.TemporaryDirectory() as folder:
             self.window.project_path = Path(folder) / "menu-save.5graft"
             menu.actions()[2].trigger()
-            self.assertTrue(self.window.project_path.exists())
+            assert self.window.project_path.exists()
 
     def test_new_project_opens_blank_editor_without_creating_file(self):
         self.window.project_path = Path("previous.5graft")
         self.window.new_project()
-        self.assertEqual(self.window.project.name, "Untitled")
-        self.assertIsNone(self.window.project_path)
-        self.assertFalse(self.window.project.dirty)
-        self.assertIsNone(self.window.document.visible_bounds())
-        self.assertEqual((self.window.project.width, self.window.project.height), (512, 512))
-        self.assertEqual((self.window.document.width, self.window.document.height), (256, 256))
+        assert self.window.project.name == "Untitled"
+        assert self.window.project_path is None
+        assert not self.window.project.dirty
+        assert self.window.document.visible_bounds() is None
+        assert (self.window.project.width, self.window.project.height) == (512, 512)
+        assert (self.window.document.width, self.window.document.height) == (256, 256)
 
     def test_costume_selection_updates_canvas_and_timeline(self):
         sprite = self.project.active_track.sprite
@@ -128,12 +124,12 @@ class ProjectUiTests(unittest.TestCase):
         second = sprite.add_costume()
         second.drawing.set_pixel(1, 1, (1, 2, 3, 4))
         self.window._adopt_workspace_document()
-        self.assertFalse(hasattr(self.window, "sprite_list"))
-        self.assertEqual(len(sprite.costumes), 2)
-        self.assertIs(self.window.document, second.drawing)
+        assert not hasattr(self.window, "sprite_list")
+        assert len(sprite.costumes) == 2
+        assert self.window.document is second.drawing
         self.window._select_costume(self.project.active_track.id, sprite.costumes[0].id, 0)
-        self.assertIs(self.window.document, sprite.costumes[0].drawing)
-        self.assertEqual(self.window.document.pixel(0, 0), (255, 0, 0, 255))
+        assert self.window.document is sprite.costumes[0].drawing
+        assert self.window.document.pixel(0, 0) == (255, 0, 0, 255)
 
     def test_project_save_and_reopen_preserves_selected_costume(self):
         sprite = self.project.active_track.sprite
@@ -143,9 +139,5 @@ class ProjectUiTests(unittest.TestCase):
             path = Path(folder) / "ui.5graft"
             save_project(path, self.project)
             reopened = load_project(path)
-        self.assertEqual(reopened.active_track.sprite.costume_count, 2)
-        self.assertEqual(reopened.active_document.pixel(1, 1), (1, 2, 3, 4))
-
-
-if __name__ == "__main__":
-    unittest.main()
+        assert reopened.active_track.sprite.costume_count == 2
+        assert reopened.active_document.pixel(1, 1) == (1, 2, 3, 4)

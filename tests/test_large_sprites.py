@@ -1,29 +1,18 @@
 """Large-project regressions without machine-dependent timing thresholds."""
 
 from copy import deepcopy
-import os
+from qt_helpers import close_window, make_window
 from unittest.mock import patch
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
 import pytest
 from PySide6.QtCore import QPointF, QTimer
-from PySide6.QtWidgets import QApplication
 
 from fivegraft.canvas import CanvasWidget, image_for
 from fivegraft.animation import Sprite, new_id
 from fivegraft.code import CodeStack, EventHat, Program, make_block
 from fivegraft.browsers import CostumeBrowser
-from fivegraft.main_window import MainWindow
 from fivegraft.model import PixelBlock, PixelDocument
 from fivegraft.project import Project, SpriteTrack
-from fivegraft.settings import AppSettings
 from script_helpers import script_costumes
-
-
-@pytest.fixture
-def app():
-    return QApplication.instance() or QApplication([])
 
 
 def test_project_history_shares_unchanged_pixels_and_restores_independent_edits():
@@ -137,8 +126,7 @@ def test_timeline_reuses_rows_for_selection_and_pixels_but_rebuilds_for_code(app
     sprite = project.active_track.sprite
     second = sprite.add_costume()
     script_costumes(sprite, [12, 12])
-    with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
-        window = MainWindow(project)
+    window = make_window(project)
     try:
         window.show()
         app.processEvents()
@@ -166,8 +154,7 @@ def test_timeline_reuses_rows_for_selection_and_pixels_but_rebuilds_for_code(app
         assert window.timeline.track_scroll.widget() is not rows
         assert 24 in window.timeline._costume_hover_ticks.values()
     finally:
-        with patch.object(window, "_confirm_unsaved", return_value=True):
-            window.close()
+        close_window(window)
 
 
 def test_canvas_reuses_image_on_hover_and_detaches_selection_preview(app):
@@ -202,16 +189,14 @@ def code_window(app):
     for _ in range(19):
         sprite.add_costume()
     script_costumes(sprite)
-    with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
-        window = MainWindow(project)
+    window = make_window(project)
     window.show()
     window.editor_tabs.setCurrentWidget(window.code_panel)
     app.processEvents()
     window._refresh()
     app.processEvents()
     yield window
-    with patch.object(window, "_confirm_unsaved", return_value=True):
-        window.close()
+    close_window(window)
     app.processEvents()
 
 

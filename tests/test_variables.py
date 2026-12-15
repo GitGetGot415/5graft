@@ -1,35 +1,23 @@
-import os
-from unittest.mock import patch
+from qt_helpers import close_window, make_window, qt_app
+from script_helpers import program, script
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QPointF
-from PySide6.QtWidgets import QApplication
 from fivegraft.block_inputs import EventModeInput, OperandInput, ReferenceInput
 
 from fivegraft.animation import Sprite, new_id
-from fivegraft.code import CodeStack, EventHat, Program, make_block
-from fivegraft.main_window import MainWindow
+from fivegraft.code import make_block
 from fivegraft.project import Project, SpriteTrack
 from fivegraft.project_io import load_project, save_project
-from fivegraft.settings import AppSettings
-
-
-def program(*stacks):
-    return Program(list(stacks), [stack.id for stack in stacks])
-
-
-def stack(tick, *commands, mode="tick", broadcast=""):
-    return CodeStack(new_id(), event=EventHat(new_id(), tick, mode, broadcast), commands=list(commands))
 
 
 def test_variables_set_change_tween_and_seek(tmp_path):
     project = Project.create(width=2, height=2)
     project.variables = ["score"]
     sprite = project.active_track.sprite
-    sprite.program = program(stack(0, make_block("var", mode="set", variable="score", value=4),
-                                   make_block("var", mode="change", variable="score", value=2),
-                                   make_block("var", mode="tween", variable="score", value=14, ticks=8)))
+    sprite.program = program(script(make_block("var", mode="set", variable="score", value=4),
+                                    make_block("var", mode="change", variable="score", value=2),
+                                    make_block("var", mode="tween", variable="score", value=14, ticks=8)))
     project.validate()
     evaluator = project.evaluator()
     assert evaluator.evaluate(0).variables["score"] == 6
@@ -51,14 +39,10 @@ def test_broadcast_reaches_same_and_other_sprite_and_get_of_other(tmp_path):
     second = Sprite(new_id(), "Second", 2, 2)
     project.add_visual_track(SpriteTrack(new_id(), "Second", second))
     first.program = program(
-        stack(0, make_block("set_x", value=7), make_block("broadcast", broadcast="go")),
-        stack(0, make_block("var", mode="change", variable="count", value=1),
-              mode="receive", broadcast="go"))
-    second.program = program(stack(0,
-                                   make_block("var", mode="change", variable="count", value=1),
-                                   make_block("set_y", value=make_block("get", property="x position",
-                                                                        sprite_id=first.id)),
-                                   mode="receive", broadcast="go"))
+        script(make_block("set_x", value=7), make_block("broadcast", broadcast="go")),
+        script(make_block("var", mode="change", variable="count", value=1), mode="receive", broadcast="go"))
+    second.program = program(script(make_block("var", mode="change", variable="count", value=1), make_block("set_y", value=make_block("get", property="x position",
+                                                                        sprite_id=first.id)), mode="receive", broadcast="go"))
     project.validate()
     state = project.evaluator().evaluate(0)
     assert state.variables["count"] == 2
@@ -71,9 +55,8 @@ def test_broadcast_reaches_same_and_other_sprite_and_get_of_other(tmp_path):
 
 
 def test_variables_tab_creates_project_names_and_undoes():
-    app = QApplication.instance() or QApplication([])
-    with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
-        window = MainWindow(Project.create(initially_saved=True))
+    app = qt_app()
+    window = make_window(Project.create(initially_saved=True))
     try:
         window.show()
         app.processEvents()
@@ -88,24 +71,21 @@ def test_variables_tab_creates_project_names_and_undoes():
         assert window.project.broadcasts == []
         assert window.variables_panel.lists["broadcasts"].count() == 0
     finally:
-        with patch.object(window, "_confirm_unsaved", return_value=True):
-            window.close()
+        close_window(window)
 
 
 def test_receive_hat_and_variable_dropdowns_in_code_workspace():
-    app = QApplication.instance() or QApplication([])
+    app = qt_app()
     project = Project.create(width=2, height=2)
     project.variables = ["score"]
     project.broadcasts = ["go"]
     sprite = project.active_track.sprite
     other = Sprite(new_id(), "Other", 2, 2)
     project.add_visual_track(SpriteTrack(new_id(), "Other", other), select=False)
-    tick_stack = stack(0)
-    receiver = stack(0, make_block("var", variable="score", value=make_block("get")),
-                     mode="receive")
+    tick_stack = script()
+    receiver = script(make_block("var", variable="score", value=make_block("get")), mode="receive")
     sprite.program = program(tick_stack, receiver)
-    with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
-        window = MainWindow(project)
+    window = make_window(project)
     try:
         window.show()
         app.processEvents()
@@ -140,17 +120,15 @@ def test_receive_hat_and_variable_dropdowns_in_code_workspace():
         app.processEvents()
         assert editor.program.stacks[-1].event.mode == "receive"
     finally:
-        with patch.object(window, "_confirm_unsaved", return_value=True):
-            window.close()
+        close_window(window)
 
 
 def test_receive_dropdown_updates_when_broadcast_is_created_later():
-    app = QApplication.instance() or QApplication([])
+    app = qt_app()
     project = Project.create(width=2, height=2, initially_saved=True)
-    receiver = stack(0, mode="receive")
+    receiver = script(mode="receive")
     project.active_track.sprite.program = program(receiver)
-    with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
-        window = MainWindow(project)
+    window = make_window(project)
     try:
         window.show()
         app.processEvents()
@@ -168,8 +146,7 @@ def test_receive_dropdown_updates_when_broadcast_is_created_later():
         app.processEvents()
         assert editor.program.stacks[0].event.broadcast == "go"
     finally:
-        with patch.object(window, "_confirm_unsaved", return_value=True):
-            window.close()
+        close_window(window)
 
 
 def test_when_modes_preserve_inputs_nested_commands_undo_and_save(tmp_path):
@@ -177,19 +154,18 @@ def test_when_modes_preserve_inputs_nested_commands_undo_and_save(tmp_path):
     from fivegraft.app import apply_app_font
     from fivegraft.block_style import LABELS
 
-    app = QApplication.instance() or QApplication([])
+    app = qt_app()
     project = Project.create(width=2, height=2, initially_saved=True)
     project.broadcasts = ["go"]
     conditional = make_block("if", condition=True)
     conditional.bodies["body"] = [make_block("set_x", value=9)]
-    receiver = stack(12, conditional)
+    receiver = script(conditional, tick=12)
     receiver.x, receiver.y = 300, 160
-    sender = stack(0, make_block("broadcast", broadcast="go"))
+    sender = script(make_block("broadcast", broadcast="go"))
     project.active_track.sprite.program = program(sender, receiver)
     commands = deepcopy(receiver.commands)
     original_font = app.font()
-    with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
-        window = MainWindow(project)
+    window = make_window(project)
     try:
         window.show()
         window.editor_tabs.setCurrentWidget(window.code_panel)
@@ -265,5 +241,4 @@ def test_when_modes_preserve_inputs_nested_commands_undo_and_save(tmp_path):
         assert loaded.evaluator().evaluate(0).sprites[loaded.active_track.sprite.id].x == 9
     finally:
         app.setFont(original_font)
-        with patch.object(window, "_confirm_unsaved", return_value=True):
-            window.close()
+        close_window(window)

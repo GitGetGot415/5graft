@@ -1,10 +1,11 @@
 from unittest.mock import patch
+from qt_helpers import flush
 
 from PIL import Image
 from PySide6.QtWidgets import QDialog
 
 from fivegraft.media_ui import ExportDialog
-from test_code_ui import window, reset, flush
+from test_code_ui import window, reset
 
 
 def test_gif_import_and_both_export_actions_use_evaluated_animation_and_undo(window, tmp_path):

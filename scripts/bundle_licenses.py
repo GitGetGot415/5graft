@@ -104,7 +104,6 @@ def collect_licenses(project_root, ffmpeg_exe):
                        "notices": [f"Qt-{manifest['qt_version']}-NOTICES.txt"]})
     components.append({"name": "W95FA", "sha256": manifest["font_sha256"],
                        "notices": ["W95FA-OFL.txt", "W95FA-README.txt"]})
-    shutil.copyfile(project_root / "docs" / "ROBOTO_NOTICE.txt", target / "Roboto-NOTICE.txt")
     components.append({"name": "Roboto", "sha256": sha256((project_root / "fonts" / "Roboto-Regular.ttf").read_bytes()).hexdigest(),
                        "notices": ["Roboto-NOTICE.txt"]})
 

@@ -12,7 +12,7 @@ powershell -ExecutionPolicy Bypass -File scripts\release_windows.ps1
 
 This creates `.venv` if needed using the Python 3.13 launcher, installs `.[dev]`, builds the production application, and packages the entire folder as `dist\5graft-v<version>-windows-x64.zip`. It does not run tests or frozen smoke checks; run those separately when needed. Python 3.13 x64 must be installed. It stops on any failure, restores the original working directory, and does not commit, push, or publish anything. Extract and try the resulting ZIP before uploading it to the GitHub release.
 
-Use `-SkipInstall` for an existing environment with development dependencies already installed; otherwise installation needs internet access. Existing ZIPs are preserved by default. Use `-ReplaceArchive` to rebuild the same version; the prior ZIP is replaced only after all checks and packaging succeed. The existing `build_windows.ps1` remains available for a build without release checks or packaging. Signing and corresponding-source/dependency notices still need to be completed for public distribution.
+Use `-SkipInstall` for an existing environment with development dependencies already installed; otherwise installation needs internet access. Existing ZIPs are preserved by default. Use `-ReplaceArchive` to rebuild the same version; the prior ZIP is replaced only after all checks and packaging succeed. Signing and corresponding-source/dependency notices still need to be completed for public distribution.
 
 For a double-click launch, use `scripts\release_windows.cmd`; it keeps the window open until you press a key. Every run saves complete output and the failing step to `build\release-runs\<run-id>\release.log`, including installation and build output. If the script fails, inspect the log's final error rather than assuming normal PyInstaller INFO/WARNING messages are failures.
 
@@ -22,16 +22,37 @@ On macOS, after setting the version, run this from the repository folder:
 sh scripts/release_macos.sh
 ```
 
-This creates `.venv` with Python 3.13 if needed, installs `.[dev]`, builds the app, and packages the complete bundle as `dist/5graft-v<version>-macos-arm64.zip` or `dist/5graft-v<version>-macos-x64.zip` according to the build machine. It does not run tests or frozen smoke checks; run those separately when needed. Run it separately on Apple Silicon and Intel for both downloads. Use `--skip-install` with an existing environment or `--replace-archive` to replace an existing ZIP after checks pass. The script does not sign, notarize, commit, push, or publish; complete signing and notarization before public distribution. `build_macos.sh` remains available for a build without release checks or packaging.
+This creates `.venv` with Python 3.13 if needed, installs `.[dev]`, builds the app, and packages the complete bundle as `dist/5graft-v<version>-macos-arm64.zip` or `dist/5graft-v<version>-macos-x64.zip` according to the build machine. It does not run tests or frozen smoke checks; run those separately when needed. Run it separately on Apple Silicon and Intel for both downloads. Use `--skip-install` with an existing environment or `--replace-archive` to replace an existing ZIP after checks pass. The script does not sign, notarize, commit, push, or publish; complete signing and notarization before public distribution.
 
 For each release:
 
 1. Increment the root `version.txt` before building. Do not change the project format for a bug fix or feature that leaves saved project data unchanged.
-2. Run the tests and production/frozen smoke builds described in the README and packaging audit. Build and verify each supported platform and architecture separately. Complete the signing and dependency-notice work before public distribution.
+2. Run the tests, the production build described in the README, and the [frozen smoke check](#frozen-smoke-check). Build and verify each supported platform and architecture separately. Complete the signing and dependency-notice work before public distribution.
 3. Package the entire Windows distribution folder or macOS app bundle. Give downloads explicit platform names, such as `5graft-v2-windows-x64.zip`, `5graft-v2-macos-arm64.zip`, and `5graft-v2-macos-x64.zip`.
 4. Prepare a GitHub release in `GitGetGot415/5graft` with the matching tag and release notes. Upload the downloads while it is a draft, then publish it as a stable release and mark it as latest. Keep older releases available.
 
 The updater queries GitHub's latest published stable release endpoint. A commit, tag alone, draft, or prerelease does not advertise an update. The public repository and published release must be accessible without authentication; never bundle a GitHub token. There is no separate online `version.txt` to maintain. The app opens the release page for users to choose the appropriate download; it does not replace its running executable.
+
+## Frozen smoke check
+
+`scripts/smoke.spec` builds the production spec with the same entry point, resources, and exclusions, adding a console and a test-only runtime hook (`scripts/package_smoke_hook.py`). Production builds never include the hook. The hook uses temporary preferences and projects, disables automatic update checks, and exits with a failure status if a check fails. It covers frozen startup and version metadata, bundled fonts, icons, and notices, visible dialogs with appearance and font changes, the code workspace and timeline, project and PNG round trips, still-image and SVG imports, APNG/GIF import and export, MP4 import and export with audio through the bundled FFmpeg, and Qt Multimedia audio loading. Optional `.5graft` arguments open the first project through normal startup and validate all supplied projects.
+
+On Windows:
+
+```powershell
+.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean scripts\smoke.spec
+$env:QT_QPA_PLATFORM = 'offscreen'
+.\dist\5graft-smoke\5graft-smoke.exe
+```
+
+On macOS:
+
+```sh
+.venv/bin/python -m PyInstaller --noconfirm --clean scripts/smoke.spec
+QT_QPA_PLATFORM=offscreen dist/5graft-smoke.app/Contents/MacOS/5graft-smoke
+```
+
+`scripts/audit_bundle.py` reports a distribution's total size, component totals, and largest files without changing it, for example `python scripts/audit_bundle.py dist/5graft` (or `dist/5graft.app`). Signing, installers, and physical microphone capture are separate release checks.
 
 ## Before making the repository public
 

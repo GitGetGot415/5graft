@@ -36,7 +36,7 @@ In VS Code, select **Run 5graft from source** and press **F5** after setup. This
 4. Preview with **Play/Pause** or scrub the ruler. Drag the timeline's **End** bar to set playback and export length; new projects start at five seconds.
 5. Save the project, export a costume as PNG from its context menu, or export a selected sprite or the entire timeline as MP4, APNG, or GIF.
 
-Animation runs at **120 ticks per second**. Costume order does not control playback, and code or audio edits do not change project duration. MP4 exports can include timeline audio; APNG exports preserve RGBA pixels and contain no audio.
+Animation runs at **120 ticks per second**. Costume order does not control playback, and code or audio edits do not change project duration. MP4 exports can include timeline audio; APNG exports preserve RGBA pixels, and neither APNG nor GIF exports contain audio.
 
 See the [user guide](docs/USAGE.md) for drawing tools, block editing, layering, audio, and shortcuts.
 
@@ -54,7 +54,7 @@ After installing `.[dev]`, build on Windows with:
 .\.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean scripts\5graft.spec
 ```
 
-Or run `powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1`. Launch `dist\5graft\5graft.exe`.
+Launch `dist\5graft\5graft.exe`.
 
 For a Windows release ZIP, run `powershell -ExecutionPolicy Bypass -File scripts\release_windows.ps1`, or double-click `scripts\release_windows.cmd` to keep the window open afterward. It installs dependencies, builds the app, and creates `dist\5graft-v<version>-windows-x64.zip` without running tests or frozen smoke checks. Each run saves a log under `build\release-runs`; see [releasing updates](docs/RELEASING.md) for options and troubleshooting.
 
@@ -64,11 +64,11 @@ On macOS, install Xcode Command Line Tools and run:
 .venv/bin/python -m PyInstaller --noconfirm --clean scripts/5graft.spec
 ```
 
-Or run `sh scripts/build_macos.sh`. Launch `dist/5graft.app`. Build separately on Intel and Apple Silicon, preferably on macOS 12 to check compatibility. Local bundles can use ad-hoc signing; public macOS distribution requires Developer ID signing and notarization. Public Windows releases should be code-signed.
+Launch `dist/5graft.app`. Build separately on Intel and Apple Silicon, preferably on macOS 12 to check compatibility. Local bundles can use ad-hoc signing; public macOS distribution requires Developer ID signing and notarization. Public Windows releases should be code-signed.
 
 For a macOS release ZIP, run `sh scripts/release_macos.sh`. It installs dependencies, builds the app, and creates `dist/5graft-v<version>-macos-<architecture>.zip` without running tests or frozen smoke checks; see [releasing updates](docs/RELEASING.md) for options.
 
-Measure the resulting distribution with `python scripts/audit_bundle.py dist/5graft`. See the [packaging audit](docs/PACKAGING_AUDIT.md) for exclusions and repeatable frozen-build smoke checks.
+To check a frozen build or measure its size, see the [frozen smoke check](docs/RELEASING.md#frozen-smoke-check).
 
 The public app version is stored in the root `version.txt` (starting at `1`). Publish updates as GitHub Releases tagged `v1`, `v2`, etc., with packaged downloads attached. Users receive a startup notification when a newer stable release is available, or can use **Projects > Check for updates**. See [releasing updates](docs/RELEASING.md).
 

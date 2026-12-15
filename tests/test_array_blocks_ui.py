@@ -1,4 +1,5 @@
 import pytest
+from qt_helpers import flush
 
 from PySide6.QtWidgets import QApplication, QLabel
 
@@ -7,7 +8,7 @@ from fivegraft.block_registry import BLOCKS, CATEGORIES, PALETTE_KINDS
 from fivegraft.code import CodeStack, Program, make_block, new_id
 from fivegraft.block_inputs import LiteralInput
 from fivegraft.block_rows import ReporterLabel
-from test_code_ui import window, flush, reset
+from test_code_ui import window, reset
 
 
 ARRAY_BLOCKS = [

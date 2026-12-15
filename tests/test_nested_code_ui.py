@@ -1,7 +1,6 @@
-import os
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from copy import deepcopy
+from qt_helpers import flush
 
 import pytest
 
@@ -12,7 +11,7 @@ from PySide6.QtTest import QTest
 from fivegraft.code import Block, locate_node, make_block, node_inputs
 from fivegraft.block_registry import BLOCKS, PALETTE_KINDS, DROPDOWN_TYPES
 from fivegraft.block_inputs import LiteralInput
-from test_code_ui import window, flush, reset
+from test_code_ui import window, reset
 
 
 @pytest.mark.parametrize("target_kind", ["statement", "reporter", "literal", "dropdown"])

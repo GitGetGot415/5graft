@@ -51,7 +51,7 @@ class SmokeWindow(main_window.MainWindow):
             assert not self.windowIcon().isNull()
             assert resource_path("docs/THIRD_PARTY_NOTICES.md").is_file()
             assert "GNU GENERAL PUBLIC LICENSE" in resource_path("LICENSE").read_text(encoding="utf-8")
-            assert resource_path("docs/ROBOTO_NOTICE.txt").is_file()
+            assert resource_path("docs/licenses/Roboto-NOTICE.txt").is_file()
             license_folder = resource_path("docs/licenses")
             inventory = json.loads((license_folder / "INVENTORY.json").read_text(encoding="utf-8"))
             assert inventory["app_version"] == __version__

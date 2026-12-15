@@ -1,40 +1,22 @@
-from script_helpers import script_sound
-import os
+from qt_helpers import close_window, flush, open_window
 from unittest.mock import patch
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
 from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QColor, QTransform
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QComboBox, QGraphicsDropShadowEffect
+from PySide6.QtWidgets import QComboBox, QGraphicsDropShadowEffect
 import pytest
 
 from fivegraft.code import (Block, evaluate_sprite,
                             new_id)
-from fivegraft.main_window import MainWindow
 from fivegraft.animation import AudioClip
-from fivegraft.settings import AppSettings
 from test_sprite_playback import example
 
 
 @pytest.fixture
 def editor_window():
-    app = QApplication.instance() or QApplication([])
-    with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
-        window = MainWindow(example())
-    window.show()
-    app.processEvents()
+    window = open_window(example())
     yield window
-    with patch.object(window, "_confirm_unsaved", return_value=True):
-        window.close()
-    window.deleteLater()
-    app.processEvents()
-
-
-def flush():
-    QApplication.processEvents()
-    QApplication.processEvents()
+    close_window(window)
 
 
 @pytest.mark.parametrize("click_arrow", [False, True])
@@ -43,12 +25,12 @@ def test_costume_dropdown_opens_from_workspace_click(editor_window, click_arrow,
     window = editor_window
     editor = window.code_panel
     window.editor_tabs.setCurrentWidget(editor)
-    flush()
+    flush(2)
     block = editor.items[editor.program.stacks[0].commands[0].id]
     selector = block.input
     proxy = selector.graphicsProxyWidget()
     editor.view.ensureVisible(block)
-    flush()
+    flush(2)
     local = QPointF(selector.width() - 6 if click_arrow else selector.width() / 2,
                     selector.height() / 2)
     point = editor.view.mapFromScene(proxy.mapToScene(local))
@@ -60,7 +42,7 @@ def test_costume_dropdown_opens_from_workspace_click(editor_window, click_arrow,
         QTest.qWait(150)
     assert not selector.view().isVisible()
     QTest.mouseRelease(target, Qt.MouseButton.LeftButton, pos=window_point)
-    flush()
+    flush(2)
     assert selector.view().isVisible()
     assert editor.drag is None
     assert editor.selected_id is None
@@ -73,12 +55,12 @@ def test_costume_dropdown_opens_from_workspace_click(editor_window, click_arrow,
     popup_point = selector.view().viewport().mapTo(popup, row)
     choice = editor.view.mapFromScene(popup_proxy.mapToScene(QPointF(popup_point)))
     QTest.mouseClick(editor.view.viewport(), Qt.MouseButton.LeftButton, pos=choice)
-    flush()
+    flush(2)
     assert not selector.view().isVisible()
     assert editor.program.stacks[0].commands[0].inputs["costume_id"] == selector.itemData(index.row())
     assert len(window._sprite_undo) == history + 1
     QTest.mouseClick(editor.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
-    flush()
+    flush(2)
     assert selector.view().isVisible()
     QTest.keyClick(selector.view(), Qt.Key.Key_Escape)
     assert not selector.view().isVisible()
@@ -89,7 +71,7 @@ def test_costume_popup_covers_other_blocks_and_restores_layer(editor_window, dis
     window = editor_window
     editor = window.code_panel
     window.editor_tabs.setCurrentWidget(editor)
-    flush()
+    flush(2)
     stack = editor.program.stacks[0]
     block = editor.items[stack.commands[0].id]
     other = editor.items[stack.commands[1].id]
@@ -97,7 +79,7 @@ def test_costume_popup_covers_other_blocks_and_restores_layer(editor_window, dis
     original_z = block.zValue()
     original_costume = selector.currentData()
     selector.showPopup()
-    flush()
+    flush(2)
     popup = selector.view().window().graphicsProxyWidget()
     point = popup.sceneBoundingRect().center()
     # Place another block directly behind a menu entry to check scene hit order,
@@ -112,7 +94,7 @@ def test_costume_popup_covers_other_blocks_and_restores_layer(editor_window, dis
         index = selector.model().index(1, 0)
         QTest.mouseClick(selector.view().viewport(), Qt.MouseButton.LeftButton,
                          pos=selector.view().visualRect(index).center())
-    flush()
+    flush(2)
     assert not selector.view().isVisible()
     assert block.zValue() == original_z
     expected = original_costume if dismiss == "escape" else selector.itemData(1)
@@ -123,7 +105,7 @@ def test_costume_popup_is_painted_when_style_adds_a_shadow(editor_window):
     window = editor_window
     editor = window.code_panel
     window.editor_tabs.setCurrentWidget(editor)
-    flush()
+    flush(2)
     selector = editor.items[editor.program.stacks[0].commands[0].id].input
     popup = selector.view().window()
     # Windows 11 polishes the popup before it has a graphics proxy, installing
@@ -135,13 +117,13 @@ def test_costume_popup_is_painted_when_style_adds_a_shadow(editor_window):
     viewport = editor.view.viewport()
     point = editor.view.mapFromScene(selector.graphicsProxyWidget().mapToScene(QPointF(selector.rect().center())))
     QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=point)
-    flush()
+    flush(2)
     assert selector.view().isVisible()
     popup_proxy = popup.graphicsProxyWidget()
     choice_id = window.project.active_track.sprite.costumes[1].id
     index = selector.model().index(selector.findData(choice_id), 0)
     selector.model().setData(index, QColor("blue"), Qt.ItemDataRole.ForegroundRole)
-    flush()
+    flush(2)
     row = selector.view().visualRect(index)
     row_origin = selector.view().viewport().mapTo(popup, row.topLeft())
     top_left = editor.view.mapFromScene(popup_proxy.mapToScene(QPointF(row_origin)))
@@ -153,7 +135,7 @@ def test_costume_popup_is_painted_when_style_adds_a_shadow(editor_window):
                for x in range(round(top_left.x() * scale), round((top_left.x() + row.width()) * scale)))
     choice = top_left + row.center() - row.topLeft()
     QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=choice)
-    flush()
+    flush(2)
     assert not selector.view().isVisible()
     assert editor.program.stacks[0].commands[0].inputs["costume_id"] == choice_id
 
@@ -169,7 +151,7 @@ def test_costume_popup_stays_reachable_at_workspace_edges(editor_window, edge, m
             window.project.active_track.sprite.add_costume()
         window._sprite_edited()
     window.editor_tabs.setCurrentWidget(editor)
-    flush()
+    flush(2)
     editor.view.set_zoom(zoom)
     block = editor.items[editor.program.stacks[0].commands[0].id]
     selector = block.input
@@ -191,7 +173,7 @@ def test_costume_popup_stays_reachable_at_workspace_edges(editor_window, edge, m
     original = selector.currentData()
     point = editor.view.mapFromScene(selector.graphicsProxyWidget().mapToScene(QPointF(selector.rect().center())))
     QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=point)
-    flush()
+    flush(2)
     assert selector.view().isVisible()
     popup = selector.view().window()
     popup_proxy = popup.graphicsProxyWidget()
@@ -201,22 +183,22 @@ def test_costume_popup_stays_reachable_at_workspace_edges(editor_window, edge, m
     # Scroll to an option even when the whole list is taller than the viewport.
     index = selector.model().index(selector.count() - 1, 0)
     selector.view().scrollTo(index)
-    flush()
+    flush(2)
     row = selector.view().visualRect(index).center()
     popup_point = selector.view().viewport().mapTo(popup, row)
     choice = editor.view.mapFromScene(popup_proxy.mapToScene(QPointF(popup_point)))
     assert viewport.rect().contains(choice)
     QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=choice)
-    flush()
+    flush(2)
     expected = selector.itemData(index.row())
     assert not selector.view().isVisible()
     assert editor.program.stacks[0].commands[0].inputs["costume_id"] == expected
     assert len(window._sprite_undo) == history + 1
     window.undo()
-    flush()
+    flush(2)
     assert editor.program.stacks[0].commands[0].inputs["costume_id"] == original
     window.redo()
-    flush()
+    flush(2)
     assert editor.program.stacks[0].commands[0].inputs["costume_id"] == expected
 
 
@@ -224,7 +206,7 @@ def test_looks_wait_palette_selectors_names_and_undo(editor_window):
     window = editor_window
     editor = window.code_panel
     window.editor_tabs.setCurrentWidget(editor)
-    flush()
+    flush(2)
     sprite = window.project.active_track.sprite
     assert [editor.categories.item(i).text() for i in range(editor.categories.count())] == ["Animation", "Sound", "Control", "Booleans", "Reporters", "Arrays", "Variables", "Temporary", "Custom"]
     editor.set_category(0)
@@ -244,19 +226,19 @@ def test_looks_wait_palette_selectors_names_and_undo(editor_window):
     index = selector.findData(sprite.costumes[1].id)
     selector.setCurrentIndex(index)
     selector.activated.emit(index)
-    flush()
+    flush(2)
     assert evaluate_sprite(sprite, 0).costume_id == sprite.costumes[1].id
     assert len(window._sprite_undo) == history + 1
     window.undo()
-    flush()
+    flush(2)
     assert evaluate_sprite(window.project.active_track.sprite, 0).costume_id == sprite.costumes[0].id
     window.redo()
-    flush()
+    flush(2)
     assert evaluate_sprite(window.project.active_track.sprite, 0).costume_id == sprite.costumes[1].id
     window.project.active_track.sprite.move_costume(sprite.costumes[1].id, -1)
     window.project.active_track.sprite.rename_costume(sprite.costumes[1].id, "Blink renamed")
     window._sprite_edited()
-    flush()
+    flush(2)
     selector = editor.items[stack.commands[0].id].input
     assert selector.currentData() == sprite.costumes[1].id
     assert selector.currentText() == "Blink renamed"
@@ -268,7 +250,7 @@ def test_costume_field_caps_long_names_and_undo(editor_window):
     sprite = window.project.active_track.sprite
     sprite.rename_costume(sprite.costumes[1].id, "A much longer costume name")
     window._sprite_edited()
-    flush()
+    flush(2)
     editor = window.code_panel
     command = editor.program.stacks[0].commands[0]
     item = editor.items[command.id]
@@ -282,13 +264,13 @@ def test_costume_field_caps_long_names_and_undo(editor_window):
     index = selector.findData(sprite.costumes[1].id)
     selector.setCurrentIndex(index)
     selector.activated.emit(index)
-    flush()
+    flush(2)
     assert item.width > compact_width
     assert selector.width() == maximum_width
     assert selector.currentText() == "A much longer costume name"
     assert selector.width() < selector.fontMetrics().horizontalAdvance(selector.currentText())
     window.undo()
-    flush()
+    flush(2)
     assert editor.items[command.id].width == compact_width
 
 
@@ -296,11 +278,11 @@ def test_new_block_variants_snap_detach_cancel_and_do_not_extend_when_detached(e
     window = editor_window
     editor = window.code_panel
     window.editor_tabs.setCurrentWidget(editor)
-    flush()
+    flush(2)
     for kind in ("wait", "graphics", "switch_costume"):
         duration = window.project.duration_ticks
         editor.create_block(kind, QPointF(650, 600))
-        flush()
+        flush(2)
         detached = editor.program.stacks[-1]
         command = detached.commands[0]
         assert isinstance(command, Block) and command.kind == kind and detached.event is None
@@ -313,7 +295,7 @@ def test_new_block_variants_snap_detach_cancel_and_do_not_extend_when_detached(e
         assert editor.program.content() == before
         editor.select(command.id)
         editor.delete_selected()
-        flush()
+        flush(2)
 
 
 def test_playback_scrub_hover_end_and_hidden_hit_testing_keep_edit_selection(editor_window):
@@ -351,7 +333,7 @@ def test_shortening_code_preserves_duration_and_playhead_with_undo_and_redo(edit
     last_wait = project.active_track.sprite.program.stacks[0].commands[-1]
     history = len(window._sprite_undo)
     window.code_panel.edit_value(last_wait.id, 0)
-    flush()
+    flush(2)
     assert project.active_track.duration_ticks == 61
     assert project.duration_ticks == project.playhead_tick == window._play_tick == 120
     assert len(window._sprite_undo) == history + 1

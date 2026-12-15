@@ -1,27 +1,22 @@
+import pytest
+from qt_helpers import close_window, make_window, qt_app
 from script_helpers import script_sound
-import os
 from fractions import Fraction
 from pathlib import Path
-import unittest
 import tempfile
 from unittest.mock import Mock, patch
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-from PySide6.QtWidgets import QApplication, QDialog, QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QLineEdit, QMessageBox, QPushButton
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtGui import QColor, QMouseEvent, QDropEvent
 
 from fivegraft.animation import AudioClip, Sprite, new_id
 from fivegraft.app import apply_app_font
-from fivegraft.main_window import MainWindow
 from fivegraft.playback_audio import AudioPlayback
 from fivegraft.media_io import import_mp4_timing
 from fivegraft.model import PixelDocument
 from fivegraft.png_io import load_png
 from fivegraft.project import SpriteTrack, Project
-from fivegraft.settings import AppSettings
 from script_helpers import script_costumes
 
 
@@ -54,19 +49,14 @@ class FakeClock:
         return self.value
 
 
-class MultitrackUiTests(unittest.TestCase):
+class TestMultitrackUi:
     @classmethod
-    def setUpClass(cls):
-        cls.app = QApplication.instance() or QApplication([])
+    def setup_class(cls):
+        cls.app = qt_app()
         apply_app_font(cls.app)
 
     def make_window(self, project=None):
-        with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
-            return MainWindow(project or Project.create(width=2, height=2, initially_saved=True))
-
-    def close_window(self, window):
-        with patch.object(window, "_confirm_unsaved", return_value=True):
-            window.close()
+        return make_window(project or Project.create(width=2, height=2, initially_saved=True))
 
     def test_editor_resizes_with_fixed_width_tool_tray(self):
         window = self.make_window()
@@ -75,17 +65,16 @@ class MultitrackUiTests(unittest.TestCase):
             window.show()
             self.app.processEvents()
             splitter = window.stage_editor_splitter
-            self.assertEqual(splitter.count(), 2)
-            self.assertEqual([splitter.widget(i) for i in range(2)],
-                             [window.stage_panel, window.editor_tabs])
-            self.assertIs(window.costume_browser_panel.parentWidget(), window.editor_panel)
-            self.assertIs(window.controls_tray.parentWidget(), window.editor_panel)
-            self.assertIs(window.canvas_panel.parentWidget(), window.editor_panel)
+            assert splitter.count() == 2
+            assert [splitter.widget(i) for i in range(2)] == [window.stage_panel, window.editor_tabs]
+            assert window.costume_browser_panel.parentWidget() is window.editor_panel
+            assert window.controls_tray.parentWidget() is window.editor_panel
+            assert window.canvas_panel.parentWidget() is window.editor_panel
             tray = window.controls_tray.widget()
-            self.assertTrue(tray.isAncestorOf(window.tool_buttons["brush"]))
-            self.assertTrue(tray.isAncestorOf(window.copy_selection_button))
+            assert tray.isAncestorOf(window.tool_buttons["brush"])
+            assert tray.isAncestorOf(window.copy_selection_button)
             for key in ("image_align", "onion_skins"):
-                self.assertTrue(tray.isAncestorOf(window.sections[key]))
+                assert tray.isAncestorOf(window.sections[key])
                 window.sections[key].set_expanded(True)
             self.app.processEvents()
             original = splitter.sizes()
@@ -93,15 +82,15 @@ class MultitrackUiTests(unittest.TestCase):
             splitter.moveSplitter(splitter.handle(1).x() - 50, 1)
             self.app.processEvents()
             resized = splitter.sizes()
-            self.assertLess(resized[0], original[0])
-            self.assertGreater(resized[1], original[1])
-            self.assertGreater(window.canvas_panel.width(), canvas_width)
-            self.assertEqual(window.costume_browser_panel.width(), 140)
-            self.assertEqual(window.controls_tray.width(), 160)
-            self.assertGreater(window.controls_tray.verticalScrollBar().maximum(), 0)
-            self.assertFalse(window.project.dirty)
+            assert resized[0] < original[0]
+            assert resized[1] > original[1]
+            assert window.canvas_panel.width() > canvas_width
+            assert window.costume_browser_panel.width() == 140
+            assert window.controls_tray.width() == 160
+            assert window.controls_tray.verticalScrollBar().maximum() > 0
+            assert not window.project.dirty
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_save_reminder_tracks_unsaved_edits_and_saves_on_click(self):
         project = Project.create("My project", width=2, height=2, initially_saved=True)
@@ -111,48 +100,48 @@ class MultitrackUiTests(unittest.TestCase):
             self.app.processEvents()
             button = window.save_reminder_button
             top = window.centralWidget().layout().itemAt(0).layout()
-            self.assertLess(top.indexOf(button), top.indexOf(window.settings_button))
-            self.assertFalse(button.isVisible())
+            assert top.indexOf(button) < top.indexOf(window.settings_button)
+            assert not button.isVisible()
             project.active_document.set_pixel(0, 0, (1, 2, 3, 255))
             window._sprite_edited()
-            self.assertTrue(button.isVisible())
-            self.assertEqual(button.text(), "Save As My project.5graft")
-            self.assertTrue(button.font().bold())
+            assert button.isVisible()
+            assert button.text() == "Save As My project.5graft"
+            assert button.font().bold()
             with tempfile.TemporaryDirectory() as folder:
                 destination = Path(folder) / "My project.5graft"
                 window.project_path = destination
                 button.click()
-                self.assertTrue(destination.is_file())
-                self.assertFalse(project.dirty)
-                self.assertFalse(button.isVisible())
+                assert destination.is_file()
+                assert not project.dirty
+                assert not button.isVisible()
                 window.undo()
-                self.assertTrue(button.isVisible())
+                assert button.isVisible()
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_save_reminder_uses_save_as_for_new_project(self):
         window = self.make_window(Project.create("Fresh", width=2, height=2))
         try:
             window.show()
             self.app.processEvents()
-            self.assertEqual(window.save_reminder_button.text(), "Save As Fresh.5graft")
-            self.assertTrue(window.save_reminder_button.isVisible())
+            assert window.save_reminder_button.text() == "Save As Fresh.5graft"
+            assert window.save_reminder_button.isVisible()
             with tempfile.TemporaryDirectory() as folder:
                 destination = Path(folder) / "Fresh.5graft"
                 with patch.object(window, "_choose_project_save_path", return_value=destination):
                     window.save_reminder_button.click()
-                self.assertEqual(window.project_path, destination)
-                self.assertTrue(destination.is_file())
-                self.assertFalse(window.save_reminder_button.isVisible())
+                assert window.project_path == destination
+                assert destination.is_file()
+                assert not window.save_reminder_button.isVisible()
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_visible_save_reminder_follows_font_changes(self):
         window = self.make_window(Project.create("Fresh", width=2, height=2))
         try:
             window.show()
             self.app.processEvents()
-            self.assertTrue(window.save_reminder_button.isVisible())
+            assert window.save_reminder_button.isVisible()
 
             def choose_font(dialog, filename):
                 dialog.draft.font = filename
@@ -164,12 +153,12 @@ class MultitrackUiTests(unittest.TestCase):
                     with patch("fivegraft.dialogs.SettingsDialog.exec",
                                lambda dialog, name=filename: choose_font(dialog, name)):
                         window.open_settings()
-                    self.assertEqual(window.save_reminder_button.font().family(), family)
-                    self.assertTrue(window.save_reminder_button.font().bold())
-                    self.assertTrue(window.save_reminder_button.isVisible())
+                    assert window.save_reminder_button.font().family() == family
+                    assert window.save_reminder_button.font().bold()
+                    assert window.save_reminder_button.isVisible()
         finally:
             apply_app_font(self.app)
-            self.close_window(window)
+            close_window(window)
 
     def test_timeline_column_drag_aligns_rows_and_survives_rebuilds_and_resize(self):
         project = Project.create(width=2, height=2, initially_saved=True)
@@ -194,41 +183,41 @@ class MultitrackUiTests(unittest.TestCase):
             def assert_aligned():
                 columns = [splitter.sizes()[0] - splitter._header_offset
                            for splitter in window.timeline._timeline_column_splitters]
-                self.assertEqual(len(set(columns)), 1)
+                assert len(set(columns)) == 1
                 origins = [lane.mapTo(window.timeline.timeline_panel, QPoint()).x()
                            for lane in window.timeline._timeline_lanes]
-                self.assertEqual(len(set(origins)), 1)
-                self.assertTrue(all(splitter.sizes()[1] >= 160
+                assert len(set(origins)) == 1
+                assert (all(splitter.sizes()[1] >= 160
                                     for splitter in window.timeline._timeline_column_splitters))
 
             drag(window.timeline._timeline_column_splitters[1], 100)
             wide = window.timeline._timeline_header_width
-            self.assertGreater(wide, 120)
-            self.assertLess(ruler.widget(1).width(), original_display_width)
+            assert wide > 120
+            assert ruler.widget(1).width() < original_display_width
             assert_aligned()
             drag(ruler, -50)
-            self.assertLess(window.timeline._timeline_header_width, wide)
+            assert window.timeline._timeline_header_width < wide
             wanted = window.timeline._timeline_header_width
             assert_aligned()
 
             window.timeline.timeline_zoom.setValue(8)
             self.app.processEvents()
-            self.assertEqual(window.timeline._timeline_header_width, wanted)
-            self.assertIs(window.timeline.timeline_ruler_splitter, ruler)
+            assert window.timeline._timeline_header_width == wanted
+            assert window.timeline.timeline_ruler_splitter is ruler
             assert_aligned()
             order = list(project.timeline_order)
             direction = 1 if order.index(project.active_visual_track_id) > 0 else -1
             window._step_track(project.active_visual_track_id, direction)
             self.app.processEvents()
-            self.assertNotEqual(project.timeline_order, order)
-            self.assertEqual(window.timeline._timeline_header_width, wanted)
+            assert project.timeline_order != order
+            assert window.timeline._timeline_header_width == wanted
             assert_aligned()
             window.undo()
             self.app.processEvents()
-            self.assertEqual(project.timeline_order, order)
+            assert project.timeline_order == order
             assert_aligned()
             ruler.widget(1).horizontalScrollBar().setValue(200)
-            self.assertTrue(all(scroll.horizontalScrollBar().value() == 200
+            assert (all(scroll.horizontalScrollBar().value() == 200
                                 for scroll in window.timeline._timeline_scrolls))
 
             drag(ruler, 2000)
@@ -243,11 +232,11 @@ class MultitrackUiTests(unittest.TestCase):
             self.app.processEvents()
             assert_aligned()
             drag(ruler, -2000)
-            self.assertEqual(window.timeline._timeline_header_width, 120)
+            assert window.timeline._timeline_header_width == 120
             assert_aligned()
-            self.assertFalse(project.dirty)
+            assert not project.dirty
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_narrow_tray_alignment_and_row_controls_fit(self):
         window = self.make_window()
@@ -257,10 +246,10 @@ class MultitrackUiTests(unittest.TestCase):
             window.show()
             self.app.processEvents()
             viewport = window.controls_tray.viewport()
-            self.assertLessEqual(window.controls_tray.widget().width(), viewport.width())
-            self.assertNotIn("initialization", window.sections)
-            self.assertFalse(any(button.text() == "Duplicate sprite"
-                                 for button in window.controls_tray.findChildren(QPushButton)))
+            assert window.controls_tray.widget().width() <= viewport.width()
+            assert "initialization" not in window.sections
+            assert (not (any(button.text() == "Duplicate sprite"
+                                 for button in window.controls_tray.findChildren(QPushButton))))
             window.editor_tabs.setCurrentWidget(window.code_panel)
             self.app.processEvents()
             window.editor_tabs.setCurrentWidget(window.editor_panel)
@@ -271,11 +260,11 @@ class MultitrackUiTests(unittest.TestCase):
                         window.flip_vertical_button, window.onion_enabled, window.onion_reset_button]
             for control in controls:
                 left = control.mapTo(viewport, QPoint(0, 0)).x()
-                self.assertGreaterEqual(left, 0)
-                self.assertLessEqual(left + control.width(), viewport.width())
-                self.assertTrue(control.isVisible())
+                assert left >= 0
+                assert left + control.width() <= viewport.width()
+                assert control.isVisible()
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_onion_skins_reset_and_compact_layout(self):
         window = self.make_window()
@@ -287,9 +276,9 @@ class MultitrackUiTests(unittest.TestCase):
             self.app.processEvents()
             for before, after in ((window.sprite_past_tint, window.sprite_future_tint),
                                   (window.sprite_past_opacity, window.sprite_future_opacity)):
-                self.assertEqual(before.mapTo(window, QPoint()).y(), after.mapTo(window, QPoint()).y())
+                assert before.mapTo(window, QPoint()).y() == after.mapTo(window, QPoint()).y()
             for button in window.image_alignment_buttons.values():
-                self.assertEqual(button.height(), window.flip_horizontal_button.height())
+                assert button.height() == window.flip_horizontal_button.height()
             original = window.project._content()
             with patch("fivegraft.main_window.save_settings"):
                 window.onion_enabled.setChecked(False)
@@ -300,28 +289,27 @@ class MultitrackUiTests(unittest.TestCase):
                 window.sprite_past_tint.setCurrentText("Red")
                 window.sprite_future_tint.setCurrentText("Blue")
                 window.onion_reset_button.click()
-            self.assertTrue(window.onion_enabled.isChecked())
-            self.assertTrue(window.settings.onion_enabled)
-            self.assertEqual((window.sprite_previous.value(), window.sprite_next.value()), (1, 1))
-            self.assertEqual((window.sprite_past_opacity.value(), window.sprite_future_opacity.value()), (30, 30))
-            self.assertEqual((window.sprite_past_tint.currentText(), window.sprite_future_tint.currentText()), ("Original", "Original"))
-            self.assertEqual(window.project._content(), original)
+            assert window.onion_enabled.isChecked()
+            assert window.settings.onion_enabled
+            assert (window.sprite_previous.value(), window.sprite_next.value()) == (1, 1)
+            assert (window.sprite_past_opacity.value(), window.sprite_future_opacity.value()) == (30, 30)
+            assert (window.sprite_past_tint.currentText(), window.sprite_future_tint.currentText()) == ("Original", "Original")
+            assert window.project._content() == original
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_every_sprite_starts_visible_with_first_costume(self):
         project = Project.create(width=2, height=2, initially_saved=True)
         window = self.make_window(project)
         try:
-            self.assertNotIn("initialization", window.sections)
+            assert "initialization" not in window.sections
             for _ in range(2):
                 sprite = project.active_track.sprite
                 state = project.state_at(sprite, 0)
-                self.assertEqual((state.x, state.y, state.costume_id, state.visible),
-                                 (0, 0, sprite.costumes[0].id, True))
+                assert (state.x, state.y, state.costume_id, state.visible) == (0, 0, sprite.costumes[0].id, True)
                 window.add_sprite_track()
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_costume_browser_selects_and_refreshes_costumes(self):
         project = Project.create(width=2, height=2, initially_saved=True)
@@ -332,28 +320,28 @@ class MultitrackUiTests(unittest.TestCase):
         window = self.make_window(project)
         try:
             browser = window.costume_browser
-            self.assertEqual(browser.count(), 2)
-            self.assertEqual(browser.currentRow(), 1)
-            self.assertEqual(browser.item(1).text(), "Costume 2\n2 x 2")
-            self.assertFalse(browser.item(1).icon().isNull())
+            assert browser.count() == 2
+            assert browser.currentRow() == 1
+            assert browser.item(1).text() == "Costume 2\n2 x 2"
+            assert not browser.item(1).icon().isNull()
             browser.setCurrentRow(0)
-            self.assertIs(window.document, sprite.costumes[0].drawing)
-            self.assertEqual(window._play_tick, 0)
-            self.assertFalse(project.dirty)
+            assert window.document is sprite.costumes[0].drawing
+            assert window._play_tick == 0
+            assert not project.dirty
             window.add_costume()
-            self.assertEqual(browser.count(), 3)
-            self.assertEqual(browser.currentRow(), 1)
+            assert browser.count() == 3
+            assert browser.currentRow() == 1
             window.undo()
-            self.assertEqual(browser.count(), 2)
+            assert browser.count() == 2
             window.redo()
-            self.assertEqual(browser.count(), 3)
+            assert browser.count() == 3
             window.delete_costume()
-            self.assertEqual(browser.count(), 2)
+            assert browser.count() == 2
             window.add_sprite_track()
-            self.assertEqual(browser.count(), 1)
-            self.assertEqual(browser.item(0).text(), "Costume 1\n256 x 256")
+            assert browser.count() == 1
+            assert browser.item(0).text() == "Costume 1\n256 x 256"
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_sprite_cards_select_without_seeking_and_sync_with_timeline(self):
         project = Project.create(width=2, height=2, initially_saved=True)
@@ -369,22 +357,22 @@ class MultitrackUiTests(unittest.TestCase):
             window.seek(37)
             self.app.processEvents()
             browser = window.sprite_browser
-            self.assertEqual(browser.count(), 2)
+            assert browser.count() == 2
             first_item = next(browser.item(i) for i in range(browser.count())
                               if browser.item(i).data(Qt.ItemDataRole.UserRole) == first.id)
             QTest.mouseClick(browser.viewport(), Qt.MouseButton.LeftButton,
                              pos=browser.visualItemRect(first_item).center())
-            self.assertEqual(project.active_visual_track_id, first.id)
-            self.assertIs(window.document, first.sprite.active_costume.drawing)
-            self.assertEqual(window.costume_browser.currentRow(), 1)
-            self.assertEqual(window._play_tick, 37)
-            self.assertFalse(project.dirty)
+            assert project.active_visual_track_id == first.id
+            assert window.document is first.sprite.active_costume.drawing
+            assert window.costume_browser.currentRow() == 1
+            assert window._play_tick == 37
+            assert not project.dirty
             window._select_costume(second.id, second.sprite.active_costume_id, 42)
-            self.assertEqual(browser.currentItem().data(Qt.ItemDataRole.UserRole), second.id)
-            self.assertFalse(browser.currentItem().icon().isNull())
-            self.assertFalse(project.dirty)
+            assert browser.currentItem().data(Qt.ItemDataRole.UserRole) == second.id
+            assert not browser.currentItem().icon().isNull()
+            assert not project.dirty
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_sprite_cards_search_and_follow_edits_and_undo(self):
         window = self.make_window()
@@ -394,25 +382,25 @@ class MultitrackUiTests(unittest.TestCase):
             window.add_sprite_track()
             second_id = window.project.active_visual_track_id
             window._rename_track(second_id, "Cat")
-            self.assertEqual(browser.count(), 2)
+            assert browser.count() == 2
             window.sprite_search.setText("CAT")
             visible = [browser.item(i) for i in range(browser.count())
                        if not browser.item(i).isHidden()]
-            self.assertEqual([item.text() for item in visible], ["Cat"])
+            assert [item.text() for item in visible] == ["Cat"]
             window._select_sprite(first_id)
-            self.assertEqual(window.project.active_visual_track_id, first_id)
+            assert window.project.active_visual_track_id == first_id
             window.sprite_search.clear()
-            self.assertTrue(all(not browser.item(i).isHidden() for i in range(browser.count())))
+            assert all(not browser.item(i).isHidden() for i in range(browser.count()))
             window.project.mark_saved()
             window._remove_visual(second_id)
-            self.assertEqual(browser.count(), 1)
+            assert browser.count() == 1
             window.undo()
-            self.assertEqual(browser.count(), 2)
-            self.assertIn("Cat", [browser.item(i).text() for i in range(browser.count())])
+            assert browser.count() == 2
+            assert "Cat" in [browser.item(i).text() for i in range(browser.count())]
             window.redo()
-            self.assertEqual(browser.count(), 1)
+            assert browser.count() == 1
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_sprites_panel_is_always_visible_beneath_stage(self):
         window = self.make_window()
@@ -420,15 +408,15 @@ class MultitrackUiTests(unittest.TestCase):
             window.show()
             self.app.processEvents()
             panel = window.sprites_panel
-            self.assertIs(panel.parentWidget(), window.stage_sprites_splitter)
-            self.assertGreater(panel.y(), window.preview.geometry().bottom())
-            self.assertNotIn("sprites", window.sections)
-            self.assertNotIn("sprites", window.settings.section_expanded)
-            self.assertTrue(window.sprite_search.isVisible())
-            self.assertTrue(window.sprite_browser.isVisible())
-            self.assertFalse(window.project.dirty)
+            assert panel.parentWidget() is window.stage_sprites_splitter
+            assert panel.y() > window.preview.geometry().bottom()
+            assert "sprites" not in window.sections
+            assert "sprites" not in window.settings.section_expanded
+            assert window.sprite_search.isVisible()
+            assert window.sprite_browser.isVisible()
+            assert not window.project.dirty
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_stage_playback_bar_shares_playback_and_seeking(self):
         window = self.make_window()
@@ -436,48 +424,48 @@ class MultitrackUiTests(unittest.TestCase):
             window.show()
             self.app.processEvents()
             panel = window.timeline.stage_timeline_panel
-            self.assertIs(panel.parentWidget(), window.stage_panel)
-            self.assertLess(panel.geometry().bottom(), window.stage_sprites_splitter.y())
+            assert panel.parentWidget() is window.stage_panel
+            assert panel.geometry().bottom() < window.stage_sprites_splitter.y()
             with patch("fivegraft.main_window.save_settings"):
                 window.sections["timeline"].set_expanded(False)
             ruler = window.timeline.stage_timeline_ruler
             width = ruler.width()
             window.timeline.timeline_zoom.setValue(2)
             self.app.processEvents()
-            self.assertEqual(ruler.width(), width)
+            assert ruler.width() == width
             point = QPoint(width // 4, 20)
             QTest.mouseClick(ruler, Qt.MouseButton.LeftButton, pos=point)
             expected = round(window.project.duration_ticks * point.x() / (width - 1))
-            self.assertEqual(window.project.playhead_tick, expected)
-            self.assertEqual(window._play_tick, expected)
+            assert window.project.playhead_tick == expected
+            assert window._play_tick == expected
             window.seek(40)
             clock = FakeClock()
             window._play_clock = clock
             window.timeline.stage_play_button.click()
-            self.assertTrue(window._play_timer.isActive())
-            self.assertFalse(window.timeline.play_button.icon().isNull())
-            self.assertEqual(window.timeline.play_button.text(), "")
-            self.assertEqual(window.timeline.stage_play_button.text(), "")
-            self.assertEqual(window.timeline.stage_play_button.accessibleName(), "Pause stage playback")
+            assert window._play_timer.isActive()
+            assert not window.timeline.play_button.icon().isNull()
+            assert window.timeline.play_button.text() == ""
+            assert window.timeline.stage_play_button.text() == ""
+            assert window.timeline.stage_play_button.accessibleName() == "Pause stage playback"
             clock.value = 3000
             window._play_step()
-            self.assertEqual(window._play_tick, 400)
+            assert window._play_tick == 400
             x = round(window._play_tick * ruler.tick_scale())
-            self.assertGreaterEqual(x, 0)
-            self.assertLess(x, ruler.width())
+            assert x >= 0
+            assert x < ruler.width()
             window.timeline.play_button.click()
-            self.assertFalse(window._play_timer.isActive())
-            self.assertEqual(window.timeline.stage_play_button.text(), "")
-            self.assertEqual(window.timeline.stage_play_button.accessibleName(), "Play stage playback")
+            assert not window._play_timer.isActive()
+            assert window.timeline.stage_play_button.text() == ""
+            assert window.timeline.stage_play_button.accessibleName() == "Play stage playback"
             window.timeline.stage_play_button.click()
             clock.value = 10000
             window._play_step()
-            self.assertEqual(window._play_tick, window.project.duration_ticks)
-            self.assertEqual(window.timeline.play_button.text(), "")
-            self.assertEqual(window.timeline.stage_play_button.text(), "")
-            self.assertFalse(window.project.dirty)
+            assert window._play_tick == window.project.duration_ticks
+            assert window.timeline.play_button.text() == ""
+            assert window.timeline.stage_play_button.text() == ""
+            assert not window.project.dirty
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_stage_timeline_stays_visible_after_refresh(self):
         window = self.make_window()
@@ -485,15 +473,15 @@ class MultitrackUiTests(unittest.TestCase):
             ruler = window.timeline.stage_timeline_ruler
             window.add_sprite_track()
             window.undo()
-            self.assertIs(window.timeline.stage_timeline_ruler, ruler)
+            assert window.timeline.stage_timeline_ruler is ruler
             window.show()
             self.app.processEvents()
-            self.assertNotIn("stage_timeline", window.sections)
-            self.assertNotIn("stage_timeline", window.settings.section_expanded)
-            self.assertTrue(window.timeline.stage_play_button.isVisible())
-            self.assertTrue(ruler.isVisible())
+            assert "stage_timeline" not in window.sections
+            assert "stage_timeline" not in window.settings.section_expanded
+            assert window.timeline.stage_play_button.isVisible()
+            assert ruler.isVisible()
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_stage_playback_bar_fits_duration_after_resize_and_main_zoom(self):
         window = self.make_window()
@@ -508,19 +496,19 @@ class MultitrackUiTests(unittest.TestCase):
                     window.timeline.timeline_zoom.setValue(zoom)
                     window._refresh()
                     self.app.processEvents()
-                    self.assertAlmostEqual(ruler.tick_scale() * duration, ruler.width() - 1)
+                    assert ruler.tick_scale() * duration == pytest.approx(ruler.width() - 1, abs=1e-7)
                     QTest.mouseClick(ruler, Qt.MouseButton.LeftButton,
                                      pos=QPoint(ruler.width() - 1, 15))
-                    self.assertEqual(window._play_tick, duration)
+                    assert window._play_tick == duration
                     QTest.mouseClick(ruler, Qt.MouseButton.LeftButton, pos=QPoint(0, 15))
-                    self.assertEqual(window._play_tick, 0)
+                    assert window._play_tick == 0
                     midpoint = (ruler.width() - 1) // 2
                     QTest.mousePress(ruler, Qt.MouseButton.LeftButton, pos=QPoint(0, 15))
                     QTest.mouseMove(ruler, QPoint(midpoint, 15))
                     QTest.mouseRelease(ruler, Qt.MouseButton.LeftButton, pos=QPoint(midpoint, 15))
-                    self.assertEqual(window._play_tick, round(duration * midpoint / (ruler.width() - 1)))
+                    assert window._play_tick == round(duration * midpoint / (ruler.width() - 1))
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_timeline_minimum_zoom_fits_end_at_any_duration_and_resize(self):
         window = self.make_window()
@@ -528,7 +516,7 @@ class MultitrackUiTests(unittest.TestCase):
             window.timeline.timeline_section.set_expanded(True)
             window.show()
             self.app.processEvents()
-            self.assertGreater(window.timeline.timeline_zoom.width(), 56)
+            assert window.timeline.timeline_zoom.width() > 56
             for duration in (600, 120_000, 2_147_483_647):
                 window.project.set_duration_ticks(duration)
                 window._refresh()
@@ -541,11 +529,11 @@ class MultitrackUiTests(unittest.TestCase):
                     viewport = window.timeline._timeline_scrolls[0].viewport()
                     marker = window.timeline._end_markers[0]
                     end_x = marker.mapTo(viewport, QPoint(4, 0)).x()
-                    self.assertEqual(window.timeline._timeline_scrolls[0].horizontalScrollBar().value(), 0)
-                    self.assertGreaterEqual(end_x, 0)
-                    self.assertLess(end_x + marker.width() - 4, viewport.width())
+                    assert window.timeline._timeline_scrolls[0].horizontalScrollBar().value() == 0
+                    assert end_x >= 0
+                    assert end_x + marker.width() - 4 < viewport.width()
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_end_button_sets_exact_tick_with_undo_and_cancel(self):
         window = self.make_window()
@@ -555,19 +543,19 @@ class MultitrackUiTests(unittest.TestCase):
             before = len(window._sprite_undo)
             with patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(120_345, False)):
                 window.timeline.timeline_end_button.click()
-            self.assertEqual(window.project.duration_ticks, 600)
-            self.assertEqual(len(window._sprite_undo), before)
+            assert window.project.duration_ticks == 600
+            assert len(window._sprite_undo) == before
             with patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(120_345, True)) as dialog:
                 window.timeline.timeline_end_button.click()
-            self.assertEqual(dialog.call_args.args[3:6], (600, 1, 2_147_483_647))
-            self.assertEqual(window.project.duration_ticks, 120_345)
-            self.assertEqual(len(window._sprite_undo), before + 1)
+            assert dialog.call_args.args[3:6] == (600, 1, 2_147_483_647)
+            assert window.project.duration_ticks == 120_345
+            assert len(window._sprite_undo) == before + 1
             window.undo()
-            self.assertEqual(window.project.duration_ticks, 600)
+            assert window.project.duration_ticks == 600
             window.redo()
-            self.assertEqual(window.project.duration_ticks, 120_345)
+            assert window.project.duration_ticks == 120_345
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_costume_browser_add_button_appends_and_supports_undo(self):
         window = self.make_window()
@@ -577,18 +565,18 @@ class MultitrackUiTests(unittest.TestCase):
             browser.setCurrentRow(0)
             history = len(window._sprite_undo)
             window.add_preview_costume_button.click()
-            self.assertEqual(browser.count(), 3)
-            self.assertEqual(browser.currentRow(), 2)
-            self.assertEqual(window.project.active_track.sprite.costume_count, 3)
-            self.assertFalse(any(window.document.pixels))
-            self.assertEqual(len(window._sprite_undo), history + 1)
+            assert browser.count() == 3
+            assert browser.currentRow() == 2
+            assert window.project.active_track.sprite.costume_count == 3
+            assert not any(window.document.pixels)
+            assert len(window._sprite_undo) == history + 1
             window.undo()
-            self.assertEqual(browser.count(), 2)
+            assert browser.count() == 2
             window.redo()
-            self.assertEqual(browser.count(), 3)
-            self.assertEqual(browser.currentRow(), 2)
+            assert browser.count() == 3
+            assert browser.currentRow() == 2
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_costume_browser_context_menu_targets_clicked_card(self):
         window = self.make_window()
@@ -607,7 +595,7 @@ class MultitrackUiTests(unittest.TestCase):
                 browser.customContextMenuRequested.emit(QPoint(-1, -1))
                 show_menu.assert_not_called()
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_timeline_edge_resizes_track_area(self):
         window = self.make_window()
@@ -619,13 +607,13 @@ class MultitrackUiTests(unittest.TestCase):
             original = window.timeline.track_scroll.height()
             splitter.moveSplitter(splitter.sizes()[0] - 80, 1)
             self.app.processEvents()
-            self.assertGreater(window.timeline.track_scroll.height(), original)
-            self.assertGreater(window.canvas.height(), 0)
+            assert window.timeline.track_scroll.height() > original
+            assert window.canvas.height() > 0
             splitter.moveSplitter(splitter.sizes()[0] + 80, 1)
             self.app.processEvents()
-            self.assertLess(window.timeline.track_scroll.height(), original + 80)
+            assert window.timeline.track_scroll.height() < original + 80
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_expanded_timeline_keeps_ruler_compact(self):
         window = self.make_window()
@@ -638,11 +626,11 @@ class MultitrackUiTests(unittest.TestCase):
             tracks_height = window.timeline.track_scroll.height()
             window.workspace_splitter.setSizes([400, 600])
             self.app.processEvents()
-            self.assertEqual(window.timeline.ruler_container.height(), ruler_height)
-            self.assertGreater(window.timeline.track_scroll.height(), tracks_height)
-            self.assertLess(window.timeline.ruler_container.height(), 80)
+            assert window.timeline.ruler_container.height() == ruler_height
+            assert window.timeline.track_scroll.height() > tracks_height
+            assert window.timeline.ruler_container.height() < 80
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_sprite_browser_add_menu_and_timeline_row_header_layout(self):
         window = self.make_window()
@@ -652,43 +640,40 @@ class MultitrackUiTests(unittest.TestCase):
             self.app.processEvents()
             buttons = window.timeline.timeline_panel.findChildren(QPushButton)
             add_row = window.add_sprite_button
-            self.assertEqual([action.text() for action in add_row.menu().actions()],
-                             ["Blank sprite", "MP4", "APNG", "GIF"])
-            self.assertIs(add_row.parentWidget(), window.sprites_panel)
-            self.assertTrue(add_row.isVisible())
-            self.assertFalse(any(button.text() == "Add sprite" for button in buttons))
-            self.assertFalse(any(button.text() in ("+", "Add PNG") for button in buttons))
-            self.assertFalse(any(button.accessibleName().startswith("Move costume ") for button in buttons))
+            assert [action.text() for action in add_row.menu().actions()] == ["Blank sprite", "MP4", "APNG", "GIF"]
+            assert add_row.parentWidget() is window.sprites_panel
+            assert add_row.isVisible()
+            assert not any(button.text() == "Add sprite" for button in buttons)
+            assert not any(button.text() in ("+", "Add PNG") for button in buttons)
+            assert not any(button.accessibleName().startswith("Move costume ") for button in buttons)
             toolbar_labels = [button.text() for button in buttons
                               if button.parentWidget() is window.timeline.timeline_panel]
-            self.assertNotIn("Add sprite", toolbar_labels)
-            self.assertNotIn("Add PNG", toolbar_labels)
+            assert "Add sprite" not in toolbar_labels
+            assert "Add PNG" not in toolbar_labels
 
             name = window.project.active_track.name
             controls = next(button for button in buttons if button.accessibleName() == f"Raise {name}").parentWidget()
             row_buttons = controls.findChildren(QPushButton)
-            self.assertEqual([button.accessibleName() for button in row_buttons],
-                             [f"Raise {name}", f"Lower {name}"])
-            self.assertEqual(row_buttons[0].x(), row_buttons[1].x())
-            self.assertLess(row_buttons[0].y(), row_buttons[1].y())
-            self.assertEqual(row_buttons[0].geometry().bottom() + 1, row_buttons[1].y())
-            self.assertEqual(controls.height(), 36)
-            self.assertLess(controls.parentWidget().height(), 54)
-            self.assertFalse(window.timeline.track_scroll.findChildren(QLineEdit))
-            self.assertEqual(controls.parentWidget().width(), 120)
-            self.assertLess(add_row.width(), controls.parentWidget().width())
-            self.assertFalse({label.text() for label in window.timeline.track_scroll.findChildren(QLabel)}
-                             & {"SPRITE", "AUDIO", "MP4"})
+            assert [button.accessibleName() for button in row_buttons] == [f"Raise {name}", f"Lower {name}"]
+            assert row_buttons[0].x() == row_buttons[1].x()
+            assert row_buttons[0].y() < row_buttons[1].y()
+            assert row_buttons[0].geometry().bottom() + 1 == row_buttons[1].y()
+            assert controls.height() == 36
+            assert controls.parentWidget().height() < 54
+            assert not window.timeline.track_scroll.findChildren(QLineEdit)
+            assert controls.parentWidget().width() == 120
+            assert add_row.width() < controls.parentWidget().width()
+            assert (not ({label.text() for label in window.timeline.track_scroll.findChildren(QLabel)}
+                             & {"SPRITE", "AUDIO", "MP4"}))
 
             window.add_preview_costume_button.click()
-            self.assertEqual(len(window.project.active_track.sprite.costumes), 2)
+            assert len(window.project.active_track.sprite.costumes) == 2
             add_row.menu().actions()[0].trigger()
-            self.assertEqual(len(window.project.visual_tracks), 2)
-            self.assertEqual(window.sprite_browser.count(), 2)
-            self.assertEqual(window.sprite_browser.currentItem().data(Qt.ItemDataRole.UserRole),
-                             window.project.active_visual_track_id)
+            assert len(window.project.visual_tracks) == 2
+            assert window.sprite_browser.count() == 2
+            assert window.sprite_browser.currentItem().data(Qt.ItemDataRole.UserRole) == window.project.active_visual_track_id
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_sprite_browser_context_menu_targets_clicked_card(self):
         window = self.make_window()
@@ -709,46 +694,46 @@ class MultitrackUiTests(unittest.TestCase):
                 browser.customContextMenuRequested.emit(QPoint(-1, -1))
                 make_menu.assert_not_called()
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_sprite_menu_rename_duplicate_delete_target_and_undo(self):
         window = self.make_window()
         try:
             first_id = window.project.active_visual_track_id
-            self.assertFalse(window._sprite_menu(first_id).actions()[2].isEnabled())
+            assert not window._sprite_menu(first_id).actions()[2].isEnabled()
             window.add_sprite_track()
             second_id = window.project.active_visual_track_id
             menu = window._sprite_menu(first_id)
-            self.assertEqual([action.text() for action in menu.actions()], ["Rename", "Duplicate", "Delete", "Export MP4", "Export APNG", "Export GIF"])
+            assert [action.text() for action in menu.actions()] == ["Rename", "Duplicate", "Delete", "Export MP4", "Export APNG", "Export GIF"]
             with patch("fivegraft.timeline_ui.QInputDialog.getText", return_value=("Hero", True)):
                 menu.actions()[0].trigger()
-            self.assertEqual(window.project.track(first_id).name, "Hero")
-            self.assertEqual(window.project.active_visual_track_id, second_id)
-            self.assertTrue(any(label.text() == "Hero" for label in window.timeline.track_scroll.findChildren(QLabel)))
+            assert window.project.track(first_id).name == "Hero"
+            assert window.project.active_visual_track_id == second_id
+            assert any(label.text() == "Hero" for label in window.timeline.track_scroll.findChildren(QLabel))
             window.undo()
-            self.assertNotEqual(window.project.track(first_id).name, "Hero")
+            assert window.project.track(first_id).name != "Hero"
             window.redo()
             menu.actions()[1].trigger()
             copy_id = window.project.active_visual_track_id
-            self.assertNotIn(copy_id, (first_id, second_id))
-            self.assertTrue(window.project.active_track.name.startswith("Hero"))
-            self.assertEqual(window.document.width, 2)
+            assert copy_id not in (first_id, second_id)
+            assert window.project.active_track.name.startswith("Hero")
+            assert window.document.width == 2
             window.undo()
-            self.assertEqual(len(window.project.visual_tracks), 2)
+            assert len(window.project.visual_tracks) == 2
             with patch("fivegraft.main_window.QMessageBox.question", return_value=QMessageBox.StandardButton.No):
                 menu.actions()[2].trigger()
-            self.assertEqual(len(window.project.visual_tracks), 2)
+            assert len(window.project.visual_tracks) == 2
             with patch("fivegraft.main_window.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes):
                 menu.actions()[2].trigger()
-            self.assertEqual([track.id for track in window.project.visual_tracks], [second_id])
-            self.assertEqual(window.sprite_browser.count(), 1)
+            assert [track.id for track in window.project.visual_tracks] == [second_id]
+            assert window.sprite_browser.count() == 1
             window.undo()
-            self.assertEqual(window.project.track(first_id).name, "Hero")
-            self.assertEqual(window.sprite_browser.count(), 2)
+            assert window.project.track(first_id).name == "Hero"
+            assert window.sprite_browser.count() == 2
             window.redo()
-            self.assertEqual(window.sprite_browser.count(), 1)
+            assert window.sprite_browser.count() == 1
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_preview_add_appends_and_timeline_strip_ends_at_last_costume(self):
         project = Project.create(width=1, height=1, initially_saved=True)
@@ -765,32 +750,32 @@ class MultitrackUiTests(unittest.TestCase):
                 self.app.processEvents()
                 lane = window.timeline._timeline_lanes[1]
                 last = list(window.timeline._costume_hover_ticks)[-1]
-                self.assertFalse(any(button.text() == "+" for button in lane.findChildren(QPushButton)))
-                self.assertIn("border-top-right-radius", last.styleSheet())
+                assert not any(button.text() == "+" for button in lane.findChildren(QPushButton))
+                assert "border-top-right-radius" in last.styleSheet()
             history = len(window._sprite_undo)
             window.add_preview_costume_button.click()
-            self.assertEqual([costume.id for costume in sprite.costumes[:2]], [first.id, second.id])
-            self.assertEqual(sprite.costume_count, 3)
-            self.assertEqual(bytes(sprite.costumes[-1].drawing.pixels), bytes(4))
-            self.assertEqual(sprite.active_costume_id, sprite.costumes[-1].id)
-            self.assertEqual(len(window._sprite_undo), history + 1)
+            assert [costume.id for costume in sprite.costumes[:2]] == [first.id, second.id]
+            assert sprite.costume_count == 3
+            assert bytes(sprite.costumes[-1].drawing.pixels) == bytes(4)
+            assert sprite.active_costume_id == sprite.costumes[-1].id
+            assert len(window._sprite_undo) == history + 1
             window.undo()
-            self.assertEqual(project.active_track.sprite.costume_count, 2)
+            assert project.active_track.sprite.costume_count == 2
             window.redo()
-            self.assertEqual(project.active_track.sprite.costume_count, 3)
+            assert project.active_track.sprite.costume_count == 3
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_timing_controls_are_code_only(self):
         window = self.make_window()
         try:
-            self.assertFalse(hasattr(window, "sprite_fps"))
-            self.assertFalse(hasattr(window, "sprite_loop"))
-            self.assertFalse(hasattr(window.project.active_track, "start_tick"))
-            self.assertFalse(hasattr(window.project.active_track.sprite.active_costume, "duration_costumes"))
-            self.assertEqual(window.project.duration_ticks, 600)
+            assert not hasattr(window, "sprite_fps")
+            assert not hasattr(window, "sprite_loop")
+            assert not hasattr(window.project.active_track, "start_tick")
+            assert not hasattr(window.project.active_track.sprite.active_costume, "duration_costumes")
+            assert window.project.duration_ticks == 600
         finally:
-            self.close_window(window)
+            close_window(window)
 
 
     def drag_cell(self, cell, pixels, before_release=None):
@@ -818,17 +803,15 @@ class MultitrackUiTests(unittest.TestCase):
             history = len(window._sprite_undo)
             window.code_panel.edit_value(wait.id, 30)
             self.app.processEvents()
-            self.assertEqual(project.duration_ticks, 600)
-            self.assertEqual(sorted(window.timeline._costume_hover_ticks.values()), [0, 30])
-            self.assertEqual(len(window._sprite_undo), history + 1)
+            assert project.duration_ticks == 600
+            assert sorted(window.timeline._costume_hover_ticks.values()) == [0, 30]
+            assert len(window._sprite_undo) == history + 1
             window.undo()
-            self.assertEqual(project.duration_ticks, 600)
+            assert project.duration_ticks == 600
             window.redo()
-            self.assertEqual(project.duration_ticks, 600)
+            assert project.duration_ticks == 600
         finally:
-            self.close_window(window)
-
-
+            close_window(window)
 
 
     def test_sprite_spans_and_edges_cannot_change_timing(self):
@@ -844,13 +827,12 @@ class MultitrackUiTests(unittest.TestCase):
             history = len(window._sprite_undo)
             cells = list(window.timeline._costume_hover_ticks)
             self.drag_cell(cells[0], 80)
-            self.assertEqual(project._content(), before)
-            self.assertEqual(len(window._sprite_undo), history)
-            self.assertFalse(window.timeline._timeline_lanes[1].moving_widgets)
-            self.assertEqual(cells[0].contextMenuPolicy(), Qt.ContextMenuPolicy.DefaultContextMenu)
+            assert project._content() == before
+            assert len(window._sprite_undo) == history
+            assert not window.timeline._timeline_lanes[1].moving_widgets
+            assert cells[0].contextMenuPolicy() == Qt.ContextMenuPolicy.DefaultContextMenu
         finally:
-            self.close_window(window)
-
+            close_window(window)
 
 
     def test_joined_controls_follow_appearance(self):
@@ -864,10 +846,9 @@ class MultitrackUiTests(unittest.TestCase):
                 window._apply_appearance()
                 self.app.processEvents()
                 cell = next(iter(window.timeline._costume_hover_ticks))
-                self.assertEqual(cell.grab().toImage().pixelColor(5, 5),
-                                 window.theme.surfaces["button"])
+                assert cell.grab().toImage().pixelColor(5, 5) == window.theme.surfaces["button"]
         finally:
-            self.close_window(window)
+            close_window(window)
 
 
     def test_layer_arrows_step_and_shift_to_edges(self):
@@ -887,17 +868,17 @@ class MultitrackUiTests(unittest.TestCase):
                 self.app.processEvents()
 
             click("Raise")
-            self.assertEqual(project.visual_tracks[1].id, target.id)
+            assert project.visual_tracks[1].id == target.id
             click("Lower")
-            self.assertEqual(project.visual_tracks[0].id, target.id)
+            assert project.visual_tracks[0].id == target.id
             click("Raise", Qt.KeyboardModifier.ShiftModifier)
-            self.assertEqual(project.visual_tracks[-1].id, target.id)
+            assert project.visual_tracks[-1].id == target.id
             click("Lower", Qt.KeyboardModifier.ShiftModifier)
-            self.assertEqual(project.visual_tracks[0].id, target.id)
+            assert project.visual_tracks[0].id == target.id
             window.undo()
-            self.assertEqual(project.visual_tracks[-1].id, target.id)
+            assert project.visual_tracks[-1].id == target.id
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_preview_drop_reorders_costumes_and_undoes_once(self):
         project = Project.create(width=1, height=1, initially_saved=True)
@@ -930,28 +911,28 @@ class MultitrackUiTests(unittest.TestCase):
                 browser._dragged_costume = browser.currentItem().data(Qt.ItemDataRole.UserRole)
                 browser.dropEvent(event)
                 browser._dragged_costume = None
-                self.assertTrue(event.isAccepted())
+                assert event.isAccepted()
                 self.app.processEvents()
 
             drop(0, 2, True)
-            self.assertEqual([costume.id for costume in sprite.costumes], [second.id, third.id, first.id])
-            self.assertEqual(sprite.active_costume_id, first.id)
-            self.assertEqual(browser.currentRow(), 2)
-            self.assertIs(window.document, first.drawing)
-            self.assertEqual(first.name, "Idle")
-            self.assertEqual(first.drawing.pixel(0, 0), (17, 23, 41, 59))
-            self.assertEqual(len(window._sprite_undo), history + 1)
+            assert [costume.id for costume in sprite.costumes] == [second.id, third.id, first.id]
+            assert sprite.active_costume_id == first.id
+            assert browser.currentRow() == 2
+            assert window.document is first.drawing
+            assert first.name == "Idle"
+            assert first.drawing.pixel(0, 0) == (17, 23, 41, 59)
+            assert len(window._sprite_undo) == history + 1
             window.undo()
-            self.assertEqual([costume.id for costume in project.active_track.sprite.costumes], original)
+            assert [costume.id for costume in project.active_track.sprite.costumes] == original
             window.redo()
-            self.assertEqual(browser.currentRow(), 2)
+            assert browser.currentRow() == 2
             drop(2, 0, False)
-            self.assertEqual([costume.id for costume in project.active_track.sprite.costumes], original)
+            assert [costume.id for costume in project.active_track.sprite.costumes] == original
             history = len(window._sprite_undo)
             drop(0, 0, False)
-            self.assertEqual(len(window._sprite_undo), history)
+            assert len(window._sprite_undo) == history
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_preview_png_button_imports_into_selected_sprite(self):
         window = self.make_window()
@@ -960,12 +941,12 @@ class MultitrackUiTests(unittest.TestCase):
             with (patch("fivegraft.media_ui.QFileDialog.getOpenFileNames", return_value=(["image.png"], "")),
                   patch("fivegraft.media_ui.load_image", return_value=image)):
                 window.import_costume_button.click()
-            self.assertEqual(window.project.active_track.sprite.costume_count, 2)
-            self.assertEqual(window.document.pixel(0, 0), (17, 23, 41, 59))
+            assert window.project.active_track.sprite.costume_count == 2
+            assert window.document.pixel(0, 0) == (17, 23, 41, 59)
             window.undo()
-            self.assertEqual(window.project.active_track.sprite.costume_count, 1)
+            assert window.project.active_track.sprite.costume_count == 1
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_costume_context_menu_edits_the_clicked_costume(self):
         project = Project.create(width=1, height=1, initially_saved=True)
@@ -979,24 +960,23 @@ class MultitrackUiTests(unittest.TestCase):
         try:
             bar_labels = [button.text() for button in window.timeline.timeline_panel.findChildren(QPushButton)
                           if button.parentWidget() is window.timeline.timeline_panel]
-            self.assertNotIn("Duplicate", bar_labels)
-            self.assertNotIn("Delete costume", bar_labels)
+            assert "Duplicate" not in bar_labels
+            assert "Delete costume" not in bar_labels
             menu = window._costume_menu(project.active_track.id, second.id, 10)
-            self.assertEqual([action.text() for action in menu.actions()],
-                             ["Rename costume", "Duplicate costume", "Delete costume", "Export PNG"])
+            assert [action.text() for action in menu.actions()] == ["Rename costume", "Duplicate costume", "Delete costume", "Export PNG"]
             menu.actions()[1].trigger()
-            self.assertEqual(sprite.costume_count, 3)
-            self.assertEqual(sprite.active_costume.drawing.pixel(0, 0), (0, 0, 255, 255))
+            assert sprite.costume_count == 3
+            assert sprite.active_costume.drawing.pixel(0, 0) == (0, 0, 255, 255)
 
             menu = window._costume_menu(project.active_track.id, second.id, 10)
             menu.actions()[2].trigger()
-            self.assertEqual(sprite.costume_count, 2)
-            self.assertNotIn(second.id, [costume.id for costume in sprite.costumes])
+            assert sprite.costume_count == 2
+            assert second.id not in [costume.id for costume in sprite.costumes]
             remaining = next(costume for costume in sprite.costumes if costume.id != first.id)
             window._costume_menu(project.active_track.id, remaining.id, 10).actions()[2].trigger()
-            self.assertFalse(window._costume_menu(project.active_track.id, first.id, 0).actions()[2].isEnabled())
+            assert not window._costume_menu(project.active_track.id, first.id, 0).actions()[2].isEnabled()
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_costume_context_export_targets_clicked_card_without_selection_change(self):
         project = Project.create(width=1, height=1, initially_saved=True)
@@ -1015,16 +995,16 @@ class MultitrackUiTests(unittest.TestCase):
                 with patch("fivegraft.main_window.QFileDialog.getSaveFileName",
                            return_value=(str(output), "")) as choose:
                     export.trigger()
-                self.assertEqual(load_png(output).pixel(0, 0), (12, 34, 56, 78))
-                self.assertEqual(Path(choose.call_args.args[2]).name, second.name + ".png")
-            self.assertEqual(sprite.active_costume_id, first.id)
-            self.assertIs(window.document, first.drawing)
-            self.assertFalse(project.dirty)
+                assert load_png(output).pixel(0, 0) == (12, 34, 56, 78)
+                assert Path(choose.call_args.args[2]).name == second.name + ".png"
+            assert sprite.active_costume_id == first.id
+            assert window.document is first.drawing
+            assert not project.dirty
             labels = [button.text() for button in window.findChildren(QPushButton)]
             for label in ("Import PNGs", "Export Costume PNG", "Export selected costume PNG"):
-                self.assertNotIn(label, labels)
+                assert label not in labels
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_row_selection_composite_visibility_reorder_and_undo(self):
         project = Project.create(width=1, height=1, initially_saved=True)
@@ -1038,25 +1018,23 @@ class MultitrackUiTests(unittest.TestCase):
             script_costumes(row.sprite)
         window = self.make_window(project)
         try:
-            self.assertEqual(window._stage_display().pixel(0, 0), (0, 0, 255, 255))
+            assert window._stage_display().pixel(0, 0) == (0, 0, 255, 255)
             window._set_track_enabled(top.id, False)
-            self.assertEqual(window._stage_display().pixel(0, 0), (255, 0, 0, 255))
+            assert window._stage_display().pixel(0, 0) == (255, 0, 0, 255)
             window.undo()
-            self.assertEqual(window._stage_display().pixel(0, 0), (0, 0, 255, 255))
+            assert window._stage_display().pixel(0, 0) == (0, 0, 255, 255)
             window.redo()
-            self.assertEqual(window._stage_display().pixel(0, 0), (255, 0, 0, 255))
+            assert window._stage_display().pixel(0, 0) == (255, 0, 0, 255)
             window.undo()
             window._step_track(bottom.id, 1)
-            self.assertEqual(window._stage_display().pixel(0, 0), (255, 0, 0, 255))
+            assert window._stage_display().pixel(0, 0) == (255, 0, 0, 255)
             window._select_costume(top.id, top.sprite.active_costume_id, 0)
-            self.assertIs(window.document, project.active_document)
+            assert window.document is project.active_document
             window.document.set_pixel(0, 0, (0, 255, 0, 255))
-            self.assertEqual(project.active_track.sprite.active_costume.drawing.pixel(0, 0),
-                             (0, 255, 0, 255))
-            self.assertEqual(project.visual_tracks[1].sprite.active_costume.drawing.pixel(0, 0),
-                             (255, 0, 0, 255))
+            assert project.active_track.sprite.active_costume.drawing.pixel(0, 0) == (0, 255, 0, 255)
+            assert project.visual_tracks[1].sprite.active_costume.drawing.pixel(0, 0) == (255, 0, 0, 255)
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_playback_end_holds_final_composite_and_preserves_editing_costume(self):
         project = Project.create(width=2, height=1)
@@ -1080,28 +1058,28 @@ class MultitrackUiTests(unittest.TestCase):
             # Skip straight past the end, as can happen with a delayed timer.
             clock.value = 6000
             window._play_step()
-            self.assertFalse(window._play_timer.isActive())
-            self.assertEqual(project.playhead_tick, project.duration_ticks)
-            self.assertEqual(sprite.active_costume_id, first.id)
-            self.assertIs(window.document, first.drawing)
-            self.assertEqual(window._stage_display().pixel(1, 0), (0, 0, 255, 255))
-            self.assertEqual(window._stage_display().pixel(0, 0), (0, 0, 0, 0))
-            self.assertEqual(window.preview.image.pixelColor(1, 0).getRgb(), (0, 0, 255, 255))
-            self.assertIsNotNone(window.preview.selection_bounds)
-            self.assertFalse(project.dirty)
+            assert not window._play_timer.isActive()
+            assert project.playhead_tick == project.duration_ticks
+            assert sprite.active_costume_id == first.id
+            assert window.document is first.drawing
+            assert window._stage_display().pixel(1, 0) == (0, 0, 255, 255)
+            assert window._stage_display().pixel(0, 0) == (0, 0, 0, 0)
+            assert window.preview.image.pixelColor(1, 0).getRgb() == (0, 0, 255, 255)
+            assert window.preview.selection_bounds is not None
+            assert not project.dirty
             # Export/model timing still excludes the exact end boundary.
-            self.assertEqual(project.composite(project.duration_ticks).pixel(1, 0), (0, 0, 255, 255))
+            assert project.composite(project.duration_ticks).pixel(1, 0) == (0, 0, 255, 255)
             window.seek(0)
             window.seek(project.duration_ticks)
-            self.assertIs(window.document, first.drawing)
-            self.assertEqual(window._stage_display().pixel(1, 0), (0, 0, 255, 255))
-            self.assertTrue(window._pick_stage_sprite(1, 0))
+            assert window.document is first.drawing
+            assert window._stage_display().pixel(1, 0) == (0, 0, 255, 255)
+            assert window._pick_stage_sprite(1, 0)
             window._finish_stage_move(False)
             window.toggle_play()
-            self.assertEqual(project.playhead_tick, 0)
-            self.assertIs(window.document, last.drawing)
+            assert project.playhead_tick == 0
+            assert window.document is last.drawing
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_end_preview_preserves_intentionally_transparent_final_costume(self):
         project = Project.create(width=1, height=1)
@@ -1113,12 +1091,12 @@ class MultitrackUiTests(unittest.TestCase):
         window = self.make_window(project)
         try:
             window.seek(0)
-            self.assertEqual(window._stage_display().pixel(0, 0), (255, 0, 0, 255))
+            assert window._stage_display().pixel(0, 0) == (255, 0, 0, 255)
             window.seek(project.duration_ticks)
-            self.assertEqual(window._stage_display().pixel(0, 0), (0, 0, 0, 0))
-            self.assertIs(window.document, last.drawing)
+            assert window._stage_display().pixel(0, 0) == (0, 0, 0, 0)
+            assert window.document is last.drawing
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_audio_players_seek_and_cleanup(self):
         project = Project.create(width=1, height=1)
@@ -1128,33 +1106,33 @@ class MultitrackUiTests(unittest.TestCase):
         window = self.make_window(project)
         try:
             window.seek(30)
-            self.assertEqual(len(window.audio.players), 2)
+            assert len(window.audio.players) == 2
             paths = [entry[2] for entry in window.audio.players.values()]
-            self.assertTrue(all(path.exists() for path in paths))
+            assert all(path.exists() for path in paths)
             window.seek(30)
-            self.assertEqual(window.project.playhead_tick, 30)
+            assert window.project.playhead_tick == 30
             clock = FakeClock()
             window._play_clock = clock
             window.toggle_play()
             clock.value = 5000
             window._play_step()
-            self.assertEqual(window._play_tick, project.duration_ticks)
-            self.assertFalse(window._play_timer.isActive())
-            self.assertEqual(len(window.audio.players), 0)
+            assert window._play_tick == project.duration_ticks
+            assert not window._play_timer.isActive()
+            assert len(window.audio.players) == 0
         finally:
-            self.close_window(window)
-        self.assertTrue(all(not path.exists() for path in paths))
+            close_window(window)
+        assert all(not path.exists() for path in paths)
 
     def test_timeline_export_menu_uses_whole_project_and_closes_progress(self):
         project = Project.create(width=2, height=2, initially_saved=True)
         window = self.make_window(project)
         try:
             actions = window.export_button.menu().actions()
-            self.assertEqual([action.text() for action in actions], ["MP4", "APNG", "GIF"])
+            assert [action.text() for action in actions] == ["MP4", "APNG", "GIF"]
             top = window.centralWidget().layout().itemAt(0).layout()
-            self.assertLess(top.indexOf(window.projects_button), top.indexOf(window.export_button))
-            self.assertLess(top.indexOf(window.export_button), top.indexOf(window.history_controls))
-            self.assertNotIn("sprite_exchange", window.sections)
+            assert top.indexOf(window.projects_button) < top.indexOf(window.export_button)
+            assert top.indexOf(window.export_button) < top.indexOf(window.history_controls)
+            assert "sprite_exchange" not in window.sections
             progress = Mock()
             update = lambda current, total: True
             destination = Path("timeline.mp4")
@@ -1167,9 +1145,9 @@ class MultitrackUiTests(unittest.TestCase):
                 export.assert_called_once_with(destination, project, None,
                                                background=(18, 52, 86), enlarge=2, progress=update)
                 progress.close.assert_called_once()
-            self.assertFalse(project.dirty)
+            assert not project.dirty
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_apng_export_actions_use_selected_sprite_and_whole_stage(self):
         project = Project.create(width=2, height=2, initially_saved=True)
@@ -1196,9 +1174,9 @@ class MultitrackUiTests(unittest.TestCase):
                 export.assert_called_once_with(Path("sprite.png"), project, project.active_track.sprite,
                                                enlarge=1, trim_visible=False, progress=update)
                 progress.close.assert_called_once()
-            self.assertFalse(project.dirty)
+            assert not project.dirty
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_sprite_context_export_targets_clicked_sprite_and_offers_time_trim(self):
         window = self.make_window()
@@ -1211,42 +1189,41 @@ class MultitrackUiTests(unittest.TestCase):
             action = next(action for action in window._sprite_menu(source.id).actions()
                           if action.text() == "Export MP4")
             for trim in (False, True):
-                with self.subTest(trim=trim):
-                    def accept(options):
-                        self.assertFalse(options.trim_visible_check.isChecked())
-                        options.enlarge_spin.setValue(2)
-                        options.trim_visible_check.setChecked(trim)
-                        return QDialog.DialogCode.Accepted
-                    progress = Mock()
-                    update = lambda current, total: True
-                    destination = Path("sprite.mp4")
-                    with (patch("fivegraft.media_ui.ExportDialog.exec", new=accept),
-                          patch.object(window, "_choose_export_path", return_value=destination) as choose,
-                          patch.object(window, "_progress_callback", return_value=(progress, update)),
-                          patch("fivegraft.media_ui.QColorDialog.getColor", return_value=QColor("#123456")),
-                          patch("fivegraft.media_io.save_mp4") as export):
-                        action.trigger()
-                        export.assert_called_once_with(destination, window.project, source.sprite,
-                            background=(18, 52, 86), enlarge=2, trim_visible=trim, progress=update)
-                        self.assertEqual(choose.call_args.kwargs["name"], source.sprite.name)
-                        progress.close.assert_called_once()
-                    self.assertEqual(window.project.active_visual_track_id, active_id)
-                    self.assertIs(window.document, document)
-                    self.assertFalse(window.project.dirty)
+                def accept(options):
+                    assert not options.trim_visible_check.isChecked()
+                    options.enlarge_spin.setValue(2)
+                    options.trim_visible_check.setChecked(trim)
+                    return QDialog.DialogCode.Accepted
+                progress = Mock()
+                update = lambda current, total: True
+                destination = Path("sprite.mp4")
+                with (patch("fivegraft.media_ui.ExportDialog.exec", new=accept),
+                      patch.object(window, "_choose_export_path", return_value=destination) as choose,
+                      patch.object(window, "_progress_callback", return_value=(progress, update)),
+                      patch("fivegraft.media_ui.QColorDialog.getColor", return_value=QColor("#123456")),
+                      patch("fivegraft.media_io.save_mp4") as export):
+                    action.trigger()
+                    export.assert_called_once_with(destination, window.project, source.sprite,
+                        background=(18, 52, 86), enlarge=2, trim_visible=trim, progress=update)
+                    assert choose.call_args.kwargs["name"] == source.sprite.name
+                    progress.close.assert_called_once()
+                assert window.project.active_visual_track_id == active_id
+                assert window.document is document
+                assert not window.project.dirty
             with (patch("fivegraft.media_ui.ExportDialog.exec", return_value=QDialog.DialogCode.Rejected),
                   patch("fivegraft.media_io.save_mp4") as export):
                 action.trigger()
                 export.assert_not_called()
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_imports_append_atomically_and_labels_are_explicit(self):
         window = self.make_window()
         try:
             labels = [button.text() for button in window.findChildren(QPushButton)]
-            self.assertIn("Export", labels)
+            assert "Export" in labels
             for label in ("+ Sprite", "+ Audio", "+ MP4"):
-                self.assertNotIn(label, labels)
+                assert label not in labels
             clip = AudioClip(new_id(), "audio/wav", b"RIFFdata", 1000)
             movie = Sprite(new_id(), "Video", 2, 2)
             movie.add_costume()
@@ -1262,27 +1239,26 @@ class MultitrackUiTests(unittest.TestCase):
                                              lambda current, total: True)),
                   patch("fivegraft.media_ui.load_mp4", return_value=(movie, clip))):
                 window.media.import_animation("MP4")
-            self.assertEqual(len(window.project.visual_tracks), 2)
-            self.assertIs(window.project.active_track.sprite, movie)
-            self.assertEqual(sum(len(t.sprite.sounds) for t in window.project.visual_tracks), 1)
-            self.assertEqual(len(movie.program.stacks), 2)
+            assert len(window.project.visual_tracks) == 2
+            assert window.project.active_track.sprite is movie
+            assert sum(len(t.sprite.sounds) for t in window.project.visual_tracks) == 1
+            assert len(movie.program.stacks) == 2
             stack = movie.program.stacks[0]
             hide = movie.program.stacks[1]
-            self.assertEqual(movie.program.execution_order, [hide.id, stack.id])
-            self.assertEqual(hide.event.tick, 0)
-            self.assertEqual(hide.commands[0].inputs["mode"], "hide")
-            self.assertEqual(stack.event.tick, 7)
-            self.assertEqual([command.kind for command in stack.commands],
-                             ["sound", "graphics", "switch_costume", "repeat", "graphics"])
-            self.assertEqual(stack.commands[1].inputs["mode"], "show")
-            self.assertEqual(stack.commands[-1].inputs["mode"], "hide")
-            self.assertEqual(stack.commands[0].inputs["sound_id"], clip.id)
-            self.assertEqual(window.project.state_at(movie, 7).costume_id, movie.costumes[0].id)
-            self.assertEqual(window.project.state_at(movie, 19).costume_id, movie.costumes[1].id)
-            self.assertFalse(window.project.state_at(movie, 31).visible)
+            assert movie.program.execution_order == [hide.id, stack.id]
+            assert hide.event.tick == 0
+            assert hide.commands[0].inputs["mode"] == "hide"
+            assert stack.event.tick == 7
+            assert [command.kind for command in stack.commands] == ["sound", "graphics", "switch_costume", "repeat", "graphics"]
+            assert stack.commands[1].inputs["mode"] == "show"
+            assert stack.commands[-1].inputs["mode"] == "hide"
+            assert stack.commands[0].inputs["sound_id"] == clip.id
+            assert window.project.state_at(movie, 7).costume_id == movie.costumes[0].id
+            assert window.project.state_at(movie, 19).costume_id == movie.costumes[1].id
+            assert not window.project.state_at(movie, 31).visible
             sounds = window.project.sound_schedule()
-            self.assertEqual(len(sounds), 1)
-            self.assertEqual((sounds[0].start_tick, sounds[0].end_tick), (7, 127))
+            assert len(sounds) == 1
+            assert (sounds[0].start_tick, sounds[0].end_tick) == (7, 127)
             second_movie = Sprite(new_id(), "Video two", 2, 2)
             import_mp4_timing(second_movie, 12, Fraction(12, 120), start_tick=window._play_tick)
             second_clip = AudioClip(new_id(), "audio/wav", b"RIFFdata2", 1500)
@@ -1296,10 +1272,10 @@ class MultitrackUiTests(unittest.TestCase):
                                              lambda current, total: True)),
                   patch("fivegraft.media_ui.load_mp4", return_value=(second_movie, second_clip))):
                 window.media.import_animation("MP4")
-            self.assertEqual(len(window.project.visual_tracks), 3)
-            self.assertIs(window.project.active_track.sprite, second_movie)
-            self.assertEqual(sum(len(t.sprite.sounds) for t in window.project.visual_tracks), 2)
-            self.assertEqual(len(window.audio.players), 2)
+            assert len(window.project.visual_tracks) == 3
+            assert window.project.active_track.sprite is second_movie
+            assert sum(len(t.sprite.sounds) for t in window.project.visual_tracks) == 2
+            assert len(window.audio.players) == 2
             before = window.project.snapshot()
             with (patch("fivegraft.media_ui.QFileDialog.getOpenFileName",
                         return_value=("broken.mp4", "")),
@@ -1312,10 +1288,10 @@ class MultitrackUiTests(unittest.TestCase):
                   patch("fivegraft.media_ui.load_mp4", side_effect=ValueError("audio failed")),
                   patch("fivegraft.main_window.QMessageBox.warning")):
                 window.media.import_animation("MP4")
-            self.assertEqual(len(window.project.visual_tracks), len(before[2]))
-            self.assertEqual(sum(len(t.sprite.sounds) for t in window.project.visual_tracks), sum(len(t.sprite.sounds) for t in before[2]))
+            assert len(window.project.visual_tracks) == len(before[2])
+            assert sum(len(t.sprite.sounds) for t in window.project.visual_tracks) == sum(len(t.sprite.sounds) for t in before[2])
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_costume_editing_does_not_seek_and_hover_uses_code(self):
         project = Project.create(width=1, height=1)
@@ -1326,71 +1302,70 @@ class MultitrackUiTests(unittest.TestCase):
         window = self.make_window(project)
         try:
             window._select_costume(project.active_track.id, second.id, 17)
-            self.assertEqual(window._play_tick, 17)
+            assert window._play_tick == 17
             hovered = next(button for button, tick in window.timeline._costume_hover_ticks.items() if tick == 18)
             window.timeline.eventFilter(hovered, QEvent(QEvent.Type.Enter))
-            self.assertEqual(window._stage_display().pixel(0, 0), (1, 2, 3, 255))
+            assert window._stage_display().pixel(0, 0) == (1, 2, 3, 255)
             window.timeline.eventFilter(hovered, QEvent(QEvent.Type.Leave))
             window._before_canvas_edit()
-            self.assertEqual(window._play_tick, 17)
+            assert window._play_tick == 17
             window.document.set_pixel(0, 0, (4, 5, 6, 255))
-            self.assertEqual(window.document.pixel(0, 0), (4, 5, 6, 255))
-            self.assertEqual(window._stage_display().pixel(0, 0), (0, 0, 0, 0))
+            assert window.document.pixel(0, 0) == (4, 5, 6, 255)
+            assert window._stage_display().pixel(0, 0) == (0, 0, 0, 0)
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_ruler_drag_survives_costume_changes(self):
         for offset in (0, 200):
-            with self.subTest(scroll_offset=offset):
-                project = Project.create(width=1, height=1, initially_saved=True)
-                sprite = project.active_track.sprite
-                for _ in range(40):
-                    sprite.add_costume()
-                script_costumes(sprite)
-                window = self.make_window(project)
-                try:
-                    window.timeline.timeline_section.set_expanded(True)
-                    window.show()
+            project = Project.create(width=1, height=1, initially_saved=True)
+            sprite = project.active_track.sprite
+            for _ in range(40):
+                sprite.add_costume()
+            script_costumes(sprite)
+            window = self.make_window(project)
+            try:
+                window.timeline.timeline_section.set_expanded(True)
+                window.show()
+                self.app.processEvents()
+                scroll = window.timeline._timeline_scrolls[0]
+                scroll.horizontalScrollBar().setValue(offset)
+                ruler = window.timeline._timeline_lanes[0]
+                base_tick = round(offset / window.timeline._tick_scale)
+
+                def check_seek(tick):
                     self.app.processEvents()
-                    scroll = window.timeline._timeline_scrolls[0]
-                    scroll.horizontalScrollBar().setValue(offset)
-                    ruler = window.timeline._timeline_lanes[0]
-                    base_tick = round(offset / window.timeline._tick_scale)
+                    self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                    assert window.timeline._timeline_lanes[0] is ruler
+                    assert window.timeline._timeline_scrolls[0] is scroll
+                    assert ruler.isVisible()
+                    assert scroll.horizontalScrollBar().value() == offset
+                    assert project.playhead_tick == tick
+                    assert window.document is sprite.active_costume.drawing
+                    assert window.document is project.active_document
+                    assert (all(marker.x() == round(tick * window.timeline._tick_scale)
+                                        for marker in window.timeline._playhead_markers))
 
-                    def check_seek(tick):
-                        self.app.processEvents()
-                        self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-                        self.assertIs(window.timeline._timeline_lanes[0], ruler)
-                        self.assertIs(window.timeline._timeline_scrolls[0], scroll)
-                        self.assertTrue(ruler.isVisible())
-                        self.assertEqual(scroll.horizontalScrollBar().value(), offset)
-                        self.assertEqual(project.playhead_tick, tick)
-                        self.assertIs(window.document, sprite.active_costume.drawing)
-                        self.assertIs(window.document, project.active_document)
-                        self.assertTrue(all(marker.x() == round(tick * window.timeline._tick_scale)
-                                            for marker in window.timeline._playhead_markers))
-
-                    point = QPoint(round((base_tick + 1) * window.timeline._tick_scale), 10)
-                    QTest.mousePress(ruler, Qt.MouseButton.LeftButton, pos=point)
-                    check_seek(base_tick + 1)
-                    # Cross costumes in both directions, including outside the ruler vertically.
-                    for delta, y in ((15, 10), (25, -5), (12, 10)):
-                        tick = base_tick + delta
-                        point = QPoint(round(tick * window.timeline._tick_scale), y)
-                        event = QMouseEvent(QEvent.Type.MouseMove, point, ruler.mapToGlobal(point),
-                                            Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton,
-                                            Qt.KeyboardModifier.NoModifier)
-                        self.app.sendEvent(ruler, event)
-                        check_seek(tick)
-                    QTest.mouseRelease(ruler, Qt.MouseButton.LeftButton, pos=point)
-                    point += QPoint(40, 0)
+                point = QPoint(round((base_tick + 1) * window.timeline._tick_scale), 10)
+                QTest.mousePress(ruler, Qt.MouseButton.LeftButton, pos=point)
+                check_seek(base_tick + 1)
+                # Cross costumes in both directions, including outside the ruler vertically.
+                for delta, y in ((15, 10), (25, -5), (12, 10)):
+                    tick = base_tick + delta
+                    point = QPoint(round(tick * window.timeline._tick_scale), y)
                     event = QMouseEvent(QEvent.Type.MouseMove, point, ruler.mapToGlobal(point),
-                                        Qt.MouseButton.NoButton, Qt.MouseButton.NoButton,
+                                        Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton,
                                         Qt.KeyboardModifier.NoModifier)
                     self.app.sendEvent(ruler, event)
-                    self.assertEqual(project.playhead_tick, base_tick + 12)
-                finally:
-                    self.close_window(window)
+                    check_seek(tick)
+                QTest.mouseRelease(ruler, Qt.MouseButton.LeftButton, pos=point)
+                point += QPoint(40, 0)
+                event = QMouseEvent(QEvent.Type.MouseMove, point, ruler.mapToGlobal(point),
+                                    Qt.MouseButton.NoButton, Qt.MouseButton.NoButton,
+                                    Qt.KeyboardModifier.NoModifier)
+                self.app.sendEvent(ruler, event)
+                assert project.playhead_tick == base_tick + 12
+            finally:
+                close_window(window)
 
     def test_ruler_and_rows_share_horizontal_scroll(self):
         project = Project.create(width=1, height=1)
@@ -1407,15 +1382,15 @@ class MultitrackUiTests(unittest.TestCase):
             self.app.processEvents()
             ruler = window.timeline._timeline_scrolls[0]
             ruler.horizontalScrollBar().setValue(200)
-            self.assertTrue(all(scroll.horizontalScrollBar().value() == 200
+            assert (all(scroll.horizontalScrollBar().value() == 200
                                 for scroll in window.timeline._timeline_scrolls))
             starts = [lane.mapTo(window, QPoint(0, 0)).x() for lane in window.timeline._timeline_lanes]
-            self.assertEqual(starts, [starts[0]] * len(starts))
+            assert starts == [starts[0]] * len(starts)
             ruler.horizontalScrollBar().setValue(ruler.horizontalScrollBar().maximum())
-            self.assertEqual(len({scroll.horizontalScrollBar().value()
-                                  for scroll in window.timeline._timeline_scrolls}), 1)
+            assert ((len({scroll.horizontalScrollBar().value()
+                                  for scroll in window.timeline._timeline_scrolls})) == 1)
         finally:
-            self.close_window(window)
+            close_window(window)
 
     def test_unsaved_visual_row_removal_requires_confirmation(self):
         window = self.make_window()
@@ -1425,14 +1400,10 @@ class MultitrackUiTests(unittest.TestCase):
             with patch("fivegraft.main_window.QMessageBox.question",
                        return_value=QMessageBox.StandardButton.No):
                 window._remove_visual(track_id)
-            self.assertEqual(len(window.project.visual_tracks), 2)
+            assert len(window.project.visual_tracks) == 2
             with patch("fivegraft.main_window.QMessageBox.question",
                        return_value=QMessageBox.StandardButton.Yes):
                 window._remove_visual(track_id)
-            self.assertEqual(len(window.project.visual_tracks), 1)
+            assert len(window.project.visual_tracks) == 1
         finally:
-            self.close_window(window)
-
-
-if __name__ == "__main__":
-    unittest.main()
+            close_window(window)

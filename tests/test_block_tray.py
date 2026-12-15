@@ -1,19 +1,15 @@
-import os
 from unittest.mock import patch
+from qt_helpers import close_window, flush, make_window, qt_app
 
 import pytest
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
 from PySide6.QtCore import QPointF
 from PySide6.QtWidgets import QApplication
 
 from fivegraft.block_style import BLOCK_HEIGHT
-from fivegraft.main_window import MainWindow
 from fivegraft.dialogs import SettingsDialog
 from fivegraft.project import Project
 from fivegraft.settings import AppSettings
-from test_code_ui import window, flush
+from test_code_ui import window
 
 
 @pytest.mark.parametrize("mode", ["Full", "Lite", "Compact"])
@@ -57,9 +53,8 @@ def test_make_block_button_follows_visible_tray_width_and_still_opens_editor(win
 
 
 def test_block_tray_setting_switches_shapes_and_layout_while_visible():
-    app = QApplication.instance() or QApplication([])
-    with patch("fivegraft.main_window.load_settings", return_value=AppSettings(block_tray="Compact")):
-        window = MainWindow(Project.create(initially_saved=True))
+    app = qt_app()
+    window = make_window(Project.create(initially_saved=True), settings=AppSettings(block_tray="Compact"))
     try:
         window.show()
         app.processEvents()
@@ -106,8 +101,7 @@ def test_block_tray_setting_switches_shapes_and_layout_while_visible():
         assert sorted(control, key=lambda block: (block.y(), block.x())) == control
         assert editor.palette_blocks["go_to"].width() == lite_width
     finally:
-        with patch.object(window, "_confirm_unsaved", return_value=True):
-            window.close()
+        close_window(window)
 
 
 def test_compact_tray_shows_enabled_icons_in_preview_workspace_and_custom_blocks(window):

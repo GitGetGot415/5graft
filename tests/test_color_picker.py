@@ -1,40 +1,38 @@
-import os
-import unittest
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QApplication, QDialog
+from qt_helpers import qt_app
+from PySide6.QtWidgets import QDialog
 
 from fivegraft.color_picker import ColorPicker, parse_hex
 
 
-class ColorPickerTests(unittest.TestCase):
+class TestColorPicker:
     @classmethod
-    def setUpClass(cls):
-        cls.app = QApplication.instance() or QApplication([])
+    def setup_class(cls):
+        cls.app = qt_app()
 
     def test_hex_preserves_or_sets_alpha(self):
-        self.assertEqual(parse_hex("#ABCDEF", 31), (171, 205, 239, 31))
-        self.assertEqual(parse_hex("#ABCDEF80", 31), (171, 205, 239, 128))
-        self.assertIsNone(parse_hex("#12345", 255))
+        assert parse_hex("#ABCDEF", 31) == (171, 205, 239, 31)
+        assert parse_hex("#ABCDEF80", 31) == (171, 205, 239, 128)
+        assert parse_hex("#12345", 255) is None
 
     def test_picker_keeps_exact_color_if_unchanged(self):
         picker = ColorPicker((1, 2, 3, 4), [])
         picker._accept_color()
-        self.assertEqual(picker.result(), QDialog.DialogCode.Accepted)
-        self.assertEqual(picker.current, (1, 2, 3, 4))
+        assert picker.result() == QDialog.DialogCode.Accepted
+        assert picker.current == (1, 2, 3, 4)
 
     def test_recent_color_can_be_deleted_without_changing_current_color(self):
         current = (1, 2, 3, 4)
         picker = ColorPicker(current, ["#AABBCCFF", "#11223380"])
-        self.assertEqual(len(picker.recent_delete_buttons), 2)
+        assert len(picker.recent_delete_buttons) == 2
 
         picker.recent_delete_buttons[0].click()
 
-        self.assertEqual(picker.recent_colors, ["#11223380"])
-        self.assertEqual(picker.current, current)
-        self.assertEqual(len(picker.recent_delete_buttons), 1)
+        assert picker.recent_colors == ["#11223380"]
+        assert picker.current == current
+        assert len(picker.recent_delete_buttons) == 1
 
     def test_preview_text_contrasts_with_opaque_and_transparent_colors(self):
         picker = ColorPicker((0, 0, 0, 255), [])
@@ -44,7 +42,7 @@ class ColorPickerTests(unittest.TestCase):
                                 ((255, 255, 255, 255), "black")):
             picker._set_color(color)
             self.app.processEvents()
-            self.assertEqual(picker.preview.palette().color(QPalette.ColorRole.WindowText), QColor(expected))
+            assert picker.preview.palette().color(QPalette.ColorRole.WindowText) == QColor(expected)
 
         for backdrop, expected in (("#202020", "white"), ("#F4F4F4", "black")):
             palette = picker.palette()
@@ -52,9 +50,5 @@ class ColorPickerTests(unittest.TestCase):
             picker.setPalette(palette)
             picker._set_color((255, 255, 255, 0))
             self.app.processEvents()
-            self.assertEqual(picker.preview.palette().color(QPalette.ColorRole.WindowText), QColor(expected))
+            assert picker.preview.palette().color(QPalette.ColorRole.WindowText) == QColor(expected)
         picker.close()
-
-
-if __name__ == "__main__":
-    unittest.main()

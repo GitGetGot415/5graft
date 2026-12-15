@@ -1,5 +1,5 @@
+import pytest
 from script_helpers import script_sound
-import unittest
 from unittest.mock import patch
 
 from fivegraft.animation import AudioClip, Sprite, new_id
@@ -8,7 +8,7 @@ from fivegraft.project import SpriteTrack, Project
 from script_helpers import script_costumes
 
 
-class ProjectTests(unittest.TestCase):
+class TestProject:
     def test_duplicate_sprite_copies_costumes_settings_and_mixed_row_placement(self):
         project = Project.create(width=4, height=3)
         source = project.active_track
@@ -23,25 +23,25 @@ class ProjectTests(unittest.TestCase):
         project.mark_saved()
         duplicate = project.duplicate_sprite(source.id)
         copied = duplicate.sprite
-        self.assertEqual(project.timeline_order, [duplicate.id, source.id])
-        self.assertEqual(project.active_visual_track_id, duplicate.id)
-        self.assertFalse(duplicate.enabled)
-        self.assertEqual(duplicate.sprite.program.stacks[0].event.tick, 11)
-        self.assertEqual((copied.width, copied.height, copied.x, copied.y), (2, 1, 0, 0))
-        self.assertEqual([f.name for f in copied.costumes], [f.name for f in sprite.costumes])
-        self.assertEqual(copied.active_costume_id, copied.costumes[1].id)
+        assert project.timeline_order == [duplicate.id, source.id]
+        assert project.active_visual_track_id == duplicate.id
+        assert not duplicate.enabled
+        assert duplicate.sprite.program.stacks[0].event.tick == 11
+        assert (copied.width, copied.height, copied.x, copied.y) == (2, 1, 0, 0)
+        assert [f.name for f in copied.costumes] == [f.name for f in sprite.costumes]
+        assert copied.active_costume_id == copied.costumes[1].id
         original_ids = {source.id, sprite.id, *(f.id for f in sprite.costumes)}
-        self.assertFalse(original_ids & {duplicate.id, copied.id, *(f.id for f in copied.costumes)})
+        assert not original_ids & {duplicate.id, copied.id, *(f.id for f in copied.costumes)}
         for original, new in zip(sprite.costumes, copied.costumes):
-            self.assertEqual(bytes(original.drawing.pixels), bytes(new.drawing.pixels))
-            self.assertIsNot(original.drawing, new.drawing)
+            assert bytes(original.drawing.pixels) == bytes(new.drawing.pixels)
+            assert original.drawing is not new.drawing
         copied.active_costume.drawing.set_pixel(0, 0, (255, 0, 0, 255))
-        self.assertEqual(sprite.active_costume.drawing.pixel(0, 0), (7, 8, 9, 0))
-        self.assertEqual(copied.costumes[0].drawing.pixel(0, 0), (7, 8, 9, 0))
+        assert sprite.active_costume.drawing.pixel(0, 0) == (7, 8, 9, 0)
+        assert copied.costumes[0].drawing.pixel(0, 0) == (7, 8, 9, 0)
         another = project.duplicate_sprite(source.id)
-        self.assertNotEqual(another.name, duplicate.name)
-        self.assertTrue(project.dirty)
-        self.assertEqual(len(copied.sounds), 1)
+        assert another.name != duplicate.name
+        assert project.dirty
+        assert len(copied.sounds) == 1
         project.validate()
 
     def test_duplicate_sprite_checks_limits_before_copying(self):
@@ -49,13 +49,13 @@ class ProjectTests(unittest.TestCase):
         source = project.active_track
         for limit, value in (("MAX_VISUAL_TRACKS", 1), ("MAX_PROJECT_RGBA_BYTES", 16)):
             with patch(f"fivegraft.project.{limit}", value), patch("fivegraft.project.PixelDocument") as document:
-                with self.assertRaises(ValueError):
+                with pytest.raises(ValueError):
                     project.duplicate_sprite(source.id)
                 document.assert_not_called()
-            self.assertEqual(project.visual_tracks, [source])
-            self.assertEqual(project.timeline_order, [source.id])
-            self.assertEqual(project.active_visual_track_id, source.id)
-            self.assertFalse(project.dirty)
+            assert project.visual_tracks == [source]
+            assert project.timeline_order == [source.id]
+            assert project.active_visual_track_id == source.id
+            assert not project.dirty
 
     def test_composite_clips_positioned_rows_on_every_edge_without_changing_pixels(self):
         project = Project.create(width=3, height=3)
@@ -69,21 +69,19 @@ class ProjectTests(unittest.TestCase):
         original = bytes(sprite.active_costume.drawing.pixels)
         for x, y in ((-1, -1), (2, 2), (1, -1), (-1, 1), (-2, 0), (3, 0), (0, -2), (0, 3),
                      (-2147483648, 2147483647)):
-            with self.subTest(x=x, y=y):
-                sprite.set_position(x, y)
-                project.validate()
-                result = project.composite(2)
-                for py in range(3):
-                    for px in range(3):
-                        expected = (127, 0, 128, 255) if x <= px < x + 2 and y <= py < y + 2 else (255, 0, 0, 255)
-                        self.assertEqual(result.pixel(px, py), expected)
-                self.assertEqual(project.composite(0).pixel(0, 0),
-                                 (127, 0, 128, 255) if x <= 0 < x + 2 and y <= 0 < y + 2 else (255, 0, 0, 255))
-                self.assertEqual(bytes(sprite.active_costume.drawing.pixels), original)
+            sprite.set_position(x, y)
+            project.validate()
+            result = project.composite(2)
+            for py in range(3):
+                for px in range(3):
+                    expected = (127, 0, 128, 255) if x <= px < x + 2 and y <= py < y + 2 else (255, 0, 0, 255)
+                    assert result.pixel(px, py) == expected
+            assert project.composite(0).pixel(0, 0) == ((127, 0, 128, 255) if x <= 0 < x + 2 and y <= 0 < y + 2 else (255, 0, 0, 255))
+            assert bytes(sprite.active_costume.drawing.pixels) == original
         sprite.set_position(-1, -1)
         sprite.resize_canvas(5, 5)
         sprite.active_costume.drawing.set_pixel(3, 3, (1, 2, 3, 255))
-        self.assertEqual(project.composite(2).pixel(2, 2), (1, 2, 3, 255))
+        assert project.composite(2).pixel(2, 2) == (1, 2, 3, 255)
 
     def test_stage_resize_preserves_sprite_and_geometry_is_dirty_and_undoable(self):
         project = Project.create(width=3, height=2, initially_saved=True)
@@ -93,18 +91,17 @@ class ProjectTests(unittest.TestCase):
         project.mark_saved()
         snapshot = project.snapshot()
         project.resize_stage(1, 1)
-        self.assertEqual((track.sprite.width, track.sprite.height, track.sprite.x, track.sprite.y),
-                         (3, 2, -1, 2))
-        self.assertEqual(track.sprite.active_costume.drawing.pixel(2, 1), (7, 8, 9, 0))
-        self.assertTrue(project.dirty)
+        assert (track.sprite.width, track.sprite.height, track.sprite.x, track.sprite.y) == (3, 2, -1, 2)
+        assert track.sprite.active_costume.drawing.pixel(2, 1) == (7, 8, 9, 0)
+        assert project.dirty
         project.restore(snapshot)
-        self.assertFalse(project.dirty)
+        assert not project.dirty
         project.active_track.sprite.set_position(10, -20)
-        self.assertTrue(project.dirty)
+        assert project.dirty
         project.restore(snapshot)
         # Identical RGBA byte lengths with different shapes must still be dirty.
         project.active_track.sprite.resize_canvas(2, 3)
-        self.assertTrue(project.dirty)
+        assert project.dirty
 
     def test_actual_sprite_sizes_determine_memory_limits_and_failed_resize_is_atomic(self):
         project = Project.create(width=2, height=2)
@@ -114,14 +111,14 @@ class ProjectTests(unittest.TestCase):
         with patch("fivegraft.project.MAX_PROJECT_RGBA_BYTES", 36):
             project.resize_stage(4096, 4096)
             project.validate()
-            self.assertTrue(project.resize_sprite(track.id, 4, 2))
-            self.assertEqual(project.rgba_bytes, 36)
-            with self.assertRaisesRegex(ValueError, "RGBA costumes exceed"):
+            assert project.resize_sprite(track.id, 4, 2)
+            assert project.rgba_bytes == 36
+            with pytest.raises(ValueError, match="RGBA costumes exceed"):
                 project.resize_sprite(track.id, 4, 3)
-            self.assertEqual((track.sprite.width, track.sprite.height), (4, 2))
-            with self.assertRaisesRegex(ValueError, "RGBA costumes exceed"):
+            assert (track.sprite.width, track.sprite.height) == (4, 2)
+            with pytest.raises(ValueError, match="RGBA costumes exceed"):
                 project.add_visual_track(SpriteTrack(new_id(), "Extra", Sprite(new_id(), "Extra", 1, 1)))
-            self.assertEqual(len(project.visual_tracks), 2)
+            assert len(project.visual_tracks) == 2
 
     def test_stage_crop_accounts_for_positions_and_preserves_all_costume_pixels(self):
         project = Project.create(width=8, height=6)
@@ -136,20 +133,20 @@ class ProjectTests(unittest.TestCase):
         project.add_visual_track(SpriteTrack(new_id(), "Outside", outside))
         script_costumes(sprite)
         before = [bytes(f.drawing.pixels) for f in sprite.costumes]
-        self.assertEqual(project.visible_bounds(), (3, 2, 5, 4))
-        self.assertTrue(project.crop_to_content())
-        self.assertEqual((project.width, project.height), (3, 3))
-        self.assertEqual((sprite.width, sprite.height, sprite.x, sprite.y), (4, 4, -1, -1))
-        self.assertEqual([bytes(f.drawing.pixels) for f in sprite.costumes], before)
-        self.assertEqual((outside.x, outside.y), (-13, 98))
-        self.assertEqual(project.composite(0).pixel(0, 0), (1, 2, 3, 255))
-        self.assertEqual(project.composite(10).pixel(2, 2), (4, 5, 6, 128))
-        self.assertFalse(project.crop_to_content())
+        assert project.visible_bounds() == (3, 2, 5, 4)
+        assert project.crop_to_content()
+        assert (project.width, project.height) == (3, 3)
+        assert (sprite.width, sprite.height, sprite.x, sprite.y) == (4, 4, -1, -1)
+        assert [bytes(f.drawing.pixels) for f in sprite.costumes] == before
+        assert (outside.x, outside.y) == (-13, 98)
+        assert project.composite(0).pixel(0, 0) == (1, 2, 3, 255)
+        assert project.composite(10).pixel(2, 2) == (4, 5, 6, 128)
+        assert not project.crop_to_content()
         sprite.set_position(20, 20)
-        self.assertIsNone(project.visible_bounds())
+        assert project.visible_bounds() is None
         project.crop_to_content()
-        self.assertEqual((project.width, project.height), (1, 1))
-        self.assertEqual((sprite.x, sprite.y), (20, 20))
+        assert (project.width, project.height) == (1, 1)
+        assert (sprite.x, sprite.y) == (20, 20)
 
     def test_sprite_crop_uses_all_costumes_and_preserves_stage_pixels(self):
         project = Project.create(width=8, height=6)
@@ -162,22 +159,22 @@ class ProjectTests(unittest.TestCase):
         script_costumes(sprite)
         before = [bytes(project.composite(tick).pixels) for tick in (0, 10)]
 
-        self.assertTrue(project.crop_sprite_to_content(track.id))
-        self.assertEqual((project.width, project.height), (8, 6))
-        self.assertEqual((sprite.width, sprite.height, sprite.x, sprite.y), (3, 3, 3, 2))
-        self.assertEqual(sprite.costumes[0].drawing.pixel(0, 0), (1, 2, 3, 255))
-        self.assertEqual(sprite.costumes[1].drawing.pixel(2, 2), (4, 5, 6, 128))
-        self.assertEqual([bytes(project.composite(tick).pixels) for tick in (0, 10)], before)
-        self.assertFalse(project.crop_sprite_to_content(track.id))
+        assert project.crop_sprite_to_content(track.id)
+        assert (project.width, project.height) == (8, 6)
+        assert (sprite.width, sprite.height, sprite.x, sprite.y) == (3, 3, 3, 2)
+        assert sprite.costumes[0].drawing.pixel(0, 0) == (1, 2, 3, 255)
+        assert sprite.costumes[1].drawing.pixel(2, 2) == (4, 5, 6, 128)
+        assert [bytes(project.composite(tick).pixels) for tick in (0, 10)] == before
+        assert not project.crop_sprite_to_content(track.id)
 
     def test_sprite_crop_of_transparent_costumes_uses_one_pixel(self):
         project = Project.create(width=8, height=6)
         sprite = project.active_track.sprite
         sprite.resize_canvas(4, 3)
         sprite.add_costume()
-        self.assertTrue(project.crop_sprite_to_content(project.active_track.id))
-        self.assertEqual((sprite.width, sprite.height, sprite.x, sprite.y), (1, 1, 0, 0))
-        self.assertTrue(all(costume.drawing.pixel(0, 0) == (0, 0, 0, 0)
+        assert project.crop_sprite_to_content(project.active_track.id)
+        assert (sprite.width, sprite.height, sprite.x, sprite.y) == (1, 1, 0, 0)
+        assert (all(costume.drawing.pixel(0, 0) == (0, 0, 0, 0)
                             for costume in sprite.costumes))
 
     def test_waits_use_cumulative_ticks_and_initial_costume_follows_order(self):
@@ -188,18 +185,18 @@ class ProjectTests(unittest.TestCase):
             first = sprite.active_costume
             second = sprite.add_costume()
             script_costumes(sprite, [length, 2], start=3)
-            self.assertIs(track.costume_at_tick(2), first)
-            self.assertIs(track.costume_at_tick(3 + length), second)
+            assert track.costume_at_tick(2) is first
+            assert track.costume_at_tick(3 + length) is second
             if length:
-                self.assertIs(track.costume_at_tick(3 + length - 1), first)
+                assert track.costume_at_tick(3 + length - 1) is first
             before = [track.costume_at_tick(t) for t in (2, 3, 3 + length, 3 + length + 2)]
             sprite.move_costume(second.id, -1)
             sprite.rename_costume(first.id, "Idle")
             sprite.add_costume(duplicate=True)
-            self.assertEqual(track.duration_ticks, 3 + length + 2)
-            self.assertEqual(project.duration_ticks, 600)
-            self.assertIs(track.costume_at_tick(2), second)
-            self.assertEqual(before[1:], [track.costume_at_tick(t) for t in (3, 3 + length, 3 + length + 2)])
+            assert track.duration_ticks == 3 + length + 2
+            assert project.duration_ticks == 600
+            assert track.costume_at_tick(2) is second
+            assert before[1:] == [track.costume_at_tick(t) for t in (3, 3 + length, 3 + length + 2)]
 
 
     def test_tracks_composite_order_visibility_and_timing(self):
@@ -212,51 +209,51 @@ class ProjectTests(unittest.TestCase):
         script_costumes(top_sprite, [10], start=3, hide=True)
         top = SpriteTrack(new_id(), "Top", top_sprite)
         project.add_visual_track(top)
-        self.assertEqual(project.composite(0).pixel(0, 0), (127, 0, 128, 255))
-        self.assertEqual(project.composite(3).pixel(0, 0), (127, 0, 128, 255))
-        self.assertEqual(project.composite(13).pixel(0, 0), (255, 0, 0, 255))
+        assert project.composite(0).pixel(0, 0) == (127, 0, 128, 255)
+        assert project.composite(3).pixel(0, 0) == (127, 0, 128, 255)
+        assert project.composite(13).pixel(0, 0) == (255, 0, 0, 255)
         top.enabled = False
-        self.assertEqual(project.composite(3).pixel(0, 0), (255, 0, 0, 255))
-        self.assertEqual(top_sprite.active_costume.drawing.pixel(0, 0), (0, 0, 255, 128))
+        assert project.composite(3).pixel(0, 0) == (255, 0, 0, 255)
+        assert top_sprite.active_costume.drawing.pixel(0, 0) == (0, 0, 255, 128)
         top.enabled = True
         project.move_track(bottom.id, 0)
-        self.assertEqual(project.composite(3).pixel(0, 0), (255, 0, 0, 255))
-        self.assertTrue(project.dirty)
+        assert project.composite(3).pixel(0, 0) == (255, 0, 0, 255)
+        assert project.dirty
         project.select_visual_track(bottom.id)
         project.playhead_tick = 4
         project.mark_saved()
         project.playhead_tick = 8
         project.select_visual_track(top.id)
-        self.assertFalse(project.dirty)
+        assert not project.dirty
 
     def test_costume_boundaries_project_end_and_audio(self):
         project = Project.create(width=1, height=1)
         clip = AudioClip(new_id(), "audio/wav", b"RIFFdata", 1001, 1)
         script_sound(project, clip, start=200)
-        self.assertEqual(project.sound_schedule()[0].duration_ticks, 120)
-        self.assertEqual(project.duration_ticks, 600)
+        assert project.sound_schedule()[0].duration_ticks == 120
+        assert project.duration_ticks == 600
 
     def test_validation_removal_snapshots_and_dirty(self):
         project = Project.create(width=2, height=2, initially_saved=True)
-        with self.assertRaisesRegex(ValueError, "final sprite"):
+        with pytest.raises(ValueError, match="final sprite"):
             project.remove_visual_track(project.active_track.id)
-        with self.assertRaises(ValueError):
+        with pytest.raises(ValueError):
             Project.create(width=True)
-        with self.assertRaises(ValueError):
+        with pytest.raises(ValueError):
             SpriteTrack("bad/id", "Bad", Sprite(new_id(), "A", 2, 2))
-        self.assertFalse(hasattr(project, "set_start_tick"))
-        with self.assertRaises(ValueError):
+        assert not hasattr(project, "set_start_tick")
+        with pytest.raises(ValueError):
             project.set_enabled(project.active_track.id, 1)
-        with self.assertRaises(ValueError):
+        with pytest.raises(ValueError):
             project.rename_track(project.active_track.id, "")
         first = project.active_document
         snapshot = project.snapshot()
         first.set_pixel(0, 0, (1, 2, 3, 4))
-        self.assertTrue(project.dirty)
+        assert project.dirty
         project.restore(snapshot)
-        self.assertEqual(project.active_document.pixel(0, 0), (0, 0, 0, 0))
-        self.assertIsNot(project.active_document, first)
-        self.assertFalse(project.dirty)
+        assert project.active_document.pixel(0, 0) == (0, 0, 0, 0)
+        assert project.active_document is not first
+        assert not project.dirty
 
     def test_snapshot_restores_audio_visual_settings_and_independent_pixels(self):
         project = Project.create(width=1, height=1, initially_saved=True)
@@ -272,14 +269,12 @@ class ProjectTests(unittest.TestCase):
         clip.volume = 55
         clip.trim_ms = 50
         overlay.sprite.active_costume.drawing.set_pixel(0, 0, (1, 2, 3, 4))
-        self.assertTrue(project.dirty)
+        assert project.dirty
         project.restore(snapshot)
-        self.assertEqual((project.visual_tracks[1].name, project.visual_tracks[1].enabled), ("Overlay", True))
-        self.assertEqual((project.visual_tracks[1].sprite.sounds[0].volume, project.visual_tracks[1].sprite.sounds[0].trim_ms),
-                         (100, 0))
-        self.assertEqual(project.visual_tracks[1].sprite.active_costume.drawing.pixel(0, 0),
-                         (0, 0, 0, 0))
-        self.assertFalse(project.dirty)
+        assert (project.visual_tracks[1].name, project.visual_tracks[1].enabled) == ("Overlay", True)
+        assert (project.visual_tracks[1].sprite.sounds[0].volume, project.visual_tracks[1].sprite.sounds[0].trim_ms) == (100, 0)
+        assert project.visual_tracks[1].sprite.active_costume.drawing.pixel(0, 0) == (0, 0, 0, 0)
+        assert not project.dirty
 
     def test_two_mp4_rows_animate_from_same_project_tick(self):
         project = Project.create(width=1, height=1)
@@ -294,29 +289,25 @@ class ProjectTests(unittest.TestCase):
         script_costumes(second, [5, 5], hide=True)
         project.add_visual_track(SpriteTrack(new_id(), "First", first))
         project.add_visual_track(SpriteTrack(new_id(), "Second", second))
-        self.assertEqual(project.composite(0).pixel(0, 0), (0, 0, 255, 255))
-        self.assertEqual(project.composite(5).pixel(0, 0), (255, 0, 0, 255))
-        self.assertEqual(project.composite(10).pixel(0, 0), (0, 255, 0, 255))
-        self.assertEqual(project.duration_ticks, 600)
+        assert project.composite(0).pixel(0, 0) == (0, 0, 255, 255)
+        assert project.composite(5).pixel(0, 0) == (255, 0, 0, 255)
+        assert project.composite(10).pixel(0, 0) == (0, 255, 0, 255)
+        assert project.duration_ticks == 600
 
     def test_track_count_limits_and_broken_active_reference(self):
         project = Project.create(width=1, height=1)
-        with self.assertRaises(ValueError):
+        with pytest.raises(ValueError):
             SpriteTrack(new_id(), "x" * 256, Sprite(new_id(), "A", 1, 1))
         for index in range(63):
             project.add_visual_track(SpriteTrack(new_id(), f"Visual {index}",
                                                     Sprite(new_id(), "A", 1, 1)))
-        with self.assertRaisesRegex(ValueError, "64 sprite"):
+        with pytest.raises(ValueError, match="64 sprite"):
             project.add_visual_track(SpriteTrack(new_id(), "Extra",
                                                     Sprite(new_id(), "A", 1, 1)))
         for index in range(64):
             project.add_sound(project.active_track.sprite, AudioClip(new_id(), "audio/wav", b"x", 1000))
-        with self.assertRaisesRegex(ValueError, "64 sounds"):
+        with pytest.raises(ValueError, match="64 sounds"):
             project.add_sound(project.active_track.sprite, AudioClip(new_id(), "audio/wav", b"x", 1000))
         project.active_visual_track_id = "missing"
-        with self.assertRaisesRegex(ValueError, "Active visual track"):
+        with pytest.raises(ValueError, match="Active visual track"):
             project.validate()
-
-
-if __name__ == "__main__":
-    unittest.main()

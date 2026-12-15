@@ -1,10 +1,11 @@
 from io import BytesIO
+from qt_helpers import flush
 from unittest.mock import MagicMock, patch
 import wave
 
 import pytest
 from PySide6.QtCore import QByteArray, QObject, QPoint, Qt, Signal
-from PySide6.QtMultimedia import QAudio, QAudioFormat, QMediaPlayer
+from PySide6.QtMultimedia import QAudio, QMediaPlayer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog
 
@@ -14,7 +15,7 @@ from fivegraft.code import make_block
 from fivegraft.media_io import crop_audio
 from fivegraft.project_io import load_project, save_project
 from fivegraft.sound_recording import RecordSoundDialog
-from test_code_ui import window, flush, reset
+from test_code_ui import window, reset
 from test_sound_runtime import add_stack
 from test_sound_ui import wav_file
 

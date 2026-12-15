@@ -212,7 +212,6 @@ def test_sound_reset_updates_pitch_wait_without_restarting_playback():
             assert evaluator.evaluate(tick).sprites[sprite.id].x == (9 if tick >= 90 else 0)
 
 
-
 def test_all_sound_effects_filters_and_reset_apply_per_asset_and_preserve_other_sprite():
     project, sprite, sound = sound_project()
     second = replace(sound, id=new_id())

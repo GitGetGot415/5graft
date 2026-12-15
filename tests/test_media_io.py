@@ -1,7 +1,6 @@
 import subprocess
 import tempfile
 from pathlib import Path
-import unittest
 import wave
 from io import BytesIO
 from unittest.mock import Mock
@@ -15,7 +14,7 @@ from fivegraft.project import Project, SpriteTrack
 from script_helpers import script_costumes
 
 
-class MediaIoTests(unittest.TestCase):
+class TestMediaIo:
     def test_silent_video_odd_dimensions_and_audio_round_trip(self):
         with tempfile.TemporaryDirectory() as folder:
             silent = Path(folder) / "silent.mp4"
@@ -24,17 +23,17 @@ class MediaIoTests(unittest.TestCase):
             sprite = project.active_track.sprite
             script_costumes(sprite, [60])
             sprite.active_costume.drawing.set_pixel(0, 0, (255, 0, 0, 255))
-            self.assertEqual(save_mp4(silent, project, sprite), (4, 4))
-            self.assertEqual(probe_mp4(silent)["width"], 4)
+            assert save_mp4(silent, project, sprite) == (4, 4)
+            assert probe_mp4(silent)["width"] == 4
             imported, audio = load_mp4(silent, sample_ticks=60)
-            self.assertEqual(imported.costume_count, 1)
-            self.assertIsNone(audio)
-            with self.assertRaisesRegex(MediaError, "canceled"):
+            assert imported.costume_count == 1
+            assert audio is None
+            with pytest.raises(MediaError, match="canceled"):
                 load_mp4(silent, sample_ticks=60, progress=lambda current, total: False)
             canceled = Path(folder) / "canceled.mp4"
-            with self.assertRaisesRegex(MediaError, "canceled"):
+            with pytest.raises(MediaError, match="canceled"):
                 save_mp4(canceled, project, sprite, progress=lambda current, total: False)
-            self.assertFalse(canceled.exists())
+            assert not canceled.exists()
 
             sound = Path(folder) / "sound.mp4"
             output = Path(folder) / "sound-export.mp4"
@@ -44,22 +43,22 @@ class MediaIoTests(unittest.TestCase):
                 "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
                 "-c:v", "libx264", "-c:a", "aac", "-shortest", str(sound),
             ], capture_output=True, timeout=20)
-            self.assertEqual(generated.returncode, 0, generated.stderr.decode(errors="replace"))
+            assert generated.returncode == 0, generated.stderr.decode(errors="replace")
             imported, audio = load_mp4(sound, sample_ticks=60)
-            self.assertEqual(imported.costume_count, 2)
-            self.assertIsNotNone(audio)
-            self.assertGreaterEqual(audio.duration_ms, 900)
+            assert imported.costume_count == 2
+            assert audio is not None
+            assert audio.duration_ms >= 900
             imported_project = Project.create(width=imported.width, height=imported.height)
             imported_project.add_visual_track(SpriteTrack(new_id(), imported.name, imported))
             imported_project.set_duration_ticks(120)
             save_mp4(output, imported_project, imported)
-            self.assertFalse(probe_mp4(output)["has_audio"])
+            assert not probe_mp4(output)["has_audio"]
 
     def test_corrupt_video_is_rejected(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "corrupt.mp4"
             path.write_bytes(b"not video")
-            with self.assertRaises(MediaError):
+            with pytest.raises(MediaError):
                 probe_mp4(path)
 
     def test_audio_is_decoded_before_embedding(self):
@@ -73,7 +72,7 @@ class MediaIoTests(unittest.TestCase):
             verify_audio(valid)
             corrupt = Path(folder) / "corrupt.wav"
             corrupt.write_bytes(b"RIFFdata")
-            with self.assertRaisesRegex(MediaError, "could not be decoded"):
+            with pytest.raises(MediaError, match="could not be decoded"):
                 verify_audio(corrupt)
 
     def test_video_audio_is_not_truncated_to_visual_frame_duration(self):
@@ -85,11 +84,11 @@ class MediaIoTests(unittest.TestCase):
                 "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
                 "-c:v", "libx264", "-c:a", "aac", str(source),
             ], capture_output=True, timeout=20)
-            self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+            assert result.returncode == 0, result.stderr.decode(errors="replace")
             sprite, audio = load_mp4(source, sample_ticks=120)
-            self.assertEqual(sprite.costume_count, 1)
-            self.assertIsNotNone(audio)
-            self.assertGreaterEqual(audio.duration_ms, 1900)
+            assert sprite.costume_count == 1
+            assert audio is not None
+            assert audio.duration_ms >= 1900
 
 
 @pytest.mark.parametrize("duration,size,frame_error,memory_error", [
@@ -136,7 +135,3 @@ def test_decoder_reports_actual_limit_when_estimate_is_low(
     assert ("frame count: 3; limit: 2 frames." in message) == frame_error
     assert ("decoded pixels: 12 bytes" in message) == memory_error
     assert process.stdout.closed
-
-
-if __name__ == "__main__":
-    unittest.main()

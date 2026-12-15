@@ -4,12 +4,12 @@ import zipfile
 
 import pytest
 
-from fivegraft.animation import Sprite, new_id
+from fivegraft.animation import new_id
 from fivegraft.code import (CodeStack, EventHat, Block, Program,
                             translate_path, clamp_translation, MAX_POSITION, MIN_POSITION,
                             MAX_PROJECT_TICK, MAX_COMMANDS, MAX_STACKS)
-from script_helpers import evaluate_position
-from fivegraft.project import SpriteTrack, Project
+from script_helpers import evaluate_position, program
+from fivegraft.project import Project
 from fivegraft.project_io import load_project, save_project, ProjectFormatError
 from fivegraft.media_io import save_mp4
 
@@ -17,10 +17,6 @@ from fivegraft.media_io import save_mp4
 def stack(tick, *commands, x=30, y=30):
     return CodeStack(new_id(), x, y, None if tick is None else EventHat(new_id(), tick),
                      [Block(new_id(), kind, {"value": value}) for kind, value in commands])
-
-
-def program(*stacks):
-    return Program(list(stacks), [s.id for s in stacks])
 
 
 def moving_project():

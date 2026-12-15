@@ -1,8 +1,18 @@
 """Shared pytest setup for 5graft tests."""
 
+import os
 import sys
 
 import pytest
+
+# Qt UI tests run headless; set before any test module creates a QApplication.
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+
+@pytest.fixture
+def app():
+    from qt_helpers import qt_app
+    return qt_app()
 
 
 @pytest.fixture(autouse=True)

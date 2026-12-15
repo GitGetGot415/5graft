@@ -1,6 +1,7 @@
 """Variable artwork in tray previews, placed calls, and nested reporters."""
 
 import pytest
+from qt_helpers import flush
 
 from PySide6.QtGui import QColor
 
@@ -9,7 +10,7 @@ from fivegraft.block_style import BLOCK_ICONS
 from script_helpers import block_icon_pixmap
 from fivegraft.block_rows import BlockLabel
 from fivegraft.resources import asset_path
-from test_code_ui import window, reset, flush
+from test_code_ui import window, reset
 
 
 @pytest.mark.parametrize("temporary", [False, True])

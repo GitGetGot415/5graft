@@ -41,7 +41,6 @@ a = Analysis(
         (str(project_root / "assets"), "assets"),
         (str(project_root / "fonts"), "fonts"),
         (str(project_root / "docs" / "THIRD_PARTY_NOTICES.md"), "docs"),
-        (str(project_root / "docs" / "ROBOTO_NOTICE.txt"), "docs"),
         (str(license_bundle), "docs/licenses"),
     ],
     hiddenimports=[],

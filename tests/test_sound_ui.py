@@ -1,4 +1,5 @@
 import math
+from qt_helpers import flush
 import struct
 import time
 import wave
@@ -18,7 +19,7 @@ from fivegraft.block_inputs import LiteralInput
 from fivegraft.block_rows import StatementLabel
 from fivegraft.project import SpriteTrack
 from fivegraft.media_io import render_sound_audio
-from test_code_ui import window, flush, reset
+from test_code_ui import window, reset
 from test_sound_runtime import add_stack
 
 

@@ -1,6 +1,7 @@
 """Animation block icons follow the workspace text color."""
 
 import pytest
+from qt_helpers import flush
 
 from PySide6.QtCore import QPointF
 from PySide6.QtGui import QColor
@@ -11,7 +12,7 @@ from fivegraft.block_style import BLOCK_ICONS
 from script_helpers import block_icon_pixmap
 from fivegraft.block_rows import StatementLabel
 from fivegraft.resources import asset_path
-from test_code_ui import window, reset, flush
+from test_code_ui import window, reset
 
 
 @pytest.mark.parametrize("kind,rich", [("set_x", False), ("switch_costume", False),

@@ -1,4 +1,5 @@
 import pytest
+from qt_helpers import flush
 
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
@@ -10,7 +11,7 @@ from fivegraft.block_inputs import ReferenceInput
 from fivegraft.block_inputs import LiteralInput
 from fivegraft.block_rows import BlockLabel
 from fivegraft.project_io import load_project, save_project
-from test_code_ui import window, flush, reset
+from test_code_ui import window, reset
 
 
 @pytest.mark.parametrize("name", ["count", "123", "true", "total points", "é🙂"])

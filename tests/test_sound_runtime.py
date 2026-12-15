@@ -2,19 +2,13 @@ from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
+from script_helpers import add_stack
 
 from fivegraft.animation import AudioClip, Sprite, new_id
-from fivegraft.code import CodeStack, EventHat, make_block, ALL_SOUNDS
+from fivegraft.code import make_block, ALL_SOUNDS
 from fivegraft.project import Project, SpriteTrack
 from fivegraft.project_io import load_project, save_project
 from fivegraft.runtime import ProjectEvaluator, RuntimeDiagnostic
-
-
-def add_stack(sprite, *commands, tick=0):
-    stack = CodeStack(new_id(), event=EventHat(new_id(), tick), commands=list(commands))
-    sprite.program.stacks.append(stack)
-    sprite.program.execution_order.append(stack.id)
-    return stack
 
 
 def sound_project():

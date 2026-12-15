@@ -1,17 +1,21 @@
-import os
 from unittest.mock import patch
+from qt_helpers import close_window, flush, open_window
+from script_helpers import install, script
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtCore import QPointF
-from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from fivegraft.animation import AudioClip, Sprite
-from fivegraft.code import (ALL_SOUNDS, NEXT_COSTUME, PREVIOUS_COSTUME, Block, CodeStack, CustomHat,
-                            EventHat, Program, make_block, new_id)
-from fivegraft.custom_blocks import (available_definitions, delete_definition, make_call,
-                                     normalize_calls, returns_value, return_types, definitions, uses)
+from fivegraft.code import (
+    ALL_SOUNDS, NEXT_COSTUME, PREVIOUS_COSTUME, Block, CodeStack, CustomHat, make_block,
+    new_id,
+)
+from fivegraft.custom_blocks import (
+    available_definitions, make_call, normalize_calls, returns_value, return_types,
+    definitions, uses,
+)
 from fivegraft.project import Project, SpriteTrack
 from fivegraft.project_io import load_project, save_project
 
@@ -29,14 +33,6 @@ def argument(stack):
                  {"definition": stack.event.id, "parameter": part["id"]})
 
 
-def set_program(sprite, *stacks):
-    sprite.program = Program(list(stacks), [stack.id for stack in stacks])
-
-
-def scheduled(*commands, tick=0):
-    return CodeStack(new_id(), 40, 240, EventHat(new_id(), tick), list(commands))
-
-
 def test_custom_statement_waits_and_preserves_argument_scope(tmp_path):
     project = Project.create(width=2, height=2)
     sprite = project.active_track.sprite
@@ -44,7 +40,7 @@ def test_custom_statement_waits_and_preserves_argument_scope(tmp_path):
     custom.commands = [make_block("wait", ticks=3), make_block("set_x", value=argument(custom))]
     call = make_call(custom)
     call.inputs["arg_" + custom.event.parts[1]["id"]] = 7
-    set_program(sprite, custom, scheduled(call, make_block("set_y", value=9)))
+    install(sprite, custom, script(call, make_block("set_y", value=9), x=40, y=240))
     project.validate()
     evaluator = project.evaluator()
     assert evaluator.evaluate(2).sprites[sprite.id].x == 0
@@ -71,7 +67,7 @@ def test_custom_reporter_waits_returns_and_supports_nested_calls():
     outer.commands = [make_block("return", value=nested)]
     call = make_call(outer)
     call.inputs["arg_" + outer.event.parts[1]["id"]] = 6
-    set_program(sprite, inner, outer, scheduled(make_block("set_x", value=make_block("add", a=call, b=1))))
+    install(sprite, inner, outer, script(make_block("set_x", value=make_block("add", a=call, b=1)), x=40, y=240))
     project.validate()
     evaluator = project.evaluator()
     assert evaluator.evaluate(1).sprites[sprite.id].x == 0
@@ -85,12 +81,12 @@ def test_global_calls_run_on_definition_owner_and_local_definitions_are_hidden(t
     first = project.active_track.sprite
     custom = definition()
     custom.commands = [make_block("wait", ticks=3), make_block("set_x", value=argument(custom))]
-    set_program(first, custom)
+    install(first, custom)
     second = Sprite(new_id(), "Second", 2, 2)
     call = make_call(custom)
     call.inputs["arg_" + custom.event.parts[1]["id"]] = make_block("get", property="x position")
     project.add_visual_track(SpriteTrack(new_id(), "Second", second), select=False)
-    set_program(second, scheduled(make_block("set_x", value=17), call, make_block("set_y", value=9)))
+    install(second, script(make_block("set_x", value=17), call, make_block("set_y", value=9), x=40, y=240))
     assert custom.event.id not in available_definitions(project, second.id)
     with pytest.raises(ValueError, match="local to another sprite"):
         project.validate()
@@ -117,7 +113,7 @@ def test_boolean_arguments_and_return_short_circuit():
     call.inputs["arg_" + custom.event.parts[1]["id"]] = True
     condition = make_block("if", condition=call)
     condition.bodies["body"] = [make_block("set_y", value=8)]
-    set_program(sprite, custom, scheduled(condition))
+    install(sprite, custom, script(condition, x=40, y=240))
     project.validate()
     state = project.evaluator().evaluate(0).sprites[sprite.id]
     assert state.x == 0 and state.y == 8
@@ -135,12 +131,12 @@ def test_global_definition_can_call_its_local_helper():
     inner = make_call(helper)
     inner.inputs["arg_" + helper.event.parts[1]["id"]] = argument(shared)
     shared.commands = [inner]
-    set_program(first, helper, shared)
+    install(first, helper, shared)
     other = Sprite(new_id(), "Other", 2, 2)
     project.add_visual_track(SpriteTrack(new_id(), "Other", other), select=False)
     call = make_call(shared)
     call.inputs["arg_" + shared.event.parts[1]["id"]] = 21
-    set_program(other, scheduled(call))
+    install(other, script(call, x=40, y=240))
     project.validate()
     assert helper.event.id not in available_definitions(project, other.id)
     state = project.evaluator().evaluate(0).sprites
@@ -160,13 +156,13 @@ def test_global_definition_uses_owners_costumes(selection, matching_names):
                   "next": NEXT_COSTUME, "previous": PREVIOUS_COSTUME}[selection]
     shared = definition(global_scope=True)
     shared.commands = [make_block("switch_costume", costume_id=costume_id)]
-    set_program(first, shared)
+    install(first, shared)
     other = Sprite(new_id(), "Other", 2, 2)
     if matching_names:
         other.add_costume()
         other.costumes[1].name = target.name
     project.add_visual_track(SpriteTrack(new_id(), "Other", other), select=False)
-    set_program(other, scheduled(make_call(shared)))
+    install(other, script(make_call(shared), x=40, y=240))
     project.validate()
     state = project.evaluator().evaluate(0).sprites
     assert state[first.id].costume_id == target.id
@@ -183,7 +179,7 @@ def test_nested_global_reporters_use_each_owner_and_restore_caller_context():
     remote = definition(global_scope=True)
     remote.commands = [make_block("go_to", mode="tween", x=argument(remote), y=4, ticks=4),
                        make_block("return", value=make_block("get", property="x position"))]
-    set_program(other_owner, remote)
+    install(other_owner, remote)
     shared = definition(global_scope=True)
     nested = make_call(remote)
     nested.inputs["arg_" + remote.event.parts[1]["id"]] = make_block("get", property="x position")
@@ -192,14 +188,11 @@ def test_nested_global_reporters_use_each_owner_and_restore_caller_context():
                        make_block("set_y", value=nested),
                        make_block("return", value=make_block("add", a=make_block("get", property="y position"),
                                                              b=make_block("get_temp_var", variable="local")))]
-    set_program(owner, shared)
+    install(owner, shared)
     call = make_call(shared)
     call.inputs["arg_" + shared.event.parts[1]["id"]] = make_block("get", property="x position")
-    set_program(caller, scheduled(make_block("set_x", value=10),
-                                  make_block("temp_var", variable="local", value=100),
-                                  make_block("set_y", value=make_block("add", a=call,
-                                                                      b=make_block("get", property="x position"))),
-                                  make_block("rotation", value=make_block("get_temp_var", variable="local"))))
+    install(caller, script(make_block("set_x", value=10), make_block("temp_var", variable="local", value=100), make_block("set_y", value=make_block("add", a=call,
+                                                                      b=make_block("get", property="x position"))), make_block("rotation", value=make_block("get_temp_var", variable="local")), x=40, y=240))
     project.validate()
     evaluator = project.evaluator()
     for tick in (2, 4, 0, 4):
@@ -227,8 +220,8 @@ def test_global_definition_uses_owners_sounds_and_effects(selection):
                         make_block("sound_filter", sound_id=target(), filter="lowpass", frequency=600),
                         make_block("sound", sound_id=target(), mode="play until done"),
                         make_block("set_x", value=5), global_scope=True)
-    set_program(owner, shared)
-    set_program(other, scheduled(make_call(shared), make_block("set_y", value=9)))
+    install(owner, shared)
+    install(other, script(make_call(shared), make_block("set_y", value=9), x=40, y=240))
     project.validate()
     evaluator = project.evaluator()
     for tick in (119, 120, 0, 120):
@@ -247,7 +240,7 @@ def test_recursive_calls_are_bounded():
     project = Project.create(width=2, height=2)
     custom = definition()
     custom.commands = [make_call(custom)]
-    set_program(project.active_track.sprite, custom, scheduled(make_call(custom)))
+    install(project.active_track.sprite, custom, script(make_call(custom), x=40, y=240))
     project.validate()
     with pytest.raises(ValueError, match="call depth exceeds"):
         project.evaluator().evaluate(0)
@@ -260,8 +253,8 @@ def test_call_shape_changes_preserve_arguments_and_detach_uses():
     call = make_call(custom)
     key = "arg_" + custom.event.parts[1]["id"]
     call.inputs[key] = "23"
-    caller = scheduled(call, make_block("set_y", value=8))
-    set_program(sprite, custom, caller)
+    caller = script(call, make_block("set_y", value=8), x=40, y=240)
+    install(sprite, custom, caller)
     custom.commands.append(make_block("return", value=argument(custom)))
     normalize_calls(project)
     project.validate()
@@ -295,7 +288,7 @@ def test_custom_calls_survive_checkpoints_and_random_seeks():
     call.inputs["arg_" + custom.event.parts[1]["id"]] = make_block("math", function="random", value=10)
     loop = make_block("repeat", count=150)
     loop.bodies["body"] = [make_block("change_x", value=call)]
-    set_program(sprite, custom, scheduled(loop))
+    install(sprite, custom, script(loop, x=40, y=240))
     project.validate()
     evaluator = project.evaluator()
     expected = ProjectEvaluator(project, reference=True)
@@ -311,7 +304,7 @@ def test_duplicate_sprite_remaps_local_definitions_and_parameter_ids():
     custom.commands = [make_block("return", value=argument(custom))]
     call = make_call(custom)
     call.inputs["arg_" + custom.event.parts[1]["id"]] = 15
-    set_program(project.active_track.sprite, custom, scheduled(make_block("set_x", value=call)))
+    install(project.active_track.sprite, custom, script(make_block("set_x", value=call), x=40, y=240))
     copied = project.duplicate_sprite(project.active_visual_track_id)
     project.validate()
     new_definition = next(s for s in copied.sprite.program.stacks if isinstance(s.event, CustomHat))
@@ -322,24 +315,9 @@ def test_duplicate_sprite_remaps_local_definitions_and_parameter_ids():
 
 @pytest.fixture
 def window():
-    from fivegraft.app import apply_app_font
-    from fivegraft.main_window import MainWindow
-    from fivegraft.settings import AppSettings
-    app = QApplication.instance() or QApplication([])
-    apply_app_font(app)
-    with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
-        window = MainWindow(Project.create(width=2, height=2, initially_saved=True))
-    window.show()
-    window.editor_tabs.setCurrentWidget(window.code_panel)
-    app.processEvents()
+    window = open_window(Project.create(width=2, height=2, initially_saved=True), font=True, tab="code_panel")
     yield window
-    with patch.object(window, "_confirm_unsaved", return_value=True):
-        window.close()
-
-
-def flush():
-    QApplication.processEvents()
-    QApplication.processEvents()
+    close_window(window)
 
 
 def test_custom_editor_creates_hat_palette_inputs_and_return(window):
@@ -361,7 +339,7 @@ def test_custom_editor_creates_hat_palette_inputs_and_return(window):
 
     with patch.object(CustomBlockDialog, "exec", create):
         editor.make_block_button.click()
-    flush()
+    flush(2)
     custom = editor.program.stacks[0]
     assert isinstance(custom.event, CustomHat)
     assert not custom.event.global_scope
@@ -373,7 +351,7 @@ def test_custom_editor_creates_hat_palette_inputs_and_return(window):
     assert category_color("Variables", window.theme).name().upper() == window.theme.block_colors["Variables"]
     item = editor.items[custom.event.id]
     editor.create_block("return", item.pos() + QPointF(15, item.height + 2))
-    flush()
+    flush(2)
     assert returns_value(editor.program.stacks[0])
     assert editor.palette_blocks[token].kind == "custom_reporter"
     return_node = editor.program.stacks[0].commands[0]
@@ -381,10 +359,10 @@ def test_custom_editor_creates_hat_palette_inputs_and_return(window):
     point = target[2].mapToGlobal(target[2].rect().center())
     scene_point = editor.view.mapToScene(editor.view.viewport().mapFromGlobal(point))
     editor.create_block(f"arg:{custom.event.id}:{custom.event.parts[1]['id']}", scene_point)
-    flush()
+    flush(2)
     assert editor.program.stacks[0].commands[0].inputs["value"].kind == "custom_argument"
     window.undo()
-    flush()
+    flush(2)
     assert editor.program.stacks[0].commands[0].inputs["value"] == 0
 
 
@@ -392,15 +370,14 @@ def test_definition_deletion_counts_all_calls_and_undoes_across_sprites(window):
     project = window.project
     custom = definition(global_scope=True)
     custom.commands = [make_block("return", value=argument(custom))]
-    set_program(project.active_track.sprite, custom,
-                scheduled(make_block("set_x", value=make_call(custom))))
+    install(project.active_track.sprite, custom,
+                script(make_block("set_x", value=make_call(custom)), x=40, y=240))
     other = Sprite(new_id(), "Other", 2, 2)
-    set_program(other, scheduled(make_block("set_x", value=make_call(custom)),
-                                 make_block("set_y", value=make_call(custom))))
+    install(other, script(make_block("set_x", value=make_call(custom)), make_block("set_y", value=make_call(custom)), x=40, y=240))
     project.add_visual_track(SpriteTrack(new_id(), "Other", other), select=False)
     window._sprite_checkpoint = project.snapshot()
     window.code_panel.rebuild()
-    flush()
+    flush(2)
     assert uses(project, custom.event.id) == (3, 2)
     before = project._content()
     window.code_panel.select(custom.event.id)
@@ -410,15 +387,15 @@ def test_definition_deletion_counts_all_calls_and_undoes_across_sprites(window):
     assert project._content() == before
     with patch.object(QMessageBox, "warning", return_value=QMessageBox.StandardButton.Yes):
         window.code_panel.delete_selected()
-    flush()
+    flush(2)
     assert uses(project, custom.event.id) == (0, 0)
     assert all(not isinstance(s.event, CustomHat) for s in project.active_track.sprite.program.stacks)
     assert other.program.stacks[0].commands[0].inputs["value"] == 0
     window.undo()
-    flush()
+    flush(2)
     assert project._content() == before
     window.redo()
-    flush()
+    flush(2)
     assert uses(project, custom.event.id) == (0, 0)
 
 
@@ -431,10 +408,10 @@ def test_signature_edits_refresh_existing_calls_and_remove_unused_parameter_refe
     call = make_call(custom)
     key = "arg_" + custom.event.parts[1]["id"]
     call.inputs[key] = 18
-    set_program(project.active_track.sprite, custom, scheduled(make_block("set_x", value=call)))
+    install(project.active_track.sprite, custom, script(make_block("set_x", value=call), x=40, y=240))
     window._sprite_checkpoint = project.snapshot()
     editor.rebuild()
-    flush()
+    flush(2)
 
     def edit(dialog):
         dialog.select_part(custom.event.parts[0]["id"])
@@ -447,7 +424,7 @@ def test_signature_edits_refresh_existing_calls_and_remove_unused_parameter_refe
 
     with patch.object(CustomBlockDialog, "exec", edit):
         editor.open_custom_editor(custom.event.id)
-    flush()
+    flush(2)
     project.validate()
     assert custom.event.global_scope
     assert call.inputs[key] == 18
@@ -463,12 +440,12 @@ def test_signature_edits_refresh_existing_calls_and_remove_unused_parameter_refe
 
     with patch.object(CustomBlockDialog, "exec", remove):
         editor.open_custom_editor(custom.event.id)
-    flush()
+    flush(2)
     project.validate()
     assert key not in call.inputs
     assert custom.commands[0].inputs["value"] == 0
     window.undo()
-    flush()
+    flush(2)
     restored = next(s for s in editor.program.stacks if isinstance(s.event, CustomHat))
     assert restored.commands[0].inputs["value"].kind == "custom_argument"
 
@@ -484,14 +461,14 @@ def test_custom_dialog_and_existing_blocks_follow_fonts_and_appearance(window):
     dialog.add_part("value")
     dialog.add_part("boolean")
     dialog.show()
-    flush()
+    flush(2)
     try:
         for theme, font in (("Dark", "Roboto-Regular.ttf"), ("Light", "W95F.otf")):
             window.settings.appearance = theme
             window.settings.font = font
             apply_app_font(app, font)
             window._apply_appearance(font_changed=True)
-            flush()
+            flush(2)
             for button in dialog.part_buttons.values():
                 assert button.width() >= button.sizeHint().width()
                 assert button.height() >= button.sizeHint().height()
@@ -517,7 +494,7 @@ def test_custom_output_shapes_follow_boolean_returns_and_nested_calls():
     cyclic = definition(make_block("return", value=0))
     cyclic.commands[0].inputs["value"] = make_call(cyclic)
     statement = definition()
-    set_program(project.active_track.sprite, wrapper, predicate, parameter, literal, mixed, cyclic, statement)
+    install(project.active_track.sprite, wrapper, predicate, parameter, literal, mixed, cyclic, statement)
     project.validate()
     results = return_types(definitions(project))
     assert all(results[s.event.id] == "boolean" for s in (predicate, wrapper, parameter, literal))
@@ -534,7 +511,7 @@ def test_custom_hat_has_continuous_fill_with_tall_inputs_and_font_changes(window
     original_font = app.font()
     custom = definition()
     custom.event.parts.append({"id": new_id(), "kind": "boolean", "text": "enabled"})
-    set_program(window.project.active_track.sprite, custom)
+    install(window.project.active_track.sprite, custom)
     editor = window.code_panel
     try:
         for font in ("W95F.otf", "Roboto-Regular.ttf"):
@@ -542,7 +519,7 @@ def test_custom_hat_has_continuous_fill_with_tall_inputs_and_font_changes(window
             apply_app_font(app, font)
             window._apply_appearance(font_changed=True)
             editor.sync(rebuild_now=True)
-            flush()
+            flush(2)
             item = editor.items[custom.event.id]
             assert item.height > HAT_HEIGHT
             # The old extension overlapped the hat, cutting out a one-pixel stripe.
@@ -568,12 +545,12 @@ def test_boolean_custom_calls_refresh_palette_workspace_nested_inputs_and_undo(w
     custom = definition(make_block("return", value=0))
     call, nested = make_call(custom), make_call(custom)
     conditional = make_block("if", condition=nested)
-    set_program(project.active_track.sprite, custom,
+    install(project.active_track.sprite, custom,
                 CodeStack(new_id(), 40, 200, commands=[call]),
-                scheduled(conditional))
+                script(conditional, x=40, y=240))
     window._sprite_checkpoint = project.snapshot()
     editor.sync(rebuild_now=True)
-    flush()
+    flush(2)
     token = "custom:" + custom.event.id
     curve = QPainterPath.ElementType.CurveToElement
 
@@ -590,7 +567,7 @@ def test_boolean_custom_calls_refresh_palette_workspace_nested_inputs_and_undo(w
 
     check("value")
     editor.edit_input(custom.commands[0].id, "value", make_block("compare", value_0=0, value_1=1))
-    flush()
+    flush(2)
     row = check("boolean")
     nested_preview = row.drag_pixmap().toImage()
     assert nested_preview.pixelColor(2, 2).alpha() == 0
@@ -602,10 +579,10 @@ def test_boolean_custom_calls_refresh_palette_workspace_nested_inputs_and_undo(w
         image = preview.toImage()
         assert image.pixelColor(1, 1).alpha() == 0
     window.undo()
-    flush()
+    flush(2)
     check("value")
     window.redo()
-    flush()
+    flush(2)
     check("boolean")
 
 
@@ -624,13 +601,13 @@ def test_global_cloud_icons_in_definitions_calls_and_previews_follow_appearance(
         custom.commands = [make_block("return", value=make_block("compare", value_0=0, value_1=1))]
     call = make_call(custom)
     if reporter:
-        code = scheduled(make_block("if", condition=call))
+        code = script(make_block("if", condition=call), x=40, y=240)
     else:
-        code = scheduled(call)
-    set_program(project.active_track.sprite, custom, local, code)
+        code = script(call, x=40, y=240)
+    install(project.active_track.sprite, custom, local, code)
     window._sprite_checkpoint = project.snapshot()
     editor.sync(rebuild_now=True)
-    flush()
+    flush(2)
     token = "custom:" + custom.event.id
     assert editor.palette_blocks[token].has_cloud_icon
     assert editor.palette_blocks[token].accessibleName().startswith("Global")
@@ -643,7 +620,7 @@ def test_global_cloud_icons_in_definitions_calls_and_previews_follow_appearance(
         window.settings.appearance = "Custom"
         window.settings.custom_block_text = foreground
         window._apply_appearance()
-        flush()
+        flush(2)
         assert window.theme.block_text == QColor(foreground)
         expected = block_icon_pixmap("cloud", foreground).toImage()
         ink = [(x, y) for y in range(expected.height()) for x in range(expected.width())

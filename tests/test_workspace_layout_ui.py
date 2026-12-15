@@ -1,7 +1,6 @@
-import os
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from copy import deepcopy
+from qt_helpers import flush
 from unittest.mock import patch
 
 import pytest
@@ -12,7 +11,7 @@ from PySide6.QtWidgets import QMenu
 
 from fivegraft.code import CodeStack, EventHat, Program, make_block, new_id
 from fivegraft.project_io import save_project, load_project
-from test_code_ui import window, flush, reset
+from test_code_ui import window, reset
 
 
 def test_clean_up_columns_preserve_code_and_are_one_undoable_saved_edit(window, tmp_path):

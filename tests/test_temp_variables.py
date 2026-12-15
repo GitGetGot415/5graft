@@ -1,23 +1,14 @@
 from copy import deepcopy
 
 import pytest
+from script_helpers import install, script
 
 from fivegraft.animation import Sprite
-from fivegraft.code import (CodeStack, CustomHat, EventHat, Program, make_block as b, new_id,
-                            validate_block)
+from fivegraft.code import CodeStack, CustomHat, make_block as b, new_id, validate_block
 from fivegraft.custom_blocks import make_call
 from fivegraft.project import Project, SpriteTrack
 from fivegraft.project_io import load_project, save_project
 from fivegraft.runtime import ProjectEvaluator
-
-
-def stack(*commands, tick=0, broadcast=""):
-    return CodeStack(new_id(), event=EventHat(new_id(), tick, "receive" if broadcast else "tick", broadcast),
-                     commands=list(commands))
-
-
-def install(sprite, *stacks):
-    sprite.program = Program(list(stacks), [node.id for node in stacks])
 
 
 def get(name="count"):
@@ -32,15 +23,15 @@ def test_temp_variables_set_change_tween_wait_and_isolate_stacks_sprites_and_pro
     project = Project.create(width=2, height=2)
     project.variables = ["count"]
     sprite = project.active_track.sprite
-    first = stack(b("var", variable="count", value=100), write(4), write(2, "change"),
+    first = script(b("var", variable="count", value=100), write(4), write(2, "change"),
                   write(14, "tween", ticks=8), b("set_x", value=get()), b("wait", ticks=2),
                   write(1, "change"), b("set_y", value=get()))
-    second = stack(b("rotation", value=get()), write(70), write(74, "tween", ticks=4),
+    second = script(b("rotation", value=get()), write(70), write(74, "tween", ticks=4),
                    b("rotation", value=get()), tick=2)
     install(sprite, first, second)
     other = Sprite(new_id(), "Other", 2, 2)
     project.add_visual_track(SpriteTrack(new_id(), "Other", other), select=False)
-    install(other, stack(b("set_y", value=get()), write(200), b("set_x", value=get())))
+    install(other, script(b("set_y", value=get()), write(200), b("set_x", value=get())))
     project.validate()
     evaluator = project.evaluator()
     expected = [evaluator.evaluate(tick) for tick in range(12)]
@@ -70,8 +61,8 @@ def test_overlapping_broadcast_invocations_start_fresh_and_preserve_their_own_va
     project.broadcasts = ["go"]
     sprite = project.active_track.sprite
     install(sprite,
-            stack(write(500), b("broadcast", broadcast="go"), b("wait", ticks=1), b("broadcast", broadcast="go")),
-            stack(b("var", mode="change", variable="initial", value=get()), write(5, "change"),
+            script(write(500), b("broadcast", broadcast="go"), b("wait", ticks=1), b("broadcast", broadcast="go")),
+            script(b("var", mode="change", variable="initial", value=get()), write(5, "change"),
                   b("wait", ticks=3), b("var", mode="change", variable="total", value=get()), broadcast="go"))
     project.validate()
     evaluator = project.evaluator()
@@ -88,7 +79,7 @@ def test_custom_calls_have_separate_temporary_scope_for_every_call():
     sprite = project.active_track.sprite
     custom = CodeStack(new_id(), event=CustomHat(new_id(), [{"id": new_id(), "kind": "label", "text": "counter"}]),
                        commands=[write(3, "change"), b("wait", ticks=1), b("return", value=get())])
-    caller = stack(write(100), b("set_x", value=b("add", a=make_call(custom), b=make_call(custom))),
+    caller = script(write(100), b("set_x", value=b("add", a=make_call(custom), b=make_call(custom))),
                    b("set_y", value=get()), b("rotation", value=get("Count")))
     install(sprite, custom, caller)
     project.validate()
@@ -106,7 +97,7 @@ def test_temporary_values_survive_loops_and_checkpoints_without_becoming_project
     sprite = project.active_track.sprite
     loop = b("repeat", count=150)
     loop.bodies["body"] = [write(1, "change"), b("wait", ticks=1), b("set_x", value=get())]
-    install(sprite, stack(loop, b("set_y", value=get())))
+    install(sprite, script(loop, b("set_y", value=get())))
     project.validate()
     evaluator = project.evaluator()
     assert evaluator.evaluate(300).sprites[sprite.id].x == 150

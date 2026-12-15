@@ -1,9 +1,9 @@
+import pytest
 from script_helpers import script_sound
 from io import BytesIO
 import json
 from pathlib import Path
 import tempfile
-import unittest
 from unittest.mock import patch
 import warnings
 import zipfile
@@ -43,18 +43,18 @@ def manifest(**updates):
     return value
 
 
-class ProjectIoTests(unittest.TestCase):
+class TestProjectIo:
     def test_rejects_invalid_or_missing_random_seed_before_decoding(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "seed.5graft"
             for seed in (True, 1.5, None, "120", -(2 ** 31) - 1, 2 ** 31):
                 self._write_archive(path, manifest(random_seed=seed), {})
-                with self.assertRaisesRegex(ProjectFormatError, "random_seed"):
+                with pytest.raises(ProjectFormatError, match="random_seed"):
                     load_project(path)
             data = manifest()
             del data["random_seed"]
             self._write_archive(path, data, {})
-            with self.assertRaisesRegex(ProjectFormatError, "random_seed"):
+            with pytest.raises(ProjectFormatError, match="random_seed"):
                 load_project(path)
 
     def test_rejects_invalid_or_missing_project_duration_before_decoding(self):
@@ -63,12 +63,12 @@ class ProjectIoTests(unittest.TestCase):
             for value in (0, -1, True, 1.5, None, 2 ** 31, "120"):
                 data = manifest(duration_ticks=value)
                 self._write_archive(path, data, {})
-                with self.assertRaisesRegex(ProjectFormatError, "duration_ticks"):
+                with pytest.raises(ProjectFormatError, match="duration_ticks"):
                     load_project(path)
             data = manifest()
             del data["duration_ticks"]
             self._write_archive(path, data, {})
-            with self.assertRaisesRegex(ProjectFormatError, "duration_ticks"):
+            with pytest.raises(ProjectFormatError, match="duration_ticks"):
                 load_project(path)
 
     def _write_archive(self, path, data, members):
@@ -93,32 +93,31 @@ class ProjectIoTests(unittest.TestCase):
                 script_sound(project, clip, start=8)
             project.playhead_tick = 19
             save_project(path, project)
-            self.assertFalse(project.dirty)
+            assert not project.dirty
             with zipfile.ZipFile(path) as archive:
                 saved = json.loads(archive.read("manifest.json"))
-                self.assertEqual(saved["schema_version"], SCHEMA_VERSION)
-                self.assertEqual(saved["random_seed"], project.random_seed)
-                self.assertEqual(len(saved["visual_tracks"]), 3)
+                assert saved["schema_version"] == SCHEMA_VERSION
+                assert saved["random_seed"] == project.random_seed
+                assert len(saved["visual_tracks"]) == 3
                 for row in saved["visual_tracks"]:
-                    self.assertNotIn("source_kind", row)
+                    assert "source_kind" not in row
                     with Image.open(BytesIO(archive.read(row["costumes"][0]["path"]))) as image:
-                        self.assertEqual(image.size, (row["width"], row["height"]))
-                self.assertEqual(len(saved["visual_tracks"][2]["sounds"]), 2)
+                        assert image.size == (row["width"], row["height"])
+                assert len(saved["visual_tracks"][2]["sounds"]) == 2
             loaded = load_project(path)
-            self.assertEqual(loaded.timeline_order, project.timeline_order)
-            self.assertEqual([t.name for t in loaded.visual_tracks], ["Exact pixels", "first", "second"])
-            self.assertEqual([t.enabled for t in loaded.visual_tracks], [True, True, False])
-            self.assertEqual(loaded.visual_tracks[1].sprite.active_costume.drawing.pixel(1, 1),
-                             (255, 0, 127, 3))
-            self.assertEqual(loaded.visual_tracks[2].sprite.sounds[1].volume, 80)
-            self.assertEqual(loaded.playhead_tick, 19)
-            self.assertEqual(loaded.active_visual_track_id, project.active_visual_track_id)
-            self.assertFalse(loaded.dirty)
+            assert loaded.timeline_order == project.timeline_order
+            assert [t.name for t in loaded.visual_tracks] == ["Exact pixels", "first", "second"]
+            assert [t.enabled for t in loaded.visual_tracks] == [True, True, False]
+            assert loaded.visual_tracks[1].sprite.active_costume.drawing.pixel(1, 1) == (255, 0, 127, 3)
+            assert loaded.visual_tracks[2].sprite.sounds[1].volume == 80
+            assert loaded.playhead_tick == 19
+            assert loaded.active_visual_track_id == project.active_visual_track_id
+            assert not loaded.dirty
             for expected, actual in zip(project.visual_tracks, loaded.visual_tracks):
                 a, b = expected.sprite, actual.sprite
-                self.assertEqual((b.width, b.height, b.x, b.y), (a.width, a.height, a.x, a.y))
-                self.assertEqual(bytes(b.active_costume.drawing.pixels), bytes(a.active_costume.drawing.pixels))
-            self.assertEqual(bytes(project.composite(19).pixels), bytes(loaded.composite(19).pixels))
+                assert (b.width, b.height, b.x, b.y) == (a.width, a.height, a.x, a.y)
+                assert bytes(b.active_costume.drawing.pixels) == bytes(a.active_costume.drawing.pixels)
+            assert bytes(project.composite(19).pixels) == bytes(loaded.composite(19).pixels)
 
     def test_code_timing_persists_and_old_schemas_are_rejected(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -129,20 +128,20 @@ class ProjectIoTests(unittest.TestCase):
             project.set_duration_ticks(75)
             save_project(path, project)
             loaded = load_project(path)
-            self.assertEqual(loaded.active_track.sprite.program, project.active_track.sprite.program)
-            self.assertEqual(loaded.duration_ticks, 75)
-            self.assertFalse(loaded.dirty)
+            assert loaded.active_track.sprite.program == project.active_track.sprite.program
+            assert loaded.duration_ticks == 75
+            assert not loaded.dirty
 
             costume_path = "tracks/track_one/costumes/costume_one.png"
             for version in (0, -1):
                 self._write_archive(path, manifest(schema_version=version), {costume_path: png_bytes()})
-                with self.assertRaisesRegex(ProjectFormatError, "unsupported project format"):
+                with pytest.raises(ProjectFormatError, match="unsupported project format"):
                     load_project(path)
             for value in (0, -1, 4097, True, 1.5, None):
                 data = manifest()
                 data["visual_tracks"][0]["costumes"][0]["duration_costumes"] = value
                 self._write_archive(path, data, {costume_path: png_bytes()})
-                with self.assertRaisesRegex(ProjectFormatError, "fields"):
+                with pytest.raises(ProjectFormatError, match="fields"):
                     load_project(path)
 
     def test_failed_atomic_replace_keeps_old_file_and_project_dirty(self):
@@ -153,10 +152,10 @@ class ProjectIoTests(unittest.TestCase):
             before = path.read_bytes()
             project.active_document.set_pixel(0, 0, (9, 9, 9, 9))
             with patch("fivegraft.files.os.replace", side_effect=OSError("disk full")):
-                with self.assertRaises(ProjectSaveError):
+                with pytest.raises(ProjectSaveError):
                     save_project(path, project)
-            self.assertEqual(path.read_bytes(), before)
-            self.assertTrue(project.dirty)
+            assert path.read_bytes() == before
+            assert project.dirty
 
     def test_rejects_invalid_timeline_order(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -164,38 +163,37 @@ class ProjectIoTests(unittest.TestCase):
             costume_path = "tracks/track_one/costumes/costume_one.png"
             for order in (None, "track_one", [], ["missing"],
                           ["track_one", "track_one"], [{}]):
-                with self.subTest(order=order):
-                    self._write_archive(path, manifest(timeline_order=order),
-                                        {costume_path: png_bytes()})
-                    with self.assertRaisesRegex(ProjectFormatError, "Timeline order"):
-                        load_project(path)
+                self._write_archive(path, manifest(timeline_order=order),
+                                    {costume_path: png_bytes()})
+                with pytest.raises(ProjectFormatError, match="Timeline order"):
+                    load_project(path)
 
     def test_rejects_old_schema_paths_members_and_bad_pngs(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "bad.5graft"
             costume_path = "tracks/track_one/costumes/costume_one.png"
             self._write_archive(path, manifest(schema_version=0), {costume_path: png_bytes()})
-            with self.assertRaisesRegex(ProjectFormatError, "unsupported project format"):
+            with pytest.raises(ProjectFormatError, match="unsupported project format"):
                 load_project(path)
             self._write_archive(path, manifest(schema_version=99), {costume_path: png_bytes()})
-            with self.assertRaisesRegex(ProjectFormatError, "newer project format"):
+            with pytest.raises(ProjectFormatError, match="newer project format"):
                 load_project(path)
             self._write_archive(path, manifest(), {costume_path: png_bytes(), "../escape": b"x"})
-            with self.assertRaisesRegex(ProjectFormatError, "unsafe"):
+            with pytest.raises(ProjectFormatError, match="unsafe"):
                 load_project(path)
             self._write_archive(path, manifest(), {})
-            with self.assertRaisesRegex(ProjectFormatError, "Missing"):
+            with pytest.raises(ProjectFormatError, match="Missing"):
                 load_project(path)
             self._write_archive(path, manifest(), {costume_path: png_bytes((1, 2))})
-            with self.assertRaisesRegex(ProjectFormatError, "dimensions"):
+            with pytest.raises(ProjectFormatError, match="dimensions"):
                 load_project(path)
             self._write_archive(path, manifest(), {costume_path: png_bytes(mode="RGB")})
-            with self.assertRaisesRegex(ProjectFormatError, "8-bit RGBA"):
+            with pytest.raises(ProjectFormatError, match="8-bit RGBA"):
                 load_project(path)
             duplicate = manifest()
             duplicate["visual_tracks"].append(dict(duplicate["visual_tracks"][0]))
             self._write_archive(path, duplicate, {costume_path: png_bytes()})
-            with self.assertRaisesRegex(ProjectFormatError, "Duplicate project ID"):
+            with pytest.raises(ProjectFormatError, match="Duplicate project ID"):
                 load_project(path)
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", UserWarning)
@@ -203,7 +201,7 @@ class ProjectIoTests(unittest.TestCase):
                     archive.writestr("manifest.json", json.dumps(manifest()))
                     archive.writestr(costume_path, png_bytes())
                     archive.writestr(costume_path, png_bytes())
-            with self.assertRaisesRegex(ProjectFormatError, "duplicate member"):
+            with pytest.raises(ProjectFormatError, match="duplicate member"):
                 load_project(path)
 
     def test_rejects_duplicate_json_keys_unexpected_member_and_rgba_limit(self):
@@ -215,10 +213,10 @@ class ProjectIoTests(unittest.TestCase):
             with zipfile.ZipFile(path, "w") as archive:
                 archive.writestr("manifest.json", manifest_text)
                 archive.writestr(costume_path, png_bytes())
-            with self.assertRaisesRegex(ProjectFormatError, "Duplicate manifest field"):
+            with pytest.raises(ProjectFormatError, match="Duplicate manifest field"):
                 load_project(path)
             self._write_archive(path, manifest(), {costume_path: png_bytes(), "extra.bin": b"x"})
-            with self.assertRaisesRegex(ProjectFormatError, "unexpected files"):
+            with pytest.raises(ProjectFormatError, match="unexpected files"):
                 load_project(path)
             large = manifest()
             large["visual_tracks"][0].update(width=4096, height=4096)
@@ -226,7 +224,7 @@ class ProjectIoTests(unittest.TestCase):
                 {"id": f"costume_{i}", "path": f"tracks/track_one/costumes/costume_{i}.png"}
                 for i in range(9)]
             self._write_archive(path, large, {})
-            with self.assertRaisesRegex(ProjectFormatError, "512 MiB"):
+            with pytest.raises(ProjectFormatError, match="512 MiB"):
                 load_project(path)
 
     def test_sprite_geometry_is_required_and_validated_before_decoding(self):
@@ -238,21 +236,16 @@ class ProjectIoTests(unittest.TestCase):
                 if field in ("width", "height"):
                     values += [0, -1, MAX_SIZE + 1]
                 for value in values:
-                    with self.subTest(field=field, value=value):
-                        data = manifest()
-                        if value is None:
-                            del data["visual_tracks"][0][field]
-                        else:
-                            data["visual_tracks"][0][field] = value
-                        self._write_archive(path, data, {costume_path: png_bytes()})
-                        with self.assertRaisesRegex(ProjectFormatError, field):
-                            load_project(path)
+                    data = manifest()
+                    if value is None:
+                        del data["visual_tracks"][0][field]
+                    else:
+                        data["visual_tracks"][0][field] = value
+                    self._write_archive(path, data, {costume_path: png_bytes()})
+                    with pytest.raises(ProjectFormatError, match=field):
+                        load_project(path)
             data = manifest(stage={"width": 4096, "height": 4096})
             self._write_archive(path, data, {costume_path: png_bytes()})
             with patch("fivegraft.project_io.MAX_PROJECT_RGBA_BYTES", 16):
                 loaded = load_project(path)
-            self.assertEqual(loaded.rgba_bytes, 16)
-
-
-if __name__ == "__main__":
-    unittest.main()
+            assert loaded.rgba_bytes == 16

@@ -1,23 +1,14 @@
-import os
 from unittest.mock import patch
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
+from qt_helpers import close_window, make_window
 import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox
+from PySide6.QtWidgets import QDialog, QDialogButtonBox
 
-from fivegraft.main_window import MainWindow
 from fivegraft.project import Project
-from fivegraft.settings import AppSettings, DEFAULT_TOOL_SHORTCUTS
+from fivegraft.settings import DEFAULT_TOOL_SHORTCUTS
 from fivegraft.text_ui import TextDialog, render_text, text_font_family
 from fivegraft.app import available_fonts
-
-
-@pytest.fixture
-def app():
-    return QApplication.instance() or QApplication([])
 
 
 def test_w95f_text_has_exact_color_and_unsmoothed_edges(app):
@@ -134,8 +125,7 @@ def test_text_preview_background_contrasts_with_text(app, color, background):
 
 def test_text_placement_cancel_commit_undo_and_eyedropper_layout(app):
     project = Project.create(width=128, height=128, initially_saved=True)
-    with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
-        window = MainWindow(project)
+    window = make_window(project)
     try:
         window.editor_tabs.setCurrentWidget(window.editor_panel)
         window.show()
@@ -178,5 +168,4 @@ def test_text_placement_cancel_commit_undo_and_eyedropper_layout(app):
         window.redo()
         assert bytes(window.document.pixels) != before
     finally:
-        with patch.object(window, "_confirm_unsaved", return_value=True):
-            window.close()
+        close_window(window)

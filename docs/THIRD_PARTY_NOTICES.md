@@ -5,7 +5,7 @@ Copyright (c) 2026 GitGetGot415. 5graft's own source and supplied icon assets ar
 Packaged builds include these separately licensed dependencies:
 
 - [W95FA (`fonts/W95F.otf`)](https://www.dafont.com/w95fa.font) by MadeByArne: SIL Open Font License. The publisher's unchanged [OFL text](licenses/W95FA-OFL.txt) and [readme](licenses/W95FA-README.txt) are included. The font is bundled for the application interface.
-- [Roboto (`fonts/Roboto-Regular.ttf`)](https://www.dafont.com/roboto.font) is bundled as an interface font. The font file credits Google (2011) and exactly matches the file in the downloaded archive. Its accompanying [notice](ROBOTO_NOTICE.txt) permits using the materials to develop apps and in apps; the notice is included in packaged builds.
+- [Roboto (`fonts/Roboto-Regular.ttf`)](https://www.dafont.com/roboto.font) is bundled as an interface font. The font file credits Google (2011) and exactly matches the file in the downloaded archive. Its accompanying [notice](licenses/Roboto-NOTICE.txt) permits using the materials to develop apps and in apps; the notice is included in packaged builds.
 - [Qt for Python / PySide6](https://doc.qt.io/qtforpython-6/): open-source LGPLv3/GPLv3 alternatives, or a commercial license. Qt libraries are dynamically linked; some optional plugins use GPLv3-only terms. The build includes the version-matched [Qt license texts and third-party attribution records](licenses/Qt-6.8.3-NOTICES.txt), [Qt for Python license texts](licenses/Qt-for-Python-6.8.3-NOTICES.txt), and original wheel notices. This project does not claim a commercial Qt license.
 - [Pillow](https://python-pillow.github.io/): MIT-CMU license.
 - [Python](https://www.python.org/): Python Software Foundation License.

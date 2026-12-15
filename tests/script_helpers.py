@@ -5,6 +5,29 @@ from fivegraft.graphics import render_graphics
 from fivegraft.model import PixelDocument
 
 
+def script(*commands, tick=0, mode=None, broadcast="", x=30, y=30):
+    """One stack under a when hat: at a tick, or on receiving broadcast."""
+    mode = mode or ("receive" if broadcast else "tick")
+    return CodeStack(new_id(), x, y, EventHat(new_id(), tick, mode, broadcast), list(commands))
+
+
+def program(*stacks):
+    return Program(list(stacks), [stack.id for stack in stacks])
+
+
+def install(sprite, *stacks):
+    """Replace a sprite's code with these stacks, run in the given order."""
+    sprite.program = program(*stacks)
+
+
+def add_stack(sprite, *commands, tick=0):
+    """Append one more stack to a sprite's existing code."""
+    stack = script(*commands, tick=tick)
+    sprite.program.stacks.append(stack)
+    sprite.program.execution_order.append(stack.id)
+    return stack
+
+
 def script_costumes(sprite, lengths=None, *, start=0, hide=False):
     lengths = lengths if lengths is not None else [10] * sprite.costume_count
     x, y = sprite.x, sprite.y

@@ -1,6 +1,4 @@
-from script_helpers import script_sound
-import os
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from qt_helpers import close_window, flush, open_window
 
 from unittest.mock import patch
 
@@ -11,37 +9,22 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QLabel, QMenu
 
 from fivegraft.animation import AudioClip, new_id
-from fivegraft.app import apply_app_font
 from fivegraft.code import Block, MAX_POSITION, make_block
 from script_helpers import evaluate_position
-from fivegraft.block_registry import BLOCKS, PALETTE_KINDS, MATH_FUNCTIONS
+from fivegraft.block_registry import PALETTE_KINDS, MATH_FUNCTIONS
 from fivegraft.block_style import BLOCK_HEIGHT, HAT_HEIGHT, MIME_BLOCK, category_color, category, input_palette
 from fivegraft.block_inputs import MathInput
 from fivegraft.block_rows import AdjustmentButton
-from fivegraft.main_window import MainWindow
 from fivegraft.dialogs import SettingsDialog
 from fivegraft.project_io import load_project, save_project
-from fivegraft.settings import AppSettings
 from test_code import moving_project, program, stack
 
 
 @pytest.fixture
 def window():
-    app = QApplication.instance() or QApplication([])
-    apply_app_font(app)
-    with patch("fivegraft.main_window.load_settings", return_value=AppSettings()):
-        window = MainWindow(moving_project())
-    window.show()
-    window.editor_tabs.setCurrentWidget(window.code_panel)
-    app.processEvents()
+    window = open_window(moving_project(), font=True, tab="code_panel")
     yield window
-    with patch.object(window, "_confirm_unsaved", return_value=True):
-        window.close()
-    app.processEvents()
-
-
-def flush():
-    QApplication.processEvents()
+    close_window(window)
 
 
 def reset(window):

@@ -1,17 +1,15 @@
-import os
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from unittest.mock import patch
+from qt_helpers import qt_app
 
 from PySide6.QtCore import QSize
 from PySide6.QtGui import QColor, QImage
-from PySide6.QtWidgets import QApplication
 
 from fivegraft.resources import accent_asset_pixmap
 
 
 def test_shared_asset_cache_preserves_pixels_and_separates_colors_sizes_and_opacity(tmp_path):
-    app = QApplication.instance() or QApplication([])
+    app = qt_app()
     path = tmp_path / "markers.png"
     source = QImage(3, 1, QImage.Format.Format_RGBA8888)
     source.setPixelColor(0, 0, QColor(255, 0, 0, 128))

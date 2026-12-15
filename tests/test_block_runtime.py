@@ -2,24 +2,19 @@ from copy import deepcopy
 import json
 
 import pytest
+from script_helpers import install, script
 
 from fivegraft.animation import Sprite
 from fivegraft.block_registry import BLOCKS
-from fivegraft.code import (Block, CodeStack, EventHat, Program, make_block as b, new_id,
-                            translate_path, MAX_DEPTH, add_conditional_branch)
+from fivegraft.code import (
+    Block, CodeStack, Program, make_block as b, new_id, translate_path, MAX_DEPTH,
+    add_conditional_branch,
+)
 from fivegraft.project import Project, SpriteTrack
 from fivegraft.project_io import save_project, load_project
 from fivegraft.runtime import ProjectEvaluator, RuntimeDiagnostic, EvaluationCancelled, pixel_position
 from fivegraft.values import rounded, equal
 from fivegraft.easing import TWEEN_CURVES, EASING_DIRECTIONS, eased_progress
-
-
-def script(*nodes, tick=0):
-    return CodeStack(new_id(), event=EventHat(new_id(), tick), commands=list(nodes))
-
-
-def install(sprite, *stacks):
-    sprite.program = Program(list(stacks), [s.id for s in stacks])
 
 
 def setup():
