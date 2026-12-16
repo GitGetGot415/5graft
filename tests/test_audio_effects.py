@@ -402,6 +402,35 @@ def test_lowpass_tween_from_bypass_starts_audibly_open(tmp_path):
     assert rms(samples, .6, .7) < 250
 
 
+def test_lowpass_tween_in_preview_does_not_click_at_tick_boundaries(tmp_path):
+    project, sprite, clip = tone_project()
+    add_stack(sprite, make_block("sound_filter", sound_id=clip.id, filter="lowpass", frequency=1600),
+              make_block("sound", sound_id=clip.id), make_block("wait", ticks=15),
+              make_block("sound_filter", mode="tween", sound_id=clip.id, filter="lowpass",
+                         frequency=160, ticks=75))
+    path = tmp_path / "preview.wav"
+    sound, = project.sound_schedule()
+    render_sound_audio(sound, path)
+    samples = decode(path)
+    assert rms(samples, .85, .95) < rms(samples, .05, .1) / 4
+    boundaries = (change.tick * 400 for change in sound.changes if 15 < change.tick < 90)
+    # At 48 kHz the largest normal sample step for this tone is about 288 units.
+    # Restarting the filter at each change produces jumps of several thousand units.
+    assert max(abs(samples[i] - samples[i - 1]) for i in boundaries) < 450
+
+
+def test_pitch_tween_in_preview_does_not_insert_silent_samples_between_spans(tmp_path):
+    project, sprite, clip = tone_project()
+    add_stack(sprite, make_block("sound", sound_id=clip.id), make_block("wait", ticks=15),
+              make_block("sound_effect", mode="tween", sound_id=clip.id, effect="pitch", value=12, ticks=50))
+    path = tmp_path / "preview.wav"
+    sound, = project.sound_schedule()
+    render_sound_audio(sound, path)
+    samples = decode(path)
+    boundaries = (change.tick * 400 for change in sound.changes[1:])
+    assert max(abs(samples[i] - samples[i - 1]) for i in boundaries) < 1000
+
+
 @pytest.mark.parametrize("kind", ["highpass", "lowpass"])
 def test_filter_peak_tween_is_audible_from_prior_resonance(tmp_path, kind):
     project, sprite, clip = tone_project()
