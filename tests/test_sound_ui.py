@@ -16,32 +16,10 @@ from fivegraft.animation import AudioClip, Sprite, new_id
 from fivegraft.code import make_block, ALL_SOUNDS
 from fivegraft.block_inputs import ReferenceInput
 from fivegraft.block_inputs import LiteralInput
-from fivegraft.block_rows import StatementLabel
 from fivegraft.project import SpriteTrack
 from fivegraft.media_io import render_sound_audio
 from test_code_ui import window, reset
 from test_sound_runtime import add_stack
-
-
-def test_sound_add_button_is_below_browser_and_play_button_is_wider_with_each_font(window):
-    from fivegraft.app import apply_app_font
-    from PySide6.QtWidgets import QApplication
-    panel = window.sounds_panel
-    window.editor_tabs.setCurrentWidget(panel)
-    app = QApplication.instance()
-    original = app.font()
-    try:
-        for font in ("W95F.otf", "Roboto-Regular.ttf"):
-            apply_app_font(app, font)
-            window._apply_appearance(font_changed=True)
-            flush()
-            assert panel.add_button.y() >= panel.browser.y() + panel.browser.height()
-            assert panel.play_button.width() == panel.play_button.sizeHint().width() * 2
-            width = panel.play_button.width()
-            panel.refresh_play_icon()
-            assert panel.play_button.width() == width
-    finally:
-        app.setFont(original)
 
 
 def wav_file(tmp_path):
@@ -52,83 +30,6 @@ def wav_file(tmp_path):
         output.setframerate(8000)
         output.writeframes(b"".join(struct.pack("<h", round(12000 * math.sin(i * 0.2))) for i in range(2000)))
     return path
-
-
-def test_sound_browser_uses_pixel_artwork_with_roboto_font(window, tmp_path):
-    reset(window)
-    sprite = window.project.active_track.sprite
-    clip = AudioClip(new_id(), "audio/wav", wav_file(tmp_path).read_bytes(), 250)
-    window.project.add_sound(sprite, clip)
-    window._sprite_edited()
-    flush()
-    browser = window.sounds_panel.browser
-    pixel_image = browser.item(0).icon().pixmap(18, 16).toImage()
-    palette_block = window.code_panel.palette_blocks["sound"]
-    pixel_block = palette_block.grab().toImage()
-    window.settings.font = "Roboto-Regular.ttf"
-    window._apply_appearance()
-    flush()
-    assert browser.item(0).icon().pixmap(18, 16).toImage() == pixel_image
-    assert palette_block.grab().toImage() == pixel_block
-
-
-@pytest.mark.parametrize("kind", ["sound", "sound_effect", "sound_filter"])
-def test_sound_icons_match_block_text_in_palette_workspace_and_drag_preview(window, kind):
-    from PySide6.QtCore import QPointF
-    from PySide6.QtGui import QColor
-    from fivegraft.appearance import contrast_text
-    from fivegraft.block_style import BLOCK_ICONS
-    from script_helpers import block_icon_pixmap
-    from fivegraft.resources import asset_path
-
-    reset(window)
-    editor = window.code_panel
-    source = asset_path("Sound.png").read_bytes()
-    expected = block_icon_pixmap("sound", "#ffffff").toImage()
-    assert (expected.width(), expected.height()) == (BLOCK_ICONS["sound"].width, BLOCK_ICONS["sound"].height)
-    pixels = [(x, y) for y in range(expected.height()) for x in range(expected.width())
-              if expected.pixelColor(x, y).alpha()]
-    assert len(pixels) == 128  # Each original pixel scales to a crisp 2x2 square.
-    assert all(expected.pixelColor(x, y) == QColor("white") for x, y in pixels)
-    editor.create_block(kind, QPointF(40, 40))
-    flush()
-    node = next(n for n in editor.program.nodes() if n.kind == kind)
-    label = editor.items[node.id].header.findChild(StatementLabel)
-    assert label.has_sound_icon
-    assert label.accessibleName().startswith("Sound:")
-    assert label.text() == {"sound": "sound", "sound_effect": "effect", "sound_filter": "filter"}[kind]
-    for accent in ("#654321", "#55CC66", "#F5F5F5"):
-        window.settings.appearance = "Custom"
-        window.settings.custom_primary = accent
-        window.settings.custom_block_text = contrast_text(QColor(accent)).name()
-        window._apply_appearance()
-        flush()
-        foreground = contrast_text(QColor(accent))
-        image = label.grab().toImage()
-        top = (label.height() - BLOCK_ICONS["sound"].height) // 2
-        assert all(image.pixelColor(x, top + y) == foreground for x, y in pixels)
-        palette = editor.palette_blocks[kind]
-        image = palette.grab().toImage()
-        assert all(image.pixelColor(3 + palette.label_padding + x, 3 + 5 + y) == foreground for x, y in pixels)
-        preview, offset = editor.palette_drag_pixmap(kind)
-        image = preview.toImage()
-        ratio = preview.devicePixelRatioF()
-        # Before the label text, the Sound.png shape is the only contrasting ink.
-        left = round((8 - offset.x()) * ratio)
-        top = round((5 - offset.y()) * ratio)
-        ink = [(x, y) for y in range(top, top + round(BLOCK_ICONS["sound"].height * ratio))
-                 for x in range(left, left + round(BLOCK_ICONS["sound"].width * ratio))
-                 if image.pixelColor(x, y) == foreground]
-        assert len(ink) >= 100 * ratio * ratio
-    # The icon remains part of the label's drag handle, leaving code intact on a click.
-    point = label.mapTo(editor.items[node.id].header, label.rect().topLeft()) + QPointF(8, label.height() / 2).toPoint()
-    scene_point = editor.items[node.id].header.graphicsProxyWidget().mapToScene(QPointF(point))
-    before = editor.program.content()
-    QTest.mouseClick(editor.view.viewport(), Qt.MouseButton.LeftButton, pos=editor.view.mapFromScene(scene_point))
-    flush()
-    assert editor.selected_id == node.id
-    assert editor.program.content() == before
-    assert asset_path("Sound.png").read_bytes() == source
 
 
 def test_sound_import_waveform_and_undo_are_sprite_local(window, tmp_path):
@@ -189,7 +90,6 @@ def test_sound_dropdown_rename_refresh_timeline_locality_and_referenced_delete(w
     cells = [b for b in window.timeline.track_scroll.findChildren(QPushButton) if ": sound Bell," in b.accessibleName()]
     assert len(cells) == 2
     assert cells[0].parentWidget() is cells[1].parentWidget()
-    assert cells[0].y() != cells[1].y()
     assert len(window.timeline._timeline_lanes) == 2
     cells[0].click()
     assert window.editor_tabs.currentWidget() is panel

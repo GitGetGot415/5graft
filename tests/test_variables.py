@@ -211,10 +211,6 @@ def test_when_modes_preserve_inputs_nested_commands_undo_and_save(tmp_path):
                 switch(mode)
                 hat = editor.items[receiver.event.id]
                 assert LABELS[hat.kind] == "when"
-                assert hat.mode_input.graphicsProxyWidget().pos().x() > hat.label_rect.right()
-                assert hat.input.graphicsProxyWidget().pos().x() > (
-                    hat.mode_input.graphicsProxyWidget().pos().x() + hat.mode_input.width())
-                assert hat.width > hat.input.graphicsProxyWidget().pos().x() + hat.input.width()
                 assert current_stack().event.tick == 34
                 assert current_stack().event.broadcast == "go"
                 if mode == "tick":

@@ -5,7 +5,7 @@ from script_helpers import install, script
 
 import pytest
 from PySide6.QtCore import QPointF
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QMessageBox
 
 from fivegraft.animation import AudioClip, Sprite
 from fivegraft.code import (
@@ -346,7 +346,6 @@ def test_custom_editor_creates_hat_palette_inputs_and_return(window):
     assert isinstance(editor.items[custom.event.id], CustomDefinitionItem)
     token = "custom:" + custom.event.id
     assert token in editor.palette_blocks
-    assert editor.make_block_button.y() < editor.palette_blocks["return"].y() < editor.palette_blocks[token].y()
     assert category_color("Custom", window.theme).name().upper() == window.theme.block_colors["Custom"]
     assert category_color("Variables", window.theme).name().upper() == window.theme.block_colors["Variables"]
     item = editor.items[custom.event.id]
@@ -430,7 +429,6 @@ def test_signature_edits_refresh_existing_calls_and_remove_unused_parameter_refe
     assert call.inputs[key] == 18
     assert call.inputs["arg_" + custom.event.parts[-1]["id"]] is False
     assert editor.palette_blocks["custom:" + custom.event.id].label.startswith("multiply")
-    assert editor.palette_blocks["custom:" + custom.event.id].has_cloud_icon
 
     def remove(dialog):
         dialog.select_part(custom.event.parts[1]["id"])
@@ -448,37 +446,6 @@ def test_signature_edits_refresh_existing_calls_and_remove_unused_parameter_refe
     flush(2)
     restored = next(s for s in editor.program.stacks if isinstance(s.event, CustomHat))
     assert restored.commands[0].inputs["value"].kind == "custom_argument"
-
-
-def test_custom_dialog_and_existing_blocks_follow_fonts_and_appearance(window):
-    from fivegraft.app import apply_app_font
-    from fivegraft.custom_block_ui import CustomBlockDialog
-    from fivegraft.block_style import category_color
-    from fivegraft.appearance import APPEARANCE_PRESETS
-    app = QApplication.instance()
-    original_font = app.font()
-    dialog = CustomBlockDialog(window.settings, parent=window)
-    dialog.add_part("value")
-    dialog.add_part("boolean")
-    dialog.show()
-    flush(2)
-    try:
-        for theme, font in (("Dark", "Roboto-Regular.ttf"), ("Light", "W95F.otf")):
-            window.settings.appearance = theme
-            window.settings.font = font
-            apply_app_font(app, font)
-            window._apply_appearance(font_changed=True)
-            flush(2)
-            for button in dialog.part_buttons.values():
-                assert button.width() >= button.sizeHint().width()
-                assert button.height() >= button.sizeHint().height()
-                assert not button.grab().isNull()
-            assert not dialog.grab().isNull()
-            assert category_color("Variables", window.theme).name().upper() == window.theme.block_colors["Variables"]
-            assert category_color("Custom", window.theme).name().upper() == APPEARANCE_PRESETS[theme]["block_colors"]["Custom"]
-    finally:
-        dialog.close()
-        app.setFont(original_font)
 
 
 def test_custom_output_shapes_follow_boolean_returns_and_nested_calls():
@@ -502,43 +469,7 @@ def test_custom_output_shapes_follow_boolean_returns_and_nested_calls():
     assert results[statement.event.id] is None
 
 
-def test_custom_hat_has_continuous_fill_with_tall_inputs_and_font_changes(window):
-    from PySide6.QtGui import QImage, QPainter
-    from PySide6.QtCore import Qt
-    from fivegraft.app import apply_app_font
-    from fivegraft.block_style import HAT_HEIGHT, HAT_RISE, category_color
-    app = QApplication.instance()
-    original_font = app.font()
-    custom = definition()
-    custom.event.parts.append({"id": new_id(), "kind": "boolean", "text": "enabled"})
-    install(window.project.active_track.sprite, custom)
-    editor = window.code_panel
-    try:
-        for font in ("W95F.otf", "Roboto-Regular.ttf"):
-            window.settings.font = font
-            apply_app_font(app, font)
-            window._apply_appearance(font_changed=True)
-            editor.sync(rebuild_now=True)
-            flush(2)
-            item = editor.items[custom.event.id]
-            assert item.height > HAT_HEIGHT
-            # The old extension overlapped the hat, cutting out a one-pixel stripe.
-            assert item.path().contains(QPointF(item.width - 4, HAT_HEIGHT - .5))
-            image = QImage(item.width + 2, item.height + 2, QImage.Format.Format_ARGB32)
-            image.fill(Qt.GlobalColor.transparent)
-            painter = QPainter(image)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(category_color("Custom", window.theme))
-            painter.drawPath(item.path())
-            painter.end()
-            assert all(image.pixelColor(item.width - 4, y) == category_color("Custom", window.theme)
-                       for y in range(HAT_RISE + 2, item.height - 1))
-    finally:
-        app.setFont(original_font)
-
-
 def test_boolean_custom_calls_refresh_palette_workspace_nested_inputs_and_undo(window):
-    from PySide6.QtGui import QPainterPath
     from fivegraft.block_rows import InputRow
     project = window.project
     editor = window.code_panel
@@ -552,7 +483,6 @@ def test_boolean_custom_calls_refresh_palette_workspace_nested_inputs_and_undo(w
     editor.sync(rebuild_now=True)
     flush(2)
     token = "custom:" + custom.event.id
-    curve = QPainterPath.ElementType.CurveToElement
 
     def check(result):
         palette = editor.palette_blocks[token]
@@ -560,88 +490,17 @@ def test_boolean_custom_calls_refresh_palette_workspace_nested_inputs_and_undo(w
         row = next(row for row in editor.items[conditional.id].header.findChildren(InputRow)
                    if row.reporter and row.definition.category == "Custom")
         assert palette.result == item.header.result == row.result == result
-        for path in (palette.outline, item.path()):
-            has_curves = any(path.elementAt(i).type == curve for i in range(path.elementCount()))
-            assert has_curves == (result != "boolean")
-        return row
 
     check("value")
     editor.edit_input(custom.commands[0].id, "value", make_block("compare", value_0=0, value_1=1))
     flush(2)
-    row = check("boolean")
-    nested_preview = row.drag_pixmap().toImage()
-    assert nested_preview.pixelColor(2, 2).alpha() == 0
-    assert nested_preview.pixelColor(2, nested_preview.height() // 2).alpha() > 0
-    for zoom in (.5, 1, 2):
-        editor.view.set_zoom(zoom)
-        preview, _ = editor.palette_drag_pixmap(token)
-        assert not preview.isNull()
-        image = preview.toImage()
-        assert image.pixelColor(1, 1).alpha() == 0
+    check("boolean")
     window.undo()
     flush(2)
     check("value")
     window.redo()
     flush(2)
     check("boolean")
-
-
-@pytest.mark.parametrize("reporter", [False, True])
-def test_global_cloud_icons_in_definitions_calls_and_previews_follow_appearance(window, reporter):
-    from PySide6.QtGui import QColor
-    from fivegraft.block_style import BLOCK_ICONS
-    from script_helpers import block_icon_pixmap
-    from fivegraft.block_rows import BlockLabel
-    from fivegraft.resources import asset_path
-    project, editor = window.project, window.code_panel
-    source = asset_path("Cloud.png").read_bytes()
-    custom = definition(global_scope=True)
-    local = definition()
-    if reporter:
-        custom.commands = [make_block("return", value=make_block("compare", value_0=0, value_1=1))]
-    call = make_call(custom)
-    if reporter:
-        code = script(make_block("if", condition=call), x=40, y=240)
-    else:
-        code = script(call, x=40, y=240)
-    install(project.active_track.sprite, custom, local, code)
-    window._sprite_checkpoint = project.snapshot()
-    editor.sync(rebuild_now=True)
-    flush(2)
-    token = "custom:" + custom.event.id
-    assert editor.palette_blocks[token].has_cloud_icon
-    assert editor.palette_blocks[token].accessibleName().startswith("Global")
-    assert not editor.palette_blocks["custom:" + local.event.id].has_cloud_icon
-    labels = [label for item in editor.items.values() if hasattr(item, "header")
-              for label in item.header.findChildren(BlockLabel)
-              if getattr(label, "has_cloud_icon", False)]
-    assert len(labels) == 2  # Definition and call, including calls nested in sockets.
-    for foreground in ("#FFFFFF", "#000000", "#28C97D"):
-        window.settings.appearance = "Custom"
-        window.settings.custom_block_text = foreground
-        window._apply_appearance()
-        flush(2)
-        assert window.theme.block_text == QColor(foreground)
-        expected = block_icon_pixmap("cloud", foreground).toImage()
-        ink = [(x, y) for y in range(expected.height()) for x in range(expected.width())
-               if expected.pixelColor(x, y).alpha()]
-        assert ink and all(expected.pixelColor(x, y) == QColor(foreground) for x, y in ink)
-        for label in labels:
-            image = label.grab().toImage()
-            top = (label.height() - BLOCK_ICONS["cloud"].height) // 2
-            assert all(image.pixelColor(x, top + y) == window.theme.block_text for x, y in ink)
-        palette = editor.palette_blocks[token]
-        image = palette.grab().toImage()
-        left = 3 + (16 if palette.result == "boolean" else 10)
-        top = 3 + (26 - BLOCK_ICONS["cloud"].height) // 2
-        assert all(image.pixelColor(left + x, top + y) == QColor(foreground) for x, y in ink)
-        preview, _ = editor.palette_drag_pixmap(token)
-        assert not preview.isNull()
-        # Full workspace previews include the same icon, rather than just the tray label.
-        image = preview.toImage()
-        assert any(image.pixelColor(x, y) == QColor(foreground)
-                   for y in range(image.height()) for x in range(8, min(26, image.width())))
-    assert asset_path("Cloud.png").read_bytes() == source
 
 
 def test_cloud_icon_has_fallback_when_asset_is_missing(window, tmp_path):

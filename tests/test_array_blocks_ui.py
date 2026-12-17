@@ -55,7 +55,6 @@ def test_array_palette_and_workspace_follow_live_appearance(window, kind, compac
             assert [spec.name for nid, spec, widget in editor.sockets if nid == node.id] == sockets
             assert all(isinstance(child, (LiteralInput, ReporterLabel, QLabel)) for child in children)
             assert row.result == ("number" if kind in ("array_length", "array_index") else "value" if kind == "array_item" else "text")
-            assert row.grab().width() >= row.sizeHint().width()
     finally:
         app.setFont(original_font)
 

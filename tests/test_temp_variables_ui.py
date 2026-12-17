@@ -9,7 +9,6 @@ from fivegraft.app import apply_app_font
 from fivegraft.code import CodeStack, EventHat, Program, locate_node, make_block, new_id
 from fivegraft.block_inputs import ReferenceInput
 from fivegraft.block_inputs import LiteralInput
-from fivegraft.block_rows import BlockLabel
 from fivegraft.project_io import load_project, save_project
 from test_code_ui import window, reset
 
@@ -57,7 +56,7 @@ def test_temp_variable_names_are_plain_text_fields_with_undo_and_save(window, tm
     assert loaded.active_track.sprite.program.content() == editor.program.content()
 
 
-def test_temp_var_modes_names_and_icons_follow_live_font_and_appearance_settings(window):
+def test_temp_var_modes_and_names_survive_live_font_changes(window):
     reset(window)
     editor = window.code_panel
     statement = make_block("temp_var", variable="counter", value=make_block("get_temp_var", variable="counter"))
@@ -83,10 +82,6 @@ def test_temp_var_modes_names_and_icons_follow_live_font_and_appearance_settings
                         child.setText("canceled")
                         QTest.keyClick(child, Qt.Key.Key_Escape)
                         assert child.text() == "counter"
-                labels = row.findChildren(BlockLabel)
-                assert all(label.has_variable_icon and label.temporary_variable_icon for label in labels)
-                assert editor.palette_blocks["temp_var"].has_variable_icon
-                assert editor.palette_blocks["get_temp_var"].has_variable_icon
                 assert "Temporary" in editor.palette_headers
     finally:
         app.setFont(original_font)

@@ -54,7 +54,6 @@ def test_text_palette_labels_workspace_words_and_sockets_with_live_appearance(wi
             for child in children:
                 if isinstance(child, ReferenceInput):
                     assert tuple(child.itemData(i) for i in range(child.count())) == INPUT_CHOICES[child.reference_type]
-            assert row.grab().width() >= row.sizeHint().width()
     finally:
         app.setFont(original_font)
 

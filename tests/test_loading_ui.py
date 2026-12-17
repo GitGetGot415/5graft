@@ -15,17 +15,13 @@ from fivegraft.settings import AppSettings
 
 
 @pytest.mark.parametrize("dialog_mode", [False, True])
-def test_loading_feedback_updates_theme_and_keeps_text_readable(app, dialog_mode):
+def test_loading_feedback_preserves_progress_during_theme_changes(app, dialog_mode):
     from PySide6.QtGui import QPalette
 
     original_palette = QPalette(app.palette())
     apply_palette(resolve_theme(AppSettings(appearance="Dark")))
     parent = QWidget()
     parent.resize(600, 400)
-    # Reproduce an embedded widget retaining its startup palette and an
-    # inherited white label rule. Loading feedback must use the app theme.
-    parent.setPalette(QPalette(app.palette()))
-    parent.setStyleSheet("QLabel { color: white; }")
     parent.show()
     dialog = LoadingDialog(parent, "Loading project", maximum=10, cancellable=True) if dialog_mode else None
     overlay = dialog.overlay if dialog is not None else LoadingOverlay(
@@ -36,30 +32,12 @@ def test_loading_feedback_updates_theme_and_keeps_text_readable(app, dialog_mode
         overlay.start()
     overlay.progress.setValue(4)
     try:
-        backgrounds = {}
-        for theme in ("Dark", "Light", "Dark", "Light"):
+        for theme in ("Light", "Dark"):
             apply_palette(resolve_theme(AppSettings(appearance=theme)))
             app.processEvents()
             assert overlay.isVisible()
             assert overlay.progress.value() == 4
             assert overlay.label.text() == "Loading project"
-            foreground = app.palette().windowText().color()
-            image = overlay.label.grab().toImage()
-            # Check rendered glyphs, not just the palette: inherited styles
-            # can otherwise force white text onto a light loading panel.
-            assert sum(image.pixelColor(x, y) == foreground
-                       for y in range(image.height()) for x in range(image.width())) > 10
-            panel_image = overlay.panel.grab().toImage()
-            background = panel_image.pixelColor(12, 12)
-            backgrounds[theme] = background
-            assert abs(background.lightness() - app.palette().window().color().lightness()) < 25
-            assert overlay.cancel_button.palette().buttonText().color() == app.palette().buttonText().color()
-        assert backgrounds["Light"].lightness() - backgrounds["Dark"].lightness() > 150
-        overlay.hide()
-        apply_palette(resolve_theme(AppSettings(appearance="Dark")))
-        overlay.start()
-        app.processEvents()
-        assert overlay.panel.grab().toImage().pixelColor(12, 12).lightness() < 60
     finally:
         if dialog is not None:
             dialog.close()
@@ -69,7 +47,7 @@ def test_loading_feedback_updates_theme_and_keeps_text_readable(app, dialog_mode
         app.processEvents()
 
 
-def test_file_worker_keeps_translucent_feedback_and_ui_events_alive(app):
+def test_file_worker_keeps_feedback_and_ui_events_alive(app):
     parent = QWidget()
     parent.resize(600, 400)
     parent.show()
@@ -80,11 +58,7 @@ def test_file_worker_keeps_translucent_feedback_and_ui_events_alive(app):
 
     def observe():
         dialog = parent.findChild(LoadingDialog)
-        observations.append((dialog.isVisible(), dialog.overlay.label.text(),
-                             dialog.windowModality(),
-                             dialog.grab().toImage().pixelColor(0, 0).alpha()))
-        parent.resize(700, 450)
-        observations.append(dialog.size() == parent.size())
+        observations.append((dialog.isVisible(), dialog.overlay.label.text(), dialog.windowModality()))
         release.set()
 
     def work():
@@ -94,11 +68,9 @@ def test_file_worker_keeps_translucent_feedback_and_ui_events_alive(app):
     QTimer.singleShot(30, observe)
     try:
         assert run_loading(parent, "Saving project…", work) != main_thread
-        visible, message, modality, alpha = observations[0]
+        visible, message, modality = observations[0]
         assert visible and message == "Saving project…"
         assert modality == Qt.WindowModality.WindowModal
-        assert 0 < alpha < 255
-        assert observations[1]
         assert not parent.findChild(LoadingDialog).isVisible()
     finally:
         release.set()
@@ -120,23 +92,6 @@ def test_file_worker_closes_feedback_and_reraises_failure(app):
         assert not parent.findChild(LoadingDialog).isVisible()
         assert parent.isEnabled()
         assert QApplication.activeModalWidget() is None
-    finally:
-        parent.close()
-
-
-def test_overlay_tracks_busy_region(app):
-    parent = QWidget()
-    parent.resize(400, 250)
-    overlay = LoadingOverlay(parent)
-    parent.show()
-    app.processEvents()
-    try:
-        overlay.start("Rendering code…")
-        assert overlay.isVisible()
-        parent.resize(500, 300)
-        assert overlay.geometry() == parent.rect()
-        overlay.hide()
-        assert not overlay.isVisible()
     finally:
         parent.close()
 

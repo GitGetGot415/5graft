@@ -52,4 +52,8 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 
 ## Verify changes
 
-On Windows, run `.\.venv\Scripts\python.exe -m pytest`. On macOS, run `.venv/bin/python -m pytest`. Qt UI tests set `QT_QPA_PLATFORM=offscreen`; use the same setting for headless manual checks. Build scripts and run commands are in `README.md`.
+- Run tests only when necessary to verify a change. Start with the affected tests and use the full suite when a change can affect multiple systems. Set an explicit timeout on every test command. If a run reaches its timeout, inspect or stop it before retrying.
+- Automate behavior and regression checks, including callbacks, input, navigation, accessibility, rules, persistence, caches, error handling, and project or media output. Exercise behavior through UI controls where applicable. Use tracked fixtures or generate test data in temporary directories. Tests must not depend on Git-ignored repository files or directories.
+- Verify interface appearance manually, including colors, fonts, icons, layout, dimensions, overlap, and rendered widget pixels. Do not assert exact control positions or presentation geometry. Remove appearance assertions from mixed tests and retain their functional assertions. Tests may locate controls using their current geometry to simulate user input.
+- Check exact UI wording only for documented requirements, protocol values, or identifiers. Mark tests that need a live external service with `pytest.mark.integration`.
+- Run pytest using the project virtual environment. Qt UI tests set `QT_QPA_PLATFORM=offscreen`. Use the same setting for headless manual checks. See `README.md` for run commands and a timeout example.

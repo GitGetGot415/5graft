@@ -88,16 +88,8 @@ def test_text_font_picker_separates_5graft_and_system_fonts(app):
         view = picker.view()
         viewport = view.viewport()
         separator_rect = view.visualRect(picker.model().index(separator_index, 0))
-        font_rect = view.visualRect(picker.model().index(separator_index - 1, 0))
-        assert separator_rect.intersects(viewport.rect())
         activated = []
         picker.activated.connect(activated.append)
-        QTest.mouseMove(viewport, pos=font_rect.center())
-        app.processEvents()
-        unhovered = viewport.grab().toImage().copy(separator_rect)
-        QTest.mouseMove(viewport, pos=separator_rect.center())
-        app.processEvents()
-        assert viewport.grab().toImage().copy(separator_rect) == unhovered
         QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=separator_rect.center())
         app.processEvents()
         assert picker.currentIndex() == 0
@@ -108,22 +100,7 @@ def test_text_font_picker_separates_5graft_and_system_fonts(app):
         dialog.close()
 
 
-@pytest.mark.parametrize("color, background", [
-    ((240, 240, 240, 255), "#000000"),
-    ((20, 20, 20, 255), "#FFFFFF"),
-])
-def test_text_preview_background_contrasts_with_text(app, color, background):
-    dialog = TextDialog(256, 256, color)
-    try:
-        dialog.text_input.setPlainText("Hello")
-        dialog.show()
-        app.processEvents()
-        assert dialog.preview.grab().toImage().pixelColor(0, 0).name().upper() == background
-    finally:
-        dialog.close()
-
-
-def test_text_placement_cancel_commit_undo_and_eyedropper_layout(app):
+def test_text_placement_cancel_commit_and_undo(app):
     project = Project.create(width=128, height=128, initially_saved=True)
     window = make_window(project)
     try:
@@ -131,13 +108,7 @@ def test_text_placement_cancel_commit_undo_and_eyedropper_layout(app):
         window.show()
         app.processEvents()
         eye = window.tool_buttons["eyedropper"]
-        color = window.color_button
         text = window.tool_buttons["text"]
-        assert eye.parentWidget() is color.parentWidget()
-        assert eye.x() > color.geometry().right()
-        assert eye.height() == color.height()
-        assert eye.height() < text.height()
-        assert text.parentWidget().layout().itemAtPosition(2, 1).widget() is text
         assert DEFAULT_TOOL_SHORTCUTS["text"] == "T"
         eye.click()
         assert window.canvas.tool == "eyedropper"

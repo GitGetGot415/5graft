@@ -31,3 +31,4 @@ version = {file = "version.txt"}
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = ["integration: requires a live external service"]

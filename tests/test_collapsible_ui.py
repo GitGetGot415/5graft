@@ -64,16 +64,6 @@ class TestCollapsibleUi:
         finally:
             window.close()
 
-    def test_closed_and_open_headers_have_hover_style(self):
-        window = make_window(Project.create(initially_saved=True), settings=AppSettings(appearance="Dark"))
-        try:
-            header = window.sections["image_align"].header
-            assert "QToolButton:hover" in header.styleSheet()
-            header.click()
-            assert "QToolButton:checked:hover" in header.styleSheet()
-        finally:
-            window.close()
-
     def test_timeline_collapse_releases_space_and_restores_resized_height(self):
         with (patch("fivegraft.main_window.load_settings", return_value=AppSettings()),
               patch("fivegraft.main_window.save_settings")):

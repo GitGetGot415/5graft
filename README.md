@@ -42,7 +42,13 @@ See the [user guide](docs/USAGE.md) for drawing tools, block editing, layering, 
 
 ## Development
 
-Run tests with `.\.venv\Scripts\python.exe -m pytest` on Windows or `.venv/bin/python -m pytest` on macOS. For headless Qt checks, set `QT_QPA_PLATFORM=offscreen`.
+Run the relevant tests with a timeout. The following Windows command allows up to 60 seconds for the audio regression tests.
+
+```powershell
+.\.venv\Scripts\python.exe -c "import subprocess, sys; sys.exit(subprocess.run([sys.executable, '-m', 'pytest', *sys.argv[1:]], timeout=60).returncode)" tests/test_audio_effects.py
+```
+
+On macOS, use `.venv/bin/python` with the same arguments. To run the full suite, omit the test path and allow more time. Qt tests run headless. Check interface appearance manually.
 
 Core files are in `src/fivegraft/`: `model.py` handles pixels and drawing, `project.py` and `project_io.py` handle project state and storage, `code.py` defines programs and `runtime.py` evaluates animation, and `tools.py` defines drawing tools. See [AGENTS.md](AGENTS.md) for the repository guide.
 

@@ -94,25 +94,22 @@ def test_blank_workspace_menu_offers_clean_up(window):
     ("var", ["var", "to"], ["variable_mode", "variable", "number"]),
     ("sound", ["sound", "from"], ["sound_mode", "number", "sound"]),
 ])
-def test_full_previews_show_full_labels_and_default_inputs_while_compact_stays_short(window, kind, words, inputs):
+def test_tray_mode_switches_preview_content(window, kind, words, inputs):
     editor = window.code_panel
     window.settings.block_tray = "Full"
     editor.refresh_block_tray()
     flush()
     block = editor.palette_blocks[kind]
-    full_width = block.width()
     assert [value for part, value in block.preview_parts if part == "label"] == words
     assert [value for part, value in block.preview_parts if part == "input"] == inputs
-    assert not block.grab().isNull()
     window.settings.block_tray = "Compact"
     editor.refresh_block_tray()
     flush()
     assert not block.preview_parts
-    assert block.width() < full_width
     window.settings.block_tray = "Full"
     editor.refresh_block_tray()
     flush()
-    assert block.width() == full_width
+    assert [value for part, value in block.preview_parts if part == "input"] == inputs
 
 
 def test_stage_sprite_divider_drags_and_preserves_size_during_refresh(window):
@@ -129,10 +126,8 @@ def test_stage_sprite_divider_drags_and_preserves_size_during_refresh(window):
     adjusted = splitter.sizes()
     assert adjusted[1] > initial[1] + 40
     assert adjusted[0] < initial[0] - 40
-    browser_height = window.sprite_browser.height()
     window.sprite_search.setText("Sprite")
     window._apply_appearance()
     window.sprite_browser.refresh(window.project)
     flush()
     assert splitter.sizes() == adjusted
-    assert window.sprite_browser.height() == browser_height

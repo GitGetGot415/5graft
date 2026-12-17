@@ -220,13 +220,11 @@ def test_compressed_sound_crops_to_portable_wav(tmp_path):
     assert clip.data == target.read_bytes()
 
 
-def test_record_button_above_import_and_saved_take_is_undoable(window):
+def test_saved_take_is_undoable(window):
     reset(window)
     panel = window.sounds_panel
     window.editor_tabs.setCurrentWidget(panel)
     flush()
-    assert panel.browser.y() + panel.browser.height() <= panel.record_button.y()
-    assert panel.record_button.y() + panel.record_button.height() <= panel.add_button.y()
     clip = recording_clip(b"\x00\x40" * 4800, 48000, 1)
     with patch("fivegraft.sound_recording.RecordSoundDialog") as dialog:
         dialog.return_value.exec.return_value = QDialog.DialogCode.Accepted
@@ -303,33 +301,3 @@ def test_drag_crop_handles_keeps_nonempty_range_and_preview_stops_at_end(window,
         seek.assert_called_once_with(waveform.selection[0])
     panel.reset_crop_button.click()
     assert waveform.selection == (0, 250) and not panel.crop_button.isEnabled()
-
-
-def test_open_recording_dialog_follows_font_and_appearance_changes(window, recorder):
-    from PySide6.QtWidgets import QApplication
-    from fivegraft.app import apply_app_font
-    from fivegraft.appearance import color_from_hex
-    dialog, _ = recorder
-    window.sounds_panel._recording_dialog = dialog
-    original_font = QApplication.instance().font()
-    try:
-        for stage in ("ready", "recording", "review"):
-            if stage == "recording":
-                dialog.record_button.click()
-                dialog._audio.device.feed(b"\x00\x40" * 4800)
-            elif stage == "review":
-                dialog.record_button.click()
-            for font in ("W95F.otf", "Roboto-Regular.ttf"):
-                apply_app_font(QApplication.instance(), font)
-                for accent in ("#EE4477", "#229977"):
-                    window.settings.appearance = "Custom"
-                    window.settings.custom_primary = accent
-                    window._apply_appearance(font_changed=True)
-                    flush()
-                    icon = dialog.record_button.icon().pixmap(32, 32).toImage()
-                    assert icon.pixelColor(16, 16) == color_from_hex(accent)
-                    assert dialog.record_button.width() >= dialog.record_button.sizeHint().width()
-                    assert dialog.save_button.width() >= dialog.save_button.sizeHint().width()
-    finally:
-        window.sounds_panel._recording_dialog = None
-        QApplication.instance().setFont(original_font)

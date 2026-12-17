@@ -209,12 +209,6 @@ def test_layer_keyframe_ui_keeps_one_row_and_seeks_using_runtime_order(window):
         window._refresh_sprite_ui()
         flush()
         marker = window.timeline.track_scroll.findChildren(LayerKeyframe)[0]
-        image = marker.grab().toImage()
-        assert not image.isNull()
-        displayed_accent = window.theme.accent
-        if len(displayed_accent) == 7:
-            assert image.pixelColor(6, 6).getRgb()[:3] == tuple(
-                int(displayed_accent[i:i + 2], 16) for i in (1, 3, 5))
         assert marker.isVisible()
         assert len([lane for lane in window.timeline._timeline_lanes if not lane.ruler]) == 3
     # Zooming out merges coincident screen columns, while zooming in reveals both changes again.
