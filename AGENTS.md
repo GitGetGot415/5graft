@@ -53,6 +53,7 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 ## Verify changes
 
 - Run tests only when necessary to verify a change. Start with the affected tests and use the full suite when a change can affect multiple systems. Set an explicit timeout on every test command. If a run reaches its timeout, inspect or stop it before retrying.
+- Run the full suite with `pytest -n 8` through the timed command in `README.md`. Use fewer workers on smaller machines and `-n 0` to investigate failures in one process. For a focused check, pass the relevant test paths to pytest.
 - Automate behavior and regression checks, including callbacks, input, navigation, accessibility, rules, persistence, caches, error handling, and project or media output. Exercise behavior through UI controls where applicable. Use tracked fixtures or generate test data in temporary directories. Tests must not depend on Git-ignored repository files or directories.
 - Verify interface appearance manually, including colors, fonts, icons, layout, dimensions, overlap, and rendered widget pixels. Do not assert exact control positions or presentation geometry. Remove appearance assertions from mixed tests and retain their functional assertions. Tests may locate controls using their current geometry to simulate user input.
 - Check exact UI wording only for documented requirements, protocol values, or identifiers. Mark tests that need a live external service with `pytest.mark.integration`.

@@ -42,13 +42,13 @@ See the [user guide](docs/USAGE.md) for drawing tools, block editing, layering, 
 
 ## Development
 
-Run the relevant tests with a timeout. The following Windows command allows up to 60 seconds for the audio regression tests.
+Run the relevant tests with a timeout. Use eight pytest workers for the full suite on a machine with enough cores. The Windows command below allows up to two minutes.
 
 ```powershell
-.\.venv\Scripts\python.exe -c "import subprocess, sys; sys.exit(subprocess.run([sys.executable, '-m', 'pytest', *sys.argv[1:]], timeout=60).returncode)" tests/test_audio_effects.py
+.\.venv\Scripts\python.exe -c "import subprocess, sys; sys.exit(subprocess.run([sys.executable, '-m', 'pytest', *sys.argv[1:]], timeout=120).returncode)" -n 8
 ```
 
-On macOS, use `.venv/bin/python` with the same arguments. To run the full suite, omit the test path and allow more time. Qt tests run headless. Check interface appearance manually.
+On macOS, use `.venv/bin/python` with the same arguments. Rerun the `.[dev]` install from setup to add `pytest-xdist` to an existing environment. Use `-n 4` for fewer workers or `-n 0` to investigate a failure sequentially. For a focused check, replace `-n 8` with the relevant test path, such as `tests/test_audio_effects.py`. Qt tests run headless. Check interface appearance manually.
 
 Core files are in `src/fivegraft/`: `model.py` handles pixels and drawing, `project.py` and `project_io.py` handle project state and storage, `code.py` defines programs and `runtime.py` evaluates animation, and `tools.py` defines drawing tools. See [AGENTS.md](AGENTS.md) for the repository guide.
 
