@@ -66,7 +66,7 @@ def main() -> int:
         # Must run first: the installer, updater, and uninstaller launch the app
         # with --veloapp-* arguments, which this handles and then exits within
         # Velopack's hook time limits. Outside an installed copy it returns at once.
-        # A downloaded update installs only when the user chooses Now or Later.
+        # A downloaded update installs only when the user chooses Yes or Later.
         velopack.App().set_auto_apply_on_startup(False).run()
     from .diagnostics import install_diagnostics
     install_diagnostics()

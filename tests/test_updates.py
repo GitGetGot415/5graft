@@ -334,8 +334,8 @@ def test_installed_copy_downloads_in_background_then_asks_when_to_update(app):
     box = ui._dialog
     assert not box.isModal()
     assert "update is available" in box.text()
-    assert [button.text() for button in box.buttons()] == ["Now", "Later", "Don't"]
-    assert box.defaultButton().text() == "Later" and box.escapeButton().text() == "Don't"
+    assert [button.text() for button in box.buttons()] == ["Yes", "Later", "No"]
+    assert box.defaultButton().text() == "Later" and box.escapeButton().text() == "No"
     assert ui.window.statusBar().currentMessage() == ""
     click(box, "Later")
     # Later installs on close without restarting; the update is scheduled only once.
@@ -345,7 +345,7 @@ def test_installed_copy_downloads_in_background_then_asks_when_to_update(app):
     assert manager.calls[2][1].TargetFullRelease.Version == f"{NEXT}.0.0"
 
 
-@pytest.mark.parametrize("answer", ["Don't", "close"])
+@pytest.mark.parametrize("answer", ["No", "close"])
 def test_declining_keeps_the_download_and_asks_again_at_next_startup(app, answer):
     manager = FakeVelopack(update_info())
     ui = installed_controller(manager)
@@ -376,7 +376,7 @@ def test_startup_opt_out_hides_and_never_installs_a_kept_download(app):
     assert manager.calls == []
 
 
-def test_now_waits_for_unsaved_changes_then_restarts(app):
+def test_yes_waits_for_unsaved_changes_then_restarts(app):
     manager = FakeVelopack(update_info())
     with patch("fivegraft.update_ui.installed_update_manager", return_value=manager), \
          patch("fivegraft.updates._run_in_thread", lambda task: task()):
@@ -384,28 +384,28 @@ def test_now_waits_for_unsaved_changes_then_restarts(app):
     try:
         window.updates.check(manual=True)
         with patch.object(type(window), "_confirm_unsaved", return_value=False):
-            click(window.updates._dialog, "Now")
+            click(window.updates._dialog, "Yes")
         assert window.isVisible() and manager.calls == ["check", "download"]
         assert not window.updates._restart
         # The update stays ready and is offered again instead of downloading twice.
         window.updates.check(manual=True)
         assert manager.calls == ["check", "download"]
         with patch.object(type(window), "_confirm_unsaved", return_value=True):
-            click(window.updates._dialog, "Now")
+            click(window.updates._dialog, "Yes")
         assert not window.isVisible()
         assert manager.calls[2][2:] == (True, True)
     finally:
         close_window(window)
 
 
-def test_cancelled_now_still_installs_on_the_next_close(app):
+def test_cancelled_yes_still_installs_on_the_next_close(app):
     manager = FakeVelopack(update_info())
     with patch("fivegraft.update_ui.installed_update_manager", return_value=manager), \
          patch("fivegraft.updates._run_in_thread", lambda task: task()):
         window = open_window()
     window.updates.check(manual=True)
     with patch.object(type(window), "_confirm_unsaved", return_value=False):
-        click(window.updates._dialog, "Now")
+        click(window.updates._dialog, "Yes")
     assert window.isVisible() and len(manager.calls) == 2
     close_window(window)
     assert manager.calls[2][2:] == (True, False)

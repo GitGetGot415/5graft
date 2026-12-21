@@ -1,7 +1,7 @@
 """Update notifications, independent of project editing.
 
 Installed copies download updates in the background, then ask when to
-install: Now (restart), Later (when 5graft closes), or Don't (ask again at the
+install: Yes (restart now), Later (when 5graft closes), or No (ask again at the
 next startup check). Other copies link to the GitHub release page instead.
 """
 
@@ -47,7 +47,7 @@ class UpdateController(QObject):
         if not self.window.settings.check_updates_on_startup:
             return
         if self._ready is not None:
-            # Downloaded earlier but declined (Don't) or never answered: ask again.
+            # Downloaded earlier but declined (No) or never answered: ask again.
             self._show_ready()
         else:
             self.check()
@@ -138,11 +138,11 @@ class UpdateController(QObject):
         # A pending update from an earlier session is an asset; a fresh download is UpdateInfo.
         version = display_version(getattr(self._ready, "TargetFullRelease", self._ready).Version)
         self._show_message(
-            "A new 5graft update is available. When would you like to update?",
-            f"Now restarts 5graft and installs version {version}. "
+            "A new 5graft update is available. Would you like to update?",
+            f"Yes restarts 5graft and installs version {version}. "
             "Later installs it when you close 5graft. "
-            f"Don't keeps version {__version__} for now. Your projects and settings are kept.",
-            choices=(("Now", self._install_now), ("Later", self._install_later), ("Don't", self._decline)),
+            f"No keeps version {__version__} for now. Your projects and settings are kept.",
+            choices=(("Yes", self._install_now), ("Later", self._install_later), ("No", self._decline)),
         )
 
     def _install_now(self):
