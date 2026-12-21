@@ -323,7 +323,7 @@ def test_versions_display_as_whole_numbers():
     assert display_version("7.1.0") == "7.1.0"
 
 
-def test_installed_copy_downloads_in_background_then_offers_restart(app):
+def test_installed_copy_downloads_in_background_then_asks_when_to_update(app):
     manager = FakeVelopack(update_info())
     ui = installed_controller(manager)
     progress = []
@@ -333,8 +333,9 @@ def test_installed_copy_downloads_in_background_then_offers_restart(app):
     assert progress == [0, 50, 100]
     box = ui._dialog
     assert not box.isModal()
-    assert f"5graft {NEXT} is ready to install" in box.text()
-    assert [button.text() for button in box.buttons()] == ["Restart now", "Later"]
+    assert "update is available" in box.text()
+    assert [button.text() for button in box.buttons()] == ["Now", "Later", "Don't"]
+    assert box.defaultButton().text() == "Later" and box.escapeButton().text() == "Don't"
     assert ui.window.statusBar().currentMessage() == ""
     click(box, "Later")
     # Later installs on close without restarting; the update is scheduled only once.
@@ -344,7 +345,38 @@ def test_installed_copy_downloads_in_background_then_offers_restart(app):
     assert manager.calls[2][1].TargetFullRelease.Version == f"{NEXT}.0.0"
 
 
-def test_restart_now_waits_for_unsaved_changes_then_restarts(app):
+@pytest.mark.parametrize("answer", ["Don't", "close"])
+def test_declining_keeps_the_download_and_asks_again_at_next_startup(app, answer):
+    manager = FakeVelopack(update_info())
+    ui = installed_controller(manager)
+    ui._startup_check()
+    if answer == "close":
+        ui._dialog.reject()
+    else:
+        click(ui._dialog, answer)
+    ui.dispose()
+    assert not any(isinstance(call, tuple) for call in manager.calls)
+    # Next launch: the kept download is offered without downloading again.
+    again = installed_controller(manager)
+    again._startup_check()
+    assert manager.calls == ["check", "download"]
+    assert "update is available" in again._dialog.text()
+    click(again._dialog, "Later")
+    again.dispose()
+    assert manager.calls[-1][2:] == (True, False)
+
+
+def test_startup_opt_out_hides_and_never_installs_a_kept_download(app):
+    manager = FakeVelopack(pending=asset())
+    ui = installed_controller(manager)
+    ui.window.settings.check_updates_on_startup = False
+    ui._startup_check()
+    assert ui._dialog is None
+    ui.dispose()
+    assert manager.calls == []
+
+
+def test_now_waits_for_unsaved_changes_then_restarts(app):
     manager = FakeVelopack(update_info())
     with patch("fivegraft.update_ui.installed_update_manager", return_value=manager), \
          patch("fivegraft.updates._run_in_thread", lambda task: task()):
@@ -352,18 +384,31 @@ def test_restart_now_waits_for_unsaved_changes_then_restarts(app):
     try:
         window.updates.check(manual=True)
         with patch.object(type(window), "_confirm_unsaved", return_value=False):
-            click(window.updates._dialog, "Restart now")
+            click(window.updates._dialog, "Now")
         assert window.isVisible() and manager.calls == ["check", "download"]
         assert not window.updates._restart
         # The update stays ready and is offered again instead of downloading twice.
         window.updates.check(manual=True)
         assert manager.calls == ["check", "download"]
         with patch.object(type(window), "_confirm_unsaved", return_value=True):
-            click(window.updates._dialog, "Restart now")
+            click(window.updates._dialog, "Now")
         assert not window.isVisible()
         assert manager.calls[2][2:] == (True, True)
     finally:
         close_window(window)
+
+
+def test_cancelled_now_still_installs_on_the_next_close(app):
+    manager = FakeVelopack(update_info())
+    with patch("fivegraft.update_ui.installed_update_manager", return_value=manager), \
+         patch("fivegraft.updates._run_in_thread", lambda task: task()):
+        window = open_window()
+    window.updates.check(manual=True)
+    with patch.object(type(window), "_confirm_unsaved", return_value=False):
+        click(window.updates._dialog, "Now")
+    assert window.isVisible() and len(manager.calls) == 2
+    close_window(window)
+    assert manager.calls[2][2:] == (True, False)
 
 
 def test_installed_copy_reports_current_version_only_when_asked(app):
@@ -390,13 +435,14 @@ def test_installed_update_failures_are_reported_only_when_asked(app, fail, messa
     assert not any(isinstance(call, tuple) for call in manager.calls)
 
 
-def test_update_downloaded_in_an_earlier_session_is_offered_and_installed(app):
+def test_update_downloaded_in_an_earlier_session_is_offered_at_startup(app):
     manager = FakeVelopack(pending=asset())
     ui = installed_controller(manager)
     ui._startup_check()
-    assert manager.calls == [] and ui._dialog is None
-    ui.check(manual=True)
-    assert f"5graft {NEXT} is ready to install" in ui._dialog.text()
+    assert manager.calls == []
+    assert "update is available" in ui._dialog.text()
+    assert f"version {NEXT}" in ui._dialog.informativeText()
+    click(ui._dialog, "Later")
     ui.dispose()
     assert manager.calls == [("install", manager.pending, True, False)]
 
@@ -434,7 +480,7 @@ def test_worker_thread_results_reach_the_interface(app):
     while ui._dialog is None and time.monotonic() < deadline:
         flush()
         time.sleep(0.01)
-    assert "ready to install" in ui._dialog.text()
+    assert "update is available" in ui._dialog.text()
     ui.dispose()
 
 

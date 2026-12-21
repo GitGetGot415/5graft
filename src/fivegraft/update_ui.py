@@ -1,8 +1,8 @@
 """Update notifications, independent of project editing.
 
-Installed copies download updates in the background and install them when
-5graft closes, or at once through Restart now. Other copies link to the
-GitHub release page instead.
+Installed copies download updates in the background, then ask when to
+install: Now (restart), Later (when 5graft closes), or Don't (ask again at the
+next startup check). Other copies link to the GitHub release page instead.
 """
 
 from PySide6.QtCore import QObject, QTimer, Qt, QUrl
@@ -24,7 +24,8 @@ class UpdateController(QObject):
             manager = installed_update_manager()
             installed = InstalledUpdater(manager, self) if manager is not None else None
         self.installed = installed
-        self._ready = None  # a downloaded update, installed when 5graft closes
+        self._ready = None  # a downloaded update, installed only if the user chooses to
+        self._install_on_close = False
         self._restart = False
         self._downloading = None  # version text while a download runs
         if installed is not None:
@@ -43,7 +44,12 @@ class UpdateController(QObject):
         self._startup_timer.start(1500)
 
     def _startup_check(self):
-        if self.window.settings.check_updates_on_startup:
+        if not self.window.settings.check_updates_on_startup:
+            return
+        if self._ready is not None:
+            # Downloaded earlier but declined (Don't) or never answered: ask again.
+            self._show_ready()
+        else:
             self.check()
 
     def settings_changed(self):
@@ -87,7 +93,7 @@ class UpdateController(QObject):
                 f"5graft {release.version} is available. You have version {__version__}.",
                 "View the release notes and download the update from GitHub. "
                 "Save your work before replacing the app. Your project files stay on your computer.",
-                action="View update", on_action=lambda: self._open_release(release),
+                choices=(("View update", lambda: self._open_release(release)), ("Later", None)),
             )
         elif manual:
             self._show_message(f"5graft {__version__} is up to date.")
@@ -132,23 +138,34 @@ class UpdateController(QObject):
         # A pending update from an earlier session is an asset; a fresh download is UpdateInfo.
         version = display_version(getattr(self._ready, "TargetFullRelease", self._ready).Version)
         self._show_message(
-            f"5graft {version} is ready to install. You have version {__version__}.",
-            "Restart now to update, or it installs when you close 5graft. "
-            "Your projects and settings are kept.",
-            action="Restart now", on_action=self._restart_now,
+            "A new 5graft update is available. When would you like to update?",
+            f"Now restarts 5graft and installs version {version}. "
+            "Later installs it when you close 5graft. "
+            f"Don't keeps version {__version__} for now. Your projects and settings are kept.",
+            choices=(("Now", self._install_now), ("Later", self._install_later), ("Don't", self._decline)),
         )
 
-    def _restart_now(self):
+    def _install_now(self):
         # Closing asks about unsaved changes; dispose() then starts the install.
+        # If that close is cancelled, the update still installs on the next close.
+        self._install_on_close = True
         self._restart = True
         if not self.window.close():
             self._restart = False
+
+    def _install_later(self):
+        self._install_on_close = True
+
+    def _decline(self):
+        # The download is kept, so the next startup check asks again without downloading.
+        self._install_on_close = False
 
     def _open_release(self, release):
         if not QDesktopServices.openUrl(QUrl(release.url)):
             self._show_message("Could not open your browser.", f"Download the update at {release.url}")
 
-    def _show_message(self, text, details="", *, action=None, on_action=None):
+    def _show_message(self, text, details="", *, choices=()):
+        """choices: (label, callback) pairs; the last one also answers Esc or closing the box."""
         box = QMessageBox(self.window)
         box.setWindowTitle("5graft updates")
         box.setTextFormat(Qt.TextFormat.PlainText)
@@ -157,12 +174,15 @@ class UpdateController(QObject):
         box.setIcon(QMessageBox.Icon.Information)
         box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         box.setWindowModality(Qt.WindowModality.NonModal)
-        action_button = None
+        buttons = []
         checkbox = None
-        if action is not None:
-            action_button = box.addButton(action, QMessageBox.ButtonRole.AcceptRole)
-            later = box.addButton("Later", QMessageBox.ButtonRole.RejectRole)
-            box.setDefaultButton(later)
+        if choices:
+            for index, (label, _) in enumerate(choices):
+                last = index == len(choices) - 1
+                buttons.append(box.addButton(label, QMessageBox.ButtonRole.RejectRole if last else QMessageBox.ButtonRole.AcceptRole))
+            # Enter picks Later (never an immediate restart); Esc and closing pick the last choice.
+            box.setDefaultButton(buttons[1])
+            box.setEscapeButton(buttons[-1])
             checkbox = QCheckBox("Check for updates at startup", box)
             checkbox.setChecked(self.window.settings.check_updates_on_startup)
             box.setCheckBox(checkbox)
@@ -176,8 +196,13 @@ class UpdateController(QObject):
                 self.window.settings.check_updates_on_startup = checkbox.isChecked()
                 self.window._save_settings_quietly()
                 self.settings_changed()
-            if action_button is not None and box.clickedButton() == action_button:
-                on_action()
+            if choices:
+                # Closing the box without a click (or dispose) counts as the last choice.
+                clicked = box.clickedButton()
+                index = next((i for i, button in enumerate(buttons) if button == clicked), len(choices) - 1)
+                callback = choices[index][1]
+                if callback is not None:
+                    callback()
 
         box.finished.connect(finished)
         # Nonmodal: startup notifications never interrupt a drawing action or a save dialog.
@@ -188,7 +213,7 @@ class UpdateController(QObject):
         self.checker.cancel()
         if self.installed is not None:
             self.installed.cancel()
-            if self._ready is not None:
+            if self._ready is not None and self._install_on_close:
                 ready, self._ready = self._ready, None
                 self.installed.install_after_exit(ready, restart=self._restart)
         if self._dialog is not None:
