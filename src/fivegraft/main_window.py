@@ -1105,7 +1105,7 @@ class MainWindow(QMainWindow):
         self.canvas.flip_selection(horizontal=False)
 
     def copy_selection(self) -> None:
-        if self.canvas.copy_selection():
+        if self.canvas.copy_selection(costume_id=self.project.active_track.sprite.active_costume_id):
             self._refresh_selection_actions()
             self.statusBar().showMessage("Selection copied", 2500)
 
@@ -1126,7 +1126,7 @@ class MainWindow(QMainWindow):
     def paste_selection(self) -> None:
         if self.canvas._clipboard is not None and self.canvas.tool != "select":
             self.select_tool("select")
-        if self.canvas.paste_selection():
+        if self.canvas.paste_selection(costume_id=self.project.active_track.sprite.active_costume_id):
             self.statusBar().showMessage("Drag to place; Enter confirms, Escape cancels", 4500)
         else:
             self.statusBar().showMessage("Copied selection does not fit on this canvas", 3500)

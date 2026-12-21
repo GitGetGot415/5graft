@@ -334,7 +334,7 @@ class CanvasWidget(_ImageView):
         self._selection_image: QImage | None = None
         self._resizing_selection: str | None = None
         self._resize_bounds: tuple[int, int, int, int] | None = None
-        self._clipboard: PixelBlock | None = None
+        self._clipboard: tuple[PixelBlock, tuple[int, int], str | None] | None = None
         self._floating_block: PixelBlock | None = None
         self._rotating_selection = False
         self._rotation_source: PixelBlock | None = None
@@ -829,10 +829,11 @@ class CanvasWidget(_ImageView):
         self._resize_bounds = left, top, right, bottom
         self.update()
 
-    def copy_selection(self) -> bool:
+    def copy_selection(self, *, costume_id: str | None = None) -> bool:
         if self.selection is None:
             return False
-        self._clipboard = self._floating_block or self.document.copy_region(*self.selection)
+        block = self._floating_block or self.document.copy_region(*self.selection)
+        self._clipboard = block, self.selection[:2], costume_id
         return True
 
     def delete_selection(self) -> bool:
@@ -857,13 +858,12 @@ class CanvasWidget(_ImageView):
         self.update()
         return True
 
-    def paste_selection(self) -> bool:
-        block = self._clipboard
-        if block is None or block.width > self.document.width or block.height > self.document.height:
+    def paste_selection(self, *, costume_id: str | None = None) -> bool:
+        if self._clipboard is None:
             return False
-        self.commit_floating()
-        left = min(self.selection[0] + 1 if self.selection else 0, self.document.width - block.width)
-        top = min(self.selection[1] + 1 if self.selection else 0, self.document.height - block.height)
+        block, (left, top), source_costume_id = self._clipboard
+        if costume_id == source_costume_id:
+            left, top = (self.selection[0] + 1, self.selection[1] + 1) if self.selection else (0, 0)
         return self.place_floating(block, left, top)
 
     def place_floating(self, block: PixelBlock, left: int, top: int) -> bool:

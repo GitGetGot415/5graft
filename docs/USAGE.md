@@ -170,7 +170,7 @@ Drag the black and white circular arrow to rotate the selected pixels. The outli
 
 By default, rotation snaps within 3Â° of each 45Â° increment. Settings can disable snapping or set its range from 0Â° to 22.5Â°. Hold Shift while rotating to stay on 45Â° increments regardless of the setting.
 
-**Copy** and **Paste** duplicate selected pixels within the editor. Paste creates a floating selection one pixel down and right when space allows. The costume beneath stays unchanged while you position it. Drag the floating paste to place it, press Enter to place it without moving, click outside it to place it, or press Escape to cancel. Transparent parts of moved or pasted selections leave pixels underneath untouched; partially transparent pixels are composited over them. Each placed edit uses one undo step.
+**Copy** and **Paste** duplicate selected pixels within the editor. When you paste into another costume, the floating selection starts at the same canvas coordinates wherever it fits. Pasting in the source costume offsets the floating selection one pixel down and right from the current selection when space allows. The costume beneath stays unchanged while you position it. Drag the floating paste to place it, press Enter to place it without moving, click outside it to place it, or press Escape to cancel. Transparent parts of moved or pasted selections leave pixels underneath untouched; partially transparent pixels are composited over them. Each placed edit uses one undo step.
 
 **Delete** clears the selected pixels or discards a floating paste. **Flip H** and **Flip V** mirror selected pixels in place. Delete or Backspace also clears a selection from the keyboard. Press Escape to clear a regular selection.
 

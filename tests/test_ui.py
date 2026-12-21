@@ -689,6 +689,49 @@ class TestEditorSmoke:
         self.window.undo()
         assert bytes(self.window.document.pixels) == before
 
+    @pytest.mark.parametrize("select_destination", [False, True])
+    def test_paste_into_another_costume_keeps_copied_position(self, select_destination):
+        source = self.window.document
+        red, blue, green = (255, 0, 0, 255), (0, 0, 255, 255), (0, 255, 0, 255)
+        source.set_pixel(6, 9, red)
+        source.set_pixel(7, 9, blue)
+        self.window.add_preview_costume_button.click()
+        destination = self.window.document
+        destination.set_pixel(2, 3, green)
+        before = bytes(destination.pixels)
+        self.window._sprite_checkpoint = self.window._sprite_state()
+        canvas = self.window.canvas
+        browser = self.window.costume_browser
+        self.window.select_tool("select")
+
+        def point(x, y):
+            rect = canvas._image_rect()
+            return QPoint(round(rect.x() + canvas.zoom * (x + 0.5)),
+                          round(rect.y() + canvas.zoom * (y + 0.5)))
+
+        browser.setCurrentRow(0)
+        assert self.window.document is source
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=point(6, 9))
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=point(7, 9))
+        self.window.copy_selection_button.click()
+        browser.setCurrentRow(1)
+        assert self.window.document is destination
+        if select_destination:
+            QTest.mouseClick(canvas, Qt.MouseButton.LeftButton, pos=point(2, 3))
+            assert canvas.selection == (2, 3, 2, 3)
+
+        self.window.paste_selection_button.click()
+        assert canvas.has_floating_selection
+        assert canvas.selection == (6, 9, 7, 9)
+        assert bytes(destination.pixels) == before
+        QTest.keyClick(canvas, Qt.Key.Key_Return)
+        assert destination.pixel(6, 9) == red
+        assert destination.pixel(7, 9) == blue
+        assert destination.pixel(2, 3) == green
+        assert len(self.edits) == 1
+        self.window.undo()
+        assert bytes(self.window.document.pixels) == before
+
     def test_floating_paste_can_be_canceled_or_confirmed(self):
         document = self.window.document
         color = (31, 41, 59, 128)
