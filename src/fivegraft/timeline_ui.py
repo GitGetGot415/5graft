@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 
 from PySide6.QtCore import QObject, Signal, Qt, QEvent, QPoint, QSize, QTimer
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygon
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QHBoxLayout, QInputDialog,
     QLabel, QPushButton, QScrollArea, QSlider,
-    QSplitter, QSizePolicy, QVBoxLayout, QWidget,
+    QSplitter, QSizePolicy, QToolTip, QVBoxLayout, QWidget,
 )
 
 from .canvas import image_for
@@ -172,6 +173,39 @@ class LayerKeyframe(QPushButton):
             painter.drawRect(0, 0, 12, 12)
 
 
+class CodeMarkers(QWidget):
+    """A lane's code-action ticks, painted by one widget that passes the mouse through.
+
+    The editor shows each marker's tooltip, since this widget ignores the mouse.
+    """
+
+    HEIGHT = 6
+    WIDTH = 2
+
+    def __init__(self, lane, markers):
+        super().__init__(lane)
+        self.editor = lane.editor
+        # One marker per pixel column, keeping the first tick that lands there.
+        self.columns = sorted(markers)
+        self.ticks = [markers[column] for column in self.columns]
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setGeometry(0, 0, lane.width(), self.HEIGHT)
+
+    def tick_at(self, x):
+        index = bisect_right(self.columns, x) - 1
+        if index >= 0 and x < self.columns[index] + self.WIDTH:
+            return self.ticks[index]
+        return None
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        color = color_from_hex(self.editor.theme.accent)
+        first = bisect_left(self.columns, event.rect().left() - self.WIDTH + 1)
+        last = bisect_right(self.columns, event.rect().right())
+        for column in self.columns[first:last]:
+            painter.fillRect(column, 0, self.WIDTH, self.HEIGHT, color)
+
+
 class TimeLane(QWidget):
     def __init__(self, editor, length: int, ruler: bool = False, *, height: int = 73,
                  fit_duration: bool = False):
@@ -179,12 +213,18 @@ class TimeLane(QWidget):
         self.editor = editor
         self.ruler = ruler
         self.fit_duration = fit_duration
+        self.code_markers = None
         height = 29 if ruler else height
         self.setMinimumSize(length, height)
         self.setMaximumHeight(height)
         if ruler:
             self.setAccessibleName("Timeline ruler; click or drag to seek")
             self.setToolTip("Numbers show ticks (120 per second). Zoom in to see individual ticks.")
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.code_markers is not None:
+            self.code_markers.resize(self.width(), CodeMarkers.HEIGHT)
 
     def tick_scale(self):
         if self.fit_duration:
@@ -288,15 +328,32 @@ class TimelineController(QObject):
         self.project_changed.emit()
 
     def eventFilter(self, watched, event):
-        if (watched is self._timeline_ruler_viewport and event.type() == QEvent.Type.Resize
+        # Rebuilding the rows sends thousands of events here; read the type once.
+        kind = event.type()
+        if (kind == QEvent.Type.Resize and watched is self._timeline_ruler_viewport
                 and self._zoom_requested == 1 and self._timeline_scale() != self._tick_scale):
             QTimer.singleShot(0, self.refresh)
-        if watched in self._costume_hover_ticks:
-            if event.type() == QEvent.Type.Enter and not QApplication.mouseButtons() & Qt.MouseButton.LeftButton:
+        elif kind == QEvent.Type.ToolTip and self._show_code_marker_tooltip(watched, event):
+            return True
+        elif kind == QEvent.Type.Enter and watched in self._costume_hover_ticks:
+            if not QApplication.mouseButtons() & Qt.MouseButton.LeftButton:
                 self.hover_requested.emit(self._costume_hover_ticks[watched])
-            elif event.type() == QEvent.Type.Leave:
-                self.hover_requested.emit(None)
+        elif kind == QEvent.Type.Leave and watched in self._costume_hover_ticks:
+            self.hover_requested.emit(None)
         return super().eventFilter(watched, event)
+
+    def _show_code_marker_tooltip(self, watched, event):
+        """Show a code marker's tooltip over its lane or the costume span beneath it."""
+        lane = watched if isinstance(watched, TimeLane) else watched.parentWidget()
+        markers = getattr(lane, "code_markers", None) if isinstance(lane, TimeLane) else None
+        if markers is None:
+            return False
+        position = watched.mapTo(lane, event.pos())
+        tick = markers.tick_at(position.x()) if 0 <= position.y() < CodeMarkers.HEIGHT else None
+        if tick is None:
+            return False
+        QToolTip.showText(event.globalPos(), f"Code action at tick {tick}", watched)
+        return True
 
     def _build_stage_timeline(self, outer):
         self.stage_timeline_panel = QWidget()
@@ -546,6 +603,33 @@ class TimelineController(QObject):
         )
 
 
+    def _span_style_sheet(self):
+        """One lane style for every costume span; spans choose rules through properties."""
+        surfaces = self.theme.surfaces
+        border, background, hover, pressed = (css_color(surfaces[name]) for name in
+                                              ("border", "button", "hover", "pressed"))
+        span = 'QPushButton[costumeSpan="true"]'
+        return (
+            f"{span} {{ padding: 0; border: 1px solid {border}; border-radius: 0;"
+            f"background: {background}; border-left: 0; }}"
+            f'{span}[edge="first"], {span}[edge="only"] {{ border-left: 1px solid {border};'
+            "border-top-left-radius: 5px; border-bottom-left-radius: 5px; }"
+            f'{span}[edge="last"], {span}[edge="only"] {{'
+            "border-bottom-right-radius: 5px; border-top-right-radius: 5px; }"
+            f'{span}[selected="true"] {{ border: 2px solid {css_color(self.theme.accent)}; }}'
+            f"{span}:hover {{ background: {hover}; }}"
+            f"{span}:pressed {{ background: {pressed}; }}"
+        )
+
+    @staticmethod
+    def _set_span_selected(button, selected):
+        button._costume_selected = selected
+        button.setProperty("selected", selected)
+        # Qt applies property selectors when a widget is polished.
+        button.style().unpolish(button)
+        button.style().polish(button)
+        button.update()
+
     def _row_order_controls(self, track):
         controls = QWidget()
         button_height = 18
@@ -630,6 +714,7 @@ class TimelineController(QObject):
                 self._timeline_lanes[0].setMinimumWidth(length)
                 self._timeline_lanes[0].update()
             track_rows = {}
+            span_style = self._span_style_sheet()
             try:
                 timeline_data = self.project.timeline_data()
                 layer_keyframes = self.project.layer_keyframes()
@@ -675,6 +760,8 @@ class TimelineController(QObject):
                     sound_rows.append((sound, slot))
                 lane = TimeLane(self, length, height=SPRITE_LANE_HEIGHT + 20 * len(row_ends))
                 lane.setAccessibleName(f"Code output for {track.name}")
+                lane.setStyleSheet(span_style)
+                lane.installEventFilter(self)
                 spans, evaluated_markers = timeline_data.get(track.sprite.id, ([], []))
                 for index, (start, end, costume_id, visible) in enumerate(spans):
                     costume = (track.sprite.costumes[track.sprite.costume_index(costume_id)]
@@ -691,25 +778,22 @@ class TimelineController(QObject):
                     self._costume_hover_ticks[button] = start
                     selected = (costume_id == track.sprite.active_costume_id
                                 and track.id == self.project.active_visual_track_id)
-                    self._style_segment(button, index, len(spans), selected=selected)
+                    button.setProperty("costumeSpan", True)
+                    button.setProperty("edge", "only" if len(spans) == 1 else "first" if index == 0
+                                       else "last" if index == len(spans) - 1 else "middle")
+                    button.setProperty("selected", selected)
                     button._costume_selected = selected
-                    self._timeline_spans.append((button, track.id, costume_id, index, len(spans),
+                    self._timeline_spans.append((button, track.id, costume_id,
                                                  width >= 35 and costume is not None and visible))
                     button.clicked.connect(lambda checked=False, tid=track.id, cid=costume_id,
                                            tick=start: self._select_costume(tid, cid, tick))
                 marker_ticks = track.sprite.program.event_ticks() if track.sprite.program.is_static else evaluated_markers
-                marker_columns = set()
+                marker_columns = {}
                 for tick in marker_ticks:
-                    if tick >= self.project.duration_ticks:
-                        continue
-                    column = round(tick * self._tick_scale)
-                    if column in marker_columns:
-                        continue
-                    marker_columns.add(column)
-                    marker = QWidget(lane)
-                    marker.setGeometry(column, 0, 2, 6)
-                    marker.setStyleSheet(f"background: {css_color(self.theme.accent)}")
-                    marker.setToolTip(f"Code action at tick {tick}")
+                    if tick < self.project.duration_ticks:
+                        marker_columns.setdefault(round(tick * self._tick_scale), tick)
+                if marker_columns:
+                    lane.code_markers = CodeMarkers(lane, marker_columns)
                 layer_columns = set()
                 for tick, before, after in layer_keyframes.get(track.sprite.id, ()):
                     column = round(tick * self._tick_scale)
@@ -761,13 +845,16 @@ class TimelineController(QObject):
                 header.setStyleSheet(
                     f"QWidget#selectedTrackHeader {{ border-left: 3px solid {css_color(self.theme.accent)}; }}"
                     if name else "")
+        span_style = self._span_style_sheet()
+        for lane in self._timeline_lanes:
+            if not lane.ruler and lane.styleSheet() != span_style:
+                lane.setStyleSheet(span_style)
         thumbnails = {}
-        for button, track_id, costume_id, index, count, show_thumbnail in self._timeline_spans:
+        for button, track_id, costume_id, show_thumbnail in self._timeline_spans:
             selected = (track_id == selected_track
                         and costume_id == tracks[track_id].sprite.active_costume_id)
             if button._costume_selected != selected:
-                self._style_segment(button, index, count, selected=selected)
-                button._costume_selected = selected
+                self._set_span_selected(button, selected)
             if show_thumbnail:
                 drawing = costumes[costume_id].drawing
                 cached = thumbnails.get(costume_id) or self._timeline_thumbnails.get(costume_id)

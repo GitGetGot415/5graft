@@ -5,8 +5,10 @@ import math
 from qt_helpers import close_window, make_window
 from unittest.mock import patch
 import pytest
-from PySide6.QtCore import QPoint, QPointF, Qt, QThread, QTimer
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt, QThread, QTimer
+from PySide6.QtGui import QHelpEvent
 from PySide6.QtTest import QTest
+from fivegraft.timeline_ui import CodeMarkers
 
 from fivegraft.canvas import CanvasWidget, image_for
 from fivegraft.animation import Sprite, new_id
@@ -155,6 +157,63 @@ def test_timeline_reuses_rows_for_selection_and_pixels_but_rebuilds_for_code(app
         window._sprite_edited()
         assert window.timeline.track_scroll.widget() is not rows
         assert 24 in window.timeline._costume_hover_ticks.values()
+    finally:
+        close_window(window)
+
+
+def test_timeline_paints_many_code_markers_in_one_widget_with_tooltips(app):
+    project = Project.create(width=8, height=8)
+    sprite = project.active_track.sprite
+    sprite.add_costume()
+    script_costumes(sprite, [12, 12])
+    tween = CodeStack(new_id(), event=EventHat(new_id(), 0),
+                      commands=[make_block("go_to", mode="tween", x=300, y=0, ticks=300)])
+    sprite.program.stacks.append(tween)
+    sprite.program.execution_order.append(tween.id)
+    project.set_duration_ticks(400)
+    window = make_window(project)
+    try:
+        window.show()
+        app.processEvents()
+        timeline = window.timeline
+        lane = next(lane for lane in timeline._timeline_lanes if not lane.ruler)
+        markers = lane.code_markers
+        # Each tick of the tween moves the sprite; one widget paints every marker column.
+        assert len(markers.ticks) > 100
+        assert markers.ticks == sorted(markers.ticks)
+        assert markers.columns == [round(tick * timeline._tick_scale) for tick in markers.ticks]
+        assert lane.findChildren(CodeMarkers) == [markers]
+        assert markers.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        assert markers.width() == lane.width()
+
+        # A marker's tooltip shows over the costume span beneath it, and off markers the span keeps its own.
+        tick = markers.ticks[40]
+        span = lane.childAt(markers.columns[40], CodeMarkers.HEIGHT - 1)
+        assert span in timeline._costume_hover_ticks
+        position = span.mapFrom(lane, QPoint(markers.columns[40], CodeMarkers.HEIGHT - 1))
+        event = QHelpEvent(QEvent.Type.ToolTip, position, span.mapToGlobal(position))
+        with patch("fivegraft.timeline_ui.QToolTip.showText") as show:
+            assert timeline.eventFilter(span, event)
+            assert str(tick) in show.call_args.args[1]
+            below = QPoint(position.x(), CodeMarkers.HEIGHT + 4)
+            assert not timeline.eventFilter(span, QHelpEvent(QEvent.Type.ToolTip, below, span.mapToGlobal(below)))
+            assert show.call_count == 1
+
+        # The lane grows with the End bar, and the marker strip follows it.
+        project.set_duration_ticks(4000)
+        timeline.notify_project_changed()
+        app.processEvents()
+        lane = next(lane for lane in timeline._timeline_lanes if not lane.ruler)
+        assert lane.code_markers.width() == lane.width()
+
+        # Selecting a costume restyles only its spans through the shared lane style.
+        other = next(c for c in sprite.costumes if c.id != sprite.active_costume_id)
+        selected = {button: button.property("selected") for button in timeline._costume_hover_ticks}
+        assert any(selected.values())
+        window._select_costume(project.active_track.id, other.id)
+        for button in selected:
+            assert button.property("selected") == button._costume_selected
+        assert all(button._costume_selected != was for button, was in selected.items())
     finally:
         close_window(window)
 

@@ -819,6 +819,8 @@ class ProjectEvaluator:
                 a + (b - a) * eased_progress((tick - start) / (end - start), curve, easing))
             if tick >= end:
                 del self.state.variable_tweens[name]
+        # Copy each sprite's state once per tick, however many of its properties tween.
+        sprite_updates = {}
         for (sid, axis), (start, end, a, b, node_id, curve, easing) in list(self.state.tweens.items()):
             self.context = sid, node_id
             v = b if tick >= end else a + (b - a) * eased_progress((tick - start) / (end - start), curve, easing)
@@ -828,9 +830,11 @@ class ProjectEvaluator:
                 v %= 360
             elif axis == "layer":
                 v = rounded(v)
-            self.state.sprites[sid] = replace(self.state.sprites[sid], **{axis: value(v)})
+            sprite_updates.setdefault(sid, {})[axis] = value(v)
             if tick >= end:
                 del self.state.tweens[sid, axis]
+        for sid, fields in sprite_updates.items():
+            self.state.sprites[sid] = replace(self.state.sprites[sid], **fields)
         updates = {}
         for (sid, sound_id, effect), (start, end, a, b, node_id, curve, easing) in list(self.state.sound_tweens.items()):
             self.context = sid, node_id
