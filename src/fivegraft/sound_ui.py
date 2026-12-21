@@ -1,6 +1,7 @@
 """Sprite-owned sound browser, asynchronous waveform, and local preview."""
 
 from array import array
+from collections import OrderedDict
 from dataclasses import replace
 from pathlib import Path
 import sys
@@ -20,6 +21,25 @@ from .media_io import crop_audio, ffmpeg_executable
 from .loading_ui import LoadingOverlay, run_loading
 from .project import MAX_PROJECT_AUDIO_BYTES
 from .resources import accent_asset_pixmap, qt_standard_icon
+
+
+WAVEFORM_CACHE_SIZE = 32
+
+
+def add_waveform_peaks(peaks, samples, first, count):
+    """Raise each peak to the loudest of its samples; sample i belongs to bucket i * len(peaks) // count.
+
+    count may be an estimate: later samples all fall into the last bucket.
+    """
+    buckets = len(peaks)
+    position, end = first, first + len(samples)
+    while position < end:
+        bucket = min(buckets - 1, position * buckets // count)
+        # The next bucket starts at the first index that maps to it.
+        limit = end if bucket == buckets - 1 else min(end, -(-(bucket + 1) * count // buckets))
+        chunk = samples[position - first:limit - first]
+        peaks[bucket] = max(peaks[bucket], max(max(chunk), -min(chunk)) / 32768)
+        position = limit
 
 
 def add_sound_range_inputs(layout, changed):
@@ -169,6 +189,9 @@ class SoundsPanel(QWidget):
         self._clip = None
         self._pending = b""
         self._sample_index = 0
+        # Finished waveforms by clip content, so reselecting a sound skips decoding.
+        self._waveforms = OrderedDict()
+        self._waveform_key = None
         self._sound_menu = None
         self._recording_dialog = None
         self.setAccessibleName("Sprite sounds editor")
@@ -405,6 +428,17 @@ class SoundsPanel(QWidget):
             path = Path(self._folder.name) / ("sound" + suffix)
             path.write_bytes(clip.data)
             self.player.setSource(QUrl.fromLocalFile(str(path)))
+            # The clip's bytes and trim determine its waveform.
+            self._waveform_key = (clip.id, clip.media_type, clip.duration_ms, clip.trim_ms,
+                                  len(clip.data), hash(clip.data))
+            peaks = self._waveforms.get(self._waveform_key)
+            if peaks is not None:
+                self._waveforms.move_to_end(self._waveform_key)
+                self.loading_overlay.hide()
+                self.waveform.peaks = list(peaks)
+                self.waveform.message = ""
+                self.waveform.update()
+                return
             self._pending, self._sample_index = b"", 0
             self._sample_count = max(1, (clip.duration_ms - clip.trim_ms) * 8)
             self._process = QProcess(self)
@@ -428,10 +462,8 @@ class SoundsPanel(QWidget):
         samples.frombytes(data[:length])
         if sys.byteorder != "little":
             samples.byteswap()
-        for sample in samples:
-            index = min(1023, self._sample_index * 1024 // self._sample_count)
-            self.waveform.peaks[index] = max(self.waveform.peaks[index], abs(sample) / 32768)
-            self._sample_index += 1
+        add_waveform_peaks(self.waveform.peaks, samples, self._sample_index, self._sample_count)
+        self._sample_index += len(samples)
         self.waveform.message = ""
         self.waveform.update()
 
@@ -440,6 +472,10 @@ class SoundsPanel(QWidget):
         self._read_samples()
         self.waveform.message = "" if code == 0 else "Waveform could not be decoded"
         self.waveform.update()
+        if code == 0 and status == QProcess.ExitStatus.NormalExit and self._waveform_key is not None:
+            self._waveforms[self._waveform_key] = list(self.waveform.peaks)
+            while len(self._waveforms) > WAVEFORM_CACHE_SIZE:
+                self._waveforms.popitem(last=False)
 
     def _waveform_error(self):
         self.loading_overlay.hide()

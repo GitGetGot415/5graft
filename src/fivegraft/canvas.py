@@ -317,6 +317,8 @@ class CanvasWidget(_ImageView):
         self.onion_alignment = "top left"
         self.display_provider = None
         self._display_image_cache = None
+        self._onion_images: dict[int, tuple[PixelDocument, tuple, QImage]] = {}
+        self._grid_cache: tuple[tuple, QImage] | None = None
         self.zoom = 16.0
         self.fit_mode = False
         self.pan_x = 0.0
@@ -386,6 +388,8 @@ class CanvasWidget(_ImageView):
         """Set translucent reference images; they are only used while painting."""
         self.onion_documents = list(documents)
         self.onion_documents_front = list(front_documents or [])
+        shown = {id(document) for document in (*self.onion_documents, *self.onion_documents_front)}
+        self._onion_images = {key: value for key, value in self._onion_images.items() if key in shown}
         self.onion_opacity = max(0.0, min(1.0, opacity))
         self.onion_front_opacity = (self.onion_opacity if front_opacity is None else
                                     max(0.0, min(1.0, front_opacity)))
@@ -405,14 +409,19 @@ class CanvasWidget(_ImageView):
             y += (self.document.height - document.height) * self.zoom
         return QRectF(x, y, document.width * self.zoom, document.height * self.zoom)
 
-    @staticmethod
-    def _onion_image(document: PixelDocument, tint: QColor | None) -> QImage:
+    def _onion_image(self, document: PixelDocument, tint: QColor | None) -> QImage:
+        """A tinted reference image, rebuilt only when its costume or tint changes."""
+        key = (document.revision, document.width, document.height, tint.rgba() if tint is not None else None)
+        cached = self._onion_images.get(id(document))
+        if cached is not None and cached[0] is document and cached[1] == key:
+            return cached[2]
         result = image_for(document)
         if tint is not None:
             painter = QPainter(result)
             painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
             painter.fillRect(result.rect(), tint)
             painter.end()
+        self._onion_images[id(document)] = (document, key, result)
         return result
 
     def document_resized(self) -> None:
@@ -530,15 +539,7 @@ class CanvasWidget(_ImageView):
         if self._drawing and self.tool in SHAPE_TOOLS and self._start and self._end:
             self._paint_preview(painter, rect)
         if self.grid_enabled and self.zoom >= GRID_ZOOM_THRESHOLD:
-            grid_pen = QPen(QColor(90, 90, 90, 105))
-            grid_pen.setWidth(1)
-            painter.setPen(grid_pen)
-            for x in range(self.document.width + 1):
-                px = rect.x() + x * self.zoom
-                painter.drawLine(QPointF(px, rect.top()), QPointF(px, rect.bottom()))
-            for y in range(self.document.height + 1):
-                py = rect.y() + y * self.zoom
-                painter.drawLine(QPointF(rect.left(), py), QPointF(rect.right(), py))
+            painter.drawImage(QPointF(0, 0), self._grid_overlay(rect))
         for color, width, style in ((QColor(255, 255, 255, 170), 2, Qt.PenStyle.SolidLine),
                                     (QColor(17, 17, 17, 190), 1, Qt.PenStyle.DashLine)):
             guide_pen = QPen(color, width, style)
@@ -582,6 +583,42 @@ class CanvasWidget(_ImageView):
         painter.restore()
         painter.setPen(QPen(self.palette().mid().color(), 1))
         painter.drawRect(rect)
+
+    def _grid_overlay(self, rect: QRectF) -> QImage:
+        """The pixel grid over the visible canvas, redrawn only when the view changes.
+
+        Blending hundreds of translucent lines is slow in Qt's software renderer,
+        while compositing one prepared image is fast.
+        """
+        ratio = self.devicePixelRatioF()
+        key = (self.width(), self.height(), ratio, rect.x(), rect.y(), self.zoom,
+               self.document.width, self.document.height)
+        if self._grid_cache is not None and self._grid_cache[0] == key:
+            return self._grid_cache[1]
+        image = QImage(round(self.width() * ratio), round(self.height() * ratio),
+                       QImage.Format.Format_ARGB32_Premultiplied)
+        image.setDevicePixelRatio(ratio)
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        painter.setClipRect(rect)
+        grid_pen = QPen(QColor(90, 90, 90, 105))
+        grid_pen.setWidth(1)
+        painter.setPen(grid_pen)
+        # Only lines inside the widget can show.
+        area = rect.intersected(QRectF(self.rect())).adjusted(-1, -1, 1, 1)
+        first_x = max(0, math.floor((area.left() - rect.x()) / self.zoom))
+        last_x = min(self.document.width, math.ceil((area.right() - rect.x()) / self.zoom))
+        first_y = max(0, math.floor((area.top() - rect.y()) / self.zoom))
+        last_y = min(self.document.height, math.ceil((area.bottom() - rect.y()) / self.zoom))
+        for x in range(first_x, last_x + 1):
+            px = rect.x() + x * self.zoom
+            painter.drawLine(QPointF(px, rect.top()), QPointF(px, rect.bottom()))
+        for y in range(first_y, last_y + 1):
+            py = rect.y() + y * self.zoom
+            painter.drawLine(QPointF(rect.left(), py), QPointF(rect.right(), py))
+        painter.end()
+        self._grid_cache = (key, image)
+        return image
 
     def _paint_document(self, painter: QPainter, rect: QRectF, image: QImage) -> None:
         transforming = self._moving_selection or self._resizing_selection or self._rotating_selection
@@ -974,6 +1011,23 @@ class CanvasWidget(_ImageView):
             self._hover_pixel = point
             self.update()
 
+    def _draw_stroke(self, start: tuple[int, int], end: tuple[int, int]) -> None:
+        """Draw a brush or eraser segment, then copy only its rows into the displayed image."""
+        document = self.document
+        before = (document.revision, document.width, document.height)
+        document.draw_line(start, end, TRANSPARENT if self.tool == "eraser" else self.color, self.stroke_size)
+        cached = self._display_image_cache
+        stride = document.width * 4
+        if cached is None or cached[0] is not document or cached[1] != before or cached[2].bytesPerLine() != stride:
+            return  # The next paint rebuilds the whole image.
+        reach = (self.stroke_size - 1) // 2
+        top = max(0, min(start[1], end[1]) - reach)
+        bottom = min(document.height, max(start[1], end[1]) - reach + self.stroke_size)
+        image = cached[2]
+        if top < bottom:
+            image.bits()[top * stride:bottom * stride] = document.pixels[top * stride:bottom * stride]
+        self._display_image_cache = (document, (document.revision, document.width, document.height), image)
+
     def _ellipse_end(self, end: tuple[int, int], constrain: bool) -> tuple[int, int]:
         if not constrain:
             return end
@@ -1024,8 +1078,7 @@ class CanvasWidget(_ImageView):
             self._start = self._last = self._end = point
             self.document.begin_action()
             if self.tool in ("brush", "eraser"):
-                self.document.draw_line(point, point, TRANSPARENT if self.tool == "eraser" else self.color,
-                                        self.stroke_size)
+                self._draw_stroke(point, point)
             self.update()
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802 - Qt method
@@ -1058,8 +1111,7 @@ class CanvasWidget(_ImageView):
             point = self._pixel_at(event.position(), clamp=True)
             assert point is not None
             if self.tool in ("brush", "eraser") and self._last is not None:
-                self.document.draw_line(self._last, point, TRANSPARENT if self.tool == "eraser" else self.color,
-                                        self.stroke_size)
+                self._draw_stroke(self._last, point)
                 self._last = point
             else:
                 self._end = point
@@ -1203,8 +1255,7 @@ class CanvasWidget(_ImageView):
         end = self._pixel_at(event.position(), clamp=True)
         assert end is not None and self._start is not None
         if self.tool in ("brush", "eraser") and self._last is not None:
-            self.document.draw_line(self._last, end, TRANSPARENT if self.tool == "eraser" else self.color,
-                                    self.stroke_size)
+            self._draw_stroke(self._last, end)
         elif self.tool in SHAPE_TOOLS:
             if self.tool in ("filled_ellipse", "outlined_ellipse"):
                 end = self._ellipse_end(end, self._shift_pressed or bool(
@@ -1212,7 +1263,14 @@ class CanvasWidget(_ImageView):
             self.document.draw_shape(self.tool, self._start, end, self.color, self.stroke_size)
         self._drawing = False
         self._start = self._last = self._end = None
-        if self.document.commit_action():
+        document, cached = self.document, self._display_image_cache
+        current = (cached is not None and cached[0] is document
+                   and cached[1] == (document.revision, document.width, document.height))
+        if document.commit_action():
+            if current:
+                # Committing records the action without changing pixels already displayed.
+                self._display_image_cache = (document, (document.revision, document.width, document.height),
+                                             cached[2])
             self.edited.emit()
         self._set_hover_pixel(self._pixel_at(event.position()) if self.tool in HOVER_TOOLS else None)
         self.update()

@@ -1,7 +1,9 @@
 """Exact RGBA sampling and shared runtime behavior for sprite distortions."""
 
 from dataclasses import replace
+from unittest.mock import patch
 
+from PIL import Image
 import pytest
 
 from fivegraft.animation import Sprite, new_id
@@ -11,7 +13,7 @@ from fivegraft.graphics import graphics_image, render_graphics
 from fivegraft.model import PixelDocument
 from fivegraft.project import Project, SpriteTrack
 from fivegraft.project_io import load_project, save_project
-from fivegraft.runtime import ProjectEvaluator
+from fivegraft.runtime import ProjectEvaluator, pixel_position
 from fivegraft.media_io import save_mp4
 from test_sound_runtime import add_stack
 
@@ -195,6 +197,64 @@ def test_distortion_cache_keeps_a_bounded_raster_budget(monkeypatch):
         assert all(key[0]() is not large for key in graphics._shape_cache)
     finally:
         graphics._shape_cache.clear()
+
+
+@pytest.mark.parametrize("effects", [
+    {}, {"color_effect": 70}, {"brightness_effect": -35, "opacity_effect": 40},
+    {"color_effect": 200, "brightness_effect": 20}, {"whirl_effect": 90, "color_effect": 30},
+    {"pixelate_effect": 25, "opacity_effect": 60}, {"mosaic_effect": 15, "color_effect": 128},
+])
+def test_rendering_a_region_matches_cropping_the_full_render(effects):
+    document = pattern(13, 9)
+    state = SpriteState(0, 0, **effects)
+    full = graphics_image(document, state)
+    for region in ((0, 0, 13, 9), (2, 1, 11, 8), (12, 8, 13, 9), (0, 4, 5, 5)):
+        assert graphics_image(document, state, region=region).tobytes() == full.crop(region).tobytes()
+    with pytest.raises(ValueError):
+        graphics_image(document, replace(state, rotation=30), region=(0, 0, 2, 2))
+
+
+def test_color_conversion_cache_follows_painting_and_restored_documents():
+    from copy import deepcopy
+    import fivegraft.graphics as graphics
+    graphics._hsv_cache.clear()
+    try:
+        document = pattern()
+        state = SpriteState(0, 0, color_effect=90)
+        first = graphics_image(document, state).tobytes()
+        assert len(graphics._hsv_cache) == 1
+        assert graphics_image(document, state).tobytes() == first
+        assert len(graphics._hsv_cache) == 1
+        restored = deepcopy(document)
+        document.set_pixel(3, 3, (250, 10, 10, 255))
+        edited = graphics_image(document, state)
+        expected = graphics_image(PixelDocument(8, 8, document.pixel_bytes()), state)
+        assert edited.tobytes() == expected.tobytes() != first
+        assert graphics_image(restored, state).tobytes() == first
+    finally:
+        graphics._hsv_cache.clear()
+
+
+def test_composite_crops_unrotated_sprites_to_the_stage_before_effects():
+    project = Project.create(width=6, height=5, sprite_width=8, sprite_height=8)
+    sprite = project.active_track.sprite
+    sprite.active_costume.drawing = pattern()
+    add_stack(sprite, b("go_to", mode="set", x=-3, y=-2), b("graphics", mode="set", effect="color", value=50))
+    project.set_duration_ticks(2)
+    state = project.state_at(sprite, 0)
+    x, y = pixel_position(state)
+    assert x < 0 and y < 0
+    # Reference: render the whole costume, then keep the part on the stage.
+    full = graphics_image(sprite.active_costume.drawing, state)
+    box = (-x, -y, min(8, 6 - x), min(8, 5 - y))
+    expected = Image.new("RGBA", (6, 5))
+    expected.alpha_composite(full.crop(box), (0, 0))
+    with patch("fivegraft.project.graphics_image", wraps=graphics_image) as render:
+        composite = project.composite(0)
+    assert render.call_args.kwargs["region"] == box
+    assert composite.pixel_bytes() == expected.tobytes()
+    left, top, right, bottom = expected.getchannel("A").getbbox()
+    assert project.visible_bounds() == (left, top, right - 1, bottom - 1)
 
 
 def test_shape_effects_update_composite_bounds_and_timeline_markers():

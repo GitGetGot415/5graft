@@ -243,6 +243,116 @@ def test_canvas_reuses_image_on_hover_and_detaches_selection_preview(app):
         canvas.close()
 
 
+@pytest.mark.parametrize("tool, size", [("brush", 1), ("brush", 5), ("eraser", 4)])
+def test_strokes_update_only_their_rows_of_the_displayed_image(app, tool, size):
+    document = PixelDocument(40, 30, bytes((30, 60, 90, 255)) * (40 * 30))
+    canvas = CanvasWidget(document)
+    try:
+        canvas.resize(500, 400)
+        canvas.fit_to_window()
+        canvas.set_tool(tool)
+        canvas.stroke_size = size
+        canvas.set_color((250, 200, 10, 255))
+        canvas.show()
+        canvas.grab()
+        image = canvas._display_image_cache[2]
+        rect = canvas._image_rect()
+
+        def point(x, y):
+            return QPoint(round(rect.x() + (x + .5) * canvas.zoom), round(rect.y() + (y + .5) * canvas.zoom))
+
+        with patch("fivegraft.canvas.image_for", wraps=image_for) as render:
+            QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=point(2, 3))
+            for x, y in ((10, 8), (25, 2), (39, 29), (5, 27)):
+                QTest.mouseMove(canvas, point(x, y))
+                canvas.grab()
+                cached = canvas._display_image_cache
+                assert cached[2] is image and cached[1][0] == document.revision
+                assert bytes(image.constBits()) == bytes(document.pixels)
+            QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=point(5, 27))
+            canvas.grab()
+            assert render.call_count == 0
+        assert bytes(canvas._display_image_cache[2].constBits()) == document.pixel_bytes()
+        # Undo-like restores replace the pixels, so the next paint rebuilds the image.
+        document.begin_action()
+        document.draw_line((0, 0), (39, 0), (1, 1, 1, 255), 1)
+        document.cancel_action()
+        canvas.grab()
+        assert canvas._display_image_cache[2] is not image
+        assert bytes(canvas._display_image_cache[2].constBits()) == document.pixel_bytes()
+    finally:
+        canvas.close()
+
+
+def test_onion_skins_render_once_until_their_costume_or_tint_changes(app):
+    from PySide6.QtGui import QColor
+    current = PixelDocument(4, 4)
+    previous = PixelDocument(4, 4, bytes((200, 0, 0, 255)) * 16)
+    canvas = CanvasWidget(current)
+    try:
+        canvas.show()
+        canvas.set_onion_documents([previous], 0.5)
+        canvas.grab()
+        with patch("fivegraft.canvas.image_for", wraps=image_for) as render:
+            first = canvas.grab().toImage()
+            canvas._set_hover_pixel((1, 1))
+            canvas.grab()
+            assert render.call_count == 0
+            previous.set_pixel(0, 0, (0, 0, 200, 255))
+            assert canvas.grab().toImage() != first
+            assert render.call_count == 1
+            canvas.set_onion_documents([previous], 0.5, past_tint=QColor("#5799FF"))
+            canvas.grab()
+            assert render.call_count == 2
+            canvas.set_onion_documents([], 0.5)
+            assert canvas._onion_images == {}
+    finally:
+        canvas.close()
+
+
+def test_pixel_grid_is_prepared_once_per_view(app):
+    canvas = CanvasWidget(PixelDocument(2048, 2048))
+    try:
+        canvas.resize(500, 400)
+        canvas.show()
+        canvas.set_zoom(8)
+        canvas.grab()
+        grid = canvas._grid_cache[1]
+        assert grid.size() == canvas.size() * canvas.devicePixelRatioF()
+        canvas._set_hover_pixel((900, 900))
+        canvas.grab()
+        assert canvas._grid_cache[1] is grid
+        for change in (lambda: setattr(canvas, "pan_x", canvas.pan_x + 3), lambda: canvas.set_zoom(16),
+                       lambda: canvas.resize(520, 400)):
+            change()
+            canvas.grab()
+            assert canvas._grid_cache[1] is not grid
+            grid = canvas._grid_cache[1]
+        canvas.grid_enabled = False
+        canvas.grab()
+        assert canvas._grid_cache[1] is grid
+    finally:
+        canvas.close()
+
+
+def test_canvas_focus_loss_only_refreshes_the_stage_when_previous_costume_preview_ends(app):
+    window = make_window(Project.create(width=8, height=8))
+    try:
+        window.show()
+        app.processEvents()
+        with patch.object(window, "_refresh_stage_preview") as refresh:
+            window.canvas.previous_costume.emit(False)
+            assert refresh.call_count == 0
+            window.canvas.previous_costume.emit(True)
+            assert window._showing_previous_costume and refresh.call_count == 1
+            window.canvas.previous_costume.emit(True)
+            assert refresh.call_count == 1
+            window.canvas.previous_costume.emit(False)
+            assert not window._showing_previous_costume and refresh.call_count == 2
+    finally:
+        close_window(window)
+
+
 def test_large_rotation_resamples_only_on_release(app):
     document = PixelDocument(320, 320)
     selection = (60, 70, 219, 165)

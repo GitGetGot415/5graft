@@ -614,3 +614,50 @@ def test_sound_mode_edits_defer_effect_processing_until_playback(window, tmp_pat
         window.undo()
         flush()
         assert render.call_count == 1
+
+
+def test_waveform_peaks_match_each_sample_across_chunks_and_estimated_lengths():
+    import random
+    from array import array
+    from fivegraft.sound_ui import add_waveform_peaks
+    rng = random.Random(4)
+    for count, actual in ((5000, 5000), (5000, 3100), (3000, 5200), (7, 900), (2048, 2048)):
+        samples = array("h", (rng.choice((-32768, 32767, rng.randrange(-32768, 32768))) for _ in range(actual)))
+        expected = [0.0] * 1024
+        for index, sample in enumerate(samples):
+            bucket = min(1023, index * 1024 // count)
+            expected[bucket] = max(expected[bucket], abs(sample) / 32768)
+        peaks, position = [0.0] * 1024, 0
+        while position < actual:
+            chunk = samples[position:position + rng.randint(1, 700)]
+            add_waveform_peaks(peaks, chunk, position, count)
+            position += len(chunk)
+        assert peaks == expected
+
+
+def test_reselecting_a_sound_reuses_its_finished_waveform(window, tmp_path):
+    path = wav_file(tmp_path)
+    panel = window.sounds_panel
+    window.editor_tabs.setCurrentWidget(panel)
+    with patch("fivegraft.media_ui.QFileDialog.getOpenFileName", return_value=(str(path), "")):
+        panel.add_button.click()
+    flush()
+    deadline = time.monotonic() + 5
+    while (panel.waveform.message or (panel._process is not None and
+           panel._process.state() != panel._process.ProcessState.NotRunning)) and time.monotonic() < deadline:
+        QTest.qWait(10)
+    QTest.qWait(50)
+    peaks = list(panel.waveform.peaks)
+    assert max(peaks) > 0.3
+    original_id = window.project.active_track.id
+    window.add_sprite_track()
+    flush()
+    assert panel.waveform.peaks == [0.0] * 1024
+    with patch("fivegraft.sound_ui.QProcess", side_effect=AssertionError("decoded again")):
+        window._select_sprite(original_id)
+        flush()
+    assert panel.waveform.peaks == peaks
+    assert panel.waveform.message == ""
+    assert not panel.loading_overlay.isVisible()
+    # The preview source is still prepared for playback.
+    assert panel.player.source().isLocalFile()

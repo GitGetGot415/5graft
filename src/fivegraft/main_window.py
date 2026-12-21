@@ -745,6 +745,9 @@ class MainWindow(QMainWindow):
 
 
     def _previous_costume_changed(self, active: bool) -> None:
+        # The canvas also reports "released" whenever it loses focus.
+        if active == self._showing_previous_costume:
+            return
         self._showing_previous_costume = active
         self._refresh_stage_preview()
         self.canvas.update()

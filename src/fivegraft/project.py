@@ -360,17 +360,11 @@ class Project:
                 if not state.visible or state.costume_id is None:
                     continue
                 costume = costumes[state.costume_id]
-                x, y = pixel_position(state)
-                image = graphics_image(costume.drawing, state, expand_rotation=True)
-                x += round((sprite.width - image.width) / 2)
-                y += round((sprite.height - image.height) / 2)
-                left, top = max(0, x), max(0, y)
-                right = min(self.width, x + image.width)
-                bottom = min(self.height, y + image.height)
-                if left >= right or top >= bottom:
+                visible = self._stage_image(sprite, costume.drawing, state, pixel_position(state))
+                if visible is None:
                     continue
-                alpha = image.getchannel("A").crop((left - x, top - y, right - x, bottom - y))
-                bound = alpha.getbbox()
+                image, left, top = visible
+                bound = image.getchannel("A").getbbox()
                 if bound is not None:
                     current = (left + bound[0], top + bound[1], left + bound[2] - 1, top + bound[3] - 1)
                     bounds = current if bounds is None else (min(bounds[0], current[0]), min(bounds[1], current[1]),
@@ -511,19 +505,33 @@ class Project:
                 continue
             costume = (_costumes[track.id][state.costume_id] if _costumes is not None else
                        sprite.costumes[sprite.costume_index(state.costume_id)])
-            x, y = ((position_overrides or {}).get(track.id)
-                    or pixel_position(state))
-            source = graphics_image(costume.drawing, state, expand_rotation=True)
-            x += round((sprite.width - source.width) / 2)
-            y += round((sprite.height - source.height) / 2)
-            left, top = max(0, x), max(0, y)
-            right = min(self.width, x + source.width)
-            bottom = min(self.height, y + source.height)
-            if left >= right or top >= bottom:
-                continue
-            source = source.crop((left - x, top - y, right - x, bottom - y))
-            output.alpha_composite(source, (left, top))
+            position = (position_overrides or {}).get(track.id) or pixel_position(state)
+            visible = self._stage_image(sprite, costume.drawing, state, position)
+            if visible is not None:
+                source, left, top = visible
+                output.alpha_composite(source, (left, top))
         return PixelDocument(self.width, self.height, output.tobytes())
+
+    def _stage_image(self, sprite, drawing, state, position):
+        """A costume's rendered pixels inside the stage, with their stage position, or None offstage.
+
+        An unrotated costume is cropped first, so effects only process what the stage shows.
+        """
+        x, y = position
+        if state.rotation % 360:
+            image = graphics_image(drawing, state, expand_rotation=True)
+            width, height = image.size
+        else:
+            image, width, height = None, drawing.width, drawing.height
+        x += round((sprite.width - width) / 2)
+        y += round((sprite.height - height) / 2)
+        left, top = max(0, x), max(0, y)
+        right, bottom = min(self.width, x + width), min(self.height, y + height)
+        if left >= right or top >= bottom:
+            return None
+        box = (left - x, top - y, right - x, bottom - y)
+        image = graphics_image(drawing, state, region=box) if image is None else image.crop(box)
+        return image, left, top
 
     def layered_tracks(self, tick, *, _evaluation=None):
         """Back-to-front runtime order; ties preserve the saved initial row order."""
