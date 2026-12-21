@@ -1,4 +1,4 @@
-"""Validated, atomic public format 1 persistence for portable .5graft projects."""
+"""Validated, atomic persistence for portable .5graft projects."""
 
 from __future__ import annotations
 

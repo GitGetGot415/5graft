@@ -52,6 +52,32 @@ a = Analysis(
     excludes=["PIL.AvifImagePlugin", "PIL._avif"],
     noarchive=False,
 )
+if sys.platform == "win32":
+    # 5graft paints with QtWidgets and never creates OpenGL or QML contexts. These
+    # files arrive only through the touch virtual-keyboard and PDF image plugins
+    # and Qt's software OpenGL fallback (about 40 MB). Verify macOS frameworks on
+    # a Mac before trimming there.
+    import pefile
+
+    unused_qt = {
+        "qtvirtualkeyboardplugin.dll", "qpdf.dll", "opengl32sw.dll", "qt6pdf.dll",
+        "qt6virtualkeyboard.dll", "qt6quick.dll", "qt6qml.dll", "qt6qmlmeta.dll",
+        "qt6qmlmodels.dll", "qt6qmlworkerscript.dll", "qt6opengl.dll",
+    }
+    a.binaries = [entry for entry in a.binaries if Path(entry[0]).name.lower() not in unused_qt]
+    # Fail the build if a kept binary (for example after a PySide6 upgrade) still links one.
+    for _, source, _ in a.binaries:
+        pe = pefile.PE(source, fast_load=True)
+        try:
+            pe.parse_data_directories(directories=[
+                pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"],
+                pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT"]])
+            imports = (*getattr(pe, "DIRECTORY_ENTRY_IMPORT", ()), *getattr(pe, "DIRECTORY_ENTRY_DELAY_IMPORT", ()))
+            needed = {entry.dll.decode("ascii", "replace").lower() for entry in imports} & unused_qt
+        finally:
+            pe.close()
+        if needed:
+            raise SystemExit(f"{source} needs {sorted(needed)}; update the unused Qt list in 5graft.spec.")
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz,

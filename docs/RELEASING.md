@@ -52,11 +52,11 @@ On macOS:
 QT_QPA_PLATFORM=offscreen dist/5graft-smoke.app/Contents/MacOS/5graft-smoke
 ```
 
-`scripts/audit_bundle.py` reports a distribution's total size, component totals, and largest files without changing it, for example `python scripts/audit_bundle.py dist/5graft` (or `dist/5graft.app`). Signing, installers, and physical microphone capture are separate release checks.
+`scripts/audit_bundle.py` reports a distribution's total size, component totals, and largest files without changing it, for example `python scripts/audit_bundle.py dist/5graft` (or `dist/5graft.app`). On Windows, the spec leaves out Qt's QML, Quick, PDF, virtual keyboard, and software OpenGL files, which 5graft does not use; the build stops if a kept file still links one. Signing, installers, and physical microphone capture are separate release checks.
 
 ## Before making the repository public
 
-Review tracked files and Git history for credentials, personal paths, recordings, and private projects. Ignore rules protect future additions; they do not remove files already committed or erase history. Keep the public compatibility fixture in `tests/fixtures/`; its audio is generated silence. Local projects, migration backups, release logs, build output, environment files, and signing credentials should stay outside the published source.
+Review tracked files and Git history for credentials, personal paths, recordings, and private projects. Ignore rules protect future additions; they do not remove files already committed or erase history. Local projects, release logs, build output, environment files, and signing credentials should stay outside the published source.
 
 Review GitHub-hosted issues, pull requests, Actions logs, and artifacts separately; a local source review does not inspect them. [GitHub's repository visibility guide](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility) describes what becomes public when visibility changes.
 
@@ -70,19 +70,8 @@ The shared PyInstaller spec automatically collects dependency license texts and 
 
 Bundled dependencies keep their own licenses. In particular, 5graft's source archive does not supply FFmpeg's corresponding source; handle the exact bundled FFmpeg build and any additional codec/platform notices as described in [third-party notices](THIRD_PARTY_NOTICES.md). Including license texts does not provide corresponding source.
 
-## Public project format
+## Project format
 
-`SCHEMA_VERSION` in `project_io.py` starts at public format `1`. Its numbering is independent of the app version. For example, app version 3 can still read and write project format 1.
+`SCHEMA_VERSION` in `project_io.py` numbers the saved project format independently of the app version. A project with a different format is rejected without being overwritten; a newer one points the user to Check for updates.
 
-Unpublished development schemas are not part of the public compatibility contract. Public format 1 is the first supported project format.
-
-Once format 1 is published, preserve users' ability to open it. Before publishing a changed saved format:
-
-- Add an explicit conversion from the previous public format and keep earlier public conversions. Include changes to saved code-block definitions and values in this review, even if the outer JSON fields do not change.
-- Convert in memory without modifying the input archive. Saving an upgraded project must preserve an original copy and clearly tell the user about the conversion.
-- Keep representative fixture archives for every supported public format and test their pixels, sound bytes, code, and playback after conversion.
-- Increment the format only when those conversions and tests exist. Never make an older format number refer to a new incompatible structure.
-
-Format 1 currently has no earlier public format to convert. A project with a newer format is rejected with guidance to check for a newer app; its contents are not overwritten.
-
-`tests/fixtures/public-format-1.5graft` is a fixed archive with two costumes, exact RGBA values including transparent colored pixels, sound data, and timed code. Its regression test verifies loading, playback, and resaving. Keep this fixture unchanged when adding new formats.
+5graft has not been publicly released, so the format can change freely without conversions or compatibility fixtures. Once the first public release ships, users' projects must keep opening: before publishing a changed format, add an explicit in-memory conversion from each earlier public format, keep a fixture archive for each, and only then increment `SCHEMA_VERSION`.

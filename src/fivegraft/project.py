@@ -83,7 +83,7 @@ class Project:
         self._evaluation_cache = None
         self._timeline_cache = None
         if timeline_order is not None:
-            # Saved for public format 1; always the reverse of visual_tracks.
+            # Saved in project files; always the reverse of visual_tracks.
             track_ids = [t.id for t in self.visual_tracks]
             if (any(not isinstance(tid, str) for tid in timeline_order)
                     or len(timeline_order) != len(track_ids) or set(timeline_order) != set(track_ids)):

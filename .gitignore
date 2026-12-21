@@ -7,10 +7,8 @@ __pycache__/
 .pytest_cache/
 test_fivegraft
 
-# Local projects and migration backups; keep public compatibility fixtures.
+# Local projects.
 *.5graft
-*.5graft.*.bak
-!tests/fixtures/*.5graft
 
 # Local credentials and signing material.
 .env
