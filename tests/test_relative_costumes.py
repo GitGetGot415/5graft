@@ -5,12 +5,11 @@ import pytest
 from PySide6.QtCore import QPointF
 
 from fivegraft.code import (Block, CodeStack, EventHat, Program,
-                            NEXT_COSTUME, PREVIOUS_COSTUME, MAX_PROJECT_TICK, make_block, new_id)
+                            NEXT_COSTUME, PREVIOUS_COSTUME, make_block, new_id)
 from fivegraft.media_io import import_mp4_timing
 from fivegraft.project import Project
 from fivegraft.project_io import load_project, save_project
 from fivegraft.runtime import ProjectEvaluator
-from script_helpers import render_local
 from test_code_ui import window
 
 
@@ -131,15 +130,7 @@ def test_compact_mp4_code_matches_original_timing(sample_ticks, frames, tail):
         assert project.composite(tick).pixel(0, 0) == expected[tick]
 
 
-def test_compact_mp4_limits_and_export_round_trip(tmp_path):
-    project, sprite = project_with_costumes(4096)
-    import_mp4_timing(sprite, 1, Fraction(4096, 120))
-    assert len(list(sprite.program.nodes())) == 6
-    assert sprite.program.stacks[0].commands[2].inputs["count"] == 4096
-    assert render_local(sprite, 4095).pixel(0, 0) == (255, 15, 0, 255)
-    assert render_local(sprite, 4096).pixel(0, 0) == (0, 0, 0, 0)
-    with pytest.raises(ValueError):
-        import_mp4_timing(sprite, 1, Fraction(1, 120), start_tick=MAX_PROJECT_TICK - 1)
+def test_compact_mp4_timing_round_trips_with_offset(tmp_path):
     project, sprite = project_with_costumes()
     import_mp4_timing(sprite, 4, Fraction(10, 120), start_tick=2)
     project.set_duration_ticks(13)

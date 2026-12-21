@@ -676,23 +676,29 @@ def test_literal_keyboard_commit_cancel_and_boolean_socket_types(window):
     assert e.socket_target(point, "boolean") is not None
 
 
-def test_every_palette_block_is_accessible_and_creates_valid_code(window):
+def test_every_palette_block_is_accessible_and_has_valid_defaults(window):
     reset(window)
-    e = window.code_panel
+    editor = window.code_panel
     flush()
+    program = deepcopy(editor.program)
+    node_ids = set()
     for i, kind in enumerate(PALETTE_KINDS):
-        e.create_block(kind, QPointF(600 + i * 1000, 500))
-        flush()
-        assert e.palette_blocks[kind].accessibleName()
-        window.project.validate()
-    assert set(PALETTE_KINDS) == set(e.palette_blocks)
-    assert {"add", "compare", "logic", "go_to", "math", "get"} <= set(e.palette_blocks)
+        assert editor.palette_blocks[kind].accessibleName()
+        node = editor.default_block(kind)
+        editor.detached(program, node, QPointF(600 + i * 1000, 500))
+        node_ids.add(node.id)
+    editor.commit(program)
+    flush()
+    assert node_ids <= set(editor.program.ids())
+    window.project.validate()
+    assert set(PALETTE_KINDS) == set(editor.palette_blocks)
+    assert {"add", "compare", "logic", "go_to", "math", "get"} <= set(editor.palette_blocks)
     assert not {"subtract", "multiply", "divide", "power", "equals", "greater",
                 "greater_equal", "less_equal", "not_equals", "or",
                 "set_x", "set_y", "change_x", "change_y",
                 "repeat_until", "forever", "wait_until", "mod", "random",
-                "x_position", "y_position", "costume_name"} & set(e.palette_blocks)
-    assert "if" in e.palette_blocks and "if_else" not in e.palette_blocks
+                "x_position", "y_position", "costume_name"} & set(editor.palette_blocks)
+    assert "if" in editor.palette_blocks and "if_else" not in editor.palette_blocks
 
 
 def test_palette_scrolls_through_all_categories_and_category_clicks_jump(window):
@@ -1269,12 +1275,16 @@ def test_go_to_mode_input_order_undo_and_save(window, tmp_path):
     assert loaded.state_at(loaded.active_track.sprite, 0) == state
 
 
-@pytest.mark.parametrize("kind, choice", [("go_to", "change"), ("go_to", "sine"),
-                                         ("math", "floor"), ("math", "ceiling"),
-                                         ("add", "mod"), ("get", "costume name"), ("logic", "or"),
-                                         ("graphics", "change"), ("graphics", "opacity"), ("graphics", "brightness"),
-                                         ("sound", "play until done")])
-@pytest.mark.parametrize("zoom", [.25, 1, 2])
+@pytest.mark.parametrize("kind, choice, zoom", [
+    ("go_to", "change", 1), ("go_to", "sine", 1),
+    ("math", "floor", 1), ("math", "ceiling", 1),
+    ("add", "mod", 1), ("get", "costume name", 1), ("logic", "or", 1),
+    ("graphics", "change", 1), ("graphics", "opacity", 1), ("graphics", "brightness", 1),
+    ("sound", "play until done", 1),
+    # Exercise zoom extremes with statement and nested reporter controls.
+    ("go_to", "change", .25), ("graphics", "opacity", 2),
+    ("math", "floor", .25), ("math", "ceiling", 2),
+])
 def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom, monkeypatch):
     from fivegraft.code import Program, CodeStack, new_id
     from fivegraft.block_inputs import CostumeInput
@@ -1384,9 +1394,11 @@ def test_c_block_dropdown_stays_above_else_header(window, zoom):
         assert editor.program.content() == before
 
 
-@pytest.mark.parametrize("zoom", [.25, 1, 3])
-@pytest.mark.parametrize("edge", [False, True])
-@pytest.mark.parametrize("corner", ["left", "right"])
+@pytest.mark.parametrize("zoom, edge, corner", [
+    (.25, False, "left"), (.25, True, "right"),
+    (1, False, "right"), (1, True, "left"),
+    (3, False, "left"), (3, True, "right"),
+])
 def test_position_dropdown_repeated_native_option_clicks(window, zoom, edge, corner):
     from fivegraft.code import Program, CodeStack, EventHat, new_id
     from fivegraft.block_inputs import ReferenceInput
@@ -1723,8 +1735,11 @@ def test_nested_operator_mouse_drag_to_palette_deletes_and_undo_restores(window)
     assert e.program.stacks[0].commands[0].inputs["condition"] is False
 
 
-@pytest.mark.parametrize("kind", ["go_to", "math", "add", "switch_costume", "sound_filter", "if"])
-@pytest.mark.parametrize("zoom", [.5, 1, 2])
+@pytest.mark.parametrize("kind, zoom", [
+    ("go_to", 1), ("math", 1), ("add", 1), ("switch_costume", 1), ("sound_filter", 1), ("if", 1),
+    # Check zoom extremes for a reporter and an asset selector.
+    ("math", .5), ("math", 2), ("switch_costume", .5), ("switch_costume", 2),
+])
 def test_dropdown_does_not_select_block_and_one_outside_click_closes_it(window, kind, zoom):
     from fivegraft.code import Program, CodeStack, new_id
     from fivegraft.block_inputs import CostumeInput

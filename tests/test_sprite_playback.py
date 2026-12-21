@@ -261,18 +261,32 @@ def test_schema_roundtrip_keeps_every_identity_selection_and_derived_state(tmp_p
 
 
 def test_long_import_and_resource_limits(tmp_path):
-    large = Sprite(new_id(), "4096 images", 1, 1,
-                   costumes=[Costume(new_id(), PixelDocument(1, 1), f"Costume {i}") for i in range(4096)])
-    import_mp4_timing(large, 1, Fraction(4096, 120))
+    frame_count = 4096
+    costumes = [
+        Costume(new_id(), PixelDocument(1, 1, bytes((i % 256, i // 256, 0, 255))), f"Costume {i}")
+        for i in range(frame_count)
+    ]
+    large = Sprite(new_id(), "4096 images", 1, 1, costumes=costumes)
+    import_mp4_timing(large, 1, Fraction(frame_count, TICKS_PER_SECOND))
     assert len(list(large.program.nodes())) == 6
+    assert large.program.stacks[0].commands[2].inputs["count"] == frame_count
+    with pytest.raises(ValueError):
+        import_mp4_timing(large, 1, Fraction(1, TICKS_PER_SECOND), start_tick=MAX_PROJECT_TICK - 1)
+
     project = Project.create(width=1, height=1)
     project.active_track.sprite = large
     project.execution_order = [large.id]
-    save_project(tmp_path / "large.5graft", project)
-    loaded = load_project(tmp_path / "large.5graft")
-    assert evaluate_sprite(loaded.active_track.sprite, 4095).costume_id == large.costumes[-1].id
-    assert not evaluate_sprite(loaded.active_track.sprite, 4096).visible
+    path = tmp_path / "large.5graft"
+    save_project(path, project)
+    loaded = load_project(path)
+    loaded_sprite = loaded.active_track.sprite
     assert loaded.duration_ticks == 600
+    loaded.set_duration_ticks(frame_count + 1)
+    assert loaded.state_at(loaded_sprite, frame_count - 1).costume_id == large.costumes[-1].id
+    assert loaded.composite(frame_count - 1).pixel(0, 0) == (255, 15, 0, 255)
+    assert not loaded.state_at(loaded_sprite, frame_count).visible
+    assert loaded.composite(frame_count).pixel(0, 0) == (0, 0, 0, 0)
+
     large.program.stacks[0].commands = [Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0}) for _ in range(MAX_COMMANDS + 1)]
     with pytest.raises(ValueError, match="8193"):
         large.validate()
