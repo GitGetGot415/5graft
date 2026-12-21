@@ -29,7 +29,8 @@ from .code import (
     block_input_specs, block_body_names, add_conditional_branch, remove_conditional_branch,
     add_chain_input, remove_chain_input, chain_input_count, selector_spec,
 )
-from .values import value
+from .runtime import ProjectEvaluator
+from .values import text, value
 from .block_style import BLOCK_HEIGHT, CONTROL_FOOTER_HEIGHT, socket_path
 from .block_items import BlockItem
 from .block_inputs import CostumeInput
@@ -153,6 +154,26 @@ class CodeEditor(CodeWorkspace):
             self.diagnostic.setText("")
         except ValueError as error:
             self.diagnostic.setText(str(error))
+
+    def show_result(self, block_id):
+        """Show the value of the standalone reporter containing a clicked block at the playhead."""
+        found = locate_node(self.program, block_id)
+        stack = found[0] if found else None
+        if (stack is None or stack.event is not None or len(stack.commands) != 1
+                or stack.commands[0].kind not in REPORTERS or stack.commands[0].id not in self.items):
+            return
+        node = stack.commands[0]
+        project = self.window.project
+        try:
+            evaluator = project.evaluator()
+            if evaluator.static is not None:
+                evaluator = ProjectEvaluator(project, reference=True)
+            result = evaluator.report(project.active_track.sprite.id, node, project.playhead_tick)
+        except ValueError as error:
+            # Project diagnostics name their sprite, block, and tick; the bubble needs only the reason.
+            self.show_result_bubble(node.id, str(error.__cause__ or error), failed=True)
+        else:
+            self.show_result_bubble(node.id, text(result))
 
     def build_stacks(self, *, stacks=None, scene=None, items=None, reuse=False):
         for _ in self.iter_build_stacks(stacks=stacks, scene=scene, items=items, reuse=reuse):
@@ -847,6 +868,8 @@ class CodeEditor(CodeWorkspace):
                     self.delete_node(drag["reporter"])
                 else:
                     self.drop_reporter(drag["reporter"], point, position=drag["position"])
+            else:
+                self.show_result(drag["reporter"])
             return
         deleting = self.over_palette(point, screen_position)
         self.preview_move(point, screen_position)
@@ -858,6 +881,8 @@ class CodeEditor(CodeWorkspace):
         target = self.snap_target(position, isinstance(node, EventHat) or reporter, drag["positions"])
         self.cancel_move()
         if not drag["moved"]:
+            if reporter:
+                self.show_result(node.id)
             return
         if deleting and isinstance(node, CustomHat):
             self.delete_custom_definition(node.id)

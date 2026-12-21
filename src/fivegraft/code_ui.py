@@ -11,6 +11,7 @@ from time import perf_counter
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QPalette, QPixmap, QPainter, QPen, QRegion
 from PySide6.QtGui import QStandardItem, QStandardItemModel
+from shiboken6 import isValid
 from PySide6.QtWidgets import (
     QApplication, QGraphicsScene, QGraphicsView, QHBoxLayout,
     QLabel, QListWidget, QMenu, QFrame,
@@ -32,7 +33,7 @@ from .block_registry import CATEGORIES, PALETTE_KINDS
 from .block_rows import InputRow
 from .block_inputs import CostumeInput, LiteralInput, apply_input_palette
 from .block_style import BLOCK_HEIGHT, CODE_ZOOM_LEVELS, MIME_BLOCK, category, category_color
-from .block_items import PaletteBlock
+from .block_items import PaletteBlock, ResultBubble
 
 
 MAX_CACHED_WORKSPACES = 3
@@ -174,6 +175,7 @@ class WorkspaceView(QGraphicsView):
             super().keyPressEvent(event)
 
     def mousePressEvent(self, event):
+        self.editor.hide_result()
         # Embedded dropdowns grab scene input while open. Let Qt receive the
         # first outside press so it can close the popup before blank-space pan.
         if self.scene().mouseGrabberItem() is not None:
@@ -392,6 +394,7 @@ class CodeWorkspace(QWidget):
         self.drag = None
         self.palette_preview = None
         self.insertion = None
+        self.result_bubble = None
         layout = QVBoxLayout(self)
         self.name_label = QLabel()
         self.name_label.setAccessibleName("Sprite owning this code")
@@ -543,7 +546,9 @@ class CodeWorkspace(QWidget):
         self.view.layout().setContentsMargins(8, 8, 24, 24)
 
     def refresh_appearance(self, *, font_changed=False):
+        result_id = self.result_bubble.block_id if self.result_bubble is not None else None
         if font_changed:
+            self.hide_result()
             self.clear_palette_preview()
             self.hide_insertion()
             self._cancel_build()
@@ -559,6 +564,8 @@ class CodeWorkspace(QWidget):
             self._resize_tray_to_content()
             if self.isVisible():
                 self.rebuild()
+                if result_id in self.items and self._building is None:
+                    self.show_result(result_id)
         else:
             self._clear_workspaces()
         palette = QApplication.palette()
@@ -920,6 +927,7 @@ class CodeWorkspace(QWidget):
             self._sync_deferred = True
             return
         self._pending = False
+        self.hide_result()
         self._cancel_build()
         track = self.window.project.active_track
         signature = self._workspace_signature()
@@ -1050,6 +1058,29 @@ class CodeWorkspace(QWidget):
         return tuple(max(-MAX_WORKSPACE_COORDINATE, min(MAX_WORKSPACE_COORDINATE, round(v)))
                      for v in (point.x(), point.y()))
 
+
+    def show_result(self, block_id):
+        """Report a clicked standalone reporter's value; the plain workspace has none."""
+
+    def show_result_bubble(self, block_id, text, *, failed=False):
+        self.hide_result()
+        item = self.items[block_id]
+        bubble = ResultBubble(self, text, failed=failed)
+        bubble.block_id = block_id
+        bounds = item.sceneBoundingRect()
+        bubble.setPos(bounds.center().x(), bounds.bottom() + 4)
+        self.view.scene().addItem(bubble)
+        self.result_bubble = bubble
+        self.view.setAccessibleDescription(("Reporter error: " if failed else "Reporter result: ") + text[:200])
+
+    def hide_result(self):
+        bubble, self.result_bubble = self.result_bubble, None
+        if bubble is None:
+            return
+        self.view.setAccessibleDescription("")
+        # Clearing a scene deletes its items; only remove a bubble that still exists.
+        if isValid(bubble) and bubble.scene() is not None:
+            bubble.scene().removeItem(bubble)
 
     def hide_insertion(self):
         if self.insertion is not None:

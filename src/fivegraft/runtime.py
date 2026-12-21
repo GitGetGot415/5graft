@@ -919,6 +919,44 @@ class ProjectEvaluator:
             raise diagnostic from error
         return Evaluation(dict(self.state.sprites), dict(self.state.variables))
 
+    def report(self, sprite_id, expr, tick):
+        """Evaluate a detached reporter at a tick, leaving the evaluation state unchanged.
+
+        ``expr`` is the live node: disconnected code is not part of the saved
+        evaluation, so it may be absent from or stale in this evaluator.
+        """
+        if self.static is not None:
+            raise ValueError("Static evaluation keeps no interpreter state")
+        self.evaluate(tick)
+        saved = self.state
+        self.state = deepcopy(saved)
+        self.budget = MAX_INSTRUCTIONS
+        self._processed = set()
+        self.context = sprite_id, expr.id
+        try:
+            if len(self.state.tasks) >= MAX_INVOCATIONS:
+                raise ValueError("Concurrent invocation limit (2048) exceeded")
+            self.state.serial += 1
+            root = Invocation(self.state.serial, sprite_id, None, [], self.state.tick)
+            self.state.tasks[root.id] = root
+            while True:
+                try:
+                    return self.expression(expr, root)
+                except CustomPending:
+                    pass
+                # Run the innermost pending custom call until the reporter can resume.
+                while root.waiting_custom is not None:
+                    leaf = self.state.tasks[root.waiting_custom]
+                    while leaf.waiting_custom is not None:
+                        leaf = self.state.tasks[leaf.waiting_custom]
+                    if leaf.due > self.state.tick:
+                        raise ValueError("The custom block waits before returning, so it has no result yet")
+                    self._run(leaf)
+        except (ArithmeticError, KeyError, TypeError) as error:
+            raise ValueError(str(error)) from error
+        finally:
+            self.state = saved
+
     def change_ticks(self, *, cancel=None):
         with self.progress() if self.progress and cancel is None else nullcontext(cancel) as cancel:
             yield from self._change_ticks(cancel=cancel)

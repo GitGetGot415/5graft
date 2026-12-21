@@ -1,10 +1,10 @@
-"""Painted simple blocks and palette previews."""
+"""Painted simple blocks, reporter results, and palette previews."""
 
 from __future__ import annotations
 
 
 from PySide6.QtCore import QMimeData, QPoint, QRectF, Qt
-from PySide6.QtGui import QDrag, QPixmap, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QDrag, QFontMetricsF, QPixmap, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget,
     QWidget,
@@ -22,6 +22,7 @@ from .block_style import (
     block_width, category, category_color, paint_block_icon, socket_path, text_width,
     tooltip,
 )
+from .appearance import color_from_hex
 from .block_inputs import CostumeInput, EventModeInput, OperandInput, ReferenceInput, WaitModeInput
 
 
@@ -121,6 +122,65 @@ class BlockItem(QGraphicsPathItem):
     def contextMenuEvent(self, event):
         self.editor.show_block_menu(self.block_id, event.screenPos(), event.scenePos(), hat=self.hat)
         event.accept()
+
+
+class ResultBubble(QGraphicsItem):
+    """Display-only speech bubble with a clicked reporter's value, pointing up at the block."""
+
+    POINTER, PADDING_X, PADDING_Y, RADIUS = 8, 12, 6, 8
+    MAX_WIDTH, MAX_LINES, MAX_CHARACTERS = 320, 8, 2000
+    FLAGS = int(Qt.AlignmentFlag.AlignCenter) | int(Qt.TextFlag.TextWrapAnywhere)
+
+    def __init__(self, editor, text, *, failed=False):
+        super().__init__()
+        self.editor, self.text, self.failed = editor, text, failed
+        self.setZValue(900)
+        self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self.setToolTip(text[:self.MAX_CHARACTERS])
+        self.refresh_geometry()
+
+    def refresh_geometry(self):
+        """Measure with the current interface font; call after the font setting changes."""
+        self.prepareGeometryChange()
+        self.text_font = QApplication.font()
+        metrics = QFontMetricsF(self.text_font)
+        shown = self.text[:self.MAX_CHARACTERS] + ("…" if len(self.text) > self.MAX_CHARACTERS else "")
+        self.shown = shown or " "
+        measured = metrics.boundingRect(QRectF(0, 0, self.MAX_WIDTH, 1e6), self.FLAGS, self.shown)
+        width = min(self.MAX_WIDTH, max(measured.width(), metrics.horizontalAdvance("0")))
+        height = min(measured.height(), metrics.lineSpacing() * self.MAX_LINES)
+        body = QRectF(-width / 2 - self.PADDING_X, self.POINTER,
+                      width + 2 * self.PADDING_X, height + 2 * self.PADDING_Y)
+        self.text_rect = body.adjusted(self.PADDING_X, self.PADDING_Y, -self.PADDING_X, -self.PADDING_Y)
+        path = QPainterPath()
+        path.addRoundedRect(body, self.RADIUS, self.RADIUS)
+        pointer = QPainterPath()
+        pointer.moveTo(-self.POINTER, self.POINTER + 1)
+        pointer.lineTo(0, 0)
+        pointer.lineTo(self.POINTER, self.POINTER + 1)
+        pointer.closeSubpath()
+        self.path = path.united(pointer).simplified()
+
+    def boundingRect(self):
+        return self.path.boundingRect().adjusted(-2, -2, 2, 2)
+
+    def shape(self):
+        return self.path
+
+    def paint(self, painter, option, widget=None):
+        theme = self.editor.window.theme
+        text_color = color_from_hex(theme.colors["text"])
+        border = color_from_hex("#E04B4B") if self.failed else QColor(text_color)
+        if not self.failed:
+            border.setAlpha(150)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(border, 1.5))
+        painter.setBrush(color_from_hex(theme.colors["background"]))
+        painter.drawPath(self.path)
+        painter.setFont(self.text_font)
+        painter.setPen(text_color)
+        painter.setClipRect(self.text_rect)
+        painter.drawText(self.text_rect, self.FLAGS, self.shown)
 
 
 def block_header_parts(node, specs=None, *, preview=False):
