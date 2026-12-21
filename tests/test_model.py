@@ -187,6 +187,28 @@ class TestPixelDocument:
         assert document.pixel(0, 0) == TRANSPARENT
         assert document.pixel(1, 0) == (128, 0, 127, 255)
 
+    def test_overlapping_move_copies_original_rows_and_preserves_destination_alpha(self):
+        document = PixelDocument(4, 5)
+        red, blue, green = (255, 0, 0, 255), (0, 0, 255, 255), (0, 255, 0, 255)
+        partial_red = (255, 0, 0, 128)
+        hidden = (8, 9, 10, 0)
+        for x, color in enumerate((red, blue, green), start=1):
+            document.set_pixel(x, 1, color)
+        document.set_pixel(1, 2, (20, 30, 40, 0))
+        document.set_pixel(2, 2, partial_red)
+        document.set_pixel(3, 2, green)
+        document.set_pixel(0, 3, hidden)
+        document.set_pixel(1, 3, (20, 30, 40, 0))
+        document.set_pixel(2, 3, partial_red)
+        for x, color in enumerate((hidden, blue, green)):
+            document.set_pixel(x, 4, color)
+
+        assert document.move_region(1, 1, 3, 3, -1, 1)
+        assert [document.pixel(x, 1) for x in range(4)] == [TRANSPARENT] * 4
+        assert [document.pixel(x, 2) for x in range(4)] == [red, blue, green, TRANSPARENT]
+        assert [document.pixel(x, 3) for x in range(4)] == [hidden, partial_red, green, TRANSPARENT]
+        assert [document.pixel(x, 4) for x in range(4)] == [hidden, (128, 0, 127, 255), green, TRANSPARENT]
+
     def test_selection_resize_rotate_and_paste_preserve_rgba(self):
         document = PixelDocument(6, 6)
         red = (255, 3, 4, 255)

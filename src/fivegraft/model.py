@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from copy import deepcopy
 from dataclasses import dataclass
 import math
+import re
 
 RGBA = tuple[int, int, int, int]
 DocumentState = tuple[int, int, bytes]
@@ -14,6 +15,7 @@ TRANSPARENT: RGBA = (0, 0, 0, 0)
 MAX_SIZE = 8192
 DEFAULT_SIZE = 256
 DEFAULT_STAGE_SIZE = 512
+_VISIBLE_ALPHA_RUN = re.compile(rb"[^\x00]+")
 
 
 @dataclass(frozen=True)
@@ -446,17 +448,46 @@ class PixelDocument:
         """Center the nontransparent pixel bounds, rounding half-pixel offsets up."""
         return self.align_image("center", "center")
 
-    def _place_block(self, block: PixelBlock, left: int, top: int) -> None:
-        for y in range(block.height):
-            for x in range(block.width):
-                start = (y * block.width + x) * 4
-                source: RGBA = tuple(block.pixels[start:start + 4])  # type: ignore[assignment]
-                target = self.pixel(left + x, top + y)
-                if source[3] == 0:
-                    if target[3] == 0:
-                        self.set_pixel(left + x, top + y, source)
+    def _place_rows(self, rows: Iterator[bytes], width: int, left: int, top: int,
+                    *, copy_hidden_rgb: bool) -> None:
+        pixels = self._writable_pixels()
+        row_bytes = width * 4
+        opaque_alpha = b"\xff" * width
+        clear_alpha = bytes(width)
+        for y, row in enumerate(rows, start=top):
+            start = (y * self.width + left) * 4
+            end = start + row_bytes
+            alpha = row[3::4]
+            if not copy_hidden_rgb and alpha == clear_alpha:
+                continue
+            if alpha == opaque_alpha:
+                pixels[start:end] = row
+                continue
+            if pixels[start + 3:end:4] == clear_alpha:
+                if copy_hidden_rgb or 0 not in alpha:
+                    pixels[start:end] = row
                 else:
-                    self.set_pixel(left + x, top + y, composite_over(source, target))
+                    for run in _VISIBLE_ALPHA_RUN.finditer(alpha):
+                        first, last = run.start() * 4, run.end() * 4
+                        pixels[start + first:start + last] = row[first:last]
+                continue
+            for column, source_alpha in enumerate(alpha):
+                if source_alpha == 0 and not copy_hidden_rgb:
+                    continue
+                offset = column * 4
+                target = start + offset
+                target_alpha = pixels[target + 3]
+                if source_alpha == 255 or target_alpha == 0:
+                    pixels[target:target + 4] = row[offset:offset + 4]
+                elif source_alpha != 0:
+                    source_rgba: RGBA = tuple(row[offset:offset + 4])  # type: ignore[assignment]
+                    target_rgba: RGBA = tuple(pixels[target:target + 4])  # type: ignore[assignment]
+                    pixels[target:target + 4] = bytes(composite_over(source_rgba, target_rgba))
+
+    def _place_block(self, block: PixelBlock, left: int, top: int) -> None:
+        row_bytes = block.width * 4
+        rows = (block.pixels[y * row_bytes:(y + 1) * row_bytes] for y in range(block.height))
+        self._place_rows(rows, block.width, left, top, copy_hidden_rgb=True)
 
     def paste_region(self, block: PixelBlock, left: int, top: int) -> bool:
         if not (0 <= left and 0 <= top and left + block.width <= self.width and
@@ -481,7 +512,7 @@ class PixelDocument:
         return self.commit_action()
 
     def move_region(self, left: int, top: int, right: int, bottom: int, dx: int, dy: int) -> bool:
-        """Move an inclusive rectangular block, including its transparent pixels."""
+        """Clear the original rectangle and composite its visible pixels at the destination."""
         if not (0 <= left <= right < self.width and 0 <= top <= bottom < self.height):
             raise ValueError("Selection must be inside the canvas")
         if not (0 <= left + dx and right + dx < self.width and
@@ -491,22 +522,18 @@ class PixelDocument:
             return False
 
         self.begin_action()
-        row_bytes = (right - left + 1) * 4
-        selected_rows = []
+        # Read from the original even when the two rectangles overlap.
+        original = self.pixel_bytes()
         pixels = self._writable_pixels()
-        for y in range(top, bottom + 1):
-            start = (y * self.width + left) * 4
-            selected_rows.append(bytes(self.pixels[start:start + row_bytes]))
-            pixels[start:start + row_bytes] = bytes(row_bytes)
-        for row_index, y in enumerate(range(top + dy, bottom + dy + 1)):
-            row = selected_rows[row_index]
-            for column in range(right - left + 1):
-                start = column * 4
-                source: RGBA = (row[start], row[start + 1], row[start + 2], row[start + 3])
-                if source[3] == 0:
-                    continue
-                x = left + dx + column
-                self.set_pixel(x, y, composite_over(source, self.pixel(x, y)))
+        width = right - left + 1
+        row_bytes = width * 4
+        blank = bytes(row_bytes)
+        stride = self.width * 4
+        source_rows = range(top * stride + left * 4, (bottom + 1) * stride + left * 4, stride)
+        for start in source_rows:
+            pixels[start:start + row_bytes] = blank
+        rows = (original[start:start + row_bytes] for start in source_rows)
+        self._place_rows(rows, width, left + dx, top + dy, copy_hidden_rgb=False)
         return self.commit_action()
 
     def fill(self, x: int, y: int, color: RGBA) -> bool:
