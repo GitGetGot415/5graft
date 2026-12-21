@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import math
 
-from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (QBrush, QColor, QImage, QKeyEvent, QMouseEvent, QPainter,
-                           QPen, QPolygonF, QTransform, QWheelEvent)
-from PySide6.QtWidgets import QWidget
+                           QPainterPath, QPen, QPolygonF, QTransform, QWheelEvent)
+from PySide6.QtWidgets import QApplication, QWidget
 
-from .model import PixelBlock, PixelDocument, RGBA, SHAPE_TOOLS, TRANSPARENT, shape_points
+from .loading_ui import run_loading
+from .model import (PixelBlock, PixelDocument, RGBA, SHAPE_TOOLS, TRANSPARENT,
+                    rotation_quarter_turns, shape_points)
 from .settings import DEFAULT_ROTATION_SNAP_RANGE
 from .tools import TOOLS
 
@@ -22,6 +25,9 @@ SIZED_HOVER_TOOLS = ("brush", "eraser", "line")
 ROTATION_ICON_SIZE = 26
 ROTATION_HANDLE_GAP = 10
 ROTATION_HIT_PADDING = 2
+EXACT_ROTATION_PREVIEW_SIZE = 128
+BACKGROUND_ROTATION_SIZE = 1024
+BACKGROUND_RESIZE_SAMPLES = 4 * 1024 * 1024
 ROTATION_HANDLE_SIDES = ("top", "right", "bottom", "left")
 ROTATION_HANDLE_DIRECTIONS = {
     "top": (0, -1, 0),
@@ -332,12 +338,12 @@ class CanvasWidget(_ImageView):
         self._selection_drag_start: tuple[int, int] | None = None
         self._selection_offset = (0, 0)
         self._selection_image: QImage | None = None
+        self._selection_source: PixelBlock | None = None
         self._resizing_selection: str | None = None
         self._resize_bounds: tuple[int, int, int, int] | None = None
         self._clipboard: tuple[PixelBlock, tuple[int, int], str | None] | None = None
         self._floating_block: PixelBlock | None = None
         self._rotating_selection = False
-        self._rotation_source: PixelBlock | None = None
         self._rotation_start_angle = 0.0
         self._rotation_angle = 0.0
         self._rotation_pointer: QPointF | None = None
@@ -446,10 +452,10 @@ class CanvasWidget(_ImageView):
         self._selection_drag_start = None
         self._selection_offset = (0, 0)
         self._selection_image = None
+        self._selection_source = None
         self._resizing_selection = None
         self._resize_bounds = None
         self._rotating_selection = False
-        self._rotation_source = None
         self._rotation_angle = 0.0
         self._rotation_preview_block = None
         self._rotation_bounds = None
@@ -506,35 +512,6 @@ class CanvasWidget(_ImageView):
         key = (document.revision, document.width, document.height)
         if cached is None or cached[0] is not document or cached[1] != key:
             cached = self._display_image_cache = (document, key, image_for(document))
-        # Qt detaches this inexpensive image handle if a selection preview paints
-        # into it. The cached image and document pixels stay untouched.
-        display_image = QImage(cached[2])
-        if self.selection and (self._floating_block or self._moving_selection or
-                               self._resizing_selection or self._rotating_selection):
-            left, top, right, bottom = self.selection
-            preview_painter = QPainter(display_image)
-            if self._floating_block is None:
-                preview_painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
-                preview_painter.fillRect(QRect(left, top, right - left + 1, bottom - top + 1),
-                                         Qt.GlobalColor.transparent)
-            else:
-                preview_painter.setOpacity(0.8)
-            preview_painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
-            if self._rotating_selection and self._rotation_preview_block and self._rotation_bounds:
-                preview_painter.drawImage(self._rotation_bounds[0], self._rotation_bounds[1],
-                                          image_for_block(self._rotation_preview_block))
-            elif self._resizing_selection and self._resize_bounds and self._selection_image is not None:
-                new_left, new_top, new_right, new_bottom = self._resize_bounds
-                scaled = self._selection_image.scaled(new_right - new_left + 1, new_bottom - new_top + 1,
-                                                      Qt.AspectRatioMode.IgnoreAspectRatio,
-                                                      Qt.TransformationMode.FastTransformation)
-                preview_painter.drawImage(new_left, new_top, scaled)
-            elif self._moving_selection and self._selection_image is not None:
-                dx, dy = self._selection_offset
-                preview_painter.drawImage(left + dx, top + dy, self._selection_image)
-            elif self._floating_block is not None:
-                preview_painter.drawImage(left, top, image_for_block(self._floating_block))
-            preview_painter.end()
         if self.onion_documents and self.onion_opacity > 0:
             painter.save()
             for index, onion_document in enumerate(self.onion_documents):
@@ -542,7 +519,7 @@ class CanvasWidget(_ImageView):
                 painter.drawImage(self._onion_rect(rect, onion_document),
                                   self._onion_image(onion_document, self.onion_past_tint))
             painter.restore()
-        painter.drawImage(rect, display_image)
+        self._paint_document(painter, rect, cached[2])
         if self.onion_documents_front and self.onion_front_opacity > 0:
             painter.save()
             for index, onion_document in enumerate(self.onion_documents_front):
@@ -576,17 +553,15 @@ class CanvasWidget(_ImageView):
         painter.setClipping(False)
         selection = self._visible_selection()
         if selection is not None:
-            left, top, right, bottom = selection
-            selection_rect = QRectF(rect.x() + left * self.zoom, rect.y() + top * self.zoom,
-                                    (right - left + 1) * self.zoom, (bottom - top + 1) * self.zoom)
+            selection_rect = self._screen_rect(rect, selection)
             painter.setBrush(Qt.BrushStyle.NoBrush)
             rotated_outline = None
             handle_rect = selection_rect
             if self._rotating_selection and self.selection is not None:
-                source_rect = self._selection_screen_rect()
-                assert source_rect is not None
-                handle_rect = source_rect
-                rotated_outline = self._rotated_selection_polygon(source_rect, self._rotation_angle)
+                handle_rect = self._screen_rect(rect, self.selection)
+                if self._selection_image is not None:
+                    handle_rect = self._rotation_preview_rect(rect, handle_rect)
+                rotated_outline = self._rotated_selection_polygon(handle_rect, self._rotation_angle)
             for color, width, style in (("#FFFFFF", 2, Qt.PenStyle.SolidLine),
                                         ("#111111", 1, Qt.PenStyle.DashLine)):
                 pen = QPen(QColor(color), width, style)
@@ -607,6 +582,54 @@ class CanvasWidget(_ImageView):
         painter.restore()
         painter.setPen(QPen(self.palette().mid().color(), 1))
         painter.drawRect(rect)
+
+    def _paint_document(self, painter: QPainter, rect: QRectF, image: QImage) -> None:
+        transforming = self._moving_selection or self._resizing_selection or self._rotating_selection
+        if self.selection is None or (not transforming and self._floating_block is None):
+            painter.drawImage(rect, image)
+            return
+
+        selection_rect = self._screen_rect(rect, self.selection)
+        if self._floating_block is None:
+            # Exclude the original pixels without making a writable copy of the costume.
+            outside_selection = QPainterPath()
+            outside_selection.addRect(rect)
+            outside_selection.addRect(selection_rect)
+            painter.save()
+            painter.setClipPath(outside_selection, Qt.ClipOperation.IntersectClip)
+            painter.drawImage(rect, image)
+            painter.restore()
+        else:
+            painter.drawImage(rect, image)
+
+        painter.save()
+        if self._floating_block is not None:
+            painter.setOpacity(0.8)
+        if self._rotating_selection and self._selection_image is not None:
+            preview_rect = self._rotation_preview_rect(rect, selection_rect)
+            center = preview_rect.center()
+            painter.translate(center)
+            painter.rotate(self._rotation_angle)
+            painter.drawImage(preview_rect.translated(-center), self._selection_image)
+        elif (self._rotating_selection and self._rotation_preview_block is not None
+              and self._rotation_bounds is not None):
+            painter.drawImage(self._screen_rect(rect, self._rotation_bounds),
+                              image_for_block(self._rotation_preview_block))
+        elif transforming and self._selection_image is not None:
+            bounds = self._visible_selection()
+            assert bounds is not None
+            painter.drawImage(self._screen_rect(rect, bounds), self._selection_image)
+        elif self._floating_block is not None:
+            painter.drawImage(selection_rect, image_for_block(self._floating_block))
+        painter.restore()
+
+    def _rotation_preview_rect(self, canvas_rect: QRectF, selection_rect: QRectF) -> QRectF:
+        bounds = self._rotated_selection_polygon(selection_rect, self._rotation_angle).boundingRect()
+        if bounds.width() <= canvas_rect.width() and bounds.height() <= canvas_rect.height():
+            dx = max(0.0, canvas_rect.left() - bounds.left()) + min(0.0, canvas_rect.right() - bounds.right())
+            dy = max(0.0, canvas_rect.top() - bounds.top()) + min(0.0, canvas_rect.bottom() - bounds.bottom())
+            return selection_rect.translated(dx, dy)
+        return selection_rect
 
     def _visible_selection(self) -> tuple[int, int, int, int] | None:
         if self._selecting and self._start is not None and self._end is not None:
@@ -699,8 +722,10 @@ class CanvasWidget(_ImageView):
     def _selection_screen_rect(self) -> QRectF | None:
         if self.selection is None:
             return None
-        left, top, right, bottom = self.selection
-        image = self._image_rect()
+        return self._screen_rect(self._image_rect(), self.selection)
+
+    def _screen_rect(self, image: QRectF, bounds: tuple[int, int, int, int]) -> QRectF:
+        left, top, right, bottom = bounds
         return QRectF(image.x() + left * self.zoom, image.y() + top * self.zoom,
                       (right - left + 1) * self.zoom, (bottom - top + 1) * self.zoom)
 
@@ -749,13 +774,13 @@ class CanvasWidget(_ImageView):
                 and handle not in ("top_left", "top_right", "bottom_left", "bottom_right")):
             handle = None  # The floating block must remain draggable even when handles overlap it.
         if self.selection is not None and (handle or self._contains(self.selection, point)):
-            left, top, right, bottom = self.selection
             self._moving_selection = True
             self._selection_drag_start = point
             self._selection_offset = (0, 0)
             block = self._floating_block or self.document.copy_region(*self.selection)
             self._selection_image = image_for_block(block)
             if handle:
+                self._selection_source = block
                 self._moving_selection = False
                 self._resizing_selection = handle
                 self._resize_bounds = self.selection
@@ -774,13 +799,17 @@ class CanvasWidget(_ImageView):
         assert rect is not None
         center = rect.center()
         self._rotating_selection = True
-        self._rotation_source = self._floating_block or self.document.copy_region(*self.selection)
-        self._rotation_preview_block = self._rotation_source
-        self._rotation_bounds = self.selection
+        source = self._floating_block or self.document.copy_region(*self.selection)
+        self._selection_source = source
+        if max(source.width, source.height) <= EXACT_ROTATION_PREVIEW_SIZE:
+            self._selection_image = None
+            self._rotation_preview_block, self._rotation_bounds, self._rotation_fits = self._rotation_result(source)
+        else:
+            self._rotation_preview_block = self._rotation_bounds = None
+            self._selection_image = image_for_block(source)
         self._rotation_angle = 0.0
         self._rotation_start_angle = math.atan2(position.y() - center.y(), position.x() - center.x())
         self._rotation_pointer = position
-        self._rotation_fits = True
         self.update()
 
     def _snapped_rotation_angle(self, angle: float, force_snap: bool = False) -> float:
@@ -789,30 +818,44 @@ class CanvasWidget(_ImageView):
             return nearest
         return angle
 
-    def _rotate_selection_preview(self, position: QPointF, force_snap: bool = False) -> None:
-        assert self.selection is not None and self._rotation_source is not None
-        self._rotation_pointer = position
+    def _rotation_angle_at(self, position: QPointF, force_snap: bool) -> float:
         rect = self._selection_screen_rect()
         assert rect is not None
         center = rect.center()
         angle = math.degrees(math.atan2(position.y() - center.y(), position.x() - center.x()) -
                              self._rotation_start_angle)
-        angle = self._snapped_rotation_angle(angle, force_snap)
-        self._rotation_angle = angle
-        full_block = self._rotation_source.rotated_degrees(angle)
+        return self._snapped_rotation_angle(angle, force_snap)
+
+    def _rotate_selection_preview(self, position: QPointF, force_snap: bool = False) -> None:
+        assert self._selection_source is not None
+        self._rotation_pointer = position
+        angle = self._rotation_angle_at(position, force_snap)
+        if angle != self._rotation_angle:
+            self._rotation_angle = angle
+            if self._selection_image is None:
+                full_block = self._selection_source.rotated_degrees(angle)
+                self._rotation_preview_block, self._rotation_bounds, self._rotation_fits = self._rotation_result(full_block)
+            self.update()
+
+    def _rotation_result(self, full_block: PixelBlock) -> tuple[PixelBlock, tuple[int, int, int, int], bool]:
+        assert self.selection is not None
         block, crop_x, crop_y = full_block.trim_transparent_edges()
         left, top, right, bottom = self.selection
         center_x = (left + right + 1) / 2
         center_y = (top + bottom + 1) / 2
         new_left = math.floor(center_x - full_block.width / 2 + 0.5) + crop_x
         new_top = math.floor(center_y - full_block.height / 2 + 0.5) + crop_y
-        self._rotation_fits = block.width <= self.document.width and block.height <= self.document.height
-        if self._rotation_fits:
+        fits = block.width <= self.document.width and block.height <= self.document.height
+        if fits:
             new_left = max(0, min(self.document.width - block.width, new_left))
             new_top = max(0, min(self.document.height - block.height, new_top))
-        self._rotation_preview_block = block
-        self._rotation_bounds = (new_left, new_top, new_left + block.width - 1, new_top + block.height - 1)
-        self.update()
+        return block, (new_left, new_top, new_left + block.width - 1, new_top + block.height - 1), fits
+
+    def _run_selection_transform(self, message: str, transform: Callable[[], PixelBlock]) -> PixelBlock | None:
+        source = self._selection_source
+        result = run_loading(self.window(), message, transform)
+        self._shift_pressed = bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier)
+        return result if self._selection_source is source else None
 
     def _resize_selection_preview(self, point: tuple[int, int]) -> None:
         assert self.selection is not None and self._resizing_selection is not None
@@ -826,8 +869,10 @@ class CanvasWidget(_ImageView):
             top = min(point[1], bottom)
         elif "bottom" in sides:
             bottom = max(point[1], top)
-        self._resize_bounds = left, top, right, bottom
-        self.update()
+        bounds = left, top, right, bottom
+        if bounds != self._resize_bounds:
+            self._resize_bounds = bounds
+            self.update()
 
     def copy_selection(self, *, costume_id: str | None = None) -> bool:
         if self.selection is None:
@@ -1067,22 +1112,31 @@ class CanvasWidget(_ImageView):
             self.selection_changed.emit()
             return
         if event.button() == Qt.MouseButton.LeftButton and self._resizing_selection:
-            assert self.selection is not None and self._resize_bounds is not None
+            source = self._selection_source
+            assert self.selection is not None and source is not None
             point = self._pixel_at(event.position(), clamp=True)
             assert point is not None
             self._resize_selection_preview(point)
+            assert self._resize_bounds is not None
             left, top, right, bottom = self._resize_bounds
-            old = self._floating_block or self.document.copy_region(*self.selection)
-            resized = old.resized(right - left + 1, bottom - top + 1)
-            if self._floating_block is not None:
-                self._floating_block = resized
-                changed = False
-            else:
-                changed = self.document.replace_region(self.selection, resized, left, top)
+            changed = False
+            if self._resize_bounds != self.selection:
+                width, height = right - left + 1, bottom - top + 1
+                if width != source.width and width * min(height, source.height) >= BACKGROUND_RESIZE_SAMPLES:
+                    resized = self._run_selection_transform("Resizing selection…", lambda: source.resized(width, height))
+                    if resized is None:
+                        return
+                else:
+                    resized = source.resized(width, height)
+                if self._floating_block is not None:
+                    self._floating_block = resized
+                else:
+                    changed = self.document.replace_region(self.selection, resized, left, top)
             self.selection = self._resize_bounds
             self._resizing_selection = None
             self._resize_bounds = None
             self._selection_image = None
+            self._selection_source = None
             self._selection_drag_start = None
             if changed:
                 self.edited.emit()
@@ -1090,12 +1144,23 @@ class CanvasWidget(_ImageView):
             self.update()
             return
         if event.button() == Qt.MouseButton.LeftButton and self._rotating_selection:
-            assert self.selection is not None
-            self._rotate_selection_preview(event.position(), self._shift_pressed or bool(
+            source = self._selection_source
+            assert self.selection is not None and source is not None
+            angle = self._rotation_angle_at(event.position(), self._shift_pressed or bool(
                 event.modifiers() & Qt.KeyboardModifier.ShiftModifier))
-            block = self._rotation_preview_block
-            bounds = self._rotation_bounds
-            if self._rotation_fits and block is not None and bounds is not None:
+            if (angle == self._rotation_angle and self._rotation_preview_block is not None
+                    and self._rotation_bounds is not None):
+                block, bounds, fits = self._rotation_preview_block, self._rotation_bounds, self._rotation_fits
+            else:
+                if max(source.width, source.height) >= BACKGROUND_ROTATION_SIZE and rotation_quarter_turns(angle) is None:
+                    self._rotation_angle = angle
+                    full_block = self._run_selection_transform("Rotating selection…", lambda: source.rotated_degrees(angle))
+                    if full_block is None:
+                        return
+                else:
+                    full_block = source.rotated_degrees(angle)
+                block, bounds, fits = self._rotation_result(full_block)
+            if fits:
                 if self._floating_block is not None:
                     self._floating_block = block
                     changed = False
@@ -1112,7 +1177,8 @@ class CanvasWidget(_ImageView):
             else:
                 self.operation_rejected.emit("Rotated selection does not fit on this canvas")
             self._rotating_selection = False
-            self._rotation_source = None
+            self._selection_source = None
+            self._selection_image = None
             self._rotation_angle = 0.0
             self._rotation_preview_block = None
             self._rotation_bounds = None

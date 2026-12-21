@@ -1,5 +1,5 @@
 import pytest
-from fivegraft.model import DEFAULT_SIZE, MAX_SIZE, PixelDocument, TRANSPARENT
+from fivegraft.model import DEFAULT_SIZE, MAX_SIZE, PixelBlock, PixelDocument, TRANSPARENT
 
 
 class TestPixelDocument:
@@ -255,6 +255,15 @@ class TestPixelDocument:
         angled_pixels = [tuple(angled.pixels[index:index + 4])
                           for index in range(0, len(angled.pixels), 4)]
         assert set(angled_pixels) <= set(colors) | {TRANSPARENT}
+
+    def test_resize_and_flip_preserve_exact_pixel_order_and_hidden_rgb(self):
+        a, b = bytes((10, 20, 30, 0)), bytes((83, 2, 19, 255))
+        c, d = bytes((4, 9, 53, 128)), bytes((42, 81, 9, 1))
+        block = PixelBlock(2, 2, a + b + c + d)
+        assert block.resized(3, 3).pixels == (a + a + b) * 2 + c + c + d
+        assert block.flipped(horizontal=True).pixels == b + a + d + c
+        assert block.flipped(horizontal=False).pixels == c + d + a + b
+        assert block.rotated_degrees(90).pixels == c + a + d + b
 
     def test_trim_transparent_edges_preserves_visible_rgba_and_offset(self):
         document = PixelDocument(5, 4)

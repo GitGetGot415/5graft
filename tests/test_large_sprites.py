@@ -1,10 +1,12 @@
 """Large-project regressions without machine-dependent timing thresholds."""
 
 from copy import deepcopy
+import math
 from qt_helpers import close_window, make_window
 from unittest.mock import patch
 import pytest
-from PySide6.QtCore import QPointF, QTimer
+from PySide6.QtCore import QPoint, QPointF, Qt, QThread, QTimer
+from PySide6.QtTest import QTest
 
 from fivegraft.canvas import CanvasWidget, image_for
 from fivegraft.animation import Sprite, new_id
@@ -178,6 +180,60 @@ def test_canvas_reuses_image_on_hover_and_detaches_selection_preview(app):
             document.set_pixel(0, 0, (0, 255, 0, 255))
             assert canvas.grab().toImage() != original
             assert render.call_count == 1
+    finally:
+        canvas.close()
+
+
+def test_large_rotation_resamples_only_on_release(app):
+    document = PixelDocument(320, 320)
+    selection = (60, 70, 219, 165)
+    document.set_pixel(60, 70, (90, 20, 40, 255))
+    document.set_pixel(219, 165, (7, 89, 100, 128))
+    before = document.pixel_bytes()
+    reference = PixelDocument(320, 320, before)
+    block = document.copy_region(*selection)
+    expected, *_ = block.rotated_degrees(45).trim_transparent_edges()
+    canvas = CanvasWidget(document)
+    canvas.resize(500, 500)
+    canvas.fit_to_window()
+    canvas.set_tool("select")
+    canvas.selection = selection
+    edits = []
+    workers = []
+    canvas.edited.connect(lambda: edits.append(1))
+    canvas.show()
+    app.processEvents()
+    try:
+        rect = canvas._selection_screen_rect()
+        assert rect is not None
+        handle = canvas._rotation_handle_position(rect)
+        center = rect.center()
+        offset = (handle.y() - center.y()) / math.sqrt(2)
+        target = QPoint(round(center.x() - offset), round(center.y() + offset))
+        rotate_block = PixelBlock.rotated_degrees
+
+        def rotate_and_record_thread(source, angle):
+            workers.append(QThread.currentThread())
+            return rotate_block(source, angle)
+
+        with (patch("fivegraft.canvas.BACKGROUND_ROTATION_SIZE", 160),
+              patch.object(PixelBlock, "rotated_degrees", autospec=True, side_effect=rotate_and_record_thread) as rotate):
+            QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=handle.toPoint())
+            QTest.keyPress(canvas, Qt.Key.Key_Shift)
+            QTest.mouseMove(canvas, target)
+            canvas.repaint()
+            assert document.pixel_bytes() == before
+            rotate.assert_not_called()
+            QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=target)
+            QTest.keyRelease(canvas, Qt.Key.Key_Shift)
+            rotate.assert_called_once_with(block, 45)
+        assert len(workers) == 1 and workers[0] != canvas.thread()
+        assert canvas.selection is not None
+        left, top, right, bottom = canvas.selection
+        assert (right - left + 1, bottom - top + 1) == (expected.width, expected.height)
+        assert reference.replace_region(selection, expected, left, top)
+        assert document.pixel_bytes() == reference.pixel_bytes()
+        assert edits == [1]
     finally:
         canvas.close()
 

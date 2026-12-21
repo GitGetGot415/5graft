@@ -9,6 +9,8 @@ from dataclasses import dataclass
 import math
 import re
 
+from PIL import Image
+
 RGBA = tuple[int, int, int, int]
 DocumentState = tuple[int, int, bytes]
 TRANSPARENT: RGBA = (0, 0, 0, 0)
@@ -18,88 +20,90 @@ DEFAULT_STAGE_SIZE = 512
 _VISIBLE_ALPHA_RUN = re.compile(rb"[^\x00]+")
 
 
+def rotation_quarter_turns(degrees: float) -> int | None:
+    turns = round(degrees / 90)
+    return turns % 4 if math.isclose(degrees, turns * 90, abs_tol=1e-6) else None
+
+
 @dataclass(frozen=True)
 class PixelBlock:
     width: int
     height: int
     pixels: bytes
 
+    def _image(self) -> Image.Image:
+        return Image.frombuffer("RGBA", (self.width, self.height), self.pixels)
+
     def flipped(self, horizontal: bool) -> "PixelBlock":
-        result = bytearray(len(self.pixels))
-        for y in range(self.height):
-            for x in range(self.width):
-                source = (y * self.width + x) * 4
-                target_x = self.width - 1 - x if horizontal else x
-                target_y = y if horizontal else self.height - 1 - y
-                target = (target_y * self.width + target_x) * 4
-                result[target:target + 4] = self.pixels[source:source + 4]
-        return PixelBlock(self.width, self.height, bytes(result))
+        transpose = Image.Transpose.FLIP_LEFT_RIGHT if horizontal else Image.Transpose.FLIP_TOP_BOTTOM
+        return PixelBlock(self.width, self.height, self._image().transpose(transpose).tobytes())
 
     def trim_transparent_edges(self) -> tuple["PixelBlock", int, int]:
         """Return the visible bounds and their offset within this block."""
-        left, top = self.width, self.height
-        right = bottom = -1
-        for y in range(self.height):
-            for x in range(self.width):
-                if self.pixels[(y * self.width + x) * 4 + 3] != 0:
-                    left, top = min(left, x), min(top, y)
-                    right, bottom = max(right, x), max(bottom, y)
-        if right < 0 or (left, top, right, bottom) == (0, 0, self.width - 1, self.height - 1):
+        image = self._image()
+        bounds = image.getbbox(alpha_only=True)
+        if bounds is None or bounds == (0, 0, self.width, self.height):
             return self, 0, 0
-        width = right - left + 1
-        rows = []
-        for y in range(top, bottom + 1):
-            start = (y * self.width + left) * 4
-            rows.append(self.pixels[start:start + width * 4])
-        return PixelBlock(width, bottom - top + 1, b"".join(rows)), left, top
+        left, top, right, bottom = bounds
+        return PixelBlock(right - left, bottom - top, image.crop(bounds).tobytes()), left, top
 
     def resized(self, width: int, height: int) -> "PixelBlock":
         """Scale with nearest-neighbor sampling and no color conversion."""
         if width < 1 or height < 1:
             raise ValueError("Block dimensions must be positive")
-        result = bytearray(width * height * 4)
+        if (width, height) == (self.width, self.height):
+            return self
+        stride = self.width * 4
+        columns = [x * self.width // width * 4 for x in range(width)] if width != self.width else None
+        rows = []
+        previous_y = -1
         for y in range(height):
             source_y = y * self.height // height
-            for x in range(width):
-                source = (source_y * self.width + x * self.width // width) * 4
-                target = (y * width + x) * 4
-                result[target:target + 4] = self.pixels[source:source + 4]
-        return PixelBlock(width, height, bytes(result))
+            if source_y == previous_y:
+                rows.append(rows[-1])
+                continue
+            start = source_y * stride
+            source_row = self.pixels[start:start + stride]
+            row = source_row if columns is None else b"".join(source_row[x:x + 4] for x in columns)
+            rows.append(row)
+            previous_y = source_y
+        return PixelBlock(width, height, b"".join(rows))
 
     def rotated(self, clockwise: bool = True) -> "PixelBlock":
-        result = bytearray(len(self.pixels))
-        for y in range(self.height):
-            for x in range(self.width):
-                target_x, target_y = ((self.height - 1 - y, x) if clockwise
-                                      else (y, self.width - 1 - x))
-                source = (y * self.width + x) * 4
-                target = (target_y * self.height + target_x) * 4
-                result[target:target + 4] = self.pixels[source:source + 4]
-        return PixelBlock(self.height, self.width, bytes(result))
+        transpose = Image.Transpose.ROTATE_270 if clockwise else Image.Transpose.ROTATE_90
+        return PixelBlock(self.height, self.width, self._image().transpose(transpose).tobytes())
 
     def rotated_degrees(self, degrees: float) -> "PixelBlock":
         """Rotate clockwise around the block center using nearest neighbors."""
-        quarter_turns = round(degrees / 90)
-        if math.isclose(degrees, quarter_turns * 90, abs_tol=1e-6):
-            block = self
-            for _ in range(quarter_turns % 4):
-                block = block.rotated()
-            return block
+        turns = rotation_quarter_turns(degrees)
+        if turns is not None:
+            if turns == 0:
+                return self
+            if turns == 2:
+                image = self._image().transpose(Image.Transpose.ROTATE_180)
+                return PixelBlock(self.width, self.height, image.tobytes())
+            return self.rotated(clockwise=turns == 1)
         radians = math.radians(degrees)
         cosine, sine = math.cos(radians), math.sin(radians)
         width = math.ceil(abs(self.width * cosine) + abs(self.height * sine) - 1e-9)
         height = math.ceil(abs(self.width * sine) + abs(self.height * cosine) - 1e-9)
+        # Copy whole RGBA pixels while keeping the original sampling and rounding.
         result = bytearray(width * height * 4)
+        source = memoryview(self.pixels).cast("I")
+        target = memoryview(result).cast("I")
+        source_width, source_height = self.width, self.height
+        half_width, half_height = source_width / 2, source_height / 2
+        columns = [x + 0.5 - width / 2 for x in range(width)]
+        x_terms = [(cosine * x, -sine * x) for x in columns]
         for y in range(height):
             relative_y = y + 0.5 - height / 2
-            for x in range(width):
-                relative_x = x + 0.5 - width / 2
-                source_x = math.floor(cosine * relative_x + sine * relative_y + self.width / 2)
-                source_y = math.floor(-sine * relative_x + cosine * relative_y + self.height / 2)
-                if 0 <= source_x < self.width and 0 <= source_y < self.height:
-                    source = (source_y * self.width + source_x) * 4
-                    target = (y * width + x) * 4
-                    result[target:target + 4] = self.pixels[source:source + 4]
+            y_sine, y_cosine = sine * relative_y, cosine * relative_y
+            start = y * width
+            for x, (x_cosine, x_sine) in enumerate(x_terms):
+                source_x = math.floor(x_cosine + y_sine + half_width)
+                source_y = math.floor(x_sine + y_cosine + half_height)
+                if 0 <= source_x < source_width and 0 <= source_y < source_height:
+                    target[start + x] = source[source_y * source_width + source_x]
         return PixelBlock(width, height, bytes(result))
 
 
@@ -373,9 +377,12 @@ class PixelDocument:
         for x, y in shape_points(tool, start, end, size):
             self.set_pixel(x, y, color)
 
-    def copy_region(self, left: int, top: int, right: int, bottom: int) -> PixelBlock:
+    def _validate_region(self, left: int, top: int, right: int, bottom: int) -> None:
         if not (0 <= left <= right < self.width and 0 <= top <= bottom < self.height):
             raise ValueError("Selection must be inside the canvas")
+
+    def copy_region(self, left: int, top: int, right: int, bottom: int) -> PixelBlock:
+        self._validate_region(left, top, right, bottom)
         width = right - left + 1
         rows = []
         for y in range(top, bottom + 1):
@@ -383,15 +390,17 @@ class PixelDocument:
             rows.append(bytes(self.pixels[start:start + width * 4]))
         return PixelBlock(width, bottom - top + 1, b"".join(rows))
 
-    def delete_region(self, selection: tuple[int, int, int, int]) -> bool:
-        left, top, right, bottom = selection
-        self.copy_region(*selection)
-        self.begin_action()
+    def _clear_region(self, left: int, top: int, right: int, bottom: int) -> None:
         row = bytes((right - left + 1) * 4)
         pixels = self._writable_pixels()
         for y in range(top, bottom + 1):
             start = (y * self.width + left) * 4
             pixels[start:start + len(row)] = row
+
+    def delete_region(self, selection: tuple[int, int, int, int]) -> bool:
+        self._validate_region(*selection)
+        self.begin_action()
+        self._clear_region(*selection)
         return self.commit_action()
 
     def flip_region(self, selection: tuple[int, int, int, int], horizontal: bool) -> bool:
@@ -499,22 +508,18 @@ class PixelDocument:
 
     def replace_region(self, selection: tuple[int, int, int, int], block: PixelBlock,
                        left: int, top: int) -> bool:
-        old_left, old_top, old_right, old_bottom = selection
-        self.copy_region(*selection)  # validate the source before changing pixels
+        self._validate_region(*selection)
         if not (0 <= left and 0 <= top and left + block.width <= self.width and
                 top + block.height <= self.height):
             raise ValueError("Transformed block must fit inside the canvas")
         self.begin_action()
-        for y in range(old_top, old_bottom + 1):
-            for x in range(old_left, old_right + 1):
-                self.set_pixel(x, y, TRANSPARENT)
+        self._clear_region(*selection)
         self._place_block(block, left, top)
         return self.commit_action()
 
     def move_region(self, left: int, top: int, right: int, bottom: int, dx: int, dy: int) -> bool:
         """Clear the original rectangle and composite its visible pixels at the destination."""
-        if not (0 <= left <= right < self.width and 0 <= top <= bottom < self.height):
-            raise ValueError("Selection must be inside the canvas")
+        self._validate_region(left, top, right, bottom)
         if not (0 <= left + dx and right + dx < self.width and
                 0 <= top + dy and bottom + dy < self.height):
             raise ValueError("Moved selection must stay inside the canvas")
@@ -524,14 +529,11 @@ class PixelDocument:
         self.begin_action()
         # Read from the original even when the two rectangles overlap.
         original = self.pixel_bytes()
-        pixels = self._writable_pixels()
         width = right - left + 1
         row_bytes = width * 4
-        blank = bytes(row_bytes)
         stride = self.width * 4
         source_rows = range(top * stride + left * 4, (bottom + 1) * stride + left * 4, stride)
-        for start in source_rows:
-            pixels[start:start + row_bytes] = blank
+        self._clear_region(left, top, right, bottom)
         rows = (original[start:start + row_bytes] for start in source_rows)
         self._place_rows(rows, width, left + dx, top + dy, copy_hidden_rgb=False)
         return self.commit_action()
