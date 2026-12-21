@@ -1,11 +1,12 @@
 from array import array
 from io import BytesIO
 import math
+import struct
 import wave
 
 import pytest
 
-from fivegraft.audio_capture import pcm16, recording_clip
+from fivegraft.audio_capture import pcm16, recording_clip, recording_peaks
 
 
 @pytest.mark.parametrize("format,data,expected", [
@@ -28,6 +29,15 @@ def test_recording_wav_preserves_channels_samples_rate_and_duration():
     with wave.open(BytesIO(clip.data), "rb") as audio:
         assert (audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) == (44100, 2, 2)
         assert audio.readframes(audio.getnframes()) == pcm
+
+
+@pytest.mark.parametrize("samples", [(-32768, 0, 1), (-32768, 32767, 0, -1500, 2800) * 589])
+def test_recording_peaks_keep_signed_extrema_and_bucket_boundaries(samples):
+    pcm = struct.pack(f"<{len(samples)}h", *samples)
+    count = len(samples)
+    expected = [max(map(abs, samples[i * count // 1024:(i + 1) * count // 1024]), default=0) / 32768
+                for i in range(1024)]
+    assert recording_peaks(pcm) == expected
 
 
 @pytest.mark.parametrize("pcm,rate,channels", [(b"", 48000, 1), (b"\x01", 48000, 1),

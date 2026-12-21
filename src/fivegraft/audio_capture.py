@@ -28,6 +28,26 @@ def pcm16(data, sample_format):
     return result.tobytes()
 
 
+def recording_peaks(pcm, *, cancelled=None):
+    """Compute 1,024 peaks from interleaved little-endian PCM, or stop on cancellation."""
+    bucket_count = 1024
+    samples = array("h")
+    samples.frombytes(pcm)
+    if sys.byteorder != "little":
+        samples.byteswap()
+    peaks = []
+    count = len(samples)
+    start = 0
+    for index in range(1, bucket_count + 1):
+        if cancelled is not None and cancelled():
+            return None
+        end = index * count // bucket_count
+        bucket = samples[start:end]
+        peaks.append(max(max(bucket, default=0), -min(bucket, default=0)) / 32768)
+        start = end
+    return peaks
+
+
 def recording_clip(pcm, rate, channels, name="Recording"):
     frame_size = channels * 2
     if rate <= 0 or channels <= 0 or not pcm or len(pcm) % frame_size:

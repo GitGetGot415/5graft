@@ -4,8 +4,10 @@ from array import array
 from pathlib import Path
 import sys
 import tempfile
+from threading import Event
 
-from PySide6.QtCore import QEvent, QMicrophonePermission, QRectF, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import (QEvent, QMicrophonePermission, QObject, QRectF, QSize, Qt, QThreadPool,
+                            QTimer, QUrl, Signal, Slot)
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtMultimedia import QAudio, QAudioFormat, QAudioOutput, QAudioSource, QMediaDevices, QMediaPlayer
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout,
@@ -13,11 +15,44 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBo
 
 from .animation import MAX_AUDIO_BYTES
 from .appearance import color_from_hex
-from .audio_capture import pcm16, recording_clip
+from .audio_capture import pcm16, recording_clip, recording_peaks
 from .media_io import crop_audio
 from .project import MAX_PROJECT_AUDIO_BYTES
 from .resources import accent_asset_pixmap
 from .sound_ui import SoundWaveform, add_sound_range_inputs, update_sound_range_inputs
+
+
+class _RecordingPreparation(QObject):
+    finished = Signal(object, object)
+
+    def __init__(self, pcm, rate, channels):
+        super().__init__()
+        self._pcm, self._rate, self._channels = pcm, rate, channels
+        self.cancelled = Event()
+
+    def run(self):
+        folder = None
+        try:
+            if self.cancelled.is_set():
+                return
+            clip = recording_clip(self._pcm, self._rate, self._channels)
+            peaks = recording_peaks(self._pcm, cancelled=self.cancelled.is_set)
+            if peaks is None or self.cancelled.is_set():
+                return
+            folder = tempfile.TemporaryDirectory(prefix="5graft-recording-", ignore_cleanup_errors=True)
+            (Path(folder.name) / "recording.wav").write_bytes(clip.data)
+            if self.cancelled.is_set():
+                return
+        except (OSError, ValueError) as error:
+            result = str(error)
+        else:
+            result = clip, peaks, folder
+            folder = None  # The result owns the preview directory from here.
+        finally:
+            self._pcm = None
+            if folder is not None:
+                folder.cleanup()
+        self.finished.emit(self, result)
 
 
 class InputLevel(QWidget):
@@ -49,6 +84,7 @@ class RecordSoundDialog(QDialog):
         self._closed = self._permission_pending = False
         self._audio = self._io = self._format = None
         self._folder = self._clip = None
+        self._preparation = None
         self.recorded_clip = None
         self._pcm = bytearray()
         self._pending = b""
@@ -213,8 +249,8 @@ class RecordSoundDialog(QDialog):
     def _capture_error(self, source):
         if source is not self._audio:
             return
-        self._stop_capture()
-        self.status.setText("Recording stopped because the microphone could not be read. Check its connection and access settings.")
+        self._stop_capture(microphone_error="Recording stopped because the microphone could not be read. "
+                                            "Check its connection and access settings.")
 
     def _drain(self):
         if self._io is None or self._audio is None or self._audio.state() == QAudio.State.StoppedState:
@@ -249,6 +285,8 @@ class RecordSoundDialog(QDialog):
         self.waveform.update()
 
     def _tick(self):
+        if self._state != "recording":
+            return
         self._drain()
         self.status.setText(f"Recording… {self.waveform_length / 1000:.2f} s")
 
@@ -263,32 +301,45 @@ class RecordSoundDialog(QDialog):
         self.meter.level = 0
         self.meter.update()
 
-    def _stop_capture(self):
+    def _stop_capture(self, *, microphone_error=None):
         if self._state != "recording":
             return
         self._drain()
         self._release_microphone()
-        try:
-            self._clip = recording_clip(bytes(self._pcm), self._format.sampleRate(), self._format.channelCount())
-            self._state = "review"
-            samples = array("h")
-            samples.frombytes(self._pcm)
-            if sys.byteorder != "little":
-                samples.byteswap()
-            self.waveform.peaks = [max((abs(v) / 32768 for v in samples[i * len(samples) // 1024:
-                                      (i + 1) * len(samples) // 1024]), default=0) for i in range(1024)]
-            self.waveform.message = ""
-            self.waveform.interactive = True
-            self._set_selection(0, self._clip.duration_ms)
-            self._folder = tempfile.TemporaryDirectory(prefix="5graft-recording-", ignore_cleanup_errors=True)
-            path = Path(self._folder.name) / "recording.wav"
-            path.write_bytes(self._clip.data)
-            self.player.setSource(QUrl.fromLocalFile(str(path)))
-            self.status.setText("Recording limit reached; trim, play, or save this take." if self._limit_reached
-                                else "Drag the handles to trim, then Play, Save, or Re-record.")
-        except (OSError, ValueError) as error:
+        self._microphone_error = microphone_error
+        self._state = "preparing"
+        self.status.setText("Preparing recording…")
+        self._update_state()
+        pcm, self._pcm = self._pcm, bytearray()
+        preparation = _RecordingPreparation(pcm, self._format.sampleRate(), self._format.channelCount())
+        self._preparation = preparation
+        preparation.finished.connect(self._preparation_finished, Qt.ConnectionType.QueuedConnection)
+        QThreadPool.globalInstance().start(preparation.run)
+
+    @Slot(object, object)
+    def _preparation_finished(self, preparation, result):
+        if self._preparation is not preparation:
+            if not isinstance(result, str):
+                _, _, folder = result
+                folder.cleanup()
+            return
+        self._preparation = None
+        if isinstance(result, str):
+            message = self._microphone_error or result
             self._rerecord()
-            self.status.setText(str(error))
+            self.status.setText(message)
+            return
+        clip, peaks, folder = result
+        self._clip, self._folder = clip, folder
+        self._state = "review"
+        self.waveform.peaks = peaks
+        self.waveform.message = ""
+        self.waveform.interactive = True
+        self._set_selection(0, clip.duration_ms)
+        self.player.setSource(QUrl.fromLocalFile(str(Path(folder.name) / "recording.wav")))
+        self.status.setText(self._microphone_error or (
+            "Recording limit reached; trim, play, or save this take." if self._limit_reached
+            else "Drag the handles to trim, then Play, Save, or Re-record."))
         self._update_state()
 
     def _set_selection(self, start, end):
@@ -359,7 +410,7 @@ class RecordSoundDialog(QDialog):
         self.selection_widget.setVisible(review)
         self.play_button.setVisible(review)
         self.rerecord_button.setVisible(review)
-        self.record_button.setVisible(not review)
+        self.record_button.setVisible(self._state in ("ready", "recording"))
         self.microphone.setEnabled(self._state == "ready")
         self.save_button.setEnabled(review)
         # Enter must never save an unfinished recording or begin a new take implicitly.
@@ -410,6 +461,9 @@ class RecordSoundDialog(QDialog):
 
     def dispose(self):
         self._release_microphone()
+        if self._preparation is not None:
+            self._preparation.cancelled.set()
+            self._preparation = None
         self.player.stop()
         self.player.setSource(QUrl())
         if self._folder is not None:

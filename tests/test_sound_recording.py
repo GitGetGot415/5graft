@@ -1,10 +1,12 @@
 from io import BytesIO
+from pathlib import Path
 from qt_helpers import flush
+from threading import Event
 from unittest.mock import MagicMock, patch
 import wave
 
 import pytest
-from PySide6.QtCore import QByteArray, QObject, QPoint, Qt, Signal
+from PySide6.QtCore import QByteArray, QDeadlineTimer, QObject, QPoint, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtMultimedia import QAudio, QMediaPlayer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog
@@ -80,6 +82,13 @@ def recorder(window):
         flush()
 
 
+def wait_for_preparation(dialog):
+    deadline = QDeadlineTimer(5000)
+    while dialog._state == "preparing" and not deadline.hasExpired():
+        QTest.qWait(10)
+    assert dialog._state != "preparing"
+
+
 def test_record_stop_trim_preview_rerecord_waits_for_next_record_click_and_save(recorder):
     dialog, sources = recorder
     assert dialog._state == "ready"
@@ -97,7 +106,10 @@ def test_record_stop_trim_preview_rerecord_waits_for_next_record_click_and_save(
     dialog.record_button.click()
     assert source.stopped
     assert dialog._audio is None and not dialog.timer.isActive()
+    assert dialog._state == "preparing" and not dialog.save_button.isEnabled()
+    wait_for_preparation(dialog)
     assert dialog._state == "review" and dialog.save_button.isEnabled()
+    assert dialog.waveform.peaks == [.5] * 1024
     folder = dialog._folder.name
     dialog._set_selection(100, 700)
     with patch.object(dialog.player, "position", return_value=0), \
@@ -114,12 +126,12 @@ def test_record_stop_trim_preview_rerecord_waits_for_next_record_click_and_save(
     assert dialog._state == "ready" and dialog._clip is None
     assert not dialog.save_button.isEnabled()
     assert sources.call_count == 1  # Re-record never opens the mic by itself.
-    from pathlib import Path
     assert not Path(folder).exists()
     dialog.record_button.click()
     assert sources.call_count == 2
     dialog._audio.device.feed(pcm)
     dialog.record_button.click()
+    wait_for_preparation(dialog)
     dialog._set_selection(250, 500)
     dialog.save_button.click()
     assert dialog.result() == QDialog.DialogCode.Accepted
@@ -135,6 +147,7 @@ def test_cancel_releases_active_microphone_and_empty_take_returns_to_ready(recor
     dialog.record_button.click()
     source = dialog._audio
     dialog.record_button.click()
+    wait_for_preparation(dialog)
     assert dialog._state == "ready" and not dialog.save_button.isEnabled()
     assert source.stopped
     dialog.record_button.click()
@@ -143,6 +156,77 @@ def test_cancel_releases_active_microphone_and_empty_take_returns_to_ready(recor
     assert source.stopped and dialog._audio is None
     assert not dialog.timer.isActive()
     assert dialog.recorded_clip is None
+
+
+@pytest.mark.parametrize("preview_finished", [False, True])
+def test_cancel_during_preparation_discards_the_take(recorder, preview_finished):
+    dialog, _ = recorder
+    file_written, finish_write = Event(), Event()
+    preview_paths = []
+    write_bytes = Path.write_bytes
+
+    def hold_preview_write(path, data):
+        preview_paths.append(path)
+        written = write_bytes(path, data)
+        file_written.set()
+        if not finish_write.wait(5):
+            raise OSError("Preview write timed out in test")
+        return written
+
+    dialog.record_button.click()
+    source = dialog._audio
+    source.device.feed(b"\x00\x40" * 4800)
+    with patch.object(Path, "write_bytes", hold_preview_write):
+        try:
+            dialog.record_button.click()
+            assert source.stopped and not dialog.timer.isActive()
+            assert file_written.wait(5)
+            assert dialog._state == "preparing" and not dialog.save_button.isEnabled()
+            assert not dialog.waveform.interactive
+            assert preview_paths[0].is_file()
+            cancel = dialog.buttons.button(dialog.buttons.StandardButton.Cancel)
+            if preview_finished:
+                finish_write.set()
+                assert QThreadPool.globalInstance().waitForDone(5000)
+                cancel.click()  # Reject before the queued result reaches the dialog.
+            else:
+                QTimer.singleShot(0, cancel.click)
+                flush()
+            assert not dialog.isVisible()
+            assert dialog.recorded_clip is None
+            assert preview_paths[0].is_file()
+        finally:
+            finish_write.set()
+            assert QThreadPool.globalInstance().waitForDone(5000)
+    flush()
+    assert not preview_paths[0].parent.exists()
+    assert dialog._clip is None and dialog.player.source().isEmpty()
+
+
+def test_preview_write_failure_clears_preparation_and_allows_retry(recorder):
+    dialog, _ = recorder
+    preview_paths = []
+
+    def fail_preview_write(path, _data):
+        preview_paths.append(path)
+        raise OSError("Preview storage unavailable")
+
+    pcm = b"\x00\x40" * 4800
+    dialog.record_button.click()
+    dialog._audio.device.feed(pcm)
+    with patch.object(Path, "write_bytes", fail_preview_write):
+        dialog.record_button.click()
+        wait_for_preparation(dialog)
+    assert "Preview storage unavailable" in dialog.status.text()
+    assert dialog.record_button.isVisible() and dialog.record_button.isEnabled()
+    assert not dialog.save_button.isEnabled()
+    assert not preview_paths[0].parent.exists()
+
+    dialog.record_button.click()
+    dialog._audio.device.feed(pcm)
+    dialog.record_button.click()
+    wait_for_preparation(dialog)
+    assert dialog.save_button.isEnabled()
 
 
 def test_missing_microphone_reports_error_without_starting_capture(recorder):
@@ -161,6 +245,7 @@ def test_microphone_failure_keeps_partial_take_for_review(recorder):
     with patch.object(source, "error", return_value=QAudio.Error.IOError):
         source.stateChanged.emit(QAudio.State.StoppedState)
         flush()
+    wait_for_preparation(dialog)
     assert dialog._state == "review" and dialog.save_button.isEnabled()
     assert source.stopped and dialog._audio is None
     assert "microphone could not be read" in dialog.status.text()
@@ -173,16 +258,20 @@ def test_recording_limit_stops_capture_and_preserves_take(recorder):
     source = dialog._audio
     source.device.feed(b"\x00\x40" * 10000)
     flush()
+    wait_for_preparation(dialog)
     assert source.stopped and dialog._state == "review"
     assert dialog._clip.duration_ms == 100
     assert "limit reached" in dialog.status.text()
     dialog.rerecord_button.click()
     dialog.record_button.click()
-    dialog._audio.device.feed(b"\x00\x40" * 10000)
-    dialog.record_button.click()  # Stop before the queued size-limit callback.
+    with patch.object(QTimer, "singleShot") as schedule:
+        dialog._audio.device.feed(b"\x00\x40" * 10000)
+    _, stop_limited_take = schedule.call_args.args
+    dialog.record_button.click()
+    wait_for_preparation(dialog)
     dialog.rerecord_button.click()
     dialog.record_button.click()
-    flush()
+    stop_limited_take()
     assert dialog._state == "recording"  # The previous take cannot stop this one.
 
 
