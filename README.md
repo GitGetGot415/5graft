@@ -76,7 +76,7 @@ For a macOS release ZIP, run `sh scripts/release_macos.sh`. It installs dependen
 
 To check a frozen build or measure its size, see the [frozen smoke check](docs/RELEASING.md#frozen-smoke-check).
 
-The public app version is stored in the root `version.txt` (starting at `1`). Publish updates as GitHub Releases tagged `v1`, `v2`, etc., with packaged downloads attached. Users receive a startup notification when a newer stable release is available, or can use **Projects > Check for updates**. See [releasing updates](docs/RELEASING.md).
+The public app version is stored in the root `version.txt` (starting at `1`). Publish updates as GitHub Releases tagged `v1`, `v2`, etc., with packaged downloads attached. Installed Windows copies download a newer stable release in the background and install it on restart; other copies show a notification with a download link. **Projects > Check for updates** checks manually. See [releasing updates](docs/RELEASING.md).
 
 ## Files and license
 

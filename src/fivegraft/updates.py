@@ -1,8 +1,17 @@
-"""Bounded, asynchronous checks of published GitHub releases; never install code."""
+"""Published GitHub release checks and, for installed copies, Velopack updates.
+
+Copies installed by the Velopack installer download updates in the background
+and install them after 5graft exits. Other copies (source runs, plain builds,
+and the macOS ZIP) only check GitHub and link to the release page.
+"""
 
 from dataclasses import dataclass
 import json
+import logging
+import os
 import re
+import sys
+import threading
 from urllib.parse import quote
 
 from PySide6.QtCore import QObject, QTimer, QUrl, Signal
@@ -11,7 +20,11 @@ from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequ
 from . import __version__
 
 REPOSITORY = "GitGetGot415/5graft"
+REPOSITORY_URL = f"https://github.com/{REPOSITORY}"
 RELEASES_URL = f"https://github.com/{REPOSITORY}/releases"
+# A local folder or URL holding a Velopack feed, used instead of GitHub to test updates.
+UPDATE_SOURCE_ENV = "FIVEGRAFT_UPDATE_SOURCE"
+log = logging.getLogger("fivegraft.updates")
 LATEST_RELEASE_URL = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
 MAX_RESPONSE_BYTES = 1024 * 1024
 CHECK_TIMEOUT_MS = 10_000
@@ -133,3 +146,131 @@ class UpdateChecker(QObject):
             self.failed.emit(f"Could not read GitHub's release information: {error}")
         else:
             self.completed.emit(release)
+
+
+def display_version(version: str) -> str:
+    """Velopack packs 5graft's whole-number version N as N.0.0."""
+    return version.removesuffix(".0.0")
+
+
+def installed_update_manager():
+    """Velopack's manager for a copy it installed, or None for any other copy."""
+    if not getattr(sys, "frozen", False):
+        return None
+    try:
+        import velopack
+
+        source = os.environ.get(UPDATE_SOURCE_ENV) or velopack.GithubSource(REPOSITORY_URL)
+        return velopack.UpdateManager(source)
+    except Exception as error:  # Velopack reports an uninstalled copy as a generic error.
+        log.info("Automatic updates are unavailable for this copy: %s", error)
+        return None
+
+
+def _run_in_thread(work):
+    # Velopack releases the GIL while it waits on the network, so the editor stays responsive.
+    threading.Thread(target=work, name="5graft-update", daemon=True).start()
+
+
+class InstalledUpdater(QObject):
+    """Checks for and downloads updates on a worker thread; installs them after exit."""
+
+    checked = Signal(object)  # UpdateInfo, or None when this copy is up to date
+    progress = Signal(int)  # download percentage
+    downloaded = Signal(object)  # the UpdateInfo now ready to install
+    failed = Signal(str)
+    # Worker threads report through these; Qt queues delivery to the main thread.
+    _result = Signal(int, str, object)
+    _percent = Signal(int, int)
+
+    FAILURES = {
+        "checked": "Could not reach GitHub to check for updates. Please try again later.",
+        "downloaded": "The update could not be downloaded. Please try again later.",
+    }
+
+    def __init__(self, manager, parent=None, *, run=None):
+        super().__init__(parent)
+        self._manager = manager
+        self._run = run or _run_in_thread
+        self._generation = 0
+        self._busy = False
+        self._deadline = QTimer(self)
+        self._deadline.setSingleShot(True)
+        self._deadline.timeout.connect(self._timed_out)
+        self._result.connect(self._deliver)
+        self._percent.connect(self._report)
+
+    @property
+    def busy(self):
+        return self._busy
+
+    def pending(self):
+        """A downloaded update waiting to be installed, if any."""
+        try:
+            return self._manager.get_update_pending_restart()
+        except Exception:
+            log.exception("Could not read the downloaded update")
+            return None
+
+    def check(self):
+        # GitHub sources have no network timeout of their own; late results are discarded.
+        self._start("checked", lambda generation: self._manager.check_for_updates(), deadline=True)
+
+    def download(self, update):
+        def work(generation):
+            self._manager.download_updates(update, lambda percent: self._percent.emit(generation, int(percent)))
+            return update
+
+        self._start("downloaded", work)
+
+    def cancel(self):
+        """Ignore the running task's result; Velopack cannot stop it early."""
+        self._generation += 1
+        self._busy = False
+        self._deadline.stop()
+
+    def install_after_exit(self, update, *, restart):
+        """Start Update.exe, which waits for 5graft to exit before replacing its files."""
+        try:
+            self._manager.wait_exit_then_apply_updates(update, True, restart)
+        except Exception:
+            log.exception("Could not schedule the update to install")
+
+    def _start(self, kind, work, *, deadline=False):
+        if self._busy:
+            return
+        self._busy = True
+        self._generation += 1
+        generation = self._generation
+        if deadline:
+            self._deadline.start(CHECK_TIMEOUT_MS)
+
+        def task():
+            try:
+                result = work(generation)
+            except Exception as error:
+                log.warning("Update task %s failed: %s", kind, error)
+                self._result.emit(generation, "failed", kind)
+            else:
+                self._result.emit(generation, kind, result)
+
+        self._run(task)
+
+    def _deliver(self, generation, kind, value):
+        if generation != self._generation or not self._busy:
+            return
+        self._busy = False
+        self._deadline.stop()
+        if kind == "failed":
+            self.failed.emit(self.FAILURES[value])
+        else:
+            getattr(self, kind).emit(value)
+
+    def _report(self, generation, percent):
+        if generation == self._generation and self._busy:
+            self.progress.emit(percent)
+
+    def _timed_out(self):
+        if self._busy:
+            self.cancel()
+            self.failed.emit("The update check timed out. Try again when you have an internet connection.")

@@ -15,7 +15,9 @@ A `.5graft` file is self-contained: it stores ordered sprites with their sound a
 
 5graft checks GitHub for a newer published stable release shortly after startup. Editing remains available during the check; unavailable internet, an unpublished repository, or a failed startup check does not interrupt you. Disable **Check for updates at startup** in Settings to opt out. **Projects > Check for updates** checks manually even when automatic checks are disabled; the Projects menu also shows your installed version.
 
-An update notification offers **View update**, which opens the release page in your browser, and **Later**. Download the package for your operating system and architecture, save your work, close 5graft, and replace the application with the new package. On Windows, replace the complete distribution folder, including its bundled libraries. On macOS, replace the app bundle. Keep your `.5graft` files separately; they do not need conversion when the project format is unchanged. The checker requests only public release information and never uploads projects or installs updates automatically.
+If you installed 5graft with the Windows installer (or use the Windows portable ZIP), a newer release downloads in the background; the status bar shows its progress. When it is ready, choose **Restart now** to install it immediately, or **Later** to install it the next time you close 5graft. Either way, 5graft asks about unsaved changes before closing, and your projects and settings are kept.
+
+Other copies, such as the macOS download or a build run from source, offer **View update**, which opens the release page in your browser, and **Later**. Download the package for your operating system and architecture, save your work, close 5graft, and replace the application with the new package; on macOS, replace the app bundle. Keep your `.5graft` files separately. 5graft only downloads public release files from GitHub and never uploads projects.
 
 
 ## Error logs

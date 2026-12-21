@@ -255,3 +255,204 @@ def test_settings_dialog_saves_and_restores_update_preference(app):
     assert dialog.result() == QDialog.DialogCode.Accepted
     assert not save.call_args.args[0].check_updates_on_startup
     dialog.close()
+
+
+# Installed copies: a fake Velopack manager stands in for Update.exe and the network.
+
+import sys
+from types import SimpleNamespace
+
+import time
+
+import velopack
+
+from qt_helpers import close_window, flush, open_window
+from fivegraft.updates import InstalledUpdater, UPDATE_SOURCE_ENV, display_version, installed_update_manager
+
+NEXT = version_number(__version__) + 1
+
+
+def asset(version=f"{NEXT}.0.0"):
+    return velopack.VelopackAsset("GitGetGot.5graft", version, "Full", f"GitGetGot.5graft-{version}-full.nupkg",
+                                  "", "", 1, "", "")
+
+
+def update_info(version=f"{NEXT}.0.0"):
+    return velopack.UpdateInfo(asset(version), [], False)
+
+
+class FakeVelopack:
+    def __init__(self, update=None, pending=None, fail=None):
+        self.update, self.pending, self.fail = update, pending, fail
+        self.calls = []
+
+    def get_update_pending_restart(self):
+        return self.pending
+
+    def check_for_updates(self):
+        self.calls.append("check")
+        if self.fail == "check":
+            raise RuntimeError("network down")
+        return self.update
+
+    def download_updates(self, update, progress):
+        self.calls.append("download")
+        if self.fail == "download":
+            raise RuntimeError("disk full")
+        for percent in (0, 50, 100):
+            progress(percent)
+        self.pending = update.TargetFullRelease
+
+    def wait_exit_then_apply_updates(self, update, silent, restart):
+        self.calls.append(("install", update, silent, restart))
+
+
+def installed_controller(manager, *, run=lambda task: task()):
+    window = QMainWindow()
+    window.settings = AppSettings()
+    window._save_settings_quietly = Mock()
+    return UpdateController(window, installed=InstalledUpdater(manager, run=run))
+
+
+def click(box, text):
+    next(button for button in box.buttons() if button.text() == text).click()
+
+
+def test_versions_display_as_whole_numbers():
+    assert display_version("7.0.0") == "7"
+    assert display_version("7.1.0") == "7.1.0"
+
+
+def test_installed_copy_downloads_in_background_then_offers_restart(app):
+    manager = FakeVelopack(update_info())
+    ui = installed_controller(manager)
+    progress = []
+    ui.installed.progress.connect(progress.append)
+    ui._startup_check()
+    assert manager.calls == ["check", "download"]
+    assert progress == [0, 50, 100]
+    box = ui._dialog
+    assert not box.isModal()
+    assert f"5graft {NEXT} is ready to install" in box.text()
+    assert [button.text() for button in box.buttons()] == ["Restart now", "Later"]
+    assert ui.window.statusBar().currentMessage() == ""
+    click(box, "Later")
+    # Later installs on close without restarting; the update is scheduled only once.
+    ui.dispose()
+    ui.dispose()
+    assert manager.calls[2:] == [("install", manager.calls[2][1], True, False)]
+    assert manager.calls[2][1].TargetFullRelease.Version == f"{NEXT}.0.0"
+
+
+def test_restart_now_waits_for_unsaved_changes_then_restarts(app):
+    manager = FakeVelopack(update_info())
+    with patch("fivegraft.update_ui.installed_update_manager", return_value=manager), \
+         patch("fivegraft.updates._run_in_thread", lambda task: task()):
+        window = open_window()
+    try:
+        window.updates.check(manual=True)
+        with patch.object(type(window), "_confirm_unsaved", return_value=False):
+            click(window.updates._dialog, "Restart now")
+        assert window.isVisible() and manager.calls == ["check", "download"]
+        assert not window.updates._restart
+        # The update stays ready and is offered again instead of downloading twice.
+        window.updates.check(manual=True)
+        assert manager.calls == ["check", "download"]
+        with patch.object(type(window), "_confirm_unsaved", return_value=True):
+            click(window.updates._dialog, "Restart now")
+        assert not window.isVisible()
+        assert manager.calls[2][2:] == (True, True)
+    finally:
+        close_window(window)
+
+
+def test_installed_copy_reports_current_version_only_when_asked(app):
+    manager = FakeVelopack()
+    ui = installed_controller(manager)
+    ui._startup_check()
+    assert ui._dialog is None
+    ui.check(manual=True)
+    assert "up to date" in ui._dialog.text()
+    ui.dispose()
+    assert manager.calls == ["check", "check"]
+
+
+@pytest.mark.parametrize("fail, message", [("check", "Could not reach GitHub"), ("download", "could not be downloaded")])
+def test_installed_update_failures_are_reported_only_when_asked(app, fail, message):
+    manager = FakeVelopack(update_info(), fail=fail)
+    ui = installed_controller(manager)
+    ui._startup_check()
+    assert ui._dialog is None and not ui.installed.busy
+    assert ui.window.statusBar().currentMessage() == ""
+    ui.check(manual=True)
+    assert message in ui._dialog.text()
+    ui.dispose()
+    assert not any(isinstance(call, tuple) for call in manager.calls)
+
+
+def test_update_downloaded_in_an_earlier_session_is_offered_and_installed(app):
+    manager = FakeVelopack(pending=asset())
+    ui = installed_controller(manager)
+    ui._startup_check()
+    assert manager.calls == [] and ui._dialog is None
+    ui.check(manual=True)
+    assert f"5graft {NEXT} is ready to install" in ui._dialog.text()
+    ui.dispose()
+    assert manager.calls == [("install", manager.pending, True, False)]
+
+
+def test_opt_out_discards_a_running_automatic_download(app):
+    manager = FakeVelopack(update_info())
+    tasks = []
+    ui = installed_controller(manager, run=tasks.append)
+    ui._startup_check()
+    tasks.pop()()
+    assert "Downloading" in ui.window.statusBar().currentMessage()
+    ui.window.settings.check_updates_on_startup = False
+    ui.settings_changed()
+    assert not ui.installed.busy and ui.window.statusBar().currentMessage() == ""
+    tasks.pop()()
+    assert ui._dialog is None and ui._ready is None
+
+
+def test_check_deadline_reports_and_ignores_a_late_answer(app):
+    manager = FakeVelopack(update_info())
+    tasks = []
+    ui = installed_controller(manager, run=tasks.append)
+    ui.check(manual=True)
+    ui.installed._deadline.timeout.emit()
+    assert "timed out" in ui._dialog.text()
+    tasks.pop()()
+    assert manager.calls == ["check"] and ui._ready is None
+
+
+def test_worker_thread_results_reach_the_interface(app):
+    manager = FakeVelopack(update_info())
+    ui = installed_controller(manager, run=None)
+    ui.check()
+    deadline = time.monotonic() + 5
+    while ui._dialog is None and time.monotonic() < deadline:
+        flush()
+        time.sleep(0.01)
+    assert "ready to install" in ui._dialog.text()
+    ui.dispose()
+
+
+def test_only_installed_frozen_copies_use_velopack(monkeypatch):
+    sources = []
+
+    class Manager:
+        def __init__(self, source):
+            sources.append(source)
+            if source == "missing":
+                raise RuntimeError("Could not auto-locate app manifest")
+
+    fake = SimpleNamespace(GithubSource=lambda url: ("github", url), UpdateManager=Manager)
+    monkeypatch.setitem(sys.modules, "velopack", fake)
+    assert installed_update_manager() is None and sources == []
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.delenv(UPDATE_SOURCE_ENV, raising=False)
+    assert isinstance(installed_update_manager(), Manager)
+    assert sources[-1] == ("github", "https://github.com/GitGetGot415/5graft")
+    monkeypatch.setenv(UPDATE_SOURCE_ENV, "missing")
+    assert installed_update_manager() is None

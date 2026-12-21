@@ -39,7 +39,9 @@ For each release:
 3. Upload every file from `dist\releases` for Windows. Package the entire macOS app bundle with explicit platform names, such as `5graft-v2-macos-arm64.zip` and `5graft-v2-macos-x64.zip`.
 4. Prepare a GitHub release in `GitGetGot415/5graft` with the matching tag and release notes. Upload the downloads while it is a draft, then publish it as a stable release and mark it as latest. Keep older releases available.
 
-The updater queries GitHub's latest published stable release endpoint. A commit, tag alone, draft, or prerelease does not advertise an update. The public repository and published release must be accessible without authentication; never bundle a GitHub token. There is no separate online `version.txt` to maintain. The app opens the release page for users to choose the appropriate download; it does not replace its running executable.
+Installed Windows copies use Velopack's GitHub source: it reads `releases.win.json` from the newest published stable release, downloads the delta (or full) package in the background, and verifies it against the feed's checksums. The update installs after 5graft exits, either through **Restart now** or when the user next closes the app; `Update.exe` replaces the files and the old version keeps working if that fails. Other copies (macOS, source runs, and the bare `dist\5graft` folder) query GitHub's latest stable release endpoint and link to the release page, so release tags must still be `vN`. A commit, tag alone, draft, or prerelease does not advertise an update. The public repository and published release must be accessible without authentication; never bundle a GitHub token.
+
+To test updates before publishing, install the previous version from its `Setup.exe` into a temporary folder, pack the new version into a copy of that feed, and start the installed copy with `FIVEGRAFT_UPDATE_SOURCE` set to the feed folder; it checks there instead of GitHub. Remove the test install with its `Update.exe uninstall --silent`.
 
 ## Frozen smoke check
 
