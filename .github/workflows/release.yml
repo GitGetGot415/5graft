@@ -1,0 +1,120 @@
+# Publishes a release whenever version.txt changes on main. Builds are tested,
+# uploaded to a draft release, and published only after every build succeeds,
+# so installed copies never see a partial release. See docs/RELEASING.md.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [version.txt]
+  # Publishes the current version.txt, e.g. the first release or a retry.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  REPO_URL: https://github.com/${{ github.repository }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      release: ${{ steps.check.outputs.release }}
+      previous: ${{ steps.check.outputs.previous }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        name: Check version.txt against published releases
+        run: |
+          version=$(tr -d '[:space:]' < version.txt)
+          if ! [[ "$version" =~ ^[1-9][0-9]{0,8}$ ]]; then
+            echo "::error::version.txt must contain a positive whole number, such as 1 or 2."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          state=$(gh release view "v$version" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || echo missing)
+          if [ "$state" = false ]; then
+            echo "::notice::5graft $version is already published; nothing to release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$state" = true ]; then
+            # Left over from a failed run: start clean so no stale files are merged.
+            gh release delete "v$version" --repo "$GITHUB_REPOSITORY" --yes
+          fi
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null || true)
+          if [ -n "$latest" ] && [ "${latest#v}" -ge "$version" ]; then
+            echo "::error::version.txt ($version) must be greater than the latest release ($latest)."
+            exit 1
+          fi
+          echo "previous=$latest" >> "$GITHUB_OUTPUT"
+          echo "release=true" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: prepare
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          architecture: x64
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Install dependencies
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+          dotnet tool restore
+      - name: Run tests
+        run: .\.venv\Scripts\python.exe -c "import subprocess, sys; sys.exit(subprocess.run([sys.executable, '-m', 'pytest', *sys.argv[1:]], timeout=1200).returncode)" -n auto
+      - name: Frozen smoke check
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          .\.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean scripts\smoke.spec
+          $smoke = Start-Process -FilePath dist\5graft-smoke\5graft-smoke.exe -NoNewWindow -Wait -PassThru
+          exit $smoke.ExitCode
+      - name: Download the previous release for delta updates
+        if: needs.prepare.outputs.previous != ''
+        run: dotnet tool run vpk download github --repoUrl $env:REPO_URL --token $env:GH_TOKEN --outputDir dist\releases
+      - name: Build and pack
+        run: powershell -ExecutionPolicy Bypass -File scripts\release_windows.ps1 -SkipInstall
+      - name: Upload to the draft release
+        run: >-
+          dotnet tool run vpk upload github --repoUrl $env:REPO_URL --token $env:GH_TOKEN
+          --outputDir dist\releases --tag "v$env:VERSION" --releaseName "5graft $env:VERSION"
+          --targetCommitish $env:GITHUB_SHA --merge
+      - name: Keep the release log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-log
+          path: build/release-runs/
+          if-no-files-found: ignore
+
+  publish:
+    needs: [prepare, windows]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - name: Publish the release
+        run: |
+          notes=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+            -f tag_name="v$VERSION" -f target_commitish="$GITHUB_SHA" --jq .body 2>/dev/null || true)
+          gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --draft=false --latest --notes "${notes:-5graft $VERSION}"

@@ -34,6 +34,7 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 - `src/fivegraft/app.py`: application startup and font registration.
 - `src/fivegraft/files.py`: atomic file replacement for every saved file. `messages.py`: `show_error`, the one wording for failed actions ("Costume could not be added").
 - `scripts/5graft.spec`: resources bundled by PyInstaller. Include new runtime assets here when their location is outside `assets/`.
+- `.github/workflows/release.yml`: publishes a release when `version.txt` changes on `main`, through a draft that is published only after every build succeeds.
 - `scripts/release_windows.ps1`: packs the Windows build with Velopack's `vpk` (pinned in `dotnet-tools.json`) into an installer and update packages. Keep the package ID `GitGetGot.5graft`; `app.py` runs Velopack's startup hook first in frozen builds.
 - `.vscode/launch.json`: launches the source app from VS Code with the project virtual environment; keep its entry point aligned with `src/fivegraft/__main__.py`.
 - `tests/`: model and offscreen Qt tests in plain pytest style. `conftest.py` runs Qt headless and gives every test its own settings file; `qt_helpers.py` creates editor windows and flushes events; `script_helpers.py` builds code stacks and sprite scripts. Reuse these instead of adding per-file copies.

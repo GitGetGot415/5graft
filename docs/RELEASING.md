@@ -4,7 +4,20 @@
 
 The root `version.txt`, alongside `README.md` and `LICENSE`, is the single source of the app version. The initial version is `1`; subsequent releases use `2`, `3`, etc. Python package metadata, the Projects menu, application metadata, and startup logs use this file. GitHub release tags must match it, with an optional `v` prefix (prefer `v1`, `v2`, etc.). Decimal versions and prerelease suffixes are not supported by this numbering policy.
 
-On Windows, after setting the version, run this from the repository folder:
+## Publishing a release
+
+Increment `version.txt` and push it to `main`. The [Release workflow](../.github/workflows/release.yml) then:
+
+1. Checks that the version is a whole number greater than the latest published release. A version that is already published does nothing; a draft left by a failed run is deleted and rebuilt.
+2. On a Windows runner, runs the tests and the [frozen smoke check](#frozen-smoke-check), downloads the previous release's update feed so Velopack can make a delta update, and builds and packs with `scripts\release_windows.ps1`.
+3. Uploads the installer, portable ZIP, update packages, and feed to a draft release tagged `vN`, built from the pushed commit.
+4. Publishes the draft as the latest stable release with generated release notes. GitHub creates the tag and attaches the matching source archive.
+
+Nothing is published unless every build succeeds, so installed copies never see a partial release. Follow a run under the repository's **Actions** tab; a failed Windows build keeps its `release.log` as a run artifact. To publish the current `version.txt` without a new push, such as the first release or a retry, run the workflow manually from **Actions > Release > Run workflow**. Do not change the project format for a bug fix or feature that leaves saved project data unchanged. Complete the signing and dependency-notice work below before relying on releases publicly.
+
+## Building locally
+
+The workflow uses the same script as a local build. On Windows, after setting the version, run this from the repository folder:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\release_windows.ps1
@@ -32,12 +45,7 @@ sh scripts/release_macos.sh
 
 This creates `.venv` with Python 3.13 if needed, installs `.[dev]`, builds the app, and packages the complete bundle as `dist/5graft-v<version>-macos-arm64.zip` or `dist/5graft-v<version>-macos-x64.zip` according to the build machine. It does not run tests or frozen smoke checks; run those separately when needed. Run it separately on Apple Silicon and Intel for both downloads. Use `--skip-install` with an existing environment or `--replace-archive` to replace an existing ZIP after checks pass. The script does not sign, notarize, commit, push, or publish; complete signing and notarization before public distribution.
 
-For each release:
-
-1. Increment the root `version.txt` before building. Do not change the project format for a bug fix or feature that leaves saved project data unchanged.
-2. Run the tests, the production build described in the README, and the [frozen smoke check](#frozen-smoke-check). Build and verify each supported platform and architecture separately. Complete the signing and dependency-notice work before public distribution.
-3. Upload every file from `dist\releases` for Windows. Package the entire macOS app bundle with explicit platform names, such as `5graft-v2-macos-arm64.zip` and `5graft-v2-macos-x64.zip`.
-4. Prepare a GitHub release in `GitGetGot415/5graft` with the matching tag and release notes. Upload the downloads while it is a draft, then publish it as a stable release and mark it as latest. Keep older releases available.
+The workflow does not build macOS yet. Until it does, attach macOS ZIPs to the published release by hand, with explicit platform names such as `5graft-v2-macos-arm64.zip` and `5graft-v2-macos-x64.zip`. Keep older releases available.
 
 Installed Windows copies use Velopack's GitHub source: it reads `releases.win.json` from the newest published stable release, downloads the delta (or full) package in the background, and verifies it against the feed's checksums. The user chooses **Yes** (restart and install), **Later** (install when 5graft closes), or **No**; a declined download is kept and offered again at the next startup check. The update installs only after 5graft exits; `Update.exe` replaces the files and the old version keeps working if that fails. Other copies (macOS, source runs, and the bare `dist\5graft` folder) query GitHub's latest stable release endpoint and link to the release page, so release tags must still be `vN`. A commit, tag alone, draft, or prerelease does not advertise an update. The public repository and published release must be accessible without authentication; never bundle a GitHub token.
 
