@@ -14,6 +14,11 @@ ROOT = Path(__file__).resolve().parents[1]
 collector = runpy.run_path(str(ROOT / "scripts" / "bundle_licenses.py"))
 collect_licenses = collector["collect_licenses"]
 validate_sources = collector["validate_sources"]
+VELOPACK_VERSION = json.loads((ROOT / "docs" / "licenses" / "SOURCES.json").read_text())["velopack_version"]
+
+
+def pinned(name):
+    return VELOPACK_VERSION if name == "velopack" else "6.8.3"
 
 
 @pytest.fixture
@@ -50,11 +55,12 @@ def test_inventory_includes_actual_wheel_licenses_and_ffmpeg_build(source_root, 
     def package(name):
         if missing_qt_wheel_notices and name in collector["QT_DEPENDENCIES"]:
             return SimpleNamespace(version="6.8.3", files=[])
-        license_path = Path(name + ".dist-info") / "licenses" / "LICENSE.txt"
-        source = source_root / "wheels" / license_path
+        # Velopack's wheel carries only an SBOM, never a license file.
+        notice_path = Path(name + ".dist-info") / ("sboms/velopack.cyclonedx.json" if name == "velopack" else "licenses/LICENSE.txt")
+        source = source_root / "wheels" / notice_path
         source.parent.mkdir(parents=True, exist_ok=True)
-        source.write_text(name + " original license")
-        return SimpleNamespace(version="6.8.3", files=[license_path],
+        source.write_text(name + " original notice")
+        return SimpleNamespace(version=pinned(name), files=[notice_path],
                                locate_file=lambda item: source_root / "wheels" / item)
 
     monkeypatch.setitem(collect_licenses.__globals__, "distribution", package)
@@ -74,7 +80,10 @@ def test_inventory_includes_actual_wheel_licenses_and_ffmpeg_build(source_root, 
     assert calls == ["-version", "-L"]
     assert "Actual build --enable-gpl" in (target / "FFmpeg-VERSION.txt").read_text()
     assert "Original license notice" in (target / "FFmpeg-LICENSE.txt").read_text()
-    assert (target / "packages" / "Pillow" / "licenses" / "LICENSE.txt").read_text() == "Pillow original license"
+    assert (target / "packages" / "Pillow" / "licenses" / "LICENSE.txt").read_text() == "Pillow original notice"
+    velopack = next(item for item in inventory["components"] if item["name"] == "velopack")
+    assert velopack["notices"] == ["Velopack-LICENSE.txt", "packages/velopack/sboms/velopack.cyclonedx.json"]
+    assert (target / "packages" / "velopack" / "sboms" / "velopack.cyclonedx.json").read_text() == "velopack original notice"
     assert next(item for item in inventory["components"] if item["name"] == "FFmpeg executable")["sha256"] == sha256(ffmpeg.read_bytes()).hexdigest()
     for name in collector["QT_DEPENDENCIES"]:
         notices = next(item for item in inventory["components"] if item["name"] == name)["notices"]
@@ -85,8 +94,15 @@ def test_inventory_includes_actual_wheel_licenses_and_ffmpeg_build(source_root, 
     assert str(source_root) not in json.dumps(inventory)
 
 
+def test_velopack_upgrade_requires_matching_license(source_root, monkeypatch):
+    monkeypatch.setitem(collect_licenses.__globals__, "distribution",
+                        lambda name: SimpleNamespace(version="9.9.9" if name == "velopack" else "6.8.3", files=[]))
+    with pytest.raises(RuntimeError, match="velopack 9.9.9 needs its matching license"):
+        collect_licenses(source_root, source_root / "ffmpeg")
+
+
 def test_missing_wheel_license_stops_packaging(source_root, monkeypatch):
-    monkeypatch.setitem(collect_licenses.__globals__, "distribution", lambda name: SimpleNamespace(version="6.8.3", files=[]))
+    monkeypatch.setitem(collect_licenses.__globals__, "distribution", lambda name: SimpleNamespace(version=pinned(name), files=[]))
     with pytest.raises(RuntimeError, match="No license files found for Pillow"):
         collect_licenses(source_root, source_root / "ffmpeg")
 

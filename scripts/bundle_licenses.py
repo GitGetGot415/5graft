@@ -14,11 +14,11 @@ import tempfile
 
 DEPENDENCIES = (
     "PySide6", "PySide6_Essentials", "PySide6_Addons", "shiboken6",
-    "Pillow", "imageio-ffmpeg", "PyInstaller", "pyinstaller-hooks-contrib",
+    "Pillow", "imageio-ffmpeg", "velopack", "PyInstaller", "pyinstaller-hooks-contrib",
 )
 QT_DEPENDENCIES = DEPENDENCIES[:4]
 REQUIRED_NOTICES = (
-    "W95FA-OFL.txt", "W95FA-README.txt", "OpenSSL-3-LICENSE.txt", "FFmpeg-COPYING.GPLv2.txt",
+    "W95FA-OFL.txt", "W95FA-README.txt", "OpenSSL-3-LICENSE.txt", "Velopack-LICENSE.txt", "FFmpeg-COPYING.GPLv2.txt",
     "FFmpeg-COPYING.GPLv3.txt", "FFmpeg-COPYING.LGPLv2.1.txt", "FFmpeg-COPYING.LGPLv3.txt",
 )
 
@@ -68,6 +68,8 @@ def collect_licenses(project_root, ffmpeg_exe):
     for name, package in packages:
         if name in QT_DEPENDENCIES and package.version != manifest["qt_version"]:
             raise RuntimeError(f"{name} {package.version} needs matching Qt notices; refresh docs/licenses before building.")
+        if name == "velopack" and package.version != manifest["velopack_version"]:
+            raise RuntimeError(f"velopack {package.version} needs its matching license; refresh docs/licenses before building.")
     interpreter_license = python_license(manifest)
     if not ssl.OPENSSL_VERSION.startswith("OpenSSL 3."):
         raise RuntimeError("The Python SSL runtime changed; refresh its OpenSSL license before building.")
@@ -83,7 +85,11 @@ def collect_licenses(project_root, ffmpeg_exe):
             relative = Path(item)
             if ".." in relative.parts or relative.is_absolute():
                 continue
-            if not relative.parts[0].endswith(".dist-info") or not relative.name.lower().startswith(("license", "copying", "notice", "authors")):
+            if not relative.parts[0].endswith(".dist-info"):
+                continue
+            # Wheels with native code may list their bundled crates in an SBOM.
+            if not (relative.name.lower().startswith(("license", "copying", "notice", "authors"))
+                    or relative.parts[1:2] == ("sboms",)):
                 continue
             # Preserve the original license name and subfolders from the wheel.
             destination = Path("packages") / name / Path(*relative.parts[1:])
@@ -96,6 +102,10 @@ def collect_licenses(project_root, ffmpeg_exe):
             # dist-info. The checked-in upstream texts cover these packages;
             # validate_sources and the version check above verify that snapshot.
             notices.append(f"Qt-for-Python-{manifest['qt_version']}-NOTICES.txt")
+        if name == "velopack":
+            # The wheel has only an SBOM; this checked-in text matches its release tag.
+            # It also covers the installer and Update.exe that vpk adds around the app.
+            notices.append("Velopack-LICENSE.txt")
         if not notices:
             raise RuntimeError(f"No license files found for {name} {package.version}; do not distribute this build.")
         components.append({"name": name, "version": package.version, "notices": sorted(notices)})

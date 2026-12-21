@@ -4,7 +4,7 @@
 
 ## Download and run
 
-Download the ZIP for your operating system from [GitHub Releases](https://github.com/GitGetGot415/5graft/releases/latest) and extract the entire archive. On Windows, open `5graft/5graft.exe`; on macOS, open `5graft.app`. Packaged downloads include Python and the app's dependencies.
+Download from [GitHub Releases](https://github.com/GitGetGot415/5graft/releases/latest). On Windows, run `GitGetGot.5graft-win-Setup.exe`; it installs for your user account without administrator rights and adds Start menu and desktop shortcuts (uninstall from Windows Settings > Apps). `GitGetGot.5graft-win-Portable.zip` runs without installing. On macOS, download the ZIP for your Mac, extract it, and open `5graft.app`. Downloads include Python and the app's dependencies.
 
 ## Run from source
 
@@ -62,7 +62,7 @@ After installing `.[dev]`, build on Windows with:
 
 Launch `dist\5graft\5graft.exe`.
 
-For a Windows release ZIP, run `powershell -ExecutionPolicy Bypass -File scripts\release_windows.ps1`, or double-click `scripts\release_windows.cmd` to keep the window open afterward. It installs dependencies, builds the app, and creates `dist\5graft-v<version>-windows-x64.zip` without running tests or frozen smoke checks. Each run saves a log under `build\release-runs`; see [releasing updates](docs/RELEASING.md) for options and troubleshooting.
+For a Windows release, install the [.NET SDK](https://dotnet.microsoft.com/download) (for Velopack's `vpk` tool) and run `powershell -ExecutionPolicy Bypass -File scripts\release_windows.ps1`, or double-click `scripts\release_windows.cmd` to keep the window open afterward. It installs dependencies, builds the app, and packs the installer, portable ZIP, and update packages into `dist\releases` without running tests or frozen smoke checks. Each run saves a log under `build\release-runs`; see [releasing updates](docs/RELEASING.md) for options and troubleshooting.
 
 On macOS, install Xcode Command Line Tools and run:
 

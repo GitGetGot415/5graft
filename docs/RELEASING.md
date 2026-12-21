@@ -10,9 +10,17 @@ On Windows, after setting the version, run this from the repository folder:
 powershell -ExecutionPolicy Bypass -File scripts\release_windows.ps1
 ```
 
-This creates `.venv` if needed using the Python 3.13 launcher, installs `.[dev]`, builds the production application, and packages the entire folder as `dist\5graft-v<version>-windows-x64.zip`. It does not run tests or frozen smoke checks; run those separately when needed. Python 3.13 x64 must be installed. It stops on any failure, restores the original working directory, and does not commit, push, or publish anything. Extract and try the resulting ZIP before uploading it to the GitHub release.
+This creates `.venv` if needed using the Python 3.13 launcher, installs `.[dev]`, restores the `vpk` version pinned in `dotnet-tools.json`, builds the production application, and packs it with [Velopack](https://docs.velopack.io/) into `dist\releases`. It does not run tests or frozen smoke checks; run those separately when needed. Python 3.13 x64 and the .NET SDK must be installed. It stops on any failure, restores the original working directory, and does not commit, push, or publish anything.
 
-Use `-SkipInstall` for an existing environment with development dependencies already installed; otherwise installation needs internet access. Existing ZIPs are preserved by default. Use `-ReplaceArchive` to rebuild the same version; the prior ZIP is replaced only after all checks and packaging succeed. Signing and corresponding-source/dependency notices still need to be completed for public distribution.
+`dist\releases` holds what a GitHub release needs:
+
+- `GitGetGot.5graft-win-Setup.exe`: the installer. It installs per user to `%LocalAppData%\GitGetGot.5graft` without administrator rights, adds Start menu and desktop shortcuts, and registers an uninstaller. Settings stay in their own folder and survive uninstalling.
+- `GitGetGot.5graft-win-Portable.zip`: the same app without installing.
+- `GitGetGot.5graft-<N>.0.0-full.nupkg`, any `-delta.nupkg`, `releases.win.json`, `assets.win.json`, and `RELEASES`: the update packages and feed that installed copies download.
+
+Velopack requires semantic versions, so `version.txt`'s `N` is packed as `N.0.0`. The package ID `GitGetGot.5graft` names the files and the install folder; never change it after a public release, or installed copies stop receiving updates. Keep earlier versions in `dist\releases`: the next pack makes a delta update from the newest one there and refuses a version that is not newer. Try the installer, for example `GitGetGot.5graft-win-Setup.exe --silent --installto <folder>`, followed by `<folder>\Update.exe uninstall --silent`, before uploading.
+
+Use `-SkipInstall` for an existing environment with development dependencies and dotnet tools already restored; otherwise installation needs internet access. Use `-ReplaceRelease` to rebuild a version that is already packed; the new packages replace all of `dist\releases` only after all checks and packaging succeed, so earlier versions and deltas are dropped. Signing and corresponding-source/dependency notices still need to be completed for public distribution.
 
 For a double-click launch, use `scripts\release_windows.cmd`; it keeps the window open until you press a key. Every run saves complete output and the failing step to `build\release-runs\<run-id>\release.log`, including installation and build output. If the script fails, inspect the log's final error rather than assuming normal PyInstaller INFO/WARNING messages are failures.
 
@@ -28,7 +36,7 @@ For each release:
 
 1. Increment the root `version.txt` before building. Do not change the project format for a bug fix or feature that leaves saved project data unchanged.
 2. Run the tests, the production build described in the README, and the [frozen smoke check](#frozen-smoke-check). Build and verify each supported platform and architecture separately. Complete the signing and dependency-notice work before public distribution.
-3. Package the entire Windows distribution folder or macOS app bundle. Give downloads explicit platform names, such as `5graft-v2-windows-x64.zip`, `5graft-v2-macos-arm64.zip`, and `5graft-v2-macos-x64.zip`.
+3. Upload every file from `dist\releases` for Windows. Package the entire macOS app bundle with explicit platform names, such as `5graft-v2-macos-arm64.zip` and `5graft-v2-macos-x64.zip`.
 4. Prepare a GitHub release in `GitGetGot415/5graft` with the matching tag and release notes. Upload the downloads while it is a draft, then publish it as a stable release and mark it as latest. Keep older releases available.
 
 The updater queries GitHub's latest published stable release endpoint. A commit, tag alone, draft, or prerelease does not advertise an update. The public repository and published release must be accessible without authentication; never bundle a GitHub token. There is no separate online `version.txt` to maintain. The app opens the release page for users to choose the appropriate download; it does not replace its running executable.

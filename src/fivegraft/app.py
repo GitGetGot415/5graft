@@ -60,6 +60,13 @@ def apply_app_font(app: QApplication, filename: str = "W95F.otf") -> None:
 
 
 def main() -> int:
+    if getattr(sys, "frozen", False):
+        import velopack
+
+        # Must run first: the installer, updater, and uninstaller launch the app
+        # with --veloapp-* arguments, which this handles and then exits within
+        # Velopack's hook time limits. Outside an installed copy it returns at once.
+        velopack.App().run()
     from .diagnostics import install_diagnostics
     install_diagnostics()
     requested_project = Path(sys.argv[1]) if len(sys.argv) > 1 else None

@@ -1,5 +1,6 @@
 {
   "qt_version": "6.8.3",
+  "velopack_version": "1.2.161",
   "python_fallback_version": "3.13.7",
   "font_sha256": "9e1ad53708307b2b68e06d43799b2267f6aec620dda972bc62753ad16ba50f2b",
   "bundled_files": {
@@ -11,6 +12,7 @@
     "Python-3.13.7-LICENSE.txt": "78b12c3a81360b357002334f0e70ea0e92eebf7a9b358805c03c48484945f3bb",
     "Qt-6.8.3-NOTICES.txt": "8b8535816758076acafe28b81fa7d6f787a437a6a0a543d0987f80ac66e95115",
     "Qt-for-Python-6.8.3-NOTICES.txt": "26177ee1c17b5183ea722a22fe9ba32efb3bfee57decefdff3afd7a217ad876e",
+    "Velopack-LICENSE.txt": "91845db83551c877ebbb1118e0fb92e4e527290d23b995c55dcd438b3293943f",
     "W95FA-OFL.txt": "ca122f3bda0154f692817450168cb650a7fc59ef96c93582acd2e7a744d464d3",
     "W95FA-README.txt": "f61743d62f93b4adcd2e1ca5800ca2678b9e2cbede325a4ed573714fefd2b5bc"
   },
@@ -1061,6 +1063,11 @@
       "bundle": "OpenSSL-3-LICENSE.txt",
       "source": "https://raw.githubusercontent.com/openssl/openssl/openssl-3.0.16/LICENSE.txt",
       "sha256": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a"
+    },
+    {
+      "bundle": "Velopack-LICENSE.txt",
+      "source": "https://raw.githubusercontent.com/velopack/velopack/1.2.161/LICENSE",
+      "sha256": "91845db83551c877ebbb1118e0fb92e4e527290d23b995c55dcd438b3293943f"
     }
   ]
 }
