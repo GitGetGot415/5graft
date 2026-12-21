@@ -1127,6 +1127,7 @@ class MainWindow(QMainWindow):
         if self.canvas._clipboard is not None and self.canvas.tool != "select":
             self.select_tool("select")
         if self.canvas.paste_selection(costume_id=self.project.active_track.sprite.active_costume_id):
+            self.canvas.setFocus()
             self.statusBar().showMessage("Drag to place; Enter confirms, Escape cancels", 4500)
         else:
             self.statusBar().showMessage("Copied selection does not fit on this canvas", 3500)

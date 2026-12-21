@@ -7,7 +7,7 @@ import shutil
 import tempfile
 from unittest.mock import patch
 from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QColor, QMouseEvent, QWheelEvent
+from PySide6.QtGui import QColor, QKeySequence, QMouseEvent, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QMenu, QMessageBox
 from PIL import Image
@@ -758,6 +758,42 @@ class TestEditorSmoke:
         assert not canvas.has_floating_selection
         assert document.pixel(0, 0) == color
         assert len(self.edits) == 1
+
+    @pytest.mark.parametrize(("use_paste_button", "key"), [
+        (True, Qt.Key.Key_Delete),
+        (False, Qt.Key.Key_Backspace),
+    ])
+    def test_keyboard_discards_unmoved_paste(self, use_paste_button, key):
+        self.window.document.set_pixel(3, 3, (220, 40, 60, 255))
+        self.window.add_preview_costume_button.click()
+        destination = self.window.document
+        destination.set_pixel(3, 3, (40, 220, 60, 255))
+        self.mark_document(destination)
+
+        browser = self.window.costume_browser
+        browser.setCurrentRow(0)
+        self.window.select_tool("select")
+        canvas = self.window.canvas
+        rect = canvas._image_rect()
+        point = QPoint(round(rect.x() + canvas.zoom * 3.5),
+                       round(rect.y() + canvas.zoom * 3.5))
+        QTest.mouseClick(canvas, Qt.MouseButton.LeftButton, pos=point)
+        QTest.mouseClick(self.window.copy_selection_button, Qt.MouseButton.LeftButton)
+        QTest.mouseClick(browser.viewport(), Qt.MouseButton.LeftButton,
+                         pos=browser.visualItemRect(browser.item(1)).center())
+        assert self.window.document is destination
+
+        if use_paste_button:
+            QTest.mouseClick(self.window.paste_selection_button, Qt.MouseButton.LeftButton)
+        else:
+            paste_shortcut = QKeySequence(self.window.settings.shortcuts["paste_selection"])
+            QTest.keySequence(self.app.focusWidget(), paste_shortcut)
+        assert canvas.has_floating_selection
+        QTest.keyClick(self.app.focusWidget(), key)
+        assert not canvas.has_floating_selection
+        assert canvas.selection is None
+        assert not self.document_changed(destination)
+        assert not self.edits
 
     def test_rotation_handle_previews_arbitrary_angle_then_commits(self):
         document = self.window.document
