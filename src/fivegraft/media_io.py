@@ -29,11 +29,22 @@ from .code import (Block, CodeStack, EventHat, Program,
 
 MAX_VIDEO_FILE_BYTES = 256 * 1024 * 1024
 MAX_DECODED_BYTES = 256 * 1024 * 1024
-MAX_EXPORT_TICKS = 120 * 60 * 60  # one streamed hour at the fixed clock
+MAX_EXPORT_TICKS = TICKS_PER_SECOND * 60 * 60
+MAX_EXPORT_SCALE = 8
 
 
 class MediaError(ValueError):
     pass
+
+
+def validate_sampling(sample_ticks):
+    if type(sample_ticks) is not int or not 1 <= sample_ticks <= TICKS_PER_SECOND:
+        raise MediaError(f"Sampling interval must be 1–{TICKS_PER_SECOND} ticks")
+
+
+def validate_export_scale(enlarge):
+    if type(enlarge) is not int or not 1 <= enlarge <= MAX_EXPORT_SCALE:
+        raise MediaError(f"Export scale must be an integer from 1 to {MAX_EXPORT_SCALE}")
 
 
 def ffmpeg_executable() -> str:
@@ -182,7 +193,7 @@ def _read_exact(stream, count: int) -> bytes:
 def import_mp4_timing(sprite, sample_ticks, end, *, start_tick=0):
     """Build compact editable loops while preserving the sampled frame boundaries."""
     integer(start_tick, "Insertion tick", 0, MAX_PROJECT_TICK - 1)
-    integer(sample_ticks, "Sampling interval", 1, TICKS_PER_SECOND)
+    validate_sampling(sample_ticks)
     final_tick = min(round(Fraction(end) * TICKS_PER_SECOND), sprite.costume_count * sample_ticks)
     integer(start_tick + final_tick, "Final hide tick", start_tick, MAX_PROJECT_TICK - 1)
     commands = [make_block("graphics", mode="show")]
@@ -233,8 +244,7 @@ def load_mp4(path: str | Path, *, sample_ticks: int = 1, start_tick: int = 0, wi
              height: int | None = None,
              progress: Callable[[int, int], bool] | None = None) -> tuple[Sprite, AudioClip | None]:
     metadata = probe_mp4(path)
-    if type(sample_ticks) is not int or not 1 <= sample_ticks <= 120:
-        raise MediaError("Sampling interval must be 1–120 ticks")
+    validate_sampling(sample_ticks)
     fps = Fraction(TICKS_PER_SECOND, sample_ticks)
     width = width or int(metadata["width"])
     height = height or int(metadata["height"])
@@ -392,8 +402,7 @@ def _save_mp4_frames(path: str | Path, stage_width: int, stage_height: int, fps:
                      audio_tracks: Iterable[ScheduledSound] = (), start_tick: int = 0) -> tuple[int, int]:
     if not 1 <= frame_count <= MAX_EXPORT_TICKS:
         raise MediaError(f"MP4 export is limited to one hour ({MAX_EXPORT_TICKS} ticks)")
-    if type(enlarge) is not int or not 1 <= enlarge <= 8:
-        raise MediaError("Video enlargement must be an integer from 1 to 8")
+    validate_export_scale(enlarge)
     if len(background) != 3 or any(type(value) is not int or not 0 <= value <= 255 for value in background):
         raise MediaError("Background must be an opaque RGB color")
     width, height = stage_width * enlarge, stage_height * enlarge

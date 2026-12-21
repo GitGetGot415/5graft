@@ -9,7 +9,7 @@ from PySide6.QtCore import QEvent, QMicrophonePermission, QRectF, QSize, Qt, QTi
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtMultimedia import QAudio, QAudioFormat, QAudioOutput, QAudioSource, QMediaDevices, QMediaPlayer
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout,
-                               QLabel, QPushButton, QSpinBox, QVBoxLayout, QWidget)
+                               QLabel, QPushButton, QVBoxLayout, QWidget)
 
 from .animation import MAX_AUDIO_BYTES
 from .appearance import color_from_hex
@@ -17,7 +17,7 @@ from .audio_capture import pcm16, recording_clip
 from .media_io import crop_audio
 from .project import MAX_PROJECT_AUDIO_BYTES
 from .resources import accent_asset_pixmap
-from .sound_ui import SoundWaveform
+from .sound_ui import SoundWaveform, add_sound_range_inputs, update_sound_range_inputs
 
 
 class InputLevel(QWidget):
@@ -82,17 +82,7 @@ class RecordSoundDialog(QDialog):
         selection = QHBoxLayout()
         self.selection_widget = QWidget()
         self.selection_widget.setLayout(selection)
-        selection.addWidget(QLabel("Keep from"))
-        self.crop_start, self.crop_end = QSpinBox(), QSpinBox()
-        for control, name in ((self.crop_start, "Recording crop start in milliseconds"),
-                              (self.crop_end, "Recording crop end in milliseconds")):
-            control.setSuffix(" ms")
-            control.setKeyboardTracking(False)
-            control.setAccessibleName(name)
-            control.valueChanged.connect(self._selection_controls_changed)
-        selection.addWidget(self.crop_start)
-        selection.addWidget(QLabel("to"))
-        selection.addWidget(self.crop_end)
+        self.crop_start, self.crop_end = add_sound_range_inputs(selection, self._selection_controls_changed)
         self.reset_button = QPushButton("Reset selection")
         self.reset_button.clicked.connect(lambda: self._set_selection(0, self.waveform_length))
         selection.addWidget(self.reset_button)
@@ -303,14 +293,7 @@ class RecordSoundDialog(QDialog):
 
     def _set_selection(self, start, end):
         self.player.stop()
-        for control in (self.crop_start, self.crop_end):
-            control.blockSignals(True)
-        self.crop_start.setRange(0, max(0, end - 1))
-        self.crop_end.setRange(min(self.waveform_length, start + 1), self.waveform_length)
-        self.crop_start.setValue(start)
-        self.crop_end.setValue(end)
-        for control in (self.crop_start, self.crop_end):
-            control.blockSignals(False)
+        update_sound_range_inputs(self.crop_start, self.crop_end, self.waveform_length, start, end)
         self.waveform.set_selection(start, end)
         self.reset_button.setEnabled((start, end) != (0, self.waveform_length))
 

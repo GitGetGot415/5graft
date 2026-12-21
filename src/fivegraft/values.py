@@ -124,8 +124,3 @@ def text_test(v, kind):
         except ValueError:
             return False
     return text(v).isupper() if kind == "uppercase" else text(v).islower()
-
-
-def equal(a, b):
-    a, b = comparable(a, b)
-    return a == b

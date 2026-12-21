@@ -179,7 +179,6 @@ class TimeLane(QWidget):
         self.editor = editor
         self.ruler = ruler
         self.fit_duration = fit_duration
-        self.moving_widgets = []
         height = 29 if ruler else height
         self.setMinimumSize(length, height)
         self.setMaximumHeight(height)
@@ -663,14 +662,7 @@ class TimelineController(QObject):
                 name.setMinimumWidth(60)
                 name.setAccessibleName(f"Sprite name {track.name}")
                 name.setToolTip(f"{track.name}; right-click its sprite card to rename")
-                details = QVBoxLayout()
-                details.setSpacing(0)
-                details.addWidget(name)
-                duration = QLabel(f"{(track.duration_ticks if track.sprite.program.is_static else self.project.duration_ticks) / TICKS_PER_SECOND:.1f}s")
-                duration.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-                duration.setToolTip(duration.text())
-                details.addWidget(duration)
-                h.addLayout(details, 1)
+                h.addWidget(name, 1)
                 h.addWidget(self._row_order_controls(track))
                 sounds = [sound for sound in sound_schedule if sound.sprite_id == track.sprite.id]
                 sound_rows, row_ends = [], []

@@ -439,11 +439,6 @@ class Program:
                    "stacks": stacks}
         return json.dumps(payload, sort_keys=True, ensure_ascii=False, allow_nan=False)
 
-    def static_content(self):
-        return (tuple(self.execution_order), tuple(
-            (s.id, s.x, s.y, None if s.event is None else (s.event.id, s.event.tick, s.event.mode, s.event.broadcast),
-             tuple((c.id, c.kind, operand(c)) for c in s.commands)) for s in self.stacks))
-
     @classmethod
     def from_payload(cls, data):
         check_tree_limits(data)
@@ -503,13 +498,13 @@ class Program:
                             set_input(command, name, (sound_mapping or {}).get(v, v))
         return result
 
-    def schedule(self):
-        if self.is_static:
-            return _compile(self.static_content())
-        raise ValueError("Dynamic code requires the project evaluator and an explicit End")
+    def _static_actions(self):
+        stacks = tuple((stack.id, stack.event.tick, tuple((c.kind, operand(c)) for c in stack.commands))
+                       for stack in self.stacks if stack.event is not None)
+        return _compile(tuple(self.execution_order), stacks)
 
     def event_ticks(self):
-        return ({action[0] for action in self.schedule().actions} if self.is_static else
+        return ({action[0] for action in self._static_actions()} if self.is_static else
                 {0 if isinstance(s.event.tick, Block) else s.event.tick for s in self.stacks
                  if s.event and (s.event.mode == "tick" or isinstance(s.event.mode, Block))})
 
@@ -517,30 +512,17 @@ class Program:
         return [c.id for c in self.nodes() if node_inputs(c).get("costume_id") == costume_id]
 
 
-@dataclass(frozen=True)
-class Schedule:
-    actions: tuple
-    end_tick: int
-
-
 @lru_cache(maxsize=128)
-def _compile(content):
-    execution_order, stacks = content
+def _compile(execution_order, stacks):
     priority = {value: index for index, value in enumerate(execution_order)}
     actions = []
-    end = 0
-    for stack_id, _x, _y, event, commands in stacks:
-        if event is None:
-            continue
-        tick = event[1]
-        for index, (_id, kind, value) in enumerate(commands):
+    for stack_id, tick, commands in stacks:
+        for index, (kind, value) in enumerate(commands):
             if kind == "wait":
                 tick += value
-                end = max(end, tick)
             else:
                 actions.append((tick, priority[stack_id], index, kind, value))
-                end = max(end, tick + 1)
-    return Schedule(tuple(sorted(actions)), end)
+    return tuple(sorted(actions))
 
 
 @dataclass(frozen=True)
@@ -561,10 +543,10 @@ class SpriteState:
 
 
 @lru_cache(maxsize=128)
-def _states(schedule, costume_order):
+def _states(actions, costume_order):
     x, y, costume_id, visible = 0, 0, costume_order[0], True
     ticks, states = [-1], [SpriteState(x, y, costume_id, visible)]
-    for tick, _priority, _index, kind, value in schedule.actions:
+    for tick, _priority, _index, kind, value in actions:
         if kind == "set_x":
             x = value
         elif kind == "set_y":
@@ -608,7 +590,7 @@ def sprite_evaluator(sprite):
         from .runtime import ProjectEvaluator
         evaluator = ProjectEvaluator.for_sprite(sprite)
         return lambda tick: evaluator.evaluate(tick).sprites[sprite.id]
-    ticks, states = _states(sprite.program.schedule(), tuple(c.id for c in sprite.costumes))
+    ticks, states = _states(sprite.program._static_actions(), tuple(c.id for c in sprite.costumes))
 
     def evaluate(tick):
         integer(tick, "Evaluation tick", 0, MAX_PROJECT_TICK)

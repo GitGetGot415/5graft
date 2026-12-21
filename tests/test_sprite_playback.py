@@ -93,7 +93,7 @@ def test_example_forward_reverse_direct_seek_spans_and_exports(tmp_path, monkeyp
     for ticks in (range(120), reversed(range(120)), [80, 40, 0, 60, 30, 29, 119]):
         for tick in ticks:
             assert project.composite(tick).pixel(0, 0) == expected[tick]
-    assert project.active_track.spans(120) == [
+    assert project.timeline_data()[sprite.id][0] == [
         (0, 30, sprite.costumes[0].id, True), (30, 40, sprite.costumes[1].id, True),
         (40, 60, sprite.costumes[1].id, False), (60, 120, sprite.costumes[1].id, True)]
     frames = []
@@ -112,9 +112,8 @@ def test_example_forward_reverse_direct_seek_spans_and_exports(tmp_path, monkeyp
     assert [evaluate_sprite(sprite, t) for t in range(120)] == before
 
 
-@pytest.mark.parametrize("wait,following,expected", [(0, False, 1), (30, False, 30),
-                                                      (30, True, 31), (0, True, 1)])
-def test_final_wait_and_instantaneous_action_boundaries(wait, following, expected):
+@pytest.mark.parametrize("wait,following", [(0, False), (30, False), (30, True), (0, True)])
+def test_final_wait_and_instantaneous_action_boundaries(wait, following):
     project = Project.create(width=1, height=1)
     sprite = project.active_track.sprite
     commands = [Block(new_id(), "switch_costume", {"costume_id": sprite.active_costume_id}), Block(new_id(), "wait", {"ticks": wait})]
@@ -122,7 +121,9 @@ def test_final_wait_and_instantaneous_action_boundaries(wait, following, expecte
         commands.append(Block(new_id(), "graphics", {"mode": "hide", "effect": "color", "value": 0}))
     add_stack(sprite, *commands)
     project.validate()
-    assert project.active_track.duration_ticks == expected
+    if wait:
+        assert project.state_at(sprite, wait - 1).visible
+    assert project.state_at(sprite, wait).visible == (not following)
     assert project.duration_ticks == 600
 
 
@@ -157,7 +158,6 @@ def test_show_before_selection_and_switch_while_hidden_preserve_other_properties
     assert evaluate_sprite(sprite, 2) == SpriteState(0, 7, sprite.active_costume_id, False)
     assert project.active_track.costume_at_tick(4) is None
     assert evaluate_sprite(sprite, 5) == SpriteState(0, 7, sprite.active_costume_id, True)
-    assert project.active_track.duration_ticks == 6
     assert project.duration_ticks == 600
 
 
@@ -176,8 +176,8 @@ def test_empty_detached_disabled_zero_audio_and_long_wait_ranges():
     project.validate()
     assert project.duration_ticks == 600
     project.set_duration_ticks(MAX_PROJECT_TICK)
-    assert len(sprite.program.schedule().actions) == 0
-    assert project.active_track.spans(project.duration_ticks) == [
+    assert not sprite.program.event_ticks()
+    assert project.timeline_data()[sprite.id][0] == [
         (0, MAX_PROJECT_TICK, sprite.costumes[0].id, True)]
     stack.commands[0].inputs["ticks"] = 1
     audio.trim_ms = 0
@@ -242,7 +242,7 @@ def test_schema_roundtrip_keeps_every_identity_selection_and_derived_state(tmp_p
         assert loaded.composite(tick).pixels == project.composite(tick).pixels
     checkpoint = loaded.snapshot()
     loaded.active_track.sprite.program.stacks[0].commands[-1].inputs["ticks"] = 80
-    assert loaded.active_track.duration_ticks == 140 and loaded.dirty
+    assert loaded.dirty
     assert loaded.duration_ticks == 120
     loaded.restore(checkpoint)
     assert loaded.duration_ticks == 120 and not loaded.dirty

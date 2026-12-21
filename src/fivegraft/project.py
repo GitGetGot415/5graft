@@ -42,35 +42,11 @@ class SpriteTrack:
             raise ValueError("Sprite track needs a sprite")
         self.sprite.validate()
 
-    @property
-    def duration_ticks(self) -> int:
-        return self.sprite.program.schedule().end_tick
-
     def costume_at_tick(self, tick: int, project=None):
         state = project.state_at(self.sprite, tick) if project is not None else evaluate_sprite(self.sprite, tick)
         if not state.visible or state.costume_id is None:
             return None
         return self.sprite.costumes[self.sprite.costume_index(state.costume_id)]
-
-    def spans(self, duration: int, project=None):
-        """Merge adjacent equal costume/visibility states without expanding ticks."""
-        if project is not None:
-            return project.timeline_data()[self.sprite.id][0]
-        evaluator = ProjectEvaluator.for_sprite(self.sprite, duration)
-        boundaries = evaluator.change_ticks()
-        spans = []
-        for start in boundaries:
-            state = evaluator.evaluate(start).sprites[self.sprite.id]
-            key = (state.costume_id, state.visible)
-            if spans and spans[-1][2:] == key:
-                continue
-            else:
-                if spans:
-                    spans[-1] = (spans[-1][0], start, *spans[-1][2:])
-                spans.append((start, duration, *key))
-                if len(spans) > 4096:
-                    raise ValueError("Timeline exceeds 4096 visible spans")
-        return spans
 
 
 @dataclass(frozen=True)

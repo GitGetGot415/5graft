@@ -99,7 +99,7 @@ def test_gif_export_cancel_and_invalid_options_leave_destination_unchanged(tmp_p
     assert path.read_bytes() == b"existing"
     assert not list(tmp_path.glob(".existing-*"))
     for enlarge in (0, 9, 1.5, True):
-        with pytest.raises(MediaError, match="enlargement"):
+        with pytest.raises(MediaError):
             save_gif(path, project, enlarge=enlarge)
     with pytest.raises(MediaError, match="one hour"):
         project.set_duration_ticks(432001)

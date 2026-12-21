@@ -1007,11 +1007,26 @@ class CodeWorkspace(QWidget):
             item.setSelected(value == block_id)
 
     def commit(self, program):
+        if program.content() == self.program.content():
+            self.sync()
+            return
+        layout_only = self._only_stack_positions_changed(self.program, program)
+
+        def change(project):
+            project.active_track.sprite.program = program
+            normalize_calls(project)
+            project.validate()
+
+        self._commit_project_edit(change, "Code", code_layout_only=layout_only)
+
+    def _commit_project_edit(self, change, subject, *, code_layout_only=False):
         # Evaluating a changed program may pump Qt events. Keep queued
         # refreshes from deleting a dropdown or field inside its own signal.
         self._commit_depth += 1
         try:
-            self._commit_program(program)
+            self.window._edit_project(change, code_layout_only=code_layout_only)
+        except ValueError as error:
+            show_error(self, subject, "changed", error)
         finally:
             self._commit_depth -= 1
             if not self._commit_depth and self._sync_deferred:
@@ -1029,34 +1044,6 @@ class CodeWorkspace(QWidget):
                 return False
             moved |= (before.x, before.y) != (after.x, after.y)
         return moved
-
-    def _commit_program(self, program):
-        if program.content() == self.program.content():
-            self.sync()
-            return
-        self.window.stop_playback()
-        self.window.canvas.commit_floating()
-        sprite = self.window.project.active_track.sprite
-        old = sprite.program
-        layout_only = self._only_stack_positions_changed(old, program)
-        old_tick = self.window.project.playhead_tick
-        checkpoint = self.window._sprite_state()
-        try:
-            sprite.program = program
-            normalize_calls(self.window.project)
-            self.window.project.playhead_tick = min(old_tick, self.window.project.duration_ticks)
-            self.window.project.validate()
-        except ValueError as error:
-            self.window.project.restore(checkpoint)
-            show_error(self, "Code", "changed", error)
-            self.rebuild()
-            return
-        self.window._sprite_checkpoint = checkpoint
-        if layout_only:
-            self.window._sprite_edited(code_layout_only=True)
-        else:
-            self.window._sprite_edited()
-        self.sync()
 
     @staticmethod
     def workspace_position(point):

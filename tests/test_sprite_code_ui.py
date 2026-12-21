@@ -316,17 +316,19 @@ def test_shortening_code_preserves_duration_and_playhead_with_undo_and_redo(edit
     window.seek(120)
     project = window.project
     last_wait = project.active_track.sprite.program.stacks[0].commands[-1]
+    old_wait = last_wait.inputs["ticks"]
     history = len(window._sprite_undo)
     window.code_panel.edit_value(last_wait.id, 0)
     flush(2)
-    assert project.active_track.duration_ticks == 61
+    assert window.code_panel.program.stacks[0].commands[-1].inputs["ticks"] == 0
     assert project.duration_ticks == project.playhead_tick == window._play_tick == 120
     assert len(window._sprite_undo) == history + 1
     window.undo()
     assert project.duration_ticks == project.playhead_tick == 120
+    assert window.code_panel.program.stacks[0].commands[-1].inputs["ticks"] == old_wait
     window.redo()
     assert project.duration_ticks == project.playhead_tick == 120
-    assert project.active_track.duration_ticks == 61
+    assert window.code_panel.program.stacks[0].commands[-1].inputs["ticks"] == 0
 
 
 def test_referenced_delete_is_explained_and_does_not_commit(editor_window):

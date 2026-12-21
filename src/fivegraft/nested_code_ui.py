@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (
     QDialog, QPushButton,
 )
 
-from .messages import show_error
 from .custom_block_ui import CustomBlockDialog, CustomDefinitionItem, CustomPaletteBlock
 from .custom_blocks import (
     available_definitions, definitions, delete_definition, make_call,
@@ -78,22 +77,11 @@ class CodeEditor(CodeWorkspace):
         return self.default_block(token).kind if token.startswith(("custom:", "arg:")) else token
 
     def _commit_custom_project(self, change):
-        checkpoint = self.window._sprite_state()
-        self.window.stop_playback()
-        self.window.canvas.commit_floating()
-        self._commit_depth += 1
-        try:
-            change(self.window.project)
-            self.window.project.validate()
-            self.window._sprite_checkpoint = checkpoint
-            self.window._sprite_edited()
-        except ValueError as error:
-            self.window.project.restore(checkpoint)
-            show_error(self, "Custom block", "changed", error)
-        finally:
-            self._commit_depth -= 1
-            self._sync_deferred = False
-            self.sync()
+        def validate_change(project):
+            change(project)
+            project.validate()
+
+        self._commit_project_edit(validate_change, "Custom block")
 
     def open_custom_editor(self, ref=None):
         hat = definitions(self.window.project)[ref][1].event if ref else None
@@ -153,11 +141,7 @@ class CodeEditor(CodeWorkspace):
             project.random_seed, -(2 ** 31), 2 ** 31 - 1)
         if not accepted or seed == project.random_seed:
             return
-        self.window.stop_playback()
-        self.window.canvas.commit_floating()
-        self.window._sprite_checkpoint = self.window._sprite_state()
-        project.random_seed = seed
-        self.window._sprite_edited()
+        self._commit_project_edit(lambda project: setattr(project, "random_seed", seed), "Random seed")
 
     def refresh_diagnostic(self):
         project = self.window.project

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from copy import copy, deepcopy
+from copy import deepcopy
 import json
 from pathlib import Path
 from typing import Callable
@@ -24,7 +24,6 @@ from .appearance import (
 from .color_picker import ColorPicker, color_to_hex, parse_hex
 from .block_registry import CATEGORIES
 from .model import MAX_SIZE, PixelDocument
-from .animation import Sprite
 from .settings import (
     ACTION_LABELS, BLOCK_TRAY_MODES, MAX_ROTATION_SNAP_RANGE, AppSettings, save_settings,
     shortcut_conflict, validated_block_colors,

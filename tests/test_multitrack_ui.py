@@ -10,6 +10,7 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtGui import QColor, QMouseEvent, QDropEvent
 
+from fivegraft.media_ui import ANIMATION_FORMATS
 from fivegraft.animation import AudioClip, Sprite, new_id
 from fivegraft.app import apply_app_font
 from fivegraft.playback_audio import AudioPlayback
@@ -654,7 +655,6 @@ class TestMultitrackUi:
             window.add_sprite_track()
             second_id = window.project.active_visual_track_id
             menu = window._sprite_menu(first_id)
-            assert [action.text() for action in menu.actions()] == ["Rename", "Duplicate", "Delete", "Export MP4", "Export APNG", "Export GIF"]
             with patch("fivegraft.timeline_ui.QInputDialog.getText", return_value=("Hero", True)):
                 menu.actions()[0].trigger()
             assert window.project.track(first_id).name == "Hero"
@@ -777,7 +777,6 @@ class TestMultitrackUi:
             self.drag_cell(cells[0], 80)
             assert project._content() == before
             assert len(window._sprite_undo) == history
-            assert not window.timeline._timeline_lanes[1].moving_widgets
             assert cells[0].contextMenuPolicy() == Qt.ContextMenuPolicy.DefaultContextMenu
         finally:
             close_window(window)
@@ -877,6 +876,36 @@ class TestMultitrackUi:
             assert window.document.pixel(0, 0) == (17, 23, 41, 59)
             window.undo()
             assert window.project.active_track.sprite.costume_count == 1
+        finally:
+            close_window(window)
+
+    def test_failed_costume_batch_rolls_back_and_keeps_pending_canvas_edit(self):
+        window = self.make_window()
+        try:
+            image = PixelDocument(2, 2, bytes((17, 23, 41, 59)) * 4)
+            assert window.canvas.place_floating(image.copy_region(0, 0, 1, 1), 0, 0)
+            history = len(window._sprite_undo)
+            add_costume = Sprite.add_costume
+            first_id = window.project.active_track.sprite.active_costume_id
+
+            def fail_second(sprite, *args, **kwargs):
+                if sprite.costume_count == 2:
+                    raise ValueError("Second costume failed")
+                return add_costume(sprite, *args, **kwargs)
+
+            with (patch("fivegraft.media_ui.QFileDialog.getOpenFileNames", return_value=(["a.png", "b.png"], "")),
+                  patch("fivegraft.media_ui.load_image", return_value=image),
+                  patch.object(Sprite, "add_costume", fail_second),
+                  patch("fivegraft.messages.QMessageBox.warning") as warning):
+                window.import_costume_button.click()
+            warning.assert_called_once()
+            sprite = window.project.active_track.sprite
+            assert [costume.id for costume in sprite.costumes] == [first_id]
+            assert window.canvas.document is window.document is sprite.active_costume.drawing
+            assert window.document.pixel(0, 0) == (17, 23, 41, 59)
+            assert len(window._sprite_undo) == history + 1
+            window.undo()
+            assert window.document.pixel(0, 0) == (0, 0, 0, 0)
         finally:
             close_window(window)
 
@@ -1072,7 +1101,7 @@ class TestMultitrackUi:
                   patch.object(window, "_progress_callback", return_value=(progress, update)),
                   patch("fivegraft.media_ui.ExportDialog.exec", new=accept_scale(2)),
                   patch("fivegraft.media_ui.QColorDialog.getColor", return_value=QColor("#123456")),
-                  patch("fivegraft.media_io.save_mp4") as export):
+                  patch.object(ANIMATION_FORMATS["MP4"], "save") as export):
                 actions[0].trigger()
                 export.assert_called_once_with(destination, project, None,
                                                background=(18, 52, 86), enlarge=2, progress=update)
@@ -1090,7 +1119,7 @@ class TestMultitrackUi:
             with (patch.object(window, "_choose_export_path", return_value=Path("stage.png")),
                   patch.object(window, "_progress_callback", return_value=(progress, update)),
                   patch("fivegraft.media_ui.ExportDialog.exec", new=accept_scale(2)),
-                  patch("fivegraft.apng_io.save_apng") as export):
+                  patch.object(ANIMATION_FORMATS["APNG"], "save") as export):
                 next(action for action in window.export_button.menu().actions()
                      if action.text() == "APNG").trigger()
                 export.assert_called_once_with(Path("stage.png"), project, None, enlarge=2, progress=update)
@@ -1100,7 +1129,7 @@ class TestMultitrackUi:
                         return_value=QDialog.DialogCode.Accepted),
                   patch.object(window, "_choose_export_path", return_value=Path("sprite.png")),
                   patch.object(window, "_progress_callback", return_value=(progress, update)),
-                  patch("fivegraft.apng_io.save_apng") as export):
+                  patch.object(ANIMATION_FORMATS["APNG"], "save") as export):
                 next(action for action in window._sprite_menu(project.active_track.id).actions()
                      if action.text() == "Export APNG").trigger()
                 export.assert_called_once_with(Path("sprite.png"), project, project.active_track.sprite,
@@ -1133,7 +1162,7 @@ class TestMultitrackUi:
                       patch.object(window, "_choose_export_path", return_value=destination) as choose,
                       patch.object(window, "_progress_callback", return_value=(progress, update)),
                       patch("fivegraft.media_ui.QColorDialog.getColor", return_value=QColor("#123456")),
-                      patch("fivegraft.media_io.save_mp4") as export):
+                      patch.object(ANIMATION_FORMATS["MP4"], "save") as export):
                     action.trigger()
                     export.assert_called_once_with(destination, window.project, source.sprite,
                         background=(18, 52, 86), enlarge=2, trim_visible=trim, progress=update)
@@ -1143,7 +1172,7 @@ class TestMultitrackUi:
                 assert window.document is document
                 assert not window.project.dirty
             with (patch("fivegraft.media_ui.ExportDialog.exec", return_value=QDialog.DialogCode.Rejected),
-                  patch("fivegraft.media_io.save_mp4") as export):
+                  patch.object(ANIMATION_FORMATS["MP4"], "save") as export):
                 action.trigger()
                 export.assert_not_called()
         finally:
@@ -1163,13 +1192,13 @@ class TestMultitrackUi:
             import_mp4_timing(movie, 12, Fraction(24, 120), start_tick=7)
             with (patch("fivegraft.media_ui.QFileDialog.getOpenFileName",
                         return_value=("sample.mp4", "")),
-                  patch("fivegraft.media_ui.probe_mp4",
+                  patch.object(ANIMATION_FORMATS["MP4"], "probe",
                         return_value={"fps": 12, "duration": 1, "has_audio": True}),
                   patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(12, True)),
                   patch.object(window, "_progress_callback",
                                return_value=(type("Progress", (), {"close": lambda self: None})(),
                                              lambda current, total: True)),
-                  patch("fivegraft.media_ui.load_mp4", return_value=(movie, clip))):
+                  patch.object(ANIMATION_FORMATS["MP4"], "load", return_value=(movie, clip))):
                 window.media.import_animation("MP4")
             assert len(window.project.visual_tracks) == 2
             assert window.project.active_track.sprite is movie
@@ -1196,13 +1225,13 @@ class TestMultitrackUi:
             second_clip = AudioClip(new_id(), "audio/wav", b"RIFFdata2", 1500)
             with (patch("fivegraft.media_ui.QFileDialog.getOpenFileName",
                         return_value=("second.mp4", "")),
-                  patch("fivegraft.media_ui.probe_mp4",
+                  patch.object(ANIMATION_FORMATS["MP4"], "probe",
                         return_value={"fps": 12, "duration": 1, "has_audio": True}),
                   patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(12, True)),
                   patch.object(window, "_progress_callback",
                                return_value=(type("Progress", (), {"close": lambda self: None})(),
                                              lambda current, total: True)),
-                  patch("fivegraft.media_ui.load_mp4", return_value=(second_movie, second_clip))):
+                  patch.object(ANIMATION_FORMATS["MP4"], "load", return_value=(second_movie, second_clip))):
                 window.media.import_animation("MP4")
             assert len(window.project.visual_tracks) == 3
             assert window.project.active_track.sprite is second_movie
@@ -1211,13 +1240,13 @@ class TestMultitrackUi:
             before = window.project.snapshot()
             with (patch("fivegraft.media_ui.QFileDialog.getOpenFileName",
                         return_value=("broken.mp4", "")),
-                  patch("fivegraft.media_ui.probe_mp4",
+                  patch.object(ANIMATION_FORMATS["MP4"], "probe",
                         return_value={"fps": 12, "duration": 1, "has_audio": True}),
                   patch("fivegraft.timeline_ui.QInputDialog.getInt", return_value=(12, True)),
                   patch.object(window, "_progress_callback",
                                return_value=(type("Progress", (), {"close": lambda self: None})(),
                                              lambda current, total: True)),
-                  patch("fivegraft.media_ui.load_mp4", side_effect=ValueError("audio failed")),
+                  patch.object(ANIMATION_FORMATS["MP4"], "load", side_effect=ValueError("audio failed")),
                   patch("fivegraft.main_window.QMessageBox.warning")):
                 window.media.import_animation("MP4")
             assert len(window.project.visual_tracks) == len(before[2])

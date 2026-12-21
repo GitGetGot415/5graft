@@ -51,12 +51,75 @@ def checker_texture(dark: bool, light: tuple[str, str]) -> QImage:
     return texture
 
 
-class StagePreviewWidget(QWidget):
+class _ImageView(QWidget):
+    zoom_changed = Signal(float)
+
+    zoom_levels = ZOOM_LEVELS
+    minimum_fit_zoom = 0.05
+
+    def fit_to_window(self) -> None:
+        self.fit_mode = True
+        self.pan_x = self.pan_y = 0.0
+        width, height = self._image_dimensions()
+        if width and height:
+            self.zoom = max(self.minimum_fit_zoom, min(self.zoom_levels[-1],
+                            (self.width() - 24) / width, (self.height() - 24) / height))
+        self.zoom_changed.emit(self.zoom)
+        self.update()
+
+    def set_zoom(self, zoom: float, anchor: QPointF | None = None) -> None:
+        old_zoom = self.zoom
+        image_center = self._image_rect().center()
+        self.zoom = max(self.zoom_levels[0], min(self.zoom_levels[-1], zoom))
+        ratio = self.zoom / old_zoom
+        if anchor is None:
+            self.pan_x *= ratio
+            self.pan_y *= ratio
+        else:
+            self.pan_x += (anchor.x() - image_center.x()) * (1 - ratio)
+            self.pan_y += (anchor.y() - image_center.y()) * (1 - ratio)
+        self.fit_mode = False
+        self._clamp_pan()
+        self.zoom_changed.emit(self.zoom)
+        self.update()
+
+    def zoom_in(self, anchor: QPointF | None = None) -> None:
+        levels = self.zoom_levels
+        self.set_zoom(next((value for value in levels if value > self.zoom + 0.001), levels[-1]), anchor)
+
+    def zoom_out(self, anchor: QPointF | None = None) -> None:
+        levels = self.zoom_levels
+        self.set_zoom(next((value for value in reversed(levels) if value < self.zoom - 0.001), levels[0]), anchor)
+
+    def _clamp_pan(self) -> None:
+        width, height = self._image_dimensions()
+        half_width, half_height = width * self.zoom / 2, height * self.zoom / 2
+        self.pan_x = max(-half_width, min(half_width, self.pan_x))
+        self.pan_y = max(-half_height, min(half_height, self.pan_y))
+
+    def _image_rect(self) -> QRectF:
+        width, height = self._image_dimensions()
+        if not width or not height:
+            return QRectF()
+        width, height = width * self.zoom, height * self.zoom
+        return QRectF((self.width() - width) / 2 + self.pan_x,
+                      (self.height() - height) / 2 + self.pan_y, width, height)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if self.fit_mode:
+            self.fit_to_window()
+        else:
+            self._clamp_pan()
+
+
+class StagePreviewWidget(_ImageView):
     """Fitted stage display with pixel-snapped sprite placement drags."""
 
     move_preview = Signal(int, int)
     move_finished = Signal(bool)
-    zoom_changed = Signal(float)
+    zoom_levels = (0.01, 0.025, 0.05, 0.1, *ZOOM_LEVELS)
+    minimum_fit_zoom = zoom_levels[0]
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -89,43 +152,14 @@ class StagePreviewWidget(QWidget):
 
     def fit_to_window(self) -> None:
         self.cancel_drag()
-        self.fit_mode = True
-        self.pan_x = self.pan_y = 0.0
-        if not self.image.isNull():
-            self.zoom = max(0.01, min(32, (self.width() - 24) / self.image.width(),
-                                      (self.height() - 24) / self.image.height()))
-        self.zoom_changed.emit(self.zoom)
-        self.update()
+        super().fit_to_window()
 
-    def set_zoom(self, zoom: float) -> None:
+    def set_zoom(self, zoom: float, anchor: QPointF | None = None) -> None:
         self.cancel_drag()
-        old_zoom = self.zoom
-        self.zoom = max(0.01, min(32, zoom))
-        self.pan_x *= self.zoom / old_zoom
-        self.pan_y *= self.zoom / old_zoom
-        self.fit_mode = False
-        self._clamp_pan()
-        self.zoom_changed.emit(self.zoom)
-        self.update()
+        super().set_zoom(zoom, anchor)
 
-    def zoom_in(self) -> None:
-        levels = (0.01, 0.025, 0.05, 0.1, *ZOOM_LEVELS)
-        self.set_zoom(next((value for value in levels if value > self.zoom + 0.001), levels[-1]))
-
-    def zoom_out(self) -> None:
-        levels = (0.01, 0.025, 0.05, 0.1, *ZOOM_LEVELS)
-        self.set_zoom(next((value for value in reversed(levels) if value < self.zoom - 0.001), levels[0]))
-
-    def _clamp_pan(self) -> None:
-        self.pan_x = max(-self.image.width() * self.zoom / 2, min(self.image.width() * self.zoom / 2, self.pan_x))
-        self.pan_y = max(-self.image.height() * self.zoom / 2, min(self.image.height() * self.zoom / 2, self.pan_y))
-
-    def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)
-        if self.fit_mode:
-            self.fit_to_window()
-        else:
-            self._clamp_pan()
+    def _image_dimensions(self) -> tuple[int, int]:
+        return self.image.width(), self.image.height()
 
     def wheelEvent(self, event) -> None:
         if event.angleDelta().y() > 0:
@@ -135,11 +169,7 @@ class StagePreviewWidget(QWidget):
         event.accept()
 
     def image_rect(self) -> QRectF:
-        if self.image.isNull():
-            return QRectF()
-        width, height = self.image.width() * self.zoom, self.image.height() * self.zoom
-        return QRectF((self.width() - width) / 2 + self.pan_x,
-                      (self.height() - height) / 2 + self.pan_y, width, height)
+        return self._image_rect()
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.MiddleButton or (
@@ -253,10 +283,9 @@ class StagePreviewWidget(QWidget):
                 painter.drawRect(bounds)
 
 
-class CanvasWidget(QWidget):
+class CanvasWidget(_ImageView):
     edited = Signal()
     color_picked = Signal(tuple)
-    zoom_changed = Signal(float)
     selection_changed = Signal()
     operation_rejected = Signal(str)
     previous_costume = Signal(bool)
@@ -449,54 +478,8 @@ class CanvasWidget(QWidget):
         self.color = color
         self.update()
 
-    def fit_to_window(self) -> None:
-        self.fit_mode = True
-        self.zoom = max(0.05, min(ZOOM_LEVELS[-1], min((self.width() - 24) / self.document.width,
-                                              (self.height() - 24) / self.document.height)))
-        self.pan_x = self.pan_y = 0.0
-        self.update()
-        self.zoom_changed.emit(self.zoom)
-
-    def set_zoom(self, zoom: float, anchor: QPointF | None = None) -> None:
-        if anchor is None:
-            anchor = QPointF(self.width() / 2, self.height() / 2)
-        old_rect = self._image_rect()
-        canvas_x = (anchor.x() - old_rect.x()) / self.zoom
-        canvas_y = (anchor.y() - old_rect.y()) / self.zoom
-        self.fit_mode = False
-        self.zoom = max(ZOOM_LEVELS[0], min(ZOOM_LEVELS[-1], zoom))
-        image_w = self.document.width * self.zoom
-        image_h = self.document.height * self.zoom
-        self.pan_x = anchor.x() - (self.width() - image_w) / 2 - canvas_x * self.zoom
-        self.pan_y = anchor.y() - (self.height() - image_h) / 2 - canvas_y * self.zoom
-        self._clamp_pan()
-        self.update()
-        self.zoom_changed.emit(self.zoom)
-
-    def zoom_in(self, anchor: QPointF | None = None) -> None:
-        self.set_zoom(next((value for value in ZOOM_LEVELS if value > self.zoom + 0.001), ZOOM_LEVELS[-1]), anchor)
-
-    def zoom_out(self, anchor: QPointF | None = None) -> None:
-        self.set_zoom(next((value for value in reversed(ZOOM_LEVELS) if value < self.zoom - 0.001), ZOOM_LEVELS[0]), anchor)
-
-    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt method
-        super().resizeEvent(event)
-        if self.fit_mode:
-            self.fit_to_window()
-        else:
-            self._clamp_pan()
-
-    def _clamp_pan(self) -> None:
-        image_w = self.document.width * self.zoom
-        image_h = self.document.height * self.zoom
-        self.pan_x = max(-image_w / 2, min(image_w / 2, self.pan_x))
-        self.pan_y = max(-image_h / 2, min(image_h / 2, self.pan_y))
-
-    def _image_rect(self) -> QRectF:
-        width = self.document.width * self.zoom
-        height = self.document.height * self.zoom
-        return QRectF((self.width() - width) / 2 + self.pan_x,
-                      (self.height() - height) / 2 + self.pan_y, width, height)
+    def _image_dimensions(self) -> tuple[int, int]:
+        return self.document.width, self.document.height
 
     def _pixel_at(self, position: QPointF, clamp: bool = False) -> tuple[int, int] | None:
         rect = self._image_rect()

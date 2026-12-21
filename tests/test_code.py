@@ -41,7 +41,6 @@ def test_reconstruction_same_tick_order_detached_and_outside_events():
     for tick, expected in ((0, (15, 20)), (13, (40, 20)), (17, (39, 15)), (99, (39, 15)),
                            (3, (15, 20)), (17, (39, 15)), (120, (39, 50))):
         assert evaluate_position(sprite, tick) == expected
-    assert project.active_track.duration_ticks == 121
     assert project.duration_ticks == 600
     assert original == project._content()
     # Explicit order wins over workspace/list order.
@@ -155,7 +154,6 @@ def test_delayed_costume_and_end_events():
                         stack(28, ("change_x", 6)), stack(45, ("set_y", 50)))
     a.program.stacks[0].commands += [Block(new_id(), "set_y", {"value": 20}), Block(new_id(), "graphics", {"mode": "show", "effect": "color", "value": 0}), Block(new_id(), "wait", {"ticks": 7}), Block(new_id(), "switch_costume", {"costume_id": a.active_costume_id})]
     a.program.stacks[-1].commands.append(Block(new_id(), "graphics", {"mode": "hide", "effect": "color", "value": 0}))
-    assert track.duration_ticks == 46
     project.set_duration_ticks(46)
     assert list(project.evaluator(fresh=True).change_ticks()) == [0, 3, 10, 27, 28, 45]
     assert project.composite(10).pixel(25, 20)[3] == 255

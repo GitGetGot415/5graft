@@ -13,18 +13,22 @@ from .appearance import css_color
 from .custom_blocks import definitions, argument_specs
 
 from .block_registry import (
-    BLOCKS, REPORTERS, INPUT_CHOICES, OPERATOR_CHOICES,
-    OPERATOR_LABELS, CONDITIONALS, CHAIN_KINDS, C_BLOCK_KINDS,
-    BLOCK_LAYOUTS, CUSTOM_NODE_KINDS, DROPDOWN_TYPES, INPUT_LABELS, TWEEN_INPUTS, TWEEN_KINDS, input_label, input_suffix,
+    BLOCKS, REPORTERS, INPUT_CHOICES, OPERATOR_LABELS, CONDITIONALS, CHAIN_KINDS, CUSTOM_NODE_KINDS, DROPDOWN_TYPES,
 )
-from .code import Block, node_inputs, block_input_specs, chain_input_count, MAX_COMMANDS, selector_spec
+from .code import Block, node_inputs, chain_input_count, MAX_COMMANDS
 from .block_style import (
     BLOCK_HEIGHT, HAT_RISE, block_font, block_icon_space, block_path,
     category, category_color, paint_block_icon,
 )
-from .block_items import BlockItem
+from .block_items import BlockItem, block_header_parts
 from .block_inputs import CBlockInput, LiteralInput, MathInput, OperatorInput, ReferenceInput, WaitModeInput
 
+
+BLOCK_MODE_INPUTS = {
+    "calculate_operator": OperatorInput,
+    "c_block_mode": CBlockInput,
+    "wait_mode": WaitModeInput,
+}
 
 BODY_INSET = 18
 
@@ -212,74 +216,15 @@ class InputRow(QWidget):
             self._custom_contents(row, node, reporter)
             self.adjustSize()
             return
-        if node.kind in BLOCK_LAYOUTS:
-            self._layout_contents(row, node, reporter)
-            if node.kind in CHAIN_KINDS:
-                self._add_input_controls(row, node)
-            self.adjustSize()
-            return
-        if main_header and node.kind in C_BLOCK_KINDS:
-            if isinstance(node.inputs.get("_selector"), Block):
-                self._add_socket(row, node, selector_spec(node))
+        for part, content in block_header_parts(node, specs):
+            if part == "title":
+                label = ReporterLabel(editor, node) if reporter else StatementLabel(editor, node)
+                label.setText(content if label_text is None else label_text)
+                row.addWidget(label)
+            elif part == "label":
+                row.addWidget(QLabel(content))
             else:
-                widget = CBlockInput(editor, node)
-                row.addWidget(widget)
-                editor.sockets.append((node.id, selector_spec(node), widget))
-        else:
-            label = ReporterLabel(editor, node) if reporter else StatementLabel(editor, node)
-            if label_text is not None:
-                label.setText(label_text)
-            row.addWidget(label)
-        if node.kind == "math":
-            spec = BLOCKS["math"].inputs[0]
-            if isinstance(node.inputs["function"], Block):
-                self._add_socket(row, node, spec)
-            else:
-                widget = MathInput(editor, node)
-                row.addWidget(widget)
-                editor.sockets.append((node.id, spec, widget))
-        if main_header and node.kind in ("wait", "wait_until"):
-            if isinstance(node.inputs.get("_selector"), Block):
-                self._add_socket(row, node, selector_spec(node))
-            else:
-                widget = WaitModeInput(editor, node)
-                row.addWidget(widget)
-                editor.sockets.append((node.id, selector_spec(node), widget))
-        if main_header:
-            specs = block_input_specs(node)
-            if node.kind in CONDITIONALS and "_selector" not in node.inputs:
-                specs = specs[:1]
-        for spec in specs:
-            if spec.name == "_selector" or main_header and spec.name.startswith("condition_"):
-                continue
-            if node.kind == "event" and (spec.name == "tick" and node.inputs["mode"] == "receive" or
-                    spec.name == "broadcast" and node.inputs["mode"] == "tick"):
-                continue
-            if node.kind == "graphics" and node.inputs["mode"] in ("reset", "show", "hide") and spec.name != "mode":
-                continue
-            if (node.kind in TWEEN_KINDS and spec.name in TWEEN_INPUTS
-                    and not isinstance(node.inputs["mode"], Block) and node.inputs["mode"] != "tween"):
-                continue
-            if node.kind == "sound" and spec.name == "start_time" and node.inputs.get("mode") in ("stop", "reset"):
-                continue
-            if node.kind == "math" and spec.name == "function":
-                continue
-            if node.kind in OPERATOR_CHOICES and spec.name == "b":
-                if isinstance(node.inputs.get("_selector"), Block):
-                    self._add_socket(row, node, selector_spec(node))
-                else:
-                    widget = OperatorInput(editor, node)
-                    row.addWidget(widget)
-                    editor.sockets.append((node.id, selector_spec(node), widget))
-            elif (len(specs) > 1 and node.kind not in OPERATOR_CHOICES and
-                  node.kind not in (*CHAIN_KINDS, "math", *INPUT_LABELS) and spec.name != "mode"):
-                row.addWidget(QLabel("costume" if spec.type == "costume" else
-                                     "type" if spec.name == "curve" else spec.name.replace("_id", "")))
-            if label := input_label(node.kind, spec.name, node.inputs.get("mode")):
-                row.addWidget(QLabel(label))
-            self._add_socket(row, node, spec)
-            if suffix := input_suffix(node.kind, spec.name, node.inputs):
-                row.addWidget(QLabel(suffix))
+                self._add_socket(row, node, content)
         if main_header and node.kind in CHAIN_KINDS:
             self._add_input_controls(row, node)
         self.adjustSize()
@@ -288,6 +233,10 @@ class InputRow(QWidget):
         v = node.inputs.get(spec.name, spec.default)
         if isinstance(v, Block):
             widget = InputRow(self.editor, v, reporter=True)
+        elif spec.name == "_selector":
+            widget = BLOCK_MODE_INPUTS[spec.type](self.editor, node)
+        elif spec.type == "function":
+            widget = MathInput(self.editor, node)
         elif spec.type in ("costume", "sound", "sprite", "variable", "broadcast") or spec.type in INPUT_CHOICES:
             widget = ReferenceInput(self.editor, node, spec, v)
         else:
@@ -298,19 +247,6 @@ class InputRow(QWidget):
 
     def fit_width(self):
         self.adjustSize()
-
-    def _layout_contents(self, row, node, reporter):
-        specs = {spec.name: spec for spec in block_input_specs(node)}
-        layout = BLOCK_LAYOUTS[node.kind]
-        if node.kind == "join":
-            layout += tuple(specs)
-        for token in layout:
-            if token == "@label":
-                row.addWidget(ReporterLabel(self.editor, node) if reporter else StatementLabel(self.editor, node))
-            elif token in specs:
-                self._add_socket(row, node, specs[token])
-            else:
-                row.addWidget(QLabel(token))
 
     def _add_input_controls(self, row, node):
         self.input_controls, buttons = adjustment_controls()

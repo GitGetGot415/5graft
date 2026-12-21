@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from .values import size_text
-from .messages import show_error
+from .messages import IMPORT_COSTUMES, show_error
 from .canvas import CanvasWidget, StagePreviewWidget, image_for
 from . import __version__
 from .browsers import CostumeBrowser, SpriteBrowser
@@ -34,11 +34,11 @@ from .code import clamp_translation, translate_path
 from .runtime import pixel_position, RuntimeDiagnostic, EvaluationCancelled
 from .graphics import render_graphics
 from .timeline_ui import TimelineController
-from .media_ui import MediaController
+from .media_ui import ANIMATION_FORMATS, MediaController
 from .project_io import ProjectError, load_project, save_project
 from .resources import accent_asset_pixmap
 from .settings import (
-    DEFAULT_TOOL_SHORTCUTS, RECENT_COLOR_LIMIT, AppSettings, load_settings, save_settings,
+    ACTION_LABELS, DEFAULT_TOOL_SHORTCUTS, RECENT_COLOR_LIMIT, AppSettings, load_settings, save_settings,
 )
 from .tools import TOOL_INFO, TOOLS, tool_icon
 from .text_ui import TextDialog
@@ -229,18 +229,10 @@ class MainWindow(QMainWindow):
         self.projects_button.setAccessibleName("Projects menu")
         projects_menu = QMenu(self.projects_button)
         projects_menu.setToolTipsVisible(True)
-        for label, method in (
-            ("New Project", self.new_project),
-            ("Open Project", self.open_project_dialog),
-            ("Save Project", self.save_project),
-            ("Save As", self.save_project_as),
-        ):
-            action = projects_menu.addAction(label)
-            action.triggered.connect(method)
-            if label == "Open Project":
-                self.project_open_action = action
-            elif label == "Save Project":
-                self.project_save_action = action
+        projects_menu.addAction("New Project", self.new_project)
+        self.project_open_action = projects_menu.addAction(ACTION_LABELS["open"], self.open_project_dialog)
+        self.project_save_action = projects_menu.addAction(ACTION_LABELS["save"], self.save_project)
+        projects_menu.addAction("Save As", self.save_project_as)
         projects_menu.addSeparator()
         projects_menu.addAction("Open error logs", self.open_error_logs)
         projects_menu.addAction("Check for updates", lambda: self.updates.check(manual=True))
@@ -251,7 +243,7 @@ class MainWindow(QMainWindow):
         self.export_button = MenuButton("Export")
         self.export_button.setAccessibleName("Export menu")
         export_menu = QMenu(self.export_button)
-        for format in ("MP4", "APNG", "GIF"):
+        for format in ANIMATION_FORMATS:
             export_menu.addAction(format).triggered.connect(lambda _=False, f=format: self.media.export(f))
         self.export_button.setMenu(export_menu)
         top.addWidget(self.export_button)
@@ -349,9 +341,9 @@ class MainWindow(QMainWindow):
         stage_buttons.addWidget(self.stage_checker_button)
         stage_buttons.addSpacing(6)
         for attribute, object_name, text, name, handler in (
-            ("stage_zoom_out_button", "zoomOut", "-", "Zoom out stage", self.preview.zoom_out),
+            ("stage_zoom_out_button", "zoomOut", "-", "Zoom out stage", lambda: self.preview.zoom_out()),
             ("stage_fit_button", "zoomFit", "Fit", "Fit stage to window", self.preview.fit_to_window),
-            ("stage_zoom_in_button", "zoomIn", "+", "Zoom in stage", self.preview.zoom_in),
+            ("stage_zoom_in_button", "zoomIn", "+", "Zoom in stage", lambda: self.preview.zoom_in()),
         ):
             button = QToolButton()
             button.setObjectName(object_name)
@@ -392,7 +384,7 @@ class MainWindow(QMainWindow):
         self.add_sprite_button.setFixedWidth(100)
         add_menu = QMenu(self.add_sprite_button)
         add_menu.addAction("Blank sprite").triggered.connect(self.add_sprite_track)
-        for format in ("MP4", "APNG", "GIF"):
+        for format in ANIMATION_FORMATS:
             add_menu.addAction(format).triggered.connect(lambda _=False, f=format: self.media.import_animation(f))
         self.add_sprite_button.setMenu(add_menu)
         sprite_commands.addWidget(self.add_sprite_button)
@@ -590,7 +582,7 @@ class MainWindow(QMainWindow):
         self.add_preview_costume_button.setToolTip("Append a blank costume to the selected sprite")
         self.add_preview_costume_button.clicked.connect(lambda: self.add_costume(at_end=True))
         costume_browser_layout.addWidget(self.add_preview_costume_button)
-        self.import_costume_button = QPushButton("Import costume")
+        self.import_costume_button = QPushButton(IMPORT_COSTUMES)
         self.import_costume_button.setAccessibleName("Import images as costumes into selected sprite")
         self.import_costume_button.setToolTip("Import images as costumes after the selected costume; SVGs become pixels")
         self.import_costume_button.clicked.connect(self.media.import_costumes)
@@ -900,8 +892,8 @@ class MainWindow(QMainWindow):
         for tool, button in self.tool_buttons.items():
             sequence = self.settings.shortcuts.get(tool, "")
             button.setToolTip(TOOL_INFO[tool].label + (f" ({QKeySequence(sequence).toString(QKeySequence.SequenceFormat.NativeText)})" if sequence else ""))
-        self.project_open_action.setToolTip("Open Project " + self._shortcut_text("open"))
-        self.project_save_action.setToolTip("Save Project " + self._shortcut_text("save"))
+        self.project_open_action.setToolTip(ACTION_LABELS["open"] + " " + self._shortcut_text("open"))
+        self.project_save_action.setToolTip(ACTION_LABELS["save"] + " " + self._shortcut_text("save"))
         self.undo_button.setToolTip("Undo " + self._shortcut_text("undo"))
         self.redo_button.setToolTip("Redo " + self._shortcut_text("redo"))
         self.zoom_in_button.setToolTip("Zoom in " + self._shortcut_text("zoom_in"))
@@ -1206,7 +1198,7 @@ class MainWindow(QMainWindow):
         box = QMessageBox(self)
         box.setWindowTitle("Unsaved edits")
         box.setText("Save your project changes before continuing?")
-        save_button = box.addButton("Save Project", QMessageBox.ButtonRole.AcceptRole)
+        save_button = box.addButton(ACTION_LABELS["save"], QMessageBox.ButtonRole.AcceptRole)
         discard_button = box.addButton("Discard", QMessageBox.ButtonRole.DestructiveRole)
         box.addButton(QMessageBox.StandardButton.Cancel)
         box.setDefaultButton(save_button)
@@ -1228,7 +1220,7 @@ class MainWindow(QMainWindow):
         if not self._confirm_unsaved():
             return
         path, _ = QFileDialog.getOpenFileName(
-            self, "Open Project", self.settings.project_folder, "5graft projects (*.5graft)")
+            self, ACTION_LABELS["open"], self.settings.project_folder, "5graft projects (*.5graft)")
         if not path:
             return
         self.stop_playback()
@@ -1245,7 +1237,7 @@ class MainWindow(QMainWindow):
     def _choose_project_save_path(self) -> Path | None:
         suggested = Path(self.settings.project_folder) / f"{self.project.name}.5graft"
         path, _ = QFileDialog.getSaveFileName(
-            self, "Save Project", str(suggested), "5graft projects (*.5graft)")
+            self, ACTION_LABELS["save"], str(suggested), "5graft projects (*.5graft)")
         if not path:
             return None
         destination = Path(path)
@@ -1328,6 +1320,25 @@ class MainWindow(QMainWindow):
         return self.project.snapshot()
 
 
+    def _edit_project(self, change, *, code_layout_only=False):
+        """Finish pending canvas work, then commit one project edit or restore it."""
+        self.stop_playback()
+        self.canvas.commit_floating()
+        checkpoint = self._sprite_state()
+        active_track_id = self.project.active_visual_track_id
+        try:
+            change(self.project)
+        except ValueError:
+            self.project.restore(checkpoint)
+            self._adopt_workspace_document(preserve_view=True)
+            raise
+        if self.document is not self.project.active_document:
+            self.document = self.project.active_document
+            self.canvas.set_document(self.document, preserve_view=active_track_id == self.project.active_visual_track_id)
+        self._sprite_checkpoint = checkpoint
+        self._sprite_edited(code_layout_only=code_layout_only)
+
+
     def _sprite_edited(self, *, code_layout_only=False):
         self.preview.cancel_drag()
         self._sprite_undo.append(self._sprite_checkpoint)
@@ -1361,9 +1372,9 @@ class MainWindow(QMainWindow):
         self.stop_playback()
 
 
-    def _adopt_workspace_document(self):
+    def _adopt_workspace_document(self, *, preserve_view=False):
         self.document = self.project.active_document
-        self.canvas.set_document(self.document)
+        self.canvas.set_document(self.document, preserve_view=preserve_view)
         self.canvas.set_display_provider(self._sprite_display)
         self._sprite_checkpoint = self._sprite_state()
         self.audio.sync()
@@ -1575,12 +1586,12 @@ class MainWindow(QMainWindow):
 
     def _sprite_menu(self, track_id):
         menu = QMenu(self)
-        menu.addAction("Rename").triggered.connect(lambda: self._rename_sprite(track_id))
-        menu.addAction("Duplicate").triggered.connect(lambda: self.duplicate_sprite(track_id=track_id))
-        delete = menu.addAction("Delete")
+        menu.addAction("Rename sprite").triggered.connect(lambda: self._rename_sprite(track_id))
+        menu.addAction("Duplicate sprite").triggered.connect(lambda: self.duplicate_sprite(track_id=track_id))
+        delete = menu.addAction("Delete sprite")
         delete.setEnabled(len(self.project.visual_tracks) > 1)
         delete.triggered.connect(lambda: self._remove_visual(track_id))
-        for format in ("MP4", "APNG", "GIF"):
+        for format in ANIMATION_FORMATS:
             menu.addAction(f"Export {format}").triggered.connect(
                 lambda _=False, f=format: self.media.export(f, track_id))
         return menu
@@ -1742,7 +1753,7 @@ class MainWindow(QMainWindow):
             return
         self.preview.selection_bounds = ((*position, sprite.width, sprite.height)
                                          if track.enabled and track.costume_at_tick(self._stage_preview_tick(), self.project) is not None else None)
-        self.preview.setToolTip("Drag anywhere inside an sprite's bounds to move it, including transparent pixels; Escape cancels. "
+        self.preview.setToolTip("Drag anywhere inside a sprite's bounds to move it, including transparent pixels; Escape cancels. "
                                f"Project stage: {self.project.width} x {self.project.height}")
 
 

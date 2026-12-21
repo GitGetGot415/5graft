@@ -46,7 +46,7 @@ def load_image(path) -> PixelDocument:
                 raise ImageError("Choose a PNG, JPEG, JFIF, WebP, BMP, SVG, or still GIF image")
             PixelDocument._validate_size(*image.size)
             if getattr(image, "n_frames", 1) != 1:
-                raise ImageError("Import animated images with Add sprite instead of Import costume")
+                raise ImageError("Import animated images with Add sprite instead of Import costumes")
             rgba = ImageOps.exif_transpose(image).convert("RGBA")
             return PixelDocument(rgba.width, rgba.height, rgba.tobytes())
     except (OSError, UnidentifiedImageError, Image.DecompressionBombError, PngError, ValueError) as error:

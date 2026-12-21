@@ -12,6 +12,7 @@ from PySide6.QtTest import QTest
 
 from fivegraft.animation import Sprite, new_id
 from fivegraft.dialogs import CanvasResizeDialog
+from fivegraft.media_ui import ANIMATION_FORMATS
 from fivegraft.project import SpriteTrack, Project
 from fivegraft.project_io import load_project, save_project
 
@@ -423,10 +424,11 @@ class TestSpriteUi:
             sprite = project.active_track.sprite
             assert (sprite.width, sprite.height, sprite.x, sprite.y) == (256, 256, 0, 0)
             imported = Sprite(new_id(), "Video", 4, 6)
-            with patch("fivegraft.media_ui.QFileDialog.getOpenFileName", return_value=("video.mp4", "")), patch(
-                    "fivegraft.media_ui.probe_mp4", return_value={"fps": 12, "duration": 1}), patch(
-                    "fivegraft.timeline_ui.QInputDialog.getInt", return_value=(12, True)), patch(
-                    "fivegraft.media_ui.load_mp4", return_value=(imported, None)) as decode:
+            codec = ANIMATION_FORMATS["MP4"]
+            with patch("fivegraft.media_ui.QFileDialog.getOpenFileName", return_value=("video.mp4", "")), patch.object(
+                    codec, "probe", return_value={"fps": 12, "duration": 1}), patch(
+                    "fivegraft.timeline_ui.QInputDialog.getInt", return_value=(12, True)), patch.object(
+                    codec, "load", return_value=(imported, None)) as decode:
                 window.media.import_animation("MP4")
             assert "width" not in decode.call_args.kwargs
             assert "height" not in decode.call_args.kwargs

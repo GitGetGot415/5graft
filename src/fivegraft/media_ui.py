@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from importlib import import_module
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
@@ -12,25 +13,22 @@ from PySide6.QtWidgets import (
 )
 
 from .values import size_text
-from .messages import show_error
+from .messages import IMPORT_COSTUMES, IMPORT_SOUND, show_error
 from .animation import AudioClip, MAX_SPRITE_RGBA_BYTES, MAX_COSTUMES, new_id
 from .runtime import RuntimeDiagnostic, EvaluationCancelled
-from .media_io import MediaError, export_range, load_mp4, probe_mp4, verify_audio
+from .media_io import MAX_EXPORT_SCALE, MediaError, export_range, load_mp4, probe_mp4, save_mp4, verify_audio
+from .apng_io import load_apng, probe_apng, save_apng
+from .gif_io import load_gif, probe_gif, save_gif
 from .loading_ui import run_loading
-from .image_io import IMAGE_FILTER, ImageError, load_image
-from .project import SpriteTrack, MAX_PROJECT_AUDIO_BYTES
+from .image_io import IMAGE_FILTER, load_image
+from .project import SpriteTrack, MAX_PROJECT_AUDIO_BYTES, TICKS_PER_SECOND
 from .model import PixelDocument
 
 
 def _fit_costume(document: PixelDocument, width: int, height: int) -> PixelDocument:
-    """Copy an imported image into a costume, aligned at the top left."""
-    pixels = bytearray(width * height * 4)
-    row_width = min(width, document.width) * 4
-    for y in range(min(height, document.height)):
-        source = y * document.width * 4
-        target = y * width * 4
-        pixels[target:target + row_width] = document.pixels[source:source + row_width]
-    return PixelDocument(width, height, pixels)
+    """Crop or pad a freshly decoded image at the right and bottom edges."""
+    document.resize_canvas(width, height)
+    return document
 
 
 class ExportDialog(QDialog):
@@ -41,8 +39,8 @@ class ExportDialog(QDialog):
         self.setWindowTitle(f"Export {subject} as {format}")
         layout = QFormLayout(self)
         self.enlarge_spin = QSpinBox()
-        self.enlarge_spin.setRange(1, 8)
-        layout.addRow("Nearest-neighbor scale (1–8)", self.enlarge_spin)
+        self.enlarge_spin.setRange(1, MAX_EXPORT_SCALE)
+        layout.addRow(f"Nearest-neighbor scale (1–{MAX_EXPORT_SCALE})", self.enlarge_spin)
         self.trim_visible_check = None
         if trim:
             self.trim_visible_check = QCheckBox("Trim to first and last visible ticks")
@@ -55,24 +53,21 @@ class ExportDialog(QDialog):
         layout.addRow(buttons)
 
 
-# Format: (file suffix, module holding save_<format>).
-EXPORT_FORMATS = {"MP4": (".mp4", "media_io"), "APNG": (".png", "apng_io"), "GIF": (".gif", "gif_io")}
-# Format: (open dialog filter, name for the imported sprite, extra status text).
-IMPORT_FORMATS = {
-    "MP4": ("MP4 video (*.mp4)", "video", "; final hide adds one blank tick"),
-    "APNG": ("Animated PNG (*.png *.apng)", "animation", ""),
-    "GIF": ("GIF animation (*.gif)", "animation", ""),
+@dataclass
+class AnimationFormat:
+    suffix: str
+    file_filter: str
+    probe: Callable
+    load: Callable
+    save: Callable
+    video: bool = False
+
+
+ANIMATION_FORMATS = {
+    "MP4": AnimationFormat(".mp4", "MP4 video (*.mp4)", probe_mp4, load_mp4, save_mp4, video=True),
+    "APNG": AnimationFormat(".png", "Animated PNG (*.png *.apng)", probe_apng, load_apng, save_apng),
+    "GIF": AnimationFormat(".gif", "GIF animation (*.gif)", probe_gif, load_gif, save_gif),
 }
-
-
-def _import_functions(format):
-    """Return (probe, load); load returns the sprite and its audio clip, if any."""
-    if format == "MP4":
-        return probe_mp4, load_mp4
-    module = import_module(f".{EXPORT_FORMATS[format][1]}", __package__)
-    name = format.lower()
-    load = getattr(module, f"load_{name}")
-    return getattr(module, f"probe_{name}"), lambda *args, **kwargs: (load(*args, **kwargs), None)
 
 
 class MediaController:
@@ -81,7 +76,7 @@ class MediaController:
 
     def import_audio(self):
         self.window.stop_playback()
-        path, _ = QFileDialog.getOpenFileName(self.window, "Import audio", self.window.last_folder,
+        path, _ = QFileDialog.getOpenFileName(self.window, IMPORT_SOUND, self.window.last_folder,
                                               "Audio (*.wav *.mp3 *.m4a *.aac)")
         if not path:
             return
@@ -98,18 +93,15 @@ class MediaController:
                 duration = verify_audio(source)
                 return AudioClip(new_id(), media_type, source.read_bytes(), duration, name=source.stem[:255])
             clip = run_loading(self.window, "Importing sound…", read_audio)
-            self.window.project.add_sound(self.window.project.active_track.sprite, clip)
+            self.window._edit_project(lambda project: project.add_sound(project.active_track.sprite, clip))
         except (OSError, ValueError) as error:
             show_error(self.window, "Sound", "imported", error)
             return
         self.window.last_folder = str(source.parent)
-        self.window._sprite_edited()
         self.window.sounds_panel.select_sound(clip.id)
 
 
     def _append_import(self, sprite, name, clip=None):
-        self.window.stop_playback()
-        self.window.canvas.commit_floating()
         sprite.set_position(0, 0)
         name = name[:255]
         track = SpriteTrack(new_id(), name, sprite)
@@ -118,45 +110,40 @@ class MediaController:
             clip.name = name.replace(" video", " audio")[:255]
             sprite.sounds.append(clip)
             sprite.program.stacks[0].commands.insert(0, make_block("sound", sound_id=clip.id))
-        snapshot = self.window.project.snapshot()
-        try:
-            self.window.project.add_visual_track(track)
-        except ValueError:
-            self.window.project.restore(snapshot)
-            self.window._adopt_workspace_document()
-            raise
-        self.window.document = self.window.project.active_document
-        self.window.canvas.set_document(self.window.document)
-        self.window._sprite_edited()
+        self.window._edit_project(lambda project: project.add_visual_track(track))
 
 
     def import_animation(self, format):
         """Append a sprite sampled from an MP4, APNG, or GIF file."""
-        file_filter, kind, note = IMPORT_FORMATS[format]
-        probe, load = _import_functions(format)
+        codec = ANIMATION_FORMATS[format]
         self.window.stop_playback()
-        path, _ = QFileDialog.getOpenFileName(self.window, f"Import {format}", self.window.last_folder, file_filter)
+        path, _ = QFileDialog.getOpenFileName(self.window, f"Import {format}", self.window.last_folder, codec.file_filter)
         if not path:
             return
         try:
-            info = run_loading(self.window, f"Reading {format}…", lambda: probe(path))
-        except (MediaError, ValueError, RuntimeDiagnostic, EvaluationCancelled) as error:
+            info = run_loading(self.window, f"Reading {format}…", lambda: codec.probe(path))
+        except ValueError as error:
             show_error(self.window, format, "imported", error)
             return
-        sample_ticks, accepted = QInputDialog.getInt(self.window, f"{format} sampling", "Sample every N ticks (120 ticks/second)",
-                                                      max(1, min(120, round(120 / info["fps"]))), 1, 120)
+        sample_ticks, accepted = QInputDialog.getInt(
+            self.window, f"{format} sampling", f"Sample every N ticks ({TICKS_PER_SECOND} ticks/second)",
+            max(1, min(TICKS_PER_SECOND, round(TICKS_PER_SECOND / info["fps"]))), 1, TICKS_PER_SECOND)
         if not accepted:
             return
-        progress, update = self.window._progress_callback(f"Decoding {format}", min(4096, round(info["duration"] * 120 / sample_ticks)))
+        estimated = round(info["duration"] * TICKS_PER_SECOND / sample_ticks)
+        progress, update = self.window._progress_callback(f"Decoding {format}", min(MAX_COSTUMES, estimated))
         try:
-            sprite, clip = load(path, sample_ticks=sample_ticks, start_tick=self.window._play_tick, progress=update)
+            decoded = codec.load(path, sample_ticks=sample_ticks, start_tick=self.window._play_tick, progress=update)
+            sprite, clip = decoded if codec.video else (decoded, None)
+            kind = "video" if codec.video else "animation"
             self._append_import(sprite, f"{Path(path).stem} {kind}", clip)
-        except (MediaError, ValueError) as error:
+        except ValueError as error:
             show_error(self.window, format, "imported", error)
             return
         finally:
             progress.close()
         self.window.last_folder = str(Path(path).parent)
+        note = "; final hide adds one blank tick" if codec.video else ""
         self.window.statusBar().showMessage(
             f"{format} sampled every {sample_ticks} ticks; source changes are approximated to that grid{note}", 8000)
 
@@ -164,9 +151,16 @@ class MediaController:
     def import_costumes(self, *, track_id=None):
         track = self.window.project.active_track if track_id is None else self.window._visual_track(track_id)
         sprite = track.sprite
-        paths, _ = QFileDialog.getOpenFileNames(self.window, "Import costumes", self.window.last_folder, IMAGE_FILTER)
+        paths, _ = QFileDialog.getOpenFileNames(self.window, IMPORT_COSTUMES, self.window.last_folder, IMAGE_FILTER)
         if not paths:
             return
+
+        def add_documents(project):
+            target = project.track(track.id).sprite
+            insert = target.costume_index(target.active_costume_id) + 1
+            for index, document in enumerate(documents, insert):
+                target.add_costume(document, index=index)
+
         try:
             count = sprite.costume_count + len(paths)
             if count > MAX_COSTUMES or count * sprite.width * sprite.height * 4 > MAX_SPRITE_RGBA_BYTES:
@@ -175,23 +169,16 @@ class MediaController:
             documents = run_loading(self.window, "Importing costumes…", lambda: [
                 _fit_costume(load_image(path), sprite.width, sprite.height)
                 for path in sorted(paths, key=str.lower)])
-        except (ImageError, ValueError) as error:
+            self.window._edit_project(add_documents)
+        except ValueError as error:
             show_error(self.window, "Costumes", "imported", error)
             return
-        self.window.stop_playback()
-        self.window.canvas.commit_floating()
-        insert = sprite.costume_index(sprite.active_costume_id) + 1
-        for document in documents:
-            sprite.add_costume(document, index=insert)
-            insert += 1
         self.window.last_folder = str(Path(paths[0]).parent)
-        self.window._sprite_edited()
-        if track.id == self.window.project.active_visual_track_id:
-            self.window._select_costume(track.id, sprite.active_costume_id)
 
 
     def export(self, format, track_id=None):
         """Export one sprite (by track ID) or, without one, the entire timeline."""
+        codec = ANIMATION_FORMATS[format]
         project = self.window.project
         sprite = None if track_id is None else self.window._visual_track(track_id).sprite
         subject = "entire timeline" if sprite is None else "sprite"
@@ -207,22 +194,20 @@ class MediaController:
         settings = {"enlarge": options.enlarge_spin.value()}
         if sprite is not None:
             settings["trim_visible"] = options.trim_visible_check.isChecked()
-        if format == "MP4":
+        if codec.video:
             color = QColorDialog.getColor(QColor("#FFFFFF"), self.window, "Opaque video background")
             if not color.isValid():
                 return
             settings["background"] = (color.red(), color.green(), color.blue())
-        suffix, module = EXPORT_FORMATS[format]
-        destination = self.window._choose_export_path(f"Export {subject} {format}", suffix,
+        destination = self.window._choose_export_path(f"Export {subject} {format}", codec.suffix,
                                                       name=project.name if sprite is None else sprite.name)
         if destination is None:
             return
-        save = getattr(import_module(f".{module}", __package__), f"save_{format.lower()}")
         self.window.stop_playback()
         self.window.canvas.commit_floating()
         progress, update = self.window._progress_callback(f"Exporting {subject} {format}", project.duration_ticks)
         try:
-            save(destination, project, sprite, progress=update, **settings)
+            codec.save(destination, project, sprite, progress=update, **settings)
             self.window.last_folder = str(destination.parent)
         except (MediaError, RuntimeDiagnostic, EvaluationCancelled) as error:
             show_error(self.window, format, "exported", error)

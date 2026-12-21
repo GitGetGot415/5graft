@@ -6,20 +6,42 @@ from pathlib import Path
 import sys
 import tempfile
 
-from PySide6.QtCore import QProcess, QRectF, QSize, Qt, QUrl, Signal
+from PySide6.QtCore import QProcess, QRectF, QSignalBlocker, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPalette, QPen
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMenu, QPushButton, QSpinBox, QStyle, QVBoxLayout, QWidget)
 
 from .values import size_text
-from .messages import show_error
+from .messages import IMPORT_SOUND, show_error
 from .animation import MAX_SOUNDS, new_id
 from .appearance import color_from_hex
 from .media_io import crop_audio, ffmpeg_executable
 from .loading_ui import LoadingOverlay, run_loading
 from .project import MAX_PROJECT_AUDIO_BYTES
 from .resources import accent_asset_pixmap, qt_standard_icon
+
+
+def add_sound_range_inputs(layout, changed):
+    start, end = QSpinBox(), QSpinBox()
+    for control, edge in ((start, "start"), (end, "end")):
+        control.setSuffix(" ms")
+        control.setKeyboardTracking(False)
+        control.setAccessibleName(f"Keep range {edge} in milliseconds")
+        control.valueChanged.connect(changed)
+    layout.addWidget(QLabel("Keep from"))
+    layout.addWidget(start)
+    layout.addWidget(QLabel("to"))
+    layout.addWidget(end)
+    return start, end
+
+
+def update_sound_range_inputs(start_input, end_input, length, start, end):
+    with QSignalBlocker(start_input), QSignalBlocker(end_input):
+        start_input.setRange(0, max(0, end - 1))
+        end_input.setRange(min(length, start + 1), length)
+        start_input.setValue(start)
+        end_input.setValue(end)
 
 
 class SoundWaveform(QWidget):
@@ -155,7 +177,7 @@ class SoundsPanel(QWidget):
         self.record_button = QPushButton("Record sound")
         self.record_button.setAccessibleName("Record a sound from your microphone into this sprite")
         self.record_button.clicked.connect(self._record_sound)
-        self.add_button = QPushButton("Import sound")
+        self.add_button = QPushButton(IMPORT_SOUND)
         self.add_button.setAccessibleName("Import sound into this sprite")
         self.add_button.clicked.connect(editor.media.import_audio)
         self.browser = QListWidget()
@@ -203,18 +225,7 @@ class SoundsPanel(QWidget):
         playback.addWidget(self.time)
         main.addLayout(playback)
         cropping = QHBoxLayout()
-        cropping.addWidget(QLabel("Keep from"))
-        self.crop_start = QSpinBox()
-        self.crop_end = QSpinBox()
-        for widget, label in ((self.crop_start, "Crop selection start in milliseconds"),
-                              (self.crop_end, "Crop selection end in milliseconds")):
-            widget.setSuffix(" ms")
-            widget.setAccessibleName(label)
-            widget.setKeyboardTracking(False)
-            widget.valueChanged.connect(self._crop_controls_changed)
-        cropping.addWidget(self.crop_start)
-        cropping.addWidget(QLabel("to"))
-        cropping.addWidget(self.crop_end)
+        self.crop_start, self.crop_end = add_sound_range_inputs(cropping, self._crop_controls_changed)
         self.crop_button = QPushButton("Crop")
         self.crop_button.setToolTip("Keep the selected range and remove audio outside it; Undo restores the original")
         self.crop_button.clicked.connect(self._crop_sound)
@@ -318,14 +329,8 @@ class SoundsPanel(QWidget):
     def _set_selection(self, start, end):
         self.stop_preview()
         length = self.waveform_length
+        update_sound_range_inputs(self.crop_start, self.crop_end, length, start, end)
         for control in (self.crop_start, self.crop_end):
-            control.blockSignals(True)
-        self.crop_start.setRange(0, max(0, end - 1))
-        self.crop_end.setRange(min(length, start + 1), length)
-        self.crop_start.setValue(start)
-        self.crop_end.setValue(end)
-        for control in (self.crop_start, self.crop_end):
-            control.blockSignals(False)
             control.setEnabled(length > 0)
         self.waveform.set_selection(start, end)
         partial = length > 0 and (start > 0 or end < length)

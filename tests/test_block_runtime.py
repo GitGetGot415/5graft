@@ -13,7 +13,7 @@ from fivegraft.code import (
 from fivegraft.project import Project, SpriteTrack
 from fivegraft.project_io import save_project, load_project
 from fivegraft.runtime import ProjectEvaluator, RuntimeDiagnostic, EvaluationCancelled, pixel_position
-from fivegraft.values import rounded, equal
+from fivegraft.values import rounded
 from fivegraft.easing import TWEEN_CURVES, EASING_DIRECTIONS, eased_progress
 
 
@@ -540,6 +540,7 @@ def test_expanded_calculate_roundtrip_duplicate_and_export(tmp_path, monkeypatch
     ("≤", 5, 4, False), ("≤", "a", "b", True),
     ("!=", 4, 4, False), ("!=", "4", 4, False),
     ("!=", "A", "a", True), ("!=", True, 1, False),
+    ("=", "10", 10, True), ("=", "Cat", "cat", False),
 ])
 def test_comparison_reporters(kind, a, other, expected):
     p, s = setup()
@@ -900,7 +901,7 @@ def test_every_registry_node_roundtrips(tmp_path):
     assert loaded.active_track.sprite.program.content() == s.program.content()
 
 
-def test_empty_nested_loops_repeat_count_captured_once_and_text_equality():
+def test_empty_nested_loops_repeat_count_captured_once():
     p, s = setup()
     loop = b("repeat", count=b("get", property="y position"))
     loop.bodies["body"] = [b("set_y", value=100), b("repeat", count=2), b("change_x", value=1)]
@@ -908,7 +909,6 @@ def test_empty_nested_loops_repeat_count_captured_once_and_text_equality():
     assert p.state_at(s, 2).x == 1
     assert p.state_at(s, 5).x == 2
     assert p.state_at(s, 6).y == 9
-    assert equal("10", 10) and not equal("Cat", "cat")
     assert rounded(-0.5) == -1 and rounded(0.5) == 1
 
 

@@ -9,17 +9,12 @@ from .model import PixelDocument
 from .project import TICKS_PER_SECOND
 
 
-def validate_sampling(sample_ticks):
-    if type(sample_ticks) is not int or not 1 <= sample_ticks <= TICKS_PER_SECOND:
-        raise MediaError("Sampling interval must be 1–120 ticks")
-
-
 def animation_info(image, frames, *, format, frame_count):
     duration = sum((delay for _, delay in frames), Fraction())
     if not 0 < duration <= 256:
         raise MediaError(f"{format} duration must be between 0 and 256 seconds")
     return {"width": image.width, "height": image.height, "duration": float(duration),
-            "fps": min(120, max(1, round(frame_count / float(duration))))}
+            "fps": min(TICKS_PER_SECOND, max(1, round(frame_count / float(duration))))}
 
 
 def sample_costumes(path, info, frames, *, format, sample_ticks, start_tick, progress):

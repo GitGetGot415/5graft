@@ -201,14 +201,14 @@ def test_graphics_edit_keeps_active_controls_alive_during_nested_qt_events(windo
     original_edited = window._sprite_edited
     observations = []
 
-    def edit_with_events():
+    def edit_with_events(*, code_layout_only=False):
         # Animation evaluation pumps Qt events when a graphics edit changes
         # a long-running program. A queued refresh must not delete the
         # dropdown whose activation signal is still being handled.
         editor.sync()
         flush()
         observations.append(isValid(control))
-        original_edited()
+        original_edited(code_layout_only=code_layout_only)
 
     changed = {"effect": "opacity", "mode": "change", "value": 64}[input_name]
     if input_name == "value":
@@ -1300,10 +1300,10 @@ def test_embedded_dropdown_clicks_above_other_blocks(window, kind, choice, zoom,
     if kind == "graphics":
         original_edited = window._sprite_edited
 
-        def edit_with_events():
+        def edit_with_events(*, code_layout_only=False):
             e.sync()
             flush()
-            original_edited()
+            original_edited(code_layout_only=code_layout_only)
 
         monkeypatch.setattr(window, "_sprite_edited", edit_with_events)
     original_z = block.zValue()

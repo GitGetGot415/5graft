@@ -7,9 +7,10 @@ from PIL import GifImagePlugin, Image, UnidentifiedImageError
 
 from .values import size_text
 from .files import atomic_path
-from .media_io import MAX_VIDEO_FILE_BYTES, MediaError, export_frames, export_range
+from .media_io import (MAX_VIDEO_FILE_BYTES, MediaError, export_frames, export_range,
+                       validate_export_scale, validate_sampling)
 from .model import PixelDocument
-from .animation_sampling import animation_info, sample_costumes, validate_sampling
+from .animation_sampling import animation_info, sample_costumes
 from .project import TICKS_PER_SECOND
 
 GIF_FPS = 50  # Use 20 ms frames; common GIF readers stretch shorter delays.
@@ -70,8 +71,7 @@ def _palette_frame(payload, size, enlarge):
 
 
 def _save_frames(path, width, height, count, frames, *, enlarge=1, progress=None):
-    if type(enlarge) is not int or not 1 <= enlarge <= 8:
-        raise MediaError("GIF enlargement must be an integer from 1 to 8")
+    validate_export_scale(enlarge)
     output_width, output_height = width * enlarge, height * enlarge
     try:
         PixelDocument._validate_size(output_width, output_height)

@@ -12,9 +12,11 @@ from PIL import Image, UnidentifiedImageError
 from .values import size_text
 from .animation import Sprite
 from .files import atomic_path
-from .media_io import MAX_EXPORT_TICKS, MAX_VIDEO_FILE_BYTES, MediaError, export_frames, export_range
+from .media_io import (MAX_EXPORT_TICKS, MAX_VIDEO_FILE_BYTES, MediaError,
+                       export_frames, export_range, validate_export_scale, validate_sampling)
 from .model import PixelDocument
-from .animation_sampling import animation_info, sample_costumes, validate_sampling
+from .project import TICKS_PER_SECOND
+from .animation_sampling import animation_info, sample_costumes
 
 
 def _open_apng(path):
@@ -68,10 +70,12 @@ def _chunk(stream, name: bytes, payload: bytes):
 def _save_frames(path, width, height, count, frames, *, enlarge=1, progress=None):
     if type(count) is not int or not 1 <= count <= MAX_EXPORT_TICKS:
         raise MediaError(f"APNG export is limited to one hour ({MAX_EXPORT_TICKS} ticks)")
-    if type(enlarge) is not int or not 1 <= enlarge <= 8:
-        raise MediaError("APNG enlargement must be an integer from 1 to 8")
+    validate_export_scale(enlarge)
     output_width, output_height = width * enlarge, height * enlarge
-    PixelDocument._validate_size(output_width, output_height)
+    try:
+        PixelDocument._validate_size(output_width, output_height)
+    except ValueError as error:
+        raise MediaError(str(error)) from error
     try:
         with atomic_path(path, ".png") as temporary, open(temporary, "wb") as stream:
             stream.write(b"\x89PNG\r\n\x1a\n")
@@ -88,7 +92,7 @@ def _save_frames(path, width, height, count, frames, *, enlarge=1, progress=None
                 stride = output_width * 4
                 raw = b"".join(b"\0" + pixels[y:y + stride] for y in range(0, len(pixels), stride))
                 _chunk(stream, b"fcTL", struct.pack(">IIIIIHHBB", sequence, output_width,
-                                                     output_height, 0, 0, 1, 120, 0, 0))
+                                                     output_height, 0, 0, 1, TICKS_PER_SECOND, 0, 0))
                 sequence += 1
                 compressed = zlib.compress(raw)
                 if index == 0:

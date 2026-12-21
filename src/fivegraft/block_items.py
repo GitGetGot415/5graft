@@ -10,10 +10,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .code import operand, MOTION_KINDS, Block
+from .code import MOTION_KINDS, Block, block_input_specs, node_inputs, selector_spec
 from .block_registry import (
-    BLOCKS, OPERATOR_CHOICES, OPERATOR_LABELS, Input,
-    palette_label, BLOCK_LAYOUTS, DROPDOWN_TYPES, input_label, input_suffix,
+    BLOCKS, OPERATOR_CHOICES, OPERATOR_LABELS, CONDITIONALS, CHAIN_KINDS, C_BLOCK_KINDS,
+    palette_label, BLOCK_LAYOUTS, DROPDOWN_TYPES, INPUT_LABELS, TWEEN_INPUTS, TWEEN_KINDS,
+    input_label, input_suffix,
 )
 from .block_style import (
     BLOCK_HEIGHT, BLOCK_PADDING, CONTENT_GAP, CONTROL_FOOTER_HEIGHT, HAT_HEIGHT,
@@ -35,27 +36,27 @@ class BlockItem(QGraphicsPathItem):
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.setToolTip(tooltip(kind))
-        self.input = None
-        if self.hat and block.mode == "receive":
-            self.input = ReferenceInput(editor, Block(block.id, "event", {}),
-                                        Input("broadcast", "broadcast", ""), block.broadcast)
-        elif kind == "event":
-            self.input = OperandInput(editor, block.id, kind, block.tick)
-        elif kind == "switch_costume":
-            self.input = CostumeInput(editor, block.id, block.inputs["costume_id"])
-        else:
-            self.input = OperandInput(editor, block.id, kind, block.tick if self.hat else operand(block))
-        if self.input is not None:
-            proxy = QGraphicsProxyWidget(self)
-            proxy.setWidget(self.input)
-            changed = (self.input.currentTextChanged if isinstance(self.input, CostumeInput)
-                       else self.input.lineEdit().textChanged)
-            changed.connect(self.layout_contents)
-        self.mode_input = None
-        if self.hat or kind == "wait":
-            self.mode_input = EventModeInput(editor, block) if self.hat else WaitModeInput(editor, block)
-            QGraphicsProxyWidget(self).setWidget(self.mode_input)
-            self.mode_input.currentTextChanged.connect(self.layout_contents)
+        display = Block(block.id, kind, node_inputs(block)) if self.hat else block
+        self.input = self.mode_input = None
+        for part, content in block_header_parts(display):
+            if part == "title":
+                self.label = content
+            elif part == "input":
+                spec = content
+                if spec.type in ("event_mode", "wait_mode"):
+                    self.mode_input = EventModeInput(editor, block) if self.hat else WaitModeInput(editor, block)
+                elif spec.type == "broadcast":
+                    self.input = ReferenceInput(editor, display, spec, display.inputs[spec.name])
+                elif spec.type == "costume":
+                    self.input = CostumeInput(editor, block.id, display.inputs[spec.name])
+                else:
+                    self.input = OperandInput(editor, block.id, kind, display.inputs[spec.name])
+        for widget in (self.input, self.mode_input):
+            if widget is not None:
+                QGraphicsProxyWidget(self).setWidget(widget)
+                changed = (widget.currentTextChanged if isinstance(widget, CostumeInput)
+                           else widget.lineEdit().textChanged)
+                changed.connect(self.layout_contents)
         self.layout_contents()
         self.refresh_pen()
 
@@ -65,7 +66,7 @@ class BlockItem(QGraphicsPathItem):
         self.has_animation_icon = self.editor.window.settings.block_icons and category(kind) == "Animation"
         self.icon_space = block_icon_space("animation" if self.has_animation_icon else None)
         self.label_rect = QRectF(BLOCK_PADDING + self.icon_space, text_y,
-                                 text_width(LABELS[kind], block_font()), BLOCK_HEIGHT)
+                                 text_width(self.label, block_font()), BLOCK_HEIGHT)
         right = self.label_rect.right()
         if self.mode_input is not None:
             self.mode_input.fit_width()
@@ -96,7 +97,7 @@ class BlockItem(QGraphicsPathItem):
         painter.setPen(self.editor.window.theme.block_text)
         if self.has_animation_icon:
             paint_block_icon(painter, "animation", BLOCK_PADDING, BLOCK_HEIGHT, painter.pen().color())
-        painter.drawText(self.label_rect, Qt.AlignmentFlag.AlignVCenter, LABELS[self.kind])
+        painter.drawText(self.label_rect, Qt.AlignmentFlag.AlignVCenter, self.label)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -122,46 +123,64 @@ class BlockItem(QGraphicsPathItem):
         event.accept()
 
 
-def full_preview_parts(kind):
-    """The default workspace header, with empty display-only input sockets."""
-    definition = BLOCKS[kind]
-    inputs = {spec.name: spec for spec in definition.inputs}
-    label = OPERATOR_LABELS.get(kind, definition.label)
+def block_header_parts(node, specs=None, *, preview=False):
+    """Describe the ordered labels and sockets before a widget draws the header."""
+    kind, inputs = node.kind, node.inputs
+    main_header = specs is None
+    specs = block_input_specs(node) if main_header else specs
+    title = ("title", OPERATOR_LABELS.get(kind, BLOCKS[kind].label))
     if kind in BLOCK_LAYOUTS:
+        by_name = {spec.name: spec for spec in specs}
         layout = BLOCK_LAYOUTS[kind]
         if kind == "join":
-            layout += tuple(inputs)
-    elif kind in OPERATOR_CHOICES:
-        layout = ("@label", "a", Input("operator", "calculate_operator"), "b")
+            layout += tuple(by_name)
+        for token in layout:
+            if token == "@label":
+                yield title
+            elif token in by_name:
+                yield "input", by_name[token]
+            else:
+                yield "label", token
+        return
+
+    if main_header and kind in C_BLOCK_KINDS:
+        yield "input", selector_spec(node)
     else:
-        layout = {
-            "event": ("@label", "mode", "tick"),
-            "wait": ("@label", Input("mode", "wait_mode"), "ticks"),
-            "if": (Input("mode", "c_block_mode"), "condition"),
-        }.get(kind)
-    if layout is None:
-        # Required inputs, each after its set-mode word and before any unit.
-        defaults = {spec.name: spec.default for spec in definition.inputs}
-        parts = [("label", label)]
-        for spec in definition.inputs:
-            if not spec.optional:
-                if word := input_label(kind, spec.name, None):
-                    parts.append(("label", word))
-                parts.append(("input", spec.type))
-                if unit := input_suffix(kind, spec.name, defaults):
-                    parts.append(("label", unit))
-        return parts
-    parts = []
-    for token in layout:
-        if isinstance(token, Input):
-            parts.append(("input", token.type))
-        elif token == "@label":
-            parts.append(("label", label))
-        elif token in inputs:
-            parts.append(("input", inputs[token].type))
-        else:
-            parts.append(("label", token))
-    return parts
+        yield title
+    if main_header and kind in ("wait", "wait_until"):
+        yield "input", selector_spec(node)
+
+    mode = inputs.get("mode")
+    if main_header and kind in CONDITIONALS and "_selector" not in inputs:
+        specs = specs[:1]
+    for spec in specs:
+        name = spec.name
+        if name == "_selector" or main_header and name.startswith("condition_") or preview and spec.optional:
+            continue
+        if kind == "event" and (name == "tick" and mode == "receive" or name == "broadcast" and mode == "tick"):
+            continue
+        if kind == "graphics" and mode in ("reset", "show", "hide") and name != "mode":
+            continue
+        if kind in TWEEN_KINDS and name in TWEEN_INPUTS and not isinstance(mode, Block) and mode != "tween":
+            continue
+        if kind == "sound" and name == "start_time" and mode in ("stop", "reset"):
+            continue
+        if kind in OPERATOR_CHOICES and name == "b":
+            yield "input", selector_spec(node)
+        elif (len(specs) > 1 and kind not in (*CHAIN_KINDS, "event", "math", *INPUT_LABELS) and name != "mode"):
+            yield "label", "costume" if spec.type == "costume" else name.replace("_id", "")
+        if word := input_label(kind, name, mode):
+            yield "label", word
+        yield "input", spec
+        if unit := input_suffix(kind, name, inputs):
+            yield "label", unit
+
+
+def full_preview_parts(kind):
+    """Show the default header with empty, display-only sockets."""
+    node = Block("", kind, {spec.name: spec.default for spec in BLOCKS[kind].inputs})
+    return [("input", content.type) if part == "input" else ("label", content)
+            for part, content in block_header_parts(node, preview=True)]
 
 
 class PaletteBlock(QWidget):
@@ -172,12 +191,10 @@ class PaletteBlock(QWidget):
         definition = BLOCKS[kind]
         self.hat = False
         self.label_padding = 18 if definition.result else BLOCK_PADDING
-        if kind == "event":
-            self.label = palette_label(kind)
-        elif kind not in MOTION_KINDS:
+        if kind not in MOTION_KINDS:
             self.label = palette_label(kind)
         else:
-            default = 10 if kind.startswith("change") else 0
+            default = definition.inputs[0].default
             self.label = f"{LABELS[kind]} [{default}]"
         self.block_height = HAT_HEIGHT if self.hat else BLOCK_HEIGHT
         self.refresh_font()

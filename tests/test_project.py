@@ -193,7 +193,6 @@ class TestProject:
             sprite.move_costume(second.id, -1)
             sprite.rename_costume(first.id, "Idle")
             sprite.add_costume(duplicate=True)
-            assert track.duration_ticks == 3 + length + 2
             assert project.duration_ticks == 600
             assert track.costume_at_tick(2) is second
             assert before[1:] == [track.costume_at_tick(t) for t in (3, 3 + length, 3 + length + 2)]
