@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 from .loading_ui import run_loading
 from .model import (PixelBlock, PixelDocument, RGBA, SHAPE_TOOLS, TRANSPARENT,
-                    rotation_quarter_turns, shape_points)
+                    rotation_quarter_turns, shape_spans)
 from .settings import DEFAULT_ROTATION_SNAP_RANGE
 from .tools import TOOLS
 
@@ -751,18 +751,7 @@ class CanvasWidget(_ImageView):
     def _trim_selection_to_pixels(self, bounds: tuple[int, int, int, int]
                                   ) -> tuple[int, int, int, int] | None:
         """Tighten a new marquee around nontransparent pixels, or discard it."""
-        left, top, right, bottom = bounds
-        min_x, min_y = right, bottom
-        max_x = max_y = -1
-        for y in range(top, bottom + 1):
-            row_start = (y * self.document.width + left) * 4
-            for x in range(left, right + 1):
-                if self.document.pixels[row_start + (x - left) * 4 + 3] != 0:
-                    min_x = min(min_x, x)
-                    min_y = min(min_y, y)
-                    max_x = max(max_x, x)
-                    max_y = max(max_y, y)
-        return (min_x, min_y, max_x, max_y) if max_x >= 0 else None
+        return self.document.visible_bounds(bounds)
 
     def _start_selection_action(self, point: tuple[int, int], position: QPointF) -> None:
         handle = self._handle_at(position)
@@ -949,10 +938,12 @@ class CanvasWidget(_ImageView):
         end = self._end
         if self.tool in ("filled_ellipse", "outlined_ellipse"):
             end = self._ellipse_end(end, self._shift_pressed)
-        for x, y in shape_points(self.tool, self._start, end, self.stroke_size):
-            if self.document.in_bounds(x, y):
-                painter.fillRect(QRectF(rect.x() + x * self.zoom, rect.y() + y * self.zoom,
-                                        self.zoom, self.zoom), preview)
+        width, height = self.document.width, self.document.height
+        for y, left, right in shape_spans(self.tool, self._start, end, self.stroke_size):
+            left, right = max(0, left), min(width - 1, right)
+            if 0 <= y < height and left <= right:
+                painter.fillRect(QRectF(rect.x() + left * self.zoom, rect.y() + y * self.zoom,
+                                        (right - left + 1) * self.zoom, self.zoom), preview)
 
     def _paint_hover_footprint(self, painter: QPainter, image_rect: QRectF) -> None:
         assert self._hover_pixel is not None

@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from collections import deque
 from collections.abc import Iterator
 from copy import deepcopy
 from dataclasses import dataclass
 import math
 import re
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 RGBA = tuple[int, int, int, int]
 DocumentState = tuple[int, int, bytes]
@@ -146,69 +145,126 @@ def line_points(x0: int, y0: int, x1: int, y1: int) -> Iterator[tuple[int, int]]
             y0 += step_y
 
 
-def thick_line_points(start: tuple[int, int], end: tuple[int, int], size: int) -> Iterator[tuple[int, int]]:
+# A horizontal run of covered pixels: row, first column, last column (inclusive).
+# Spans may extend past the canvas; drawing and previews clip them.
+Span = tuple[int, int, int]
+
+
+def thick_line_spans(start: tuple[int, int], end: tuple[int, int], size: int) -> Iterator[Span]:
+    """Rows covered by a size-by-size square stamped at every line pixel, without overlaps."""
     if size < 1:
         raise ValueError("Stroke size must be positive")
     before = (size - 1) // 2
+    # A line's pixels on one row are consecutive, so their squares form one run per row.
+    centers: dict[int, list[int]] = {}
     for center_x, center_y in line_points(*start, *end):
+        columns = centers.get(center_y)
+        if columns is None:
+            centers[center_y] = [center_x, center_x]
+        else:
+            columns[0] = min(columns[0], center_x)
+            columns[1] = max(columns[1], center_x)
+    rows: dict[int, list[tuple[int, int]]] = {}
+    for center_y, (first, last) in centers.items():
+        run = (first - before, last - before + size - 1)
         for y in range(center_y - before, center_y - before + size):
-            for x in range(center_x - before, center_x - before + size):
-                yield x, y
+            rows.setdefault(y, []).append(run)
+    for y in sorted(rows):
+        runs = sorted(rows[y])
+        left, right = runs[0]
+        for run_left, run_right in runs[1:]:
+            if run_left <= right + 1:
+                right = max(right, run_right)
+            else:
+                yield y, left, right
+                left, right = run_left, run_right
+        yield y, left, right
 
 
-def outlined_rectangle_points(start: tuple[int, int], end: tuple[int, int],
-                              size: int) -> Iterator[tuple[int, int]]:
+def outlined_rectangle_spans(start: tuple[int, int], end: tuple[int, int], size: int) -> Iterator[Span]:
     if size < 1:
         raise ValueError("Outline size must be positive")
     left, right = sorted((start[0], end[0]))
     top, bottom = sorted((start[1], end[1]))
     for y in range(top, bottom + 1):
-        for x in range(left, right + 1):
-            if min(x - left, right - x, y - top, bottom - y) < size:
-                yield x, y
+        if y - top < size or bottom - y < size or left + size > right - size:
+            yield y, left, right
+        else:
+            yield y, left, left + size - 1
+            yield y, right - size + 1, right
 
 
-def ellipse_points(start: tuple[int, int], end: tuple[int, int],
-                   outline_size: int = 0) -> Iterator[tuple[int, int]]:
-    """Yield pixel centers inside an ellipse, optionally excluding its interior."""
+def _ellipse_row(x0: int, y0: int, x1: int, y1: int, y: int) -> tuple[int, int] | None:
+    """The columns of row y whose pixel centers lie inside the ellipse fitted to a box."""
+    if not y0 <= y <= y1:
+        return None
+    if x1 - x0 < 2 or y1 - y0 < 2:
+        return x0, x1
+    center_x, center_y = (x0 + x1) / 2, (y0 + y1) / 2
+    radius_x = max(0.75, (x1 - x0 + 1) / 2 - 0.25)
+    radius_y = max(0.75, (y1 - y0 + 1) / 2 - 0.25)
+    row_term = ((y - center_y) / radius_y) ** 2
+
+    def inside(x: int) -> bool:
+        return ((x - center_x) / radius_x) ** 2 + row_term <= 1
+
+    # The test grows with distance from the center, so a row's pixels are one run,
+    # symmetric about the center. Estimate its edge, then settle it with the exact test.
+    middle = math.ceil(center_x)
+    if not inside(middle):
+        return None
+    right = min(x1, max(middle, math.floor(center_x + radius_x * math.sqrt(max(0.0, 1 - row_term)))))
+    while right < x1 and inside(right + 1):
+        right += 1
+    while not inside(right):
+        right -= 1
+    return x0 + x1 - right, right
+
+
+def ellipse_spans(start: tuple[int, int], end: tuple[int, int], outline_size: int = 0) -> Iterator[Span]:
+    """Rows whose pixel centers lie inside an ellipse, optionally excluding its interior."""
     if outline_size < 0:
         raise ValueError("Outline size cannot be negative")
     left, right = sorted((start[0], end[0]))
     top, bottom = sorted((start[1], end[1]))
-
-    def inside(x: int, y: int, x0: int, y0: int, x1: int, y1: int) -> bool:
-        if not (x0 <= x <= x1 and y0 <= y <= y1):
-            return False
-        if x1 - x0 < 2 or y1 - y0 < 2:
-            return True
-        center_x, center_y = (x0 + x1) / 2, (y0 + y1) / 2
-        radius_x = max(0.75, (x1 - x0 + 1) / 2 - 0.25)
-        radius_y = max(0.75, (y1 - y0 + 1) / 2 - 0.25)
-        return ((x - center_x) / radius_x) ** 2 + ((y - center_y) / radius_y) ** 2 <= 1
-
-    inner_left, inner_top = left + outline_size, top + outline_size
-    inner_right, inner_bottom = right - outline_size, bottom - outline_size
+    inner = (left + outline_size, top + outline_size, right - outline_size, bottom - outline_size)
+    hollow = outline_size > 0 and inner[0] <= inner[2] and inner[1] <= inner[3]
     for y in range(top, bottom + 1):
-        for x in range(left, right + 1):
-            if inside(x, y, left, top, right, bottom) and (
-                outline_size == 0 or inner_left > inner_right or inner_top > inner_bottom or
-                not inside(x, y, inner_left, inner_top, inner_right, inner_bottom)
-            ):
-                yield x, y
+        outer = _ellipse_row(left, top, right, bottom, y)
+        if outer is None:
+            continue
+        hole = _ellipse_row(*inner, y) if hollow else None
+        if hole is None:
+            yield y, *outer
+            continue
+        if outer[0] <= min(outer[1], hole[0] - 1):
+            yield y, outer[0], min(outer[1], hole[0] - 1)
+        if max(outer[0], hole[1] + 1) <= outer[1]:
+            yield y, max(outer[0], hole[1] + 1), outer[1]
 
 
 SHAPE_TOOLS = ("line", "rectangle", "outlined_rectangle", "filled_ellipse", "outlined_ellipse")
 
 
-def shape_points(tool: str, start: tuple[int, int], end: tuple[int, int], size: int) -> Iterator[tuple[int, int]]:
-    """Pixels covered by a shape tool other than the filled rectangle."""
+def shape_spans(tool: str, start: tuple[int, int], end: tuple[int, int], size: int) -> Iterator[Span]:
+    """Rows covered by a shape tool's drag, shared by canvas previews and commits."""
+    if tool == "rectangle":
+        left, right = sorted((start[0], end[0]))
+        top, bottom = sorted((start[1], end[1]))
+        return ((y, left, right) for y in range(top, bottom + 1))
     if tool == "line":
-        return thick_line_points(start, end, size)
+        return thick_line_spans(start, end, size)
     if tool == "outlined_rectangle":
-        return outlined_rectangle_points(start, end, size)
+        return outlined_rectangle_spans(start, end, size)
     if tool in ("filled_ellipse", "outlined_ellipse"):
-        return ellipse_points(start, end, size if tool == "outlined_ellipse" else 0)
-    raise ValueError(f"{tool} has no shape points")
+        return ellipse_spans(start, end, size if tool == "outlined_ellipse" else 0)
+    raise ValueError(f"{tool} is not a shape tool")
+
+
+def _color_bytes(color: RGBA) -> bytes:
+    if len(color) != 4 or any(not 0 <= channel <= 255 for channel in color):
+        raise ValueError("Color must be four 8-bit RGBA channels")
+    return bytes(color)
 
 
 class PixelDocument:
@@ -279,20 +335,23 @@ class PixelDocument:
         self.revision += 1
         return True
 
-    def visible_bounds(self) -> tuple[int, int, int, int] | None:
-        """Return the inclusive bounds of pixels with nonzero alpha."""
-        left, top = self.width, self.height
-        right = bottom = -1
-        for y in range(self.height):
-            row_start = y * self.width * 4
-            alpha = self.pixels[row_start + 3:row_start + self.width * 4:4]
-            if not any(alpha):
-                continue
-            first = next(x for x, value in enumerate(alpha) if value)
-            last = self.width - 1 - next(x for x, value in enumerate(reversed(alpha)) if value)
-            left, top = min(left, first), min(top, y)
-            right, bottom = max(right, last), y
-        return None if right < 0 else (left, top, right, bottom)
+    def _image(self) -> Image.Image:
+        """A read-only view of the current pixels; do not keep it across edits."""
+        return Image.frombuffer("RGBA", (self.width, self.height), self.pixels, "raw", "RGBA", 0, 1)
+
+    def visible_bounds(self, region: tuple[int, int, int, int] | None = None
+                       ) -> tuple[int, int, int, int] | None:
+        """Return the inclusive bounds of pixels with nonzero alpha, optionally within a region."""
+        image = self._image()
+        left = top = 0
+        if region is not None:
+            self._validate_region(*region)
+            left, top, right, bottom = region
+            image = image.crop((left, top, right + 1, bottom + 1))
+        bounds = image.getbbox(alpha_only=True)
+        if bounds is None:
+            return None
+        return left + bounds[0], top + bounds[1], left + bounds[2] - 1, top + bounds[3] - 1
 
     def crop_to_content(self) -> bool:
         """Move visible pixels to the top left and trim all transparent borders."""
@@ -330,10 +389,9 @@ class PixelDocument:
     def set_pixel(self, x: int, y: int, color: RGBA) -> None:
         if not self.in_bounds(x, y):
             return
-        if len(color) != 4 or any(not 0 <= channel <= 255 for channel in color):
-            raise ValueError("Color must be four 8-bit RGBA channels")
+        value = _color_bytes(color)
         index = (y * self.width + x) * 4
-        self._writable_pixels()[index:index + 4] = bytes(color)
+        self._writable_pixels()[index:index + 4] = value
         self.revision += 1
 
     def begin_action(self) -> None:
@@ -356,26 +414,34 @@ class PixelDocument:
             self._restore(self._pending)
             self._pending = None
 
+    def _fill_spans(self, spans: Iterator[Span], color: RGBA) -> None:
+        """Replace the on-canvas part of each span with one color."""
+        value = _color_bytes(color)
+        width, height = self.width, self.height
+        pixels = None
+        for y, left, right in spans:
+            left, right = max(0, left), min(width - 1, right)
+            if not 0 <= y < height or left > right:
+                continue
+            if pixels is None:
+                pixels = self._writable_pixels()
+            start = (y * width + left) * 4
+            pixels[start:start + (right - left + 1) * 4] = value * (right - left + 1)
+        if pixels is not None:
+            # Each drawn segment is a new display state, even within one action.
+            self.revision += 1
+
     def draw_line(self, start: tuple[int, int], end: tuple[int, int], color: RGBA,
                   size: int = 1) -> None:
-        for x, y in thick_line_points(start, end, size):
-            self.set_pixel(x, y, color)
+        self._fill_spans(thick_line_spans(start, end, size), color)
 
     def draw_rectangle(self, start: tuple[int, int], end: tuple[int, int], color: RGBA) -> None:
-        left, right = sorted((start[0], end[0]))
-        top, bottom = sorted((start[1], end[1]))
-        for y in range(max(0, top), min(self.height - 1, bottom) + 1):
-            for x in range(max(0, left), min(self.width - 1, right) + 1):
-                self.set_pixel(x, y, color)
+        self._fill_spans(shape_spans("rectangle", start, end, 1), color)
 
     def draw_shape(self, tool: str, start: tuple[int, int], end: tuple[int, int],
                    color: RGBA, size: int = 1) -> None:
-        """Draw a shape tool's drag; previews use the same shape_points."""
-        if tool == "rectangle":
-            self.draw_rectangle(start, end, color)
-            return
-        for x, y in shape_points(tool, start, end, size):
-            self.set_pixel(x, y, color)
+        """Draw a shape tool's drag; previews use the same shape_spans."""
+        self._fill_spans(shape_spans(tool, start, end, size), color)
 
     def _validate_region(self, left: int, top: int, right: int, bottom: int) -> None:
         if not (0 <= left <= right < self.width and 0 <= top <= bottom < self.height):
@@ -544,12 +610,47 @@ class PixelDocument:
         target = self.pixel(x, y)
         if target == color:
             return False
+        value = _color_bytes(color)
+        # One byte per pixel: 255 where the RGBA exactly matches the clicked pixel
+        # and it has not been filled yet. Filling clears it to zero.
+        matches = [[255 if level == channel else 0 for level in range(256)] for channel in target]
+        bands = [band.point(table) for band, table in zip(self._image().split(), matches)]
+        mask_image = bands[0]
+        for band in bands[1:]:
+            mask_image = ImageChops.darker(mask_image, band)
+        mask = bytearray(mask_image.tobytes())
+        del bands, mask_image
+
         self.begin_action()
-        queue = deque([(x, y)])
-        while queue:
-            px, py = queue.popleft()
-            if not self.in_bounds(px, py) or self.pixel(px, py) != target:
+        pixels = self._writable_pixels()
+        width, height = self.width, self.height
+        seeds = [(x, y)]
+        while seeds:
+            seed_x, seed_y = seeds.pop()
+            row = seed_y * width
+            if not mask[row + seed_x]:
                 continue
-            self.set_pixel(px, py, color)
-            queue.extend(((px - 1, py), (px + 1, py), (px, py - 1), (px, py + 1)))
+            # Extend the 4-connected run both ways along the row, then fill it at once.
+            gap = mask.rfind(b"\x00", row, row + seed_x)
+            left = row if gap < 0 else gap + 1
+            right = mask.find(b"\x00", row + seed_x, row + width)
+            if right < 0:
+                right = row + width
+            pixels[left * 4:right * 4] = value * (right - left)
+            mask[left:right] = bytes(right - left)
+            # Queue one seed for each unfilled run touching this run above or below.
+            for neighbor_y in (seed_y - 1, seed_y + 1):
+                if not 0 <= neighbor_y < height:
+                    continue
+                offset = (neighbor_y - seed_y) * width
+                position, end = left + offset, right + offset
+                while position < end:
+                    hit = mask.find(b"\xff", position, end)
+                    if hit < 0:
+                        break
+                    seeds.append((hit - neighbor_y * width, neighbor_y))
+                    gap = mask.find(b"\x00", hit, end)
+                    if gap < 0:
+                        break
+                    position = gap + 1
         return self.commit_action()

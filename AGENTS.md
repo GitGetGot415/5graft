@@ -13,7 +13,7 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 
 ## Where to work
 
-- `src/fivegraft/model.py`: RGBA pixel storage and drawing operations, including the shape points shared by canvas previews and commits. Keep drawing behavior here when it does not need Qt. Undo and redo restore whole-project snapshots in `main_window.py`.
+- `src/fivegraft/model.py`: RGBA pixel storage and drawing operations, including the shape row spans shared by canvas previews and commits. Keep drawing behavior here when it does not need Qt. Undo and redo restore whole-project snapshots in `main_window.py`.
 - `src/fivegraft/canvas.py`: canvas painting, pointer handling, and drag previews.
 - `src/fivegraft/tools.py`: ordered tool IDs, labels, and letter fallbacks. Each tool's icon is `assets/<tool id>.png`.
 - `src/fivegraft/animation.py`: independent RGBA costumes, costume browser order, sprites, and sprite-owned sound assets. Each visual timeline row owns one editable sprite.
