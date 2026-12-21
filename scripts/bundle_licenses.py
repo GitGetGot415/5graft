@@ -76,6 +76,11 @@ def collect_licenses(project_root, ffmpeg_exe):
 
     build = project_root / "build"
     build.mkdir(exist_ok=True)
+    # Each build's copy is only needed until PyInstaller bundles it; remove
+    # earlier ones so build/ does not grow (builds in one folder never overlap).
+    for previous in build.glob("5graft-licenses-*"):
+        if previous.is_dir():
+            shutil.rmtree(previous, ignore_errors=True)
     target = Path(tempfile.mkdtemp(prefix="5graft-licenses-", dir=build))
     shutil.copytree(project_root / "docs" / "licenses", target, dirs_exist_ok=True)
     components = []

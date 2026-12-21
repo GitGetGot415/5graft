@@ -11,6 +11,8 @@ Check `git status` and preserve unrelated user changes. Never discard or overwri
 
 **Do not push anything to git without explicitly asking the user beforehand.**
 
+Put scratch scripts, logs, and test output in your own temporary directory, never in the repository, including the Git-ignored `build/` and `dist/`. Those hold only real build output.
+
 ## Where to work
 
 - `src/fivegraft/model.py`: RGBA pixel storage and drawing operations, including the shape row spans shared by canvas previews and commits. Keep drawing behavior here when it does not need Qt. Undo and redo restore whole-project snapshots in `main_window.py`.

@@ -35,7 +35,7 @@ Velopack requires semantic versions, so `version.txt`'s `N` is packed as `N.0.0`
 
 Use `-SkipInstall` for an existing environment with development dependencies and dotnet tools already restored; otherwise installation needs internet access. Use `-ReplaceRelease` to rebuild a version that is already packed; the new packages replace all of `dist\releases` only after all checks and packaging succeed, so earlier versions and deltas are dropped. Signing and corresponding-source/dependency notices still need to be completed for public distribution.
 
-For a double-click launch, use `scripts\release_windows.cmd`; it keeps the window open until you press a key. Every run saves complete output and the failing step to `build\release-runs\<run-id>\release.log`, including installation and build output. If the script fails, inspect the log's final error rather than assuming normal PyInstaller INFO/WARNING messages are failures.
+For a double-click launch, use `scripts\release_windows.cmd`; it keeps the window open until you press a key. Every run saves complete output and the failing step to `build\release-runs\<run-id>\release.log`, including installation and build output; the 10 most recent runs are kept. If the script fails, inspect the log's final error rather than assuming normal PyInstaller INFO/WARNING messages are failures.
 
 On macOS, after setting the version, run this from the repository folder:
 

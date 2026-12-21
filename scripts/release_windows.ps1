@@ -27,6 +27,10 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 $runId = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N')
 $runFolder = Join-Path $projectRoot ("build\release-runs\" + $runId)
 New-Item -ItemType Directory -Path $runFolder -Force | Out-Null
+# Keep the 10 most recent run logs, including this one.
+Get-ChildItem -LiteralPath (Split-Path -Parent $runFolder) -Directory |
+    Sort-Object CreationTime -Descending | Select-Object -Skip 10 |
+    ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
 $logPath = Join-Path $runFolder 'release.log'
 $releaseLog = [System.IO.StreamWriter]::new($logPath, $false, [System.Text.UTF8Encoding]::new($false))
 $releaseLog.AutoFlush = $true

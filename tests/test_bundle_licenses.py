@@ -75,7 +75,15 @@ def test_inventory_includes_actual_wheel_licenses_and_ffmpeg_build(source_root, 
     monkeypatch.setattr(collect_licenses.__globals__["subprocess"], "run", ffmpeg_command)
     ffmpeg = source_root / "ffmpeg"
     ffmpeg.write_bytes(b"Bundled FFmpeg binary")
+    stale = source_root / "build" / "5graft-licenses-earlier"
+    stale.mkdir(parents=True)
+    (stale / "INVENTORY.json").write_text("{}")
+    unrelated = source_root / "build" / "5graft"
+    unrelated.mkdir()
     target = collect_licenses(source_root, ffmpeg)
+    # Earlier builds' license folders are removed; other build output is not.
+    assert not stale.exists() and unrelated.is_dir()
+    assert sorted(path.name for path in (source_root / "build").glob("5graft-licenses-*")) == [target.name]
     inventory = json.loads((target / "INVENTORY.json").read_text())
     assert calls == ["-version", "-L"]
     assert "Actual build --enable-gpl" in (target / "FFmpeg-VERSION.txt").read_text()
