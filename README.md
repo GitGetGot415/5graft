@@ -1,3 +1,5 @@
+# WARNING - THIS PROJECT IS STILL BEING PROTOTYPED, AUTOMATIC UPDATES / VERSION NUMBERS MAY POSSIBLY BREAK IN FUTURE COMMITS
+
 # 5graft
 
 5graft (GitGetGot's Grid Grafter) is an offline desktop pixel-art editor for sprites and code-controlled animation. Portable `.5graft` projects store editable costumes, code blocks, reusable custom blocks, and sprite-owned sounds together, preserving exact 8-bit RGBA pixels.
