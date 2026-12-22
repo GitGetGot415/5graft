@@ -3,6 +3,8 @@ from pathlib import Path
 from qt_helpers import flush
 from threading import Event
 from unittest.mock import MagicMock, patch
+import sys
+import tempfile
 import wave
 
 import pytest
@@ -16,7 +18,7 @@ from fivegraft.audio_capture import recording_clip
 from fivegraft.code import make_block
 from fivegraft.media_io import crop_audio
 from fivegraft.project_io import load_project, save_project
-from fivegraft.sound_recording import RecordSoundDialog
+from fivegraft.sound_recording import PREVIEW_CLEANUP_ATTEMPTS, PREVIEW_CLEANUP_INTERVAL_MS, RecordSoundDialog, discard_preview_folder
 from test_code_ui import window, reset
 from test_sound_runtime import add_stack
 from test_sound_ui import wav_file
@@ -89,6 +91,14 @@ def wait_for_preparation(dialog):
     assert dialog._state != "preparing"
 
 
+def wait_until_removed(path):
+    # The media player may release the preview WAV a moment after Re-record.
+    deadline = QDeadlineTimer(PREVIEW_CLEANUP_ATTEMPTS * PREVIEW_CLEANUP_INTERVAL_MS + 1000)
+    while Path(path).exists() and not deadline.hasExpired():
+        QTest.qWait(10)
+    return not Path(path).exists()
+
+
 def test_record_stop_trim_preview_rerecord_waits_for_next_record_click_and_save(recorder):
     dialog, sources = recorder
     assert dialog._state == "ready"
@@ -126,7 +136,7 @@ def test_record_stop_trim_preview_rerecord_waits_for_next_record_click_and_save(
     assert dialog._state == "ready" and dialog._clip is None
     assert not dialog.save_button.isEnabled()
     assert sources.call_count == 1  # Re-record never opens the mic by itself.
-    assert not Path(folder).exists()
+    assert wait_until_removed(folder)
     dialog.record_button.click()
     assert sources.call_count == 2
     dialog._audio.device.feed(pcm)
@@ -140,6 +150,27 @@ def test_record_stop_trim_preview_rerecord_waits_for_next_record_click_and_save(
     with wave.open(BytesIO(clip.data), "rb") as audio:
         assert audio.getnframes() == 12000
         assert audio.readframes(12000) == pcm[24000:48000]
+
+
+def test_preview_folder_is_removed_once_its_file_is_released(tmp_path):
+    folder = tempfile.TemporaryDirectory(dir=tmp_path, ignore_cleanup_errors=True)
+    preview = Path(folder.name) / "recording.wav"
+    preview.write_bytes(b"take")
+    # Python opens files without delete sharing, as a media player can on Windows.
+    with preview.open("rb"):
+        discard_preview_folder(folder)
+        if sys.platform == "win32":
+            QTest.qWait(PREVIEW_CLEANUP_INTERVAL_MS * 3)
+            assert preview.exists()
+    assert wait_until_removed(folder.name)
+
+
+def test_preview_folder_cleanup_stops_retrying(tmp_path):
+    folder = MagicMock()
+    folder.name = str(tmp_path)  # Never removed, as if the file stayed locked.
+    discard_preview_folder(folder, attempts=3)
+    QTest.qWait(PREVIEW_CLEANUP_INTERVAL_MS * 8)
+    assert folder.cleanup.call_count == 3
 
 
 def test_cancel_releases_active_microphone_and_empty_take_returns_to_ready(recorder):

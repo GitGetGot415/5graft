@@ -6,8 +6,8 @@ import sys
 import tempfile
 from threading import Event
 
-from PySide6.QtCore import (QEvent, QMicrophonePermission, QObject, QRectF, QSize, Qt, QThreadPool,
-                            QTimer, QUrl, Signal, Slot)
+from PySide6.QtCore import (QCoreApplication, QEvent, QMicrophonePermission, QObject, QRectF, QSize, Qt,
+                            QThreadPool, QTimer, QUrl, Signal, Slot)
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtMultimedia import QAudio, QAudioFormat, QAudioOutput, QAudioSource, QMediaDevices, QMediaPlayer
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout,
@@ -20,6 +20,24 @@ from .media_io import crop_audio
 from .project import MAX_PROJECT_AUDIO_BYTES
 from .resources import accent_asset_pixmap
 from .sound_ui import SoundWaveform, add_sound_range_inputs, update_sound_range_inputs
+
+
+PREVIEW_CLEANUP_ATTEMPTS = 40
+PREVIEW_CLEANUP_INTERVAL_MS = 50
+
+
+def discard_preview_folder(folder, attempts=PREVIEW_CLEANUP_ATTEMPTS):
+    """Delete a take's preview folder, retrying while the media player still holds its WAV.
+
+    QMediaPlayer opens and releases files on its own thread, so on Windows the
+    file can stay locked for a moment after setSource(QUrl()). Retries belong to
+    the application, so they continue after the dialog closes.
+    """
+    folder.cleanup()  # Ignores errors; a locked file leaves the folder in place.
+    app = QCoreApplication.instance()
+    if attempts <= 1 or app is None or not Path(folder.name).exists():
+        return
+    QTimer.singleShot(PREVIEW_CLEANUP_INTERVAL_MS, app, lambda: discard_preview_folder(folder, attempts - 1))
 
 
 class _RecordingPreparation(QObject):
@@ -467,5 +485,5 @@ class RecordSoundDialog(QDialog):
         self.player.stop()
         self.player.setSource(QUrl())
         if self._folder is not None:
-            self._folder.cleanup()
+            discard_preview_folder(self._folder)
             self._folder = None
