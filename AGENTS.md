@@ -1,6 +1,6 @@
 # Agent guide for 5graft
 
-5graft means GitGetGot's Grid Grafter. This repository contains a PySide6 desktop pixel editor for code-controlled sprites and costumes stored in portable `.5graft` projects.
+5graft means GitGetGot's Grid Grafter. This repository contains a Windows-only PySide6 desktop pixel editor for code-controlled sprites and costumes stored in portable `.5graft` projects.
 
 Use the spelling "5graft" throughout this project. Correct misspellings immediately.
 
@@ -50,6 +50,7 @@ Put scratch scripts, logs, and test output in your own temporary directory, neve
 - Preserve exact 8-bit RGBA values in PNG import/export. The checkerboard, pixel grid, and shape preview are display-only.
 - Keep sprite costumes independent. PNG imports create unused assets; browser order never determines playback. Code controls costumes, visibility, and motion at 120 ticks per second. Project duration is manually set with the timeline End bar, independent of code and audio. Playback and exports share the endpoint and evaluator. Keep onion skins display-only, using adjacent costumes in browser order.
 - Keep editing offline. GitHub release checks, and for Windows copies background update downloads, are allowed automatically at startup with an opt-out and through Check for updates; install only when the user chooses Yes or Later, after 5graft closes through its unsaved-changes prompt, and never upload projects. Use native dialogs and keep the existing 1–4096 pixel canvas limit unless the user asks to change it.
+- 5graft runs, builds, and releases only on Windows. Do not add macOS, Linux, or other platform branches; Windows APIs (`winreg`, `ctypes` shell calls) may be used directly.
 - 5graft has not been publicly released. Change the project format and settings freely, without conversions, compatibility code, or fixture archives for earlier app versions or formats. Keep app versions independent of project format versions; see docs/RELEASING.md.
 - Keep the README concise: update it when a change affects the overview, getting started, setup, or build instructions. Do not append a feature-by-feature changelog or enumerate every UI tweak, edge case, and implementation detail. Revise existing text instead of adding overlapping descriptions; put useful usage details in `docs/USAGE.md` only when needed.
 - When adding new text or other ui, make sure it still displays properly if the user switches any ui settings while it's visible.

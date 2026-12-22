@@ -1,8 +1,8 @@
 """Published GitHub release checks and, for Velopack copies, automatic updates.
 
 Windows copies installed by 5graft-win-Setup.exe (packed by Velopack) download
-updates in the background and install them after 5graft exits. Other copies (source runs, plain builds,
-and the macOS ZIP) only check GitHub and link to the release page.
+updates in the background and install them after 5graft exits. Other copies (source runs and plain
+builds) only check GitHub and link to the release page.
 """
 
 from dataclasses import dataclass

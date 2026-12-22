@@ -75,7 +75,7 @@ $locationPushed = $false
 try {
     Write-ReleaseMessage "Release log: $logPath"
     if ($env:OS -ne 'Windows_NT') {
-        throw 'This script builds Windows x64 releases. Build macOS releases on macOS.'
+        throw 'This script builds Windows x64 releases; run it on Windows.'
     }
     if (-not (Get-Command -Name 'dotnet' -CommandType Application -ErrorAction SilentlyContinue)) {
         throw 'The .NET SDK is required to run Velopack''s vpk tool. Install it from https://dotnet.microsoft.com/download.'

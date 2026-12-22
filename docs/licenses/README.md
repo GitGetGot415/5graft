@@ -1,6 +1,6 @@
 # Bundled dependency licenses
 
-The build includes this directory and copies license files from the installed Python interpreter and dependency wheels. `INVENTORY.json`, generated during packaging, identifies their versions, file names, checksums, and the actual FFmpeg executable's build configuration. Windows puts these files in `5graft/_internal/docs/licenses`; macOS puts them in the app bundle's `Contents/Resources/docs/licenses`.
+The build includes this directory and copies license files from the installed Python interpreter and dependency wheels. `INVENTORY.json`, generated during packaging, identifies their versions, file names, checksums, and the actual FFmpeg executable's build configuration. The built app keeps these files in `5graft/_internal/docs/licenses`.
 
 `SOURCES.json` records upstream URLs and SHA-256 hashes for the checked-in files. The Qt and Qt for Python snapshots use version 6.8.3. Qt's snapshot includes upstream license texts and third-party attribution records from qtbase, qtdeclarative, qtmultimedia, qtsvg, qtimageformats, qtvirtualkeyboard, and qtwebengine. It includes records for optional components and platforms that may not be present in a particular build. The bindings' commercial-license notices are preserved as upstream material; their presence does not mean 5graft has a commercial Qt license.
 

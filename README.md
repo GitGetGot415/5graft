@@ -2,15 +2,15 @@
 
 # 5graft
 
-5graft (GitGetGot's Grid Grafter) is an offline desktop pixel-art editor for sprites and code-controlled animation. Portable `.5graft` projects store editable costumes, code blocks, reusable custom blocks, and sprite-owned sounds together, preserving exact 8-bit RGBA pixels.
+5graft (GitGetGot's Grid Grafter) is an offline Windows pixel-art editor for sprites and code-controlled animation. Portable `.5graft` projects store editable costumes, code blocks, reusable custom blocks, and sprite-owned sounds together, preserving exact 8-bit RGBA pixels.
 
 ## Download and run
 
-Open the [latest release](https://github.com/GitGetGot415/5graft/releases/latest). On Windows, download and run `5graft-win-Setup.exe`. It installs 5graft for your account without administrator access and adds it to the Start menu, then a short setup offers a desktop shortcut and other options; 5graft updates itself. To remove 5graft and its settings, choose **Projects > Uninstall 5graft…** or uninstall it from **Settings > Apps > Installed apps**. The installer includes Python and the app's dependencies. A macOS download isn't available yet; on a Mac, [run 5graft from source](#run-from-source).
+Open the [latest release](https://github.com/GitGetGot415/5graft/releases/latest), then download and run `5graft-win-Setup.exe`. It installs 5graft for your account without administrator access and adds it to the Start menu, then a short setup offers a desktop shortcut and other options; 5graft updates itself. To remove 5graft and its settings, choose **Projects > Uninstall 5graft…** or uninstall it from **Settings > Apps > Installed apps**. The installer includes Python and the app's dependencies. 5graft runs only on Windows.
 
 ## Run from source
 
-Requires Python 3.13 and Windows 10 (1809 or later) x64, or macOS 12 or later on Intel or Apple Silicon. Internet access is needed to install dependencies. Editing works offline; startup checks for published GitHub updates can be disabled in Settings.
+Requires Python 3.13 and Windows 10 (1809 or later) x64. Internet access is needed to install dependencies. Editing works offline; startup checks for published GitHub updates can be disabled in Settings.
 
 From this folder in Windows PowerShell:
 
@@ -18,14 +18,6 @@ From this folder in Windows PowerShell:
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 .\.venv\Scripts\python.exe -m fivegraft
-```
-
-On macOS:
-
-```sh
-python3.13 -m venv .venv
-.venv/bin/python -m pip install -e '.[dev]'
-.venv/bin/python -m fivegraft
 ```
 
 In VS Code, select **Run 5graft from source** and press **F5** after setup. This uses the local `.venv` and requires the Python Debugger extension.
@@ -44,19 +36,19 @@ See the [user guide](docs/USAGE.md) for drawing tools, block editing, layering, 
 
 ## Development
 
-Run the relevant tests with a timeout. Use eight pytest workers for the full suite on a machine with enough cores. The Windows command below allows up to two minutes.
+Run the relevant tests with a timeout. Use eight pytest workers for the full suite on a machine with enough cores. The command below allows up to two minutes.
 
 ```powershell
 .\.venv\Scripts\python.exe -c "import subprocess, sys; sys.exit(subprocess.run([sys.executable, '-m', 'pytest', *sys.argv[1:]], timeout=120).returncode)" -n 8
 ```
 
-On macOS, use `.venv/bin/python` with the same arguments. Rerun the `.[dev]` install from setup to add `pytest-xdist` to an existing environment. Use `-n 4` for fewer workers or `-n 0` to investigate a failure sequentially. For a focused check, replace `-n 8` with the relevant test path, such as `tests/test_audio_effects.py`. Qt tests run headless. Check interface appearance manually.
+Rerun the `.[dev]` install from setup to add `pytest-xdist` to an existing environment. Use `-n 4` for fewer workers or `-n 0` to investigate a failure sequentially. For a focused check, replace `-n 8` with the relevant test path, such as `tests/test_audio_effects.py`. Qt tests run headless. Check interface appearance manually.
 
 Core files are in `src/fivegraft/`: `model.py` handles pixels and drawing, `project.py` and `project_io.py` handle project state and storage, `code.py` defines programs and `runtime.py` evaluates animation, and `tools.py` defines drawing tools. See [AGENTS.md](AGENTS.md) for the repository guide.
 
 ## Package
 
-After installing `.[dev]`, build on Windows with:
+After installing `.[dev]`, build with:
 
 ```powershell
 .\.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean scripts\5graft.spec
@@ -66,15 +58,7 @@ Launch `dist\5graft\5graft.exe`.
 
 For a Windows release, install the [.NET SDK](https://dotnet.microsoft.com/download) (for Velopack's `vpk` tool) and run `powershell -ExecutionPolicy Bypass -File scripts\release_windows.ps1`, or double-click `scripts\release_windows.cmd` to keep the window open afterward. It installs dependencies, builds the app, and packs the `5graft-win-Setup.exe` installer and update packages into `dist\releases` without running tests or frozen smoke checks. Each run saves a log under `build\release-runs`; see [releasing updates](docs/RELEASING.md) for options and troubleshooting.
 
-On macOS, install Xcode Command Line Tools and run:
-
-```sh
-.venv/bin/python -m PyInstaller --noconfirm --clean scripts/5graft.spec
-```
-
-Launch `dist/5graft.app`. Build separately on Intel and Apple Silicon, preferably on macOS 12 to check compatibility. Local bundles can use ad-hoc signing; public macOS distribution requires Developer ID signing and notarization. Public Windows releases should be code-signed.
-
-For a macOS release ZIP, run `sh scripts/release_macos.sh`. It installs dependencies, builds the app, and creates `dist/5graft-v<version>-macos-<architecture>.zip` without running tests or frozen smoke checks; see [releasing updates](docs/RELEASING.md) for options.
+Public releases should be code-signed.
 
 To check a frozen build or measure its size, see the [frozen smoke check](docs/RELEASING.md#frozen-smoke-check).
 

@@ -2,7 +2,7 @@
 from pathlib import Path
 
 project_root = Path(SPECPATH).resolve().parent
-package_analysis, package_exe, package_collect, package_bundle = Analysis, EXE, COLLECT, BUNDLE
+package_analysis, package_exe, package_collect = Analysis, EXE, COLLECT
 
 def Analysis(*args, **kwargs):
     kwargs["runtime_hooks"] = [str(project_root / "scripts" / "package_smoke_hook.py")]
@@ -15,10 +15,6 @@ def EXE(*args, **kwargs):
 def COLLECT(*args, **kwargs):
     kwargs["name"] = "5graft-smoke"
     return package_collect(*args, **kwargs)
-
-def BUNDLE(*args, **kwargs):
-    kwargs["name"] = "5graft-smoke.app"
-    return package_bundle(*args, **kwargs)
 
 spec = project_root / "scripts" / "5graft.spec"
 exec(compile(spec.read_text(encoding="utf-8"), str(spec), "exec"))

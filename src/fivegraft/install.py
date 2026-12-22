@@ -1,4 +1,4 @@
-"""Where 5graft keeps user data, and Windows desktop integration for installed copies.
+"""Where 5graft keeps user data, and desktop integration for installed copies.
 
 Velopack's Setup.exe installs 5graft for the current user into %LocalAppData%\\5graft
 (the install root, holding Update.exe and current\\5graft.exe); uninstalling deletes that
@@ -12,10 +12,18 @@ Velopack's 30-second hook limit without showing UI.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+import ctypes
+from ctypes import wintypes
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
+import uuid
+import winreg
+
+from .files import atomic_path
 
 APP_NAME = "5graft"
 SHORTCUT_NAME = "5graft.lnk"
@@ -25,20 +33,15 @@ CLASSES_KEY = r"Software\Classes"
 
 
 def data_directory() -> Path:
-    """The folder holding settings and logs, outside the install folder."""
-    if sys.platform == "win32":
-        base = os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming"
-    elif sys.platform == "darwin":
-        base = Path.home() / "Library" / "Application Support"
-    else:
-        base = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+    """%AppData%\\5graft: settings and logs, outside the install folder."""
+    base = os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming"
     return Path(base) / APP_NAME
 
 
 def install_root(executable: str | Path | None = None) -> Path | None:
     """The Velopack install folder of an installed Windows copy, otherwise None."""
     if executable is None:
-        if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        if not getattr(sys, "frozen", False):
             return None
         executable = sys.executable
     executable = Path(executable)
@@ -52,129 +55,129 @@ def _same_path(first: str | Path, second: str | Path) -> bool:
     return os.path.normcase(os.path.abspath(first)) == os.path.normcase(os.path.abspath(second))
 
 
-if sys.platform == "win32":
-    import ctypes
-    from ctypes import wintypes
-    from contextlib import contextmanager
-    import uuid
-    import winreg
+class _GUID(ctypes.Structure):
+    _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD),
+                ("Data4", ctypes.c_ubyte * 8)]
 
-    from .files import atomic_path
+    def __init__(self, text: str):
+        value = uuid.UUID(text)
+        super().__init__(value.time_low, value.time_mid, value.time_hi_version,
+                         (ctypes.c_ubyte * 8).from_buffer_copy(value.bytes[8:]))
 
-    class _GUID(ctypes.Structure):
-        _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD),
-                    ("Data4", ctypes.c_ubyte * 8)]
 
-        def __init__(self, text: str):
-            value = uuid.UUID(text)
-            super().__init__(value.time_low, value.time_mid, value.time_hi_version,
-                             (ctypes.c_ubyte * 8).from_buffer_copy(value.bytes[8:]))
+_FOLDERID_DESKTOP = _GUID("B4BFCC3A-DB2C-424C-B029-7FE99A87C641")
+_CLSID_SHELL_LINK = _GUID("00021401-0000-0000-C000-000000000046")
+_IID_SHELL_LINK_W = _GUID("000214F9-0000-0000-C000-000000000046")
+_IID_PERSIST_FILE = _GUID("0000010B-0000-0000-C000-000000000046")
+_ole32 = ctypes.OleDLL("ole32")
+_shell32 = ctypes.WinDLL("shell32")
+_ole32.CoInitializeEx.restype = ctypes.c_long  # S_FALSE and RPC_E_CHANGED_MODE are not failures here.
+_ole32.CoInitializeEx.argtypes = (ctypes.c_void_p, wintypes.DWORD)
+_ole32.CoUninitialize.restype = None
+_ole32.CoTaskMemFree.restype = None
+_ole32.CoTaskMemFree.argtypes = (ctypes.c_void_p,)
+_ole32.CoCreateInstance.argtypes = (ctypes.POINTER(_GUID), ctypes.c_void_p, wintypes.DWORD,
+                                    ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p))
+_shell32.SHGetKnownFolderPath.restype = ctypes.HRESULT
+_shell32.SHGetKnownFolderPath.argtypes = (ctypes.POINTER(_GUID), wintypes.DWORD, wintypes.HANDLE,
+                                          ctypes.POINTER(ctypes.c_wchar_p))
+_shell32.SHChangeNotify.restype = None
+_shell32.SHChangeNotify.argtypes = (wintypes.LONG, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p)
 
-    _FOLDERID_DESKTOP = _GUID("B4BFCC3A-DB2C-424C-B029-7FE99A87C641")
-    _CLSID_SHELL_LINK = _GUID("00021401-0000-0000-C000-000000000046")
-    _IID_SHELL_LINK_W = _GUID("000214F9-0000-0000-C000-000000000046")
-    _IID_PERSIST_FILE = _GUID("0000010B-0000-0000-C000-000000000046")
-    _ole32 = ctypes.OleDLL("ole32")
-    _shell32 = ctypes.WinDLL("shell32")
-    _ole32.CoInitializeEx.restype = ctypes.c_long  # S_FALSE and RPC_E_CHANGED_MODE are not failures here.
-    _ole32.CoInitializeEx.argtypes = (ctypes.c_void_p, wintypes.DWORD)
-    _ole32.CoUninitialize.restype = None
-    _ole32.CoTaskMemFree.restype = None
-    _ole32.CoTaskMemFree.argtypes = (ctypes.c_void_p,)
-    _ole32.CoCreateInstance.argtypes = (ctypes.POINTER(_GUID), ctypes.c_void_p, wintypes.DWORD,
-                                        ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p))
-    _shell32.SHGetKnownFolderPath.restype = ctypes.HRESULT
-    _shell32.SHGetKnownFolderPath.argtypes = (ctypes.POINTER(_GUID), wintypes.DWORD, wintypes.HANDLE,
-                                              ctypes.POINTER(ctypes.c_wchar_p))
-    _shell32.SHChangeNotify.restype = None
-    _shell32.SHChangeNotify.argtypes = (wintypes.LONG, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p)
 
-    def desktop_folder() -> Path:
-        """The user's Desktop, following redirection such as OneDrive backup."""
-        path = ctypes.c_wchar_p()
-        _shell32.SHGetKnownFolderPath(ctypes.byref(_FOLDERID_DESKTOP), 0, None, ctypes.byref(path))
-        try:
-            return Path(path.value)
-        finally:
-            _ole32.CoTaskMemFree(path)
+def desktop_folder() -> Path:
+    """The user's Desktop, following redirection such as OneDrive backup."""
+    path = ctypes.c_wchar_p()
+    _shell32.SHGetKnownFolderPath(ctypes.byref(_FOLDERID_DESKTOP), 0, None, ctypes.byref(path))
+    try:
+        return Path(path.value)
+    finally:
+        _ole32.CoTaskMemFree(path)
 
-    def _method(interface, index, *argtypes, restype=ctypes.HRESULT):
-        """Bind entry `index` of a COM interface's vtable; HRESULT failures raise OSError."""
-        vtable = ctypes.cast(interface, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
-        function = ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(vtable[index])
-        return lambda *args: function(interface, *args)
 
-    @contextmanager
-    def _shell_link():
-        """An IShellLinkW and its IPersistFile, released afterwards."""
-        initialized = _ole32.CoInitializeEx(None, 0x2) in (0, 1)  # COINIT_APARTMENTTHREADED
-        link = ctypes.c_void_p()
-        persist = ctypes.c_void_p()
-        try:
-            _ole32.CoCreateInstance(ctypes.byref(_CLSID_SHELL_LINK), None, 0x1,  # CLSCTX_INPROC_SERVER
-                                    ctypes.byref(_IID_SHELL_LINK_W), ctypes.byref(link))
-            _method(link, 0, ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p))(
-                ctypes.byref(_IID_PERSIST_FILE), ctypes.byref(persist))
-            yield link, persist
-        finally:
-            for interface in (persist, link):
-                if interface:
-                    _method(interface, 2, restype=wintypes.ULONG)()
-            if initialized:
-                _ole32.CoUninitialize()
+def _method(interface, index, *argtypes, restype=ctypes.HRESULT):
+    """Bind entry `index` of a COM interface's vtable; HRESULT failures raise OSError."""
+    vtable = ctypes.cast(interface, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+    function = ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(vtable[index])
+    return lambda *args: function(interface, *args)
 
-    def create_shortcut(path: Path, target: Path, description: str) -> None:
-        with _shell_link() as (link, persist), atomic_path(path, ".lnk") as temporary:
-            _method(link, 20, wintypes.LPCWSTR)(str(target))  # SetPath
-            _method(link, 9, wintypes.LPCWSTR)(str(target.parent))  # SetWorkingDirectory
-            _method(link, 7, wintypes.LPCWSTR)(description)  # SetDescription
-            _method(link, 17, wintypes.LPCWSTR, ctypes.c_int)(str(target), 0)  # SetIconLocation
-            _method(persist, 6, wintypes.LPCWSTR, wintypes.BOOL)(temporary, True)  # Save
 
-    def shortcut_target(path: Path) -> Path | None:
-        with _shell_link() as (link, persist):
-            _method(persist, 5, wintypes.LPCWSTR, wintypes.DWORD)(str(path), 0)  # Load, STGM_READ
-            buffer = ctypes.create_unicode_buffer(32768)
-            # GetPath with SLGP_RAWPATH; the find-data argument is optional.
-            _method(link, 3, wintypes.LPWSTR, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)(
-                buffer, len(buffer), None, 0x4)
-            return Path(buffer.value) if buffer.value else None
+@contextmanager
+def _shell_link():
+    """An IShellLinkW and its IPersistFile, released afterwards."""
+    initialized = _ole32.CoInitializeEx(None, 0x2) in (0, 1)  # COINIT_APARTMENTTHREADED
+    link = ctypes.c_void_p()
+    persist = ctypes.c_void_p()
+    try:
+        _ole32.CoCreateInstance(ctypes.byref(_CLSID_SHELL_LINK), None, 0x1,  # CLSCTX_INPROC_SERVER
+                                ctypes.byref(_IID_SHELL_LINK_W), ctypes.byref(link))
+        _method(link, 0, ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p))(
+            ctypes.byref(_IID_PERSIST_FILE), ctypes.byref(persist))
+        yield link, persist
+    finally:
+        for interface in (persist, link):
+            if interface:
+                _method(interface, 2, restype=wintypes.ULONG)()
+        if initialized:
+            _ole32.CoUninitialize()
 
-    def _read_default(key_path: str) -> str | None:
-        try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
-                value, kind = winreg.QueryValueEx(key, "")
-        except OSError:
-            return None
-        return value if kind in (winreg.REG_SZ, winreg.REG_EXPAND_SZ) else None
 
-    def _write_default(key_path: str, value: str) -> None:
-        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, key_path) as key:
-            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, value)
+def create_shortcut(path: Path, target: Path, description: str) -> None:
+    with _shell_link() as (link, persist), atomic_path(path, ".lnk") as temporary:
+        _method(link, 20, wintypes.LPCWSTR)(str(target))  # SetPath
+        _method(link, 9, wintypes.LPCWSTR)(str(target.parent))  # SetWorkingDirectory
+        _method(link, 7, wintypes.LPCWSTR)(description)  # SetDescription
+        _method(link, 17, wintypes.LPCWSTR, ctypes.c_int)(str(target), 0)  # SetIconLocation
+        _method(persist, 6, wintypes.LPCWSTR, wintypes.BOOL)(temporary, True)  # Save
 
-    def _delete_tree(key_path: str) -> None:
-        try:
-            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_ALL_ACCESS)
-        except FileNotFoundError:
-            return
-        with key:
-            while True:
-                try:
-                    child = winreg.EnumKey(key, 0)
-                except OSError:
-                    break
-                _delete_tree(rf"{key_path}\{child}")
-        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_path)
 
-    def _delete_if_empty(key_path: str) -> None:
-        try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
-                subkeys, values, _ = winreg.QueryInfoKey(key)
-            if subkeys == 0 and values == 0:
-                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_path)
-        except FileNotFoundError:
-            pass
+def shortcut_target(path: Path) -> Path | None:
+    with _shell_link() as (link, persist):
+        _method(persist, 5, wintypes.LPCWSTR, wintypes.DWORD)(str(path), 0)  # Load, STGM_READ
+        buffer = ctypes.create_unicode_buffer(32768)
+        # GetPath with SLGP_RAWPATH; the find-data argument is optional.
+        _method(link, 3, wintypes.LPWSTR, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)(
+            buffer, len(buffer), None, 0x4)
+        return Path(buffer.value) if buffer.value else None
 
+
+def _read_default(key_path: str) -> str | None:
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+            value, kind = winreg.QueryValueEx(key, "")
+    except OSError:
+        return None
+    return value if kind in (winreg.REG_SZ, winreg.REG_EXPAND_SZ) else None
+
+
+def _write_default(key_path: str, value: str) -> None:
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, key_path) as key:
+        winreg.SetValueEx(key, "", 0, winreg.REG_SZ, value)
+
+
+def _delete_tree(key_path: str) -> None:
+    try:
+        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_ALL_ACCESS)
+    except FileNotFoundError:
+        return
+    with key:
+        while True:
+            try:
+                child = winreg.EnumKey(key, 0)
+            except OSError:
+                break
+            _delete_tree(rf"{key_path}\{child}")
+    winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_path)
+
+
+def _delete_if_empty(key_path: str) -> None:
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+            subkeys, values, _ = winreg.QueryInfoKey(key)
+        if subkeys == 0 and values == 0:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_path)
+    except FileNotFoundError:
+        pass
 
 class DesktopIntegration:
     """The desktop shortcut and .5graft file association of an installed Windows copy.
@@ -267,8 +270,6 @@ def start_uninstaller(root: Path) -> None:
 
     It runs outside the install folder so that folder can be deleted.
     """
-    import subprocess
-
     subprocess.Popen([str(root / "Update.exe"), "--uninstall"], cwd=str(root.parent), close_fds=True,
                      creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
 

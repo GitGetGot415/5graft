@@ -90,12 +90,11 @@ class SmokeWindow(main_window.MainWindow):
 
             self._smoke_folder = tempfile.TemporaryDirectory(prefix="5graft-package-smoke-")
             folder = Path(self._smoke_folder.name)
-            if sys.platform == "win32":
-                from fivegraft.install import create_shortcut, shortcut_target
-                create_shortcut(folder / "5graft.lnk", Path(sys.executable), "Smoke check")
-                target = shortcut_target(folder / "5graft.lnk")
-                assert os.path.normcase(str(target)) == os.path.normcase(sys.executable), target
-                print("PASS Windows shortcut creation", flush=True)
+            from fivegraft.install import create_shortcut, shortcut_target
+            create_shortcut(folder / "5graft.lnk", Path(sys.executable), "Smoke check")
+            target = shortcut_target(folder / "5graft.lnk")
+            assert os.path.normcase(str(target)) == os.path.normcase(sys.executable), target
+            print("PASS Windows shortcut creation", flush=True)
             project = Project.create(width=2, height=2, sprite_width=2, sprite_height=2)
             project.set_duration_ticks(12)
             sprite = project.active_track.sprite

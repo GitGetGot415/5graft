@@ -103,7 +103,7 @@ def collect_licenses(project_root, ffmpeg_exe):
             shutil.copyfile(package.locate_file(item), output)
             notices.append(destination.as_posix())
         if name in QT_DEPENDENCIES:
-            # Some Qt wheels (including macOS 6.8.3) omit license files from
+            # Some Qt wheels omit license files from
             # dist-info. The checked-in upstream texts cover these packages;
             # validate_sources and the version check above verify that snapshot.
             notices.append(f"Qt-for-Python-{manifest['qt_version']}-NOTICES.txt")

@@ -12,10 +12,7 @@
         "PYTHONPATH": "${workspaceFolder}/src",
         "PYDEVD_USE_SYS_MONITORING": "0"
       },
-      "python": "${workspaceFolder}/.venv/bin/python",
-      "windows": {
-        "python": "${workspaceFolder}\\.venv\\Scripts\\python.exe"
-      }
+      "python": "${workspaceFolder}\\.venv\\Scripts\\python.exe"
     }
   ]
 }

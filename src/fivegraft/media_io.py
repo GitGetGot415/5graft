@@ -8,7 +8,6 @@ from dataclasses import replace
 from contextlib import ExitStack
 from io import BytesIO
 from collections.abc import Iterable
-import os
 import re
 import subprocess
 import tempfile
@@ -61,7 +60,7 @@ def ffmpeg_executable() -> str:
 
 
 def _flags() -> int:
-    return subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    return subprocess.CREATE_NO_WINDOW
 
 
 def _bounded_error(stream) -> str:

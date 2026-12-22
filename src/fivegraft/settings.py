@@ -7,7 +7,6 @@ import json
 import math
 from pathlib import Path
 import re
-import sys
 
 from PySide6.QtGui import QKeySequence
 
@@ -41,17 +40,16 @@ ACTION_LABELS = {tool: TOOL_INFO[tool].label for tool in DEFAULT_TOOL_SHORTCUTS}
 
 
 def default_shortcuts() -> dict[str, str]:
-    modifier = "Meta" if sys.platform == "darwin" else "Ctrl"
     return {
         **DEFAULT_TOOL_SHORTCUTS,
-        "undo": f"{modifier}+Z",
-        "redo": "Meta+Shift+Z" if sys.platform == "darwin" else "Ctrl+Y",
-        "copy_selection": f"{modifier}+C",
-        "paste_selection": f"{modifier}+V",
-        "open": f"{modifier}+O",
-        "save": f"{modifier}+S",
-        "zoom_in": f"{modifier}++",
-        "zoom_out": f"{modifier}+-",
+        "undo": "Ctrl+Z",
+        "redo": "Ctrl+Y",
+        "copy_selection": "Ctrl+C",
+        "paste_selection": "Ctrl+V",
+        "open": "Ctrl+O",
+        "save": "Ctrl+S",
+        "zoom_in": "Ctrl++",
+        "zoom_out": "Ctrl+-",
     }
 
 

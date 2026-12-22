@@ -3,7 +3,6 @@ from pathlib import Path
 from qt_helpers import flush
 from threading import Event
 from unittest.mock import MagicMock, patch
-import sys
 import tempfile
 import wave
 
@@ -159,9 +158,8 @@ def test_preview_folder_is_removed_once_its_file_is_released(tmp_path):
     # Python opens files without delete sharing, as a media player can on Windows.
     with preview.open("rb"):
         discard_preview_folder(folder)
-        if sys.platform == "win32":
-            QTest.qWait(PREVIEW_CLEANUP_INTERVAL_MS * 3)
-            assert preview.exists()
+        QTest.qWait(PREVIEW_CLEANUP_INTERVAL_MS * 3)
+        assert preview.exists()
     assert wait_until_removed(folder.name)
 
 

@@ -19,7 +19,7 @@ Nothing is published unless every build succeeds, so existing copies never see a
 
 ## Building locally
 
-The workflow uses the same script as a local build. On Windows, after setting the version, run this from the repository folder:
+5graft is built and released only on Windows. The workflow uses the same script as a local build. After setting the version, run this from the repository folder:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\release_windows.ps1
@@ -38,17 +38,7 @@ Use `-SkipInstall` for an existing environment with development dependencies and
 
 For a double-click launch, use `scripts\release_windows.cmd`; it keeps the window open until you press a key. Every run saves complete output and the failing step to `build\release-runs\<run-id>\release.log`, including installation and build output; the 10 most recent runs are kept. If the script fails, inspect the log's final error rather than assuming normal PyInstaller INFO/WARNING messages are failures.
 
-On macOS, after setting the version, run this from the repository folder:
-
-```sh
-sh scripts/release_macos.sh
-```
-
-This creates `.venv` with Python 3.13 if needed, installs `.[dev]`, builds the app, and packages the complete bundle as `dist/5graft-v<version>-macos-arm64.zip` or `dist/5graft-v<version>-macos-x64.zip` according to the build machine. It does not run tests or frozen smoke checks; run those separately when needed. Run it separately on Apple Silicon and Intel for both downloads. Use `--skip-install` with an existing environment or `--replace-archive` to replace an existing ZIP after checks pass. The script does not sign, notarize, commit, push, or publish; complete signing and notarization before public distribution.
-
-The workflow does not build macOS yet. Until it does, attach macOS ZIPs to the published release by hand, with explicit platform names such as `5graft-v2-macos-arm64.zip` and `5graft-v2-macos-x64.zip`. Keep older releases available.
-
-Installed Windows copies use Velopack's GitHub source: it reads `releases.win.json` from the newest published stable release, downloads the delta (or full) package in the background, and verifies it against the feed's checksums. The user chooses **Yes** (restart and install), **Later** (install when 5graft closes), or **No**; a declined download is kept and offered again at the next startup check. The update installs only after 5graft exits; `Update.exe` replaces the files and the old version keeps working if that fails. Other copies (macOS, source runs, and the bare `dist\5graft` folder) query GitHub's latest stable release endpoint and link to the release page, so release tags must still be `vN`. A commit, tag alone, draft, or prerelease does not advertise an update. The public repository and published release must be accessible without authentication; never bundle a GitHub token.
+Installed Windows copies use Velopack's GitHub source: it reads `releases.win.json` from the newest published stable release, downloads the delta (or full) package in the background, and verifies it against the feed's checksums. The user chooses **Yes** (restart and install), **Later** (install when 5graft closes), or **No**; a declined download is kept and offered again at the next startup check. The update installs only after 5graft exits; `Update.exe` replaces the files and the old version keeps working if that fails. Other copies (source runs and the bare `dist\5graft` folder) query GitHub's latest stable release endpoint and link to the release page, so release tags must still be `vN`. A commit, tag alone, draft, or prerelease does not advertise an update. The public repository and published release must be accessible without authentication; never bundle a GitHub token.
 
 To test updates before publishing, install the previous version's `5graft-win-Setup.exe` into a temporary folder with `--installto <folder>`, pack the new version into a copy of that feed, and start the installed `current\5graft.exe` with `FIVEGRAFT_UPDATE_SOURCE` set to the feed folder; it checks there instead of GitHub. Uninstall it from **Installed apps** afterwards.
 
@@ -56,22 +46,13 @@ To test updates before publishing, install the previous version's `5graft-win-Se
 
 `scripts/smoke.spec` builds the production spec with the same entry point, resources, and exclusions, adding a console and a test-only runtime hook (`scripts/package_smoke_hook.py`). Production builds never include the hook. The hook uses temporary preferences and projects, disables automatic update checks, and exits with a failure status if a check fails. It covers frozen startup and version metadata, bundled fonts, icons, and notices, visible dialogs with appearance and font changes, the code workspace and timeline, project and PNG round trips, still-image and SVG imports, APNG/GIF import and export, MP4 import and export with audio through the bundled FFmpeg, and Qt Multimedia audio loading. Optional `.5graft` arguments open the first project through normal startup and validate all supplied projects.
 
-On Windows:
-
 ```powershell
 .\.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean scripts\smoke.spec
 $env:QT_QPA_PLATFORM = 'offscreen'
 .\dist\5graft-smoke\5graft-smoke.exe
 ```
 
-On macOS:
-
-```sh
-.venv/bin/python -m PyInstaller --noconfirm --clean scripts/smoke.spec
-QT_QPA_PLATFORM=offscreen dist/5graft-smoke.app/Contents/MacOS/5graft-smoke
-```
-
-`scripts/audit_bundle.py` reports a distribution's total size, component totals, and largest files without changing it, for example `python scripts/audit_bundle.py dist/5graft` (or `dist/5graft.app`). On Windows, the spec leaves out Qt's QML, Quick, PDF, virtual keyboard, and software OpenGL files, which 5graft does not use; the build stops if a kept file still links one. Signing, installing and uninstalling, and physical microphone capture are separate release checks.
+`scripts/audit_bundle.py` reports a distribution's total size, component totals, and largest files without changing it, for example `python scripts/audit_bundle.py dist/5graft`. The spec leaves out Qt's QML, Quick, PDF, virtual keyboard, and software OpenGL files, which 5graft does not use; the build stops if a kept file still links one. Signing, installing and uninstalling, and physical microphone capture are separate release checks.
 
 ## Before making the repository public
 
@@ -85,7 +66,7 @@ Before publishing binary downloads, complete the dependency notices and correspo
 
 5graft's own source and supplied icon assets use [GPL-3.0-only](../LICENSE). Include the full `LICENSE` and applicable third-party notices with each distribution; the PyInstaller spec bundles 5graft's license automatically. For binary downloads distributed through GitHub, provide the matching GPL corresponding source alongside them with clear download instructions, including the build scripts and resources needed to build that release. Keep the source tied to the exact release tag. See [GPLv3 section 6](https://www.gnu.org/licenses/gpl-3.0.html#section6) for source distribution terms.
 
-The shared PyInstaller spec automatically collects dependency license texts and a version/checksum inventory into `docs/licenses` inside the packaged app. On Windows this is `5graft/_internal/docs/licenses`; on macOS it is `5graft.app/Contents/Resources/docs/licenses`. It works for direct builds and both release scripts without network access. The frozen smoke check verifies every inventoried file. Refresh the checked-in notices and `docs/licenses/SOURCES.json` when changing Qt or W95FA; a mismatch stops the build.
+The shared PyInstaller spec automatically collects dependency license texts and a version/checksum inventory into `docs/licenses` inside the packaged app. In the built app this is `5graft/_internal/docs/licenses`. It works for direct builds and the release script without network access. The frozen smoke check verifies every inventoried file. Refresh the checked-in notices and `docs/licenses/SOURCES.json` when changing Qt or W95FA; a mismatch stops the build.
 
 Bundled dependencies keep their own licenses. In particular, 5graft's source archive does not supply FFmpeg's corresponding source; handle the exact bundled FFmpeg build and any additional codec/platform notices as described in [third-party notices](THIRD_PARTY_NOTICES.md). Including license texts does not provide corresponding source.
 

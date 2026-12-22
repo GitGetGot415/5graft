@@ -1,24 +1,14 @@
-import sys
 import uuid
-from pathlib import Path
 
 import pytest
 
 from fivegraft import install
 from fivegraft.install import DesktopIntegration, data_directory, install_root, remove_installed_data
 
-windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows desktop integration")
-
 
 def test_data_directory_is_a_5graft_folder_outside_the_install_folder(monkeypatch, tmp_path):
-    monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
     assert data_directory() == tmp_path / "Roaming" / "5graft"
-    monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    assert data_directory() == tmp_path / "config" / "5graft"
-    monkeypatch.setattr(sys, "platform", "darwin")
-    assert data_directory() == Path.home() / "Library" / "Application Support" / "5graft"
 
 
 def test_settings_and_logs_live_in_the_data_directory(monkeypatch, tmp_path):
@@ -54,7 +44,6 @@ def classes_key():
     install._delete_if_empty(r"Software\5graft-tests")
 
 
-@windows_only
 def test_desktop_shortcut_and_file_association_round_trip(tmp_path, classes_key):
     executable = tmp_path / "install" / "current" / "5graft.exe"
     executable.parent.mkdir(parents=True)
@@ -80,7 +69,6 @@ def test_desktop_shortcut_and_file_association_round_trip(tmp_path, classes_key)
     assert install._read_default(rf"{classes_key}\5graft.Project") is None
 
 
-@windows_only
 def test_other_shortcuts_and_associations_are_left_alone(tmp_path, classes_key):
     desktop = tmp_path / "Desktop"
     desktop.mkdir()
@@ -95,7 +83,6 @@ def test_other_shortcuts_and_associations_are_left_alone(tmp_path, classes_key):
     assert install._read_default(rf"{classes_key}\.5graft") == "Other.Project"
 
 
-@windows_only
 def test_uninstall_cleanup_removes_integration_settings_and_logs(tmp_path, classes_key):
     desktop = tmp_path / "Desktop"
     desktop.mkdir()
@@ -114,7 +101,6 @@ def test_uninstall_cleanup_removes_integration_settings_and_logs(tmp_path, class
     remove_installed_data(integration, data)  # Running again finds nothing left and does not fail.
 
 
-@windows_only
 def test_uninstaller_runs_the_installed_apps_command_outside_the_install_folder(tmp_path):
     import subprocess
     from unittest.mock import patch
