@@ -11,7 +11,9 @@ Increment `version.txt` and push it to `main`. The [Release workflow](../.github
 1. Checks that the version is a whole number greater than the latest published release. A version that is already published does nothing; a draft left by a failed run is deleted and rebuilt.
 2. On a Windows runner, runs the tests and the [frozen smoke check](#frozen-smoke-check), downloads the previous release's update feed so Velopack can make a delta update, and builds and packs with `scripts\release_windows.ps1`.
 3. Uploads `5graft-win.zip`, the update packages, and the feed to a draft release tagged `vN`, built from the pushed commit.
-4. Publishes the draft as the latest stable release with generated release notes. GitHub creates the tag and attaches the matching source archive.
+4. Labels the assets so `5graft-win.zip` reads as the download and the rest as updater files, then publishes the draft as the latest stable release. The notes start with the download section from `.github/release-notes.md` (edit its wording there; `{version}` and `{repository}` are filled in), followed by GitHub's generated changes. GitHub creates the tag and attaches the matching source archive.
+
+Labels change only what the release page shows; downloads keep their file names, which Velopack's updater matches. A new kind of asset publishes with a warning until it gets a label in the workflow. `https://github.com/GitGetGot415/5graft/releases/latest/download/5graft-win.zip` always downloads the newest release's ZIP.
 
 Nothing is published unless every build succeeds, so existing copies never see a partial release. Follow a run under the repository's **Actions** tab; a failed Windows build keeps its `release.log` as a run artifact. To publish the current `version.txt` without a new push, such as the first release or a retry, run the workflow manually from **Actions > Release > Run workflow**. Do not change the project format for a bug fix or feature that leaves saved project data unchanged. Complete the signing and dependency-notice work below before relying on releases publicly.
 

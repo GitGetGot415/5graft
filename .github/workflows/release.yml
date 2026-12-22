@@ -112,9 +112,39 @@ jobs:
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
+      - uses: actions/checkout@v4
+      - name: Label the downloads
+        # GitHub shows an asset's label instead of its file name. Downloads keep
+        # their real names, which are what Velopack's updater looks for.
+        run: |
+          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq ".[] | select(.tag_name == \"v$VERSION\") | .id" | head -n 1)
+          if [ -z "$release_id" ]; then
+            echo "::error::The draft release v$VERSION was not found."
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" --paginate \
+            --jq '.[] | "\(.id) \(.name)"' | while read -r id name; do
+            case "$name" in
+              5graft-win.zip) label="⬇️ 5graft for Windows — download this" ;;
+              *-full.nupkg) label="Updater file (not needed) — full package" ;;
+              *-delta.nupkg) label="Updater file (not needed) — update package" ;;
+              releases.*.json | RELEASES) label="Updater file (not needed) — update list" ;;
+              *)
+                echo "::warning::No label for release asset $name; add one in release.yml."
+                continue ;;
+            esac
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/assets/$id" -f label="$label" > /dev/null
+          done
       - name: Publish the release
         run: |
-          notes=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+          # .github/release-notes.md opens the notes with the download link.
+          sed -e "s|{version}|$VERSION|g" -e "s|{repository}|$GITHUB_REPOSITORY|g" \
+            .github/release-notes.md > release-notes.md
+          changes=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
             -f tag_name="v$VERSION" -f target_commitish="$GITHUB_SHA" --jq .body 2>/dev/null || true)
+          if [ -n "$changes" ]; then
+            printf '\n%s\n' "$changes" >> release-notes.md
+          fi
           gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" \
-            --draft=false --latest --notes "${notes:-5graft $VERSION}"
+            --draft=false --latest --notes-file release-notes.md
