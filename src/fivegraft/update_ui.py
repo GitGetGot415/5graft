@@ -10,7 +10,20 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QCheckBox, QMessageBox
 
 from . import __version__
-from .updates import InstalledUpdater, UpdateChecker, display_version, installed_update_manager, version_number
+from .updates import InstalledUpdater, UpdateChecker, installed_update_manager
+from .versioning import bump_kind, parse_version
+
+
+def migration_note(version) -> str:
+    """A minor or major update converts saved data that older versions then cannot read."""
+    try:
+        kind = bump_kind(parse_version(__version__), parse_version(str(version)))
+    except ValueError:
+        return ""
+    if kind == "patch":
+        return ""
+    return (" This update converts projects and settings to a newer format; "
+            "projects you save afterwards can't be opened by earlier versions of 5graft.")
 
 
 class UpdateController(QObject):
@@ -88,11 +101,12 @@ class UpdateController(QObject):
         manual, self._manual = self._manual, False
         if manual:
             self.window.statusBar().clearMessage()
-        if release.version > version_number(__version__):
+        if release.version > parse_version(__version__):
             self._show_message(
                 f"5graft {release.version} is available. You have version {__version__}.",
                 "View the release notes and download the update from GitHub. "
-                "Save your work before replacing the app. Your project files stay on your computer.",
+                "Save your work before replacing the app. Your project files stay on your computer."
+                + migration_note(release.version),
                 choices=(("View update", lambda: self._open_release(release)), ("Later", None)),
             )
         elif manual:
@@ -102,7 +116,7 @@ class UpdateController(QObject):
         if update is None:
             self._completed_up_to_date()
             return
-        self._downloading = display_version(update.TargetFullRelease.Version)
+        self._downloading = update.TargetFullRelease.Version
         self._progress(0)
         self.installed.download(update)
 
@@ -136,12 +150,13 @@ class UpdateController(QObject):
 
     def _show_ready(self):
         # A pending update from an earlier session is an asset; a fresh download is UpdateInfo.
-        version = display_version(getattr(self._ready, "TargetFullRelease", self._ready).Version)
+        version = getattr(self._ready, "TargetFullRelease", self._ready).Version
         self._show_message(
             "A new 5graft update is available. Would you like to update?",
             f"Yes restarts 5graft and installs version {version}. "
             "Later installs it when you close 5graft. "
-            f"No keeps version {__version__} for now. Your projects and settings are kept.",
+            f"No keeps version {__version__} for now. Your projects and settings are kept."
+            + migration_note(version),
             choices=(("Yes", self._install_now), ("Later", self._install_later), ("No", self._decline)),
         )
 

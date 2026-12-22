@@ -11,8 +11,12 @@ from PySide6.QtWidgets import QDialog, QMainWindow
 from fivegraft import __version__
 from fivegraft.settings import AppSettings, load_settings, save_settings
 from fivegraft.updates import (CHECK_TIMEOUT_MS, LATEST_RELEASE_URL, MAX_RESPONSE_BYTES,
-                              RELEASES_URL, Release, UpdateChecker, parse_release, version_number)
-from fivegraft.update_ui import UpdateController
+                              RELEASES_URL, Release, UpdateChecker, parse_release)
+from fivegraft.update_ui import UpdateController, migration_note
+from fivegraft.versioning import Version, parse_version
+
+CURRENT = parse_version(__version__)
+NEXT = Version(CURRENT.major, CURRENT.minor, CURRENT.patch + 1)
 
 
 @pytest.fixture(scope="module")
@@ -20,7 +24,7 @@ def app():
     return qt_app()
 
 
-def release_bytes(tag="v2", **changes):
+def release_bytes(tag="v1.0.2", **changes):
     return json.dumps({"tag_name": tag, "draft": False, "prerelease": False, **changes}).encode()
 
 
@@ -66,14 +70,15 @@ def checker_with_reply(reply):
     return checker, manager, completed, failed
 
 
-def test_numeric_versions_and_trusted_download_page():
-    assert version_number("v10") > version_number("2")
-    assert version_number(__version__) >= 1
-    assert parse_release(release_bytes("v12", html_url="https://untrusted.example")) == Release(12, f"{RELEASES_URL}/tag/v12")
-    assert parse_release(release_bytes("2")).url.endswith("/tag/2")
+def test_semantic_versions_and_trusted_download_page():
+    assert parse_version("v1.10.0") > parse_version("1.9.12") > parse_version("1.9.2")
+    assert parse_release(release_bytes("v1.2.3", html_url="https://untrusted.example")) == Release(
+        Version(1, 2, 3), f"{RELEASES_URL}/tag/v1.2.3")
+    assert parse_release(release_bytes("1.2.3")).url.endswith("/tag/1.2.3")
 
 
-@pytest.mark.parametrize("tag", ["0", "v0", "-2", "v2-beta", "1.0.0", " 2", "02", True, None, "v9999999999"])
+@pytest.mark.parametrize("tag", ["2", "v2", "1.0", "1.0.0.0", "01.0.0", "1.0.0-beta", " 1.0.0", "v0.0.0",
+                                 "-1.0.0", True, None, "v9999999999.0.0"])
 def test_rejects_invalid_release_versions(tag):
     with pytest.raises(ValueError):
         parse_release(release_bytes(tag))
@@ -103,7 +108,7 @@ def test_async_request_is_bounded_and_duplicate_checks_are_coalesced(app):
     reply.readyRead.emit()
     reply.finished.emit()
     assert not checker.busy
-    assert completed == [Release(2, f"{RELEASES_URL}/tag/v2")]
+    assert completed == [Release(Version(1, 0, 2), f"{RELEASES_URL}/tag/v1.0.2")]
     assert not failed
 
 
@@ -144,13 +149,13 @@ def test_cancel_does_not_notify_or_finish_a_later_check(app):
     checker.check()
     checker.cancel()
     assert first.aborted and not checker.busy
-    second = Reply(release_bytes("v3"))
+    second = Reply(release_bytes("v1.0.3"))
     manager.get.return_value = second
     checker.check()
     first.finished.emit()
     assert checker.busy and not completed and not failed
     second.finished.emit()
-    assert [release.version for release in completed] == [3]
+    assert [release.version for release in completed] == [Version(1, 0, 3)]
 
 
 @pytest.fixture
@@ -178,7 +183,7 @@ def test_startup_opt_out_and_manual_check(controller):
 def test_startup_failures_and_current_versions_are_silent(controller):
     ui, _ = controller
     ui._failed("offline")
-    ui._completed(Release(1, RELEASES_URL))
+    ui._completed(Release(CURRENT, RELEASES_URL))
     assert ui._dialog is None
     ui.check(manual=True)
     ui.checker.cancel()
@@ -192,14 +197,13 @@ def test_manual_check_promotes_an_inflight_startup_check(controller):
     ui.check(manual=True)
     assert manager.get.call_count == 1
     ui.checker.cancel()
-    ui._completed(Release(1, RELEASES_URL))
+    ui._completed(Release(CURRENT, RELEASES_URL))
     assert "up to date" in ui._dialog.text()
 
 
 def test_new_release_dialog_opens_trusted_page_and_persists_opt_out(controller):
     ui, _ = controller
-    number = version_number(__version__) + 1
-    release = Release(number, f"{RELEASES_URL}/tag/v{number}")
+    release = Release(NEXT, f"{RELEASES_URL}/tag/{NEXT.tag}")
     ui._completed(release)
     box = ui._dialog
     assert not box.isModal()
@@ -224,8 +228,7 @@ def test_settings_opt_out_cancels_background_check(controller):
 
 def test_open_notification_tracks_preferences_changed_in_settings(controller):
     ui, _ = controller
-    number = version_number(__version__) + 1
-    ui._completed(Release(number, f"{RELEASES_URL}/tag/v{number}"))
+    ui._completed(Release(NEXT, f"{RELEASES_URL}/tag/{NEXT.tag}"))
     assert ui._dialog.checkBox().isChecked()
     ui.window.settings.check_updates_on_startup = False
     ui.settings_changed()
@@ -267,17 +270,15 @@ import time
 import velopack
 
 from qt_helpers import close_window, flush, open_window
-from fivegraft.updates import InstalledUpdater, UPDATE_SOURCE_ENV, display_version, installed_update_manager
-
-NEXT = version_number(__version__) + 1
+from fivegraft.updates import InstalledUpdater, UPDATE_SOURCE_ENV, installed_update_manager
 
 
-def asset(version=f"{NEXT}.0.0"):
+def asset(version=str(NEXT)):
     return velopack.VelopackAsset("5graft", version, "Full", f"5graft-{version}-full.nupkg",
                                   "", "", 1, "", "")
 
 
-def update_info(version=f"{NEXT}.0.0"):
+def update_info(version=str(NEXT)):
     return velopack.UpdateInfo(asset(version), [], False)
 
 
@@ -318,9 +319,16 @@ def click(box, text):
     next(button for button in box.buttons() if button.text() == text).click()
 
 
-def test_versions_display_as_whole_numbers():
-    assert display_version("7.0.0") == "7"
-    assert display_version("7.1.0") == "7.1.0"
+def test_minor_and_major_updates_warn_that_saved_data_is_converted(app):
+    minor = Version(CURRENT.major, CURRENT.minor + 1, 0)
+    assert migration_note(NEXT) == ""
+    assert "newer format" in migration_note(minor)
+    assert "newer format" in migration_note(Version(CURRENT.major + 1, 0, 0))
+    assert migration_note("not a version") == ""
+    ui = installed_controller(FakeVelopack(update_info(str(minor))))
+    ui._startup_check()
+    assert "newer format" in ui._dialog.informativeText()
+    click(ui._dialog, "No")
 
 
 def test_installed_copy_downloads_in_background_then_asks_when_to_update(app):
@@ -342,7 +350,7 @@ def test_installed_copy_downloads_in_background_then_asks_when_to_update(app):
     ui.dispose()
     ui.dispose()
     assert manager.calls[2:] == [("install", manager.calls[2][1], True, False)]
-    assert manager.calls[2][1].TargetFullRelease.Version == f"{NEXT}.0.0"
+    assert manager.calls[2][1].TargetFullRelease.Version == str(NEXT)
 
 
 @pytest.mark.parametrize("answer", ["No", "close"])

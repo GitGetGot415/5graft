@@ -30,14 +30,15 @@ jobs:
       previous: ${{ steps.check.outputs.previous }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The version check reads the previous release's format numbers from its tag.
+          fetch-depth: 0
       - id: check
         name: Check version.txt against published releases
         run: |
           version=$(tr -d '[:space:]' < version.txt)
-          if ! [[ "$version" =~ ^[1-9][0-9]{0,8}$ ]]; then
-            echo "::error::version.txt must contain a positive whole number, such as 1 or 2."
-            exit 1
-          fi
+          # Validate first: the version names the release tag below.
+          python3 scripts/check_release_version.py
           echo "version=$version" >> "$GITHUB_OUTPUT"
           state=$(gh release view "v$version" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || echo missing)
           if [ "$state" = false ]; then
@@ -50,10 +51,8 @@ jobs:
             gh release delete "v$version" --repo "$GITHUB_REPOSITORY" --yes
           fi
           latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null || true)
-          if [ -n "$latest" ] && [ "${latest#v}" -ge "$version" ]; then
-            echo "::error::version.txt ($version) must be greater than the latest release ($latest)."
-            exit 1
-          fi
+          # Newer than the latest release, and a minor bump if the project or settings format changed.
+          python3 scripts/check_release_version.py "$latest"
           echo "previous=$latest" >> "$GITHUB_OUTPUT"
           echo "release=true" >> "$GITHUB_OUTPUT"
 

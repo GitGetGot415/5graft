@@ -9,7 +9,6 @@ from dataclasses import dataclass
 import json
 import logging
 import os
-import re
 import sys
 import threading
 from urllib.parse import quote
@@ -18,6 +17,7 @@ from PySide6.QtCore import QObject, QTimer, QUrl, Signal
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
 from . import __version__
+from .versioning import Version, parse_version
 
 REPOSITORY = "GitGetGot415/5graft"
 REPOSITORY_URL = f"https://github.com/{REPOSITORY}"
@@ -30,16 +30,9 @@ MAX_RESPONSE_BYTES = 1024 * 1024
 CHECK_TIMEOUT_MS = 10_000
 
 
-def version_number(value: str) -> int:
-    """Public releases use positive integer versions, optionally prefixed by v."""
-    if not isinstance(value, str) or not re.fullmatch(r"v?[1-9][0-9]{0,8}", value):
-        raise ValueError("The release version must be a positive whole number, such as v2")
-    return int(value.removeprefix("v"))
-
-
 @dataclass(frozen=True)
 class Release:
-    version: int
+    version: Version
     url: str
 
 
@@ -50,7 +43,7 @@ def parse_release(payload: bytes) -> Release:
     if not isinstance(data, dict) or data.get("draft") is not False or data.get("prerelease") is not False:
         raise ValueError("GitHub did not return a published stable release")
     tag = data.get("tag_name")
-    version = version_number(tag)
+    version = parse_version(tag)
     # Construct the URL ourselves: remote release text cannot redirect users elsewhere.
     return Release(version, f"{RELEASES_URL}/tag/{quote(tag, safe='')}")
 
@@ -146,11 +139,6 @@ class UpdateChecker(QObject):
             self.failed.emit(f"Could not read GitHub's release information: {error}")
         else:
             self.completed.emit(release)
-
-
-def display_version(version: str) -> str:
-    """Velopack packs 5graft's whole-number version N as N.0.0."""
-    return version.removesuffix(".0.0")
 
 
 def installed_update_manager():

@@ -82,11 +82,11 @@ try {
     }
     $pythonExe = Join-Path $projectRoot '.venv\Scripts\python.exe'
     $releaseVersion = (Get-Content -LiteralPath (Join-Path $projectRoot 'version.txt') -Raw).Trim()
-    if ($releaseVersion -notmatch '^[1-9][0-9]{0,8}$') {
-        throw 'version.txt must contain a positive whole number, such as 1 or 2.'
+    # The same rule as src/fivegraft/versioning.py: MAJOR.MINOR.PATCH, no leading zeros or suffixes.
+    if ($releaseVersion -notmatch '^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$' -or $releaseVersion -eq '0.0.0') {
+        throw 'version.txt must contain a version such as 1.0.1; see docs/RELEASING.md.'
     }
-    # Velopack needs semantic versions; 5graft's whole-number version N becomes N.0.0.
-    $packVersion = "$releaseVersion.0.0"
+    $packVersion = $releaseVersion
     $distributionRoot = Join-Path $projectRoot 'dist'
     $appFolder = Join-Path $distributionRoot '5graft'
     $releasesFolder = Join-Path $distributionRoot 'releases'

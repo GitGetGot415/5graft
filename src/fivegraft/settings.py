@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 import json
 import math
@@ -16,7 +17,12 @@ from .install import data_directory
 from .tools import TOOL_INFO
 from .block_registry import CATEGORIES
 
+# The settings file format. Bump it only when an existing setting's stored value changes meaning
+# or shape (a rename, new units, a new structure); added or removed settings need no bump. A bump
+# needs a conversion from the previous format in SETTINGS_MIGRATIONS and a minor app version.
 SETTING_VERSION = 1
+# SETTINGS_MIGRATIONS[n] turns a format-n settings dict into format n + 1.
+SETTINGS_MIGRATIONS: dict[int, Callable[[dict], dict]] = {}
 BLOCK_TRAY_MODES = ("Full", "Lite", "Compact")
 RECENT_COLOR_LIMIT = 8
 DEFAULT_ROTATION_SNAP_RANGE = 3.0
@@ -119,7 +125,8 @@ class AppSettings:
 
     @classmethod
     def from_json(cls, data: object) -> "AppSettings":
-        if not isinstance(data, dict) or data.get("version") != SETTING_VERSION:
+        data = migrate_settings(data)
+        if data is None:
             return cls()
         settings = cls()
         appearance = data.get("appearance")
@@ -175,6 +182,23 @@ class AppSettings:
         if shortcut_conflict(settings.shortcuts):
             settings.shortcuts = default_shortcuts()
         return settings
+
+
+def migrate_settings(data: object) -> dict | None:
+    """Convert settings saved in an earlier format; None for a newer, unknown, or invalid format."""
+    if not isinstance(data, dict):
+        return None
+    version = data.get("version")
+    if type(version) is not int or not 1 <= version <= SETTING_VERSION:
+        return None
+    while version < SETTING_VERSION:
+        convert = SETTINGS_MIGRATIONS.get(version)
+        if convert is None:
+            return None
+        data = convert(dict(data))
+        version += 1
+        data["version"] = version
+    return data
 
 
 def settings_path() -> Path:

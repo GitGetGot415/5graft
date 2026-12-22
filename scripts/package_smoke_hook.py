@@ -17,7 +17,8 @@ from PySide6.QtWidgets import QApplication
 
 from fivegraft import settings
 from fivegraft import __version__
-from fivegraft.updates import Release, RELEASES_URL, version_number
+from fivegraft.updates import Release, RELEASES_URL
+from fivegraft.versioning import Version, parse_version
 from fivegraft.animation import AudioClip, new_id
 from fivegraft.apng_io import load_apng, save_apng
 from fivegraft.app import available_fonts, apply_app_font
@@ -64,7 +65,7 @@ class SmokeWindow(main_window.MainWindow):
             assert {"Python", "Pillow", "PySide6", "shiboken6", "PyInstaller", "imageio-ffmpeg", "FFmpeg executable"} <= {item["name"] for item in inventory["components"]}
             assert QApplication.instance().applicationVersion() == __version__
             assert resource_path("version.txt").read_text(encoding="utf-8").strip() == __version__
-            assert version_number(__version__) >= 1
+            current = parse_version(__version__)
             for path in sys.argv[1:]:
                 load_project(Path(path)).validate()
             print("PASS frozen startup, fonts, icons, notices and sample projects", flush=True)
@@ -73,7 +74,7 @@ class SmokeWindow(main_window.MainWindow):
                        ColorPicker((12, 34, 56, 128), [], self),
                        CustomBlockDialog(self.settings, parent=self),
                        SetupWizard(self.settings)]
-            self.updates._completed(Release(version_number(__version__) + 1, RELEASES_URL))
+            self.updates._completed(Release(Version(current.major, current.minor, current.patch + 1), RELEASES_URL))
             dialogs.append(self.updates._dialog)
             for dialog in dialogs:
                 dialog.show()

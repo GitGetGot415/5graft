@@ -2,15 +2,25 @@
 
 ## App version and release
 
-The root `version.txt`, alongside `README.md` and `LICENSE`, is the single source of the app version. The initial version is `1`; subsequent releases use `2`, `3`, etc. Python package metadata, the Projects menu, application metadata, and startup logs use this file. GitHub release tags must match it, with an optional `v` prefix (prefer `v1`, `v2`, etc.). Decimal versions and prerelease suffixes are not supported by this numbering policy.
+The root `version.txt`, alongside `README.md` and `LICENSE`, is the single source of the app version: `MAJOR.MINOR.PATCH`, starting at `1.0.0`, with no leading zeros or suffixes such as `-beta`. Python package metadata, the Projects menu, application metadata, startup logs, and Velopack's packages use it unchanged, and release tags add a `v` (`v1.0.1`). `src/fivegraft/versioning.py` parses and compares versions.
+
+Change it by hand once per release; the version describes everything since the previous release, and the largest change decides the bump:
+
+| Since the previous release | Bump | Example |
+|---|---|---|
+| Saved projects and settings use the same formats | Patch | 1.0.1 → 1.0.2 |
+| `SCHEMA_VERSION` (`project_io.py`) or `SETTING_VERSION` (`settings.py`) went up, with a conversion from the previous format | Minor; patch resets to 0 | 1.0.2 → 1.1.0 |
+| Something massive | Major; minor and patch reset to 0 | 1.4.3 → 2.0.0 |
+
+The format numbers are separate integers that go up by one with each format change; they do not follow the app version. Conversions chain: `PROJECT_MIGRATIONS` and `SETTINGS_MIGRATIONS` each map format `n` to `n + 1`, so any earlier file reaches the current format. A minor or major update tells users, before installing, that projects saved afterwards can't be opened by earlier versions.
 
 ## Publishing a release
 
 Increment `version.txt` and push it to `main`. The [Release workflow](../.github/workflows/release.yml) then:
 
-1. Checks that the version is a whole number greater than the latest published release. A version that is already published does nothing; a draft left by a failed run is deleted and rebuilt.
+1. Runs `scripts/check_release_version.py`: the version must be valid and newer than the latest published release, and if either format number changed since that release's tag, at least the minor version must go up (otherwise it fails and names the version to use). A minor release without a format change publishes with a warning. A version that is already published does nothing; a draft left by a failed run is deleted and rebuilt.
 2. On a Windows runner, runs the tests and the [frozen smoke check](#frozen-smoke-check), downloads the previous release's update feed so Velopack can make a delta update, and builds and packs with `scripts\release_windows.ps1`.
-3. Uploads the `5graft-win-Setup.exe` installer, the update packages, and the feed to a draft release tagged `vN`, built from the pushed commit.
+3. Uploads the `5graft-win-Setup.exe` installer, the update packages, and the feed to a draft release tagged `vMAJOR.MINOR.PATCH`, built from the pushed commit.
 4. Labels the assets so `5graft-win-Setup.exe` reads as the download and the rest as updater files, then publishes the draft as the latest stable release. The notes start with the download section from `.github/release-notes.md` (edit its wording there; `{version}` and `{repository}` are filled in), followed by GitHub's generated changes. GitHub creates the tag and attaches the matching source archive.
 
 Labels change only what the release page shows; downloads keep their file names, which Velopack's updater matches. A new kind of asset publishes with a warning until it gets a label in the workflow. `https://github.com/GitGetGot415/5graft/releases/latest/download/5graft-win-Setup.exe` always downloads the newest release's installer.
@@ -32,13 +42,13 @@ This creates `.venv` if needed using the Python 3.13 launcher, installs `.[dev]`
 - `5graft-win-Setup.exe`: the only download; there is no portable ZIP (`--noPortable`). It installs 5graft for the current user, without administrator access, into `%LocalAppData%\5graft`: Velopack's `Update.exe`, which installs updates, and the app in `current\`. It registers an uninstaller under **Settings > Apps > Installed apps**, adds only a Start menu shortcut (`--shortcuts StartMenuRoot`), and starts 5graft, whose first-run setup (`setup_wizard.py`) offers a desktop shortcut and the `.5graft` file association. Uninstalling deletes the install folder and the shortcuts pointing into it; beforehand, 5graft's uninstall hook (`install.py`) removes the file association and its own settings, logs, and added fonts from `%AppData%\5graft`, leaving other files there, and moves any `.5graft` projects inside the install folder to `Documents\5graft_recovered_projects`.
 - `5graft-<N>.0.0-full.nupkg`, any `5graft-<N>.0.0-delta.nupkg`, `releases.win.json`, and `RELEASES`: the update packages and feed that existing copies download. `assets.win.json` is vpk's list of files to upload and is not uploaded itself.
 
-Velopack requires semantic versions, so `version.txt`'s `N` is packed as `N.0.0`. The package ID `5graft` names the update packages; never change it after a public release, or existing copies stop receiving updates. vpk names the installer `5graft-win-Setup.exe` after the package ID and the default `win` channel; the release labels and notes rely on that name. Keep earlier versions in `dist\releases`: the next pack makes a delta update from the newest one there and refuses a version that is not newer. Install and try `5graft-win-Setup.exe` before uploading, then uninstall it.
+Velopack packs `version.txt`'s version unchanged. The package ID `5graft` names the update packages; never change it after a public release, or existing copies stop receiving updates. vpk names the installer `5graft-win-Setup.exe` after the package ID and the default `win` channel; the release labels and notes rely on that name. Keep earlier versions in `dist\releases`: the next pack makes a delta update from the newest one there and refuses a version that is not newer. Install and try `5graft-win-Setup.exe` before uploading, then uninstall it.
 
 Use `-SkipInstall` for an existing environment with development dependencies and dotnet tools already restored; otherwise installation needs internet access. Use `-ReplaceRelease` to rebuild a version that is already packed; the new packages replace all of `dist\releases` only after all checks and packaging succeed, so earlier versions and deltas are dropped. Signing and corresponding-source/dependency notices still need to be completed for public distribution.
 
 For a double-click launch, use `scripts\release_windows.cmd`; it keeps the window open until you press a key. Every run saves complete output and the failing step to `build\release-runs\<run-id>\release.log`, including installation and build output; the 10 most recent runs are kept. If the script fails, inspect the log's final error rather than assuming normal PyInstaller INFO/WARNING messages are failures.
 
-Installed Windows copies use Velopack's GitHub source: it reads `releases.win.json` from the newest published stable release, downloads the delta (or full) package in the background, and verifies it against the feed's checksums. The user chooses **Yes** (restart and install), **Later** (install when 5graft closes), or **No**; a declined download is kept and offered again at the next startup check. The update installs only after 5graft exits; `Update.exe` replaces the files and the old version keeps working if that fails. Other copies (source runs and the bare `dist\5graft` folder) query GitHub's latest stable release endpoint and link to the release page, so release tags must still be `vN`. A commit, tag alone, draft, or prerelease does not advertise an update. The public repository and published release must be accessible without authentication; never bundle a GitHub token.
+Installed Windows copies use Velopack's GitHub source: it reads `releases.win.json` from the newest published stable release, downloads the delta (or full) package in the background, and verifies it against the feed's checksums. The user chooses **Yes** (restart and install), **Later** (install when 5graft closes), or **No**; a declined download is kept and offered again at the next startup check. The update installs only after 5graft exits; `Update.exe` replaces the files and the old version keeps working if that fails. Other copies (source runs and the bare `dist\5graft` folder) query GitHub's latest stable release endpoint and link to the release page, so release tags must match `version.txt` with a `v` prefix. A commit, tag alone, draft, or prerelease does not advertise an update. The public repository and published release must be accessible without authentication; never bundle a GitHub token.
 
 To test updates before publishing, install the previous version's `5graft-win-Setup.exe` into a temporary folder with `--installto <folder>`, pack the new version into a copy of that feed, and start the installed `current\5graft.exe` with `FIVEGRAFT_UPDATE_SOURCE` set to the feed folder; it checks there instead of GitHub. Uninstall it from **Installed apps** afterwards.
 
@@ -72,6 +82,6 @@ Bundled dependencies keep their own licenses. In particular, 5graft's source arc
 
 ## Project format
 
-`SCHEMA_VERSION` in `project_io.py` numbers the saved project format independently of the app version. A project with a different format is rejected without being overwritten; a newer one points the user to Check for updates.
+`SCHEMA_VERSION` in `project_io.py` numbers the saved project format, and `SETTING_VERSION` in `settings.py` numbers the settings file, independently of the app version. An earlier format is converted when it is read; a newer project format is rejected without being overwritten and points the user to Check for updates, and newer settings fall back to the defaults.
 
-5graft has not been publicly released, so the format can change freely without conversions or compatibility fixtures. Once the first public release ships, users' projects must keep opening: before publishing a changed format, add an explicit in-memory conversion from each earlier public format, keep a fixture archive for each, and only then increment `SCHEMA_VERSION`.
+To change a format: increment its number, add the conversion from the previous number to `PROJECT_MIGRATIONS` or `SETTINGS_MIGRATIONS`, keep a fixture of the previous project format for tests, and release as a minor version. A settings format change is only needed when an existing setting's stored value changes meaning or shape; adding or removing a setting needs none.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from io import BytesIO
 import json
 import os
@@ -22,7 +23,11 @@ from .project import (SpriteTrack, MAX_PROJECT_AUDIO_BYTES,
                       utc_timestamp)
 
 FORMAT_ID = "5graft-project"
+# The project format. Bump it whenever saved projects change; a bump needs a conversion from the
+# previous format in PROJECT_MIGRATIONS, a fixture archive of that format, and a minor app version.
 SCHEMA_VERSION = 1
+# PROJECT_MIGRATIONS[n] turns a format-n manifest into format n + 1 before it is validated.
+PROJECT_MIGRATIONS: dict[int, Callable[[dict], dict]] = {}
 MANIFEST_NAME = "manifest.json"
 MAX_MANIFEST_BYTES = 16_000_000
 MAX_PNG_BYTES = 128 * 1024 * 1024
@@ -125,6 +130,10 @@ def _manifest_root(value: object) -> dict:
     version = value.get("schema_version")
     if type(version) is not int:
         raise ProjectFormatError("The project format version is missing or invalid")
+    while 1 <= version < SCHEMA_VERSION and version in PROJECT_MIGRATIONS:
+        value = PROJECT_MIGRATIONS[version](value)
+        version += 1
+        value["schema_version"] = version
     if version != SCHEMA_VERSION:
         qualifier = "newer " if version > SCHEMA_VERSION else ""
         message = f"This project uses an unsupported {qualifier}project format ({version})"

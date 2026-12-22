@@ -72,7 +72,7 @@ Public releases should be code-signed.
 
 To check a frozen build or measure its size, see the [frozen smoke check](docs/RELEASING.md#frozen-smoke-check).
 
-The public app version is stored in the root `version.txt` (starting at `1`). Pushing a changed `version.txt` to `main` builds, tests, and publishes a GitHub Release tagged `v1`, `v2`, etc. through GitHub Actions. Installed Windows copies download a newer stable release in the background and ask whether to install it now, when 5graft closes, or not at all; other copies show a notification with a download link. **Projects > Check for updates** checks manually. See [releasing updates](docs/RELEASING.md).
+The public app version is stored in the root `version.txt` as `MAJOR.MINOR.PATCH` (starting at `1.0.0`): patch releases leave saved data alone, minor releases convert projects or settings to a new format, and major releases are for something massive. Pushing a changed `version.txt` to `main` builds, tests, and publishes a GitHub Release tagged `v1.0.0`, `v1.0.1`, etc. through GitHub Actions. Installed Windows copies download a newer stable release in the background and ask whether to install it now, when 5graft closes, or not at all; other copies show a notification with a download link. **Projects > Check for updates** checks manually. See [releasing updates](docs/RELEASING.md).
 
 ## Files and license
 
