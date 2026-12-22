@@ -4,7 +4,7 @@
 
 ## Download and run
 
-Open the [latest release](https://github.com/GitGetGot415/5graft/releases/latest). On Windows, download `5graft-win.zip`, extract the whole folder somewhere you can write to (such as Documents, not Program Files), and run `5graft.exe`; it updates itself. There is no installer: to remove 5graft, delete the folder. On macOS, download the ZIP for your Mac, extract it, and open `5graft.app`. Downloads include Python and the app's dependencies.
+Open the [latest release](https://github.com/GitGetGot415/5graft/releases/latest). On Windows, download `5graft-win.zip`, extract the whole folder somewhere you can write to (such as Documents, not Program Files), and run `5graft.exe`; it updates itself. There is no installer: to remove 5graft, delete the folder. The download includes Python and the app's dependencies. A macOS download isn't available yet; on a Mac, [run 5graft from source](#run-from-source).
 
 ## Run from source
 
