@@ -21,7 +21,6 @@ import shutil
 import subprocess
 import sys
 import uuid
-import winreg
 
 from .files import atomic_path
 
@@ -33,7 +32,9 @@ CLASSES_KEY = r"Software\Classes"
 
 
 def data_directory() -> Path:
-    """%AppData%\\5graft: settings and logs, outside the install folder."""
+    """Settings and logs, outside the install folder."""
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / APP_NAME
     base = os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming"
     return Path(base) / APP_NAME
 
@@ -55,34 +56,42 @@ def _same_path(first: str | Path, second: str | Path) -> bool:
     return os.path.normcase(os.path.abspath(first)) == os.path.normcase(os.path.abspath(second))
 
 
-class _GUID(ctypes.Structure):
-    _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD),
-                ("Data4", ctypes.c_ubyte * 8)]
+if sys.platform == "win32":
+    import winreg
 
-    def __init__(self, text: str):
-        value = uuid.UUID(text)
-        super().__init__(value.time_low, value.time_mid, value.time_hi_version,
-                         (ctypes.c_ubyte * 8).from_buffer_copy(value.bytes[8:]))
+    class _GUID(ctypes.Structure):
+        _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD),
+                    ("Data4", ctypes.c_ubyte * 8)]
 
+        def __init__(self, text: str):
+            value = uuid.UUID(text)
+            super().__init__(value.time_low, value.time_mid, value.time_hi_version,
+                             (ctypes.c_ubyte * 8).from_buffer_copy(value.bytes[8:]))
 
-_FOLDERID_DESKTOP = _GUID("B4BFCC3A-DB2C-424C-B029-7FE99A87C641")
-_CLSID_SHELL_LINK = _GUID("00021401-0000-0000-C000-000000000046")
-_IID_SHELL_LINK_W = _GUID("000214F9-0000-0000-C000-000000000046")
-_IID_PERSIST_FILE = _GUID("0000010B-0000-0000-C000-000000000046")
-_ole32 = ctypes.OleDLL("ole32")
-_shell32 = ctypes.WinDLL("shell32")
-_ole32.CoInitializeEx.restype = ctypes.c_long  # S_FALSE and RPC_E_CHANGED_MODE are not failures here.
-_ole32.CoInitializeEx.argtypes = (ctypes.c_void_p, wintypes.DWORD)
-_ole32.CoUninitialize.restype = None
-_ole32.CoTaskMemFree.restype = None
-_ole32.CoTaskMemFree.argtypes = (ctypes.c_void_p,)
-_ole32.CoCreateInstance.argtypes = (ctypes.POINTER(_GUID), ctypes.c_void_p, wintypes.DWORD,
-                                    ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p))
-_shell32.SHGetKnownFolderPath.restype = ctypes.HRESULT
-_shell32.SHGetKnownFolderPath.argtypes = (ctypes.POINTER(_GUID), wintypes.DWORD, wintypes.HANDLE,
-                                          ctypes.POINTER(ctypes.c_wchar_p))
-_shell32.SHChangeNotify.restype = None
-_shell32.SHChangeNotify.argtypes = (wintypes.LONG, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p)
+    _FOLDERID_DESKTOP = _GUID("B4BFCC3A-DB2C-424C-B029-7FE99A87C641")
+    _CLSID_SHELL_LINK = _GUID("00021401-0000-0000-C000-000000000046")
+    _IID_SHELL_LINK_W = _GUID("000214F9-0000-0000-C000-000000000046")
+    _IID_PERSIST_FILE = _GUID("0000010B-0000-0000-C000-000000000046")
+    _ole32 = ctypes.OleDLL("ole32")
+    _shell32 = ctypes.WinDLL("shell32")
+    _ole32.CoInitializeEx.restype = ctypes.c_long  # S_FALSE and RPC_E_CHANGED_MODE are not failures here.
+    _ole32.CoInitializeEx.argtypes = (ctypes.c_void_p, wintypes.DWORD)
+    _ole32.CoUninitialize.restype = None
+    _ole32.CoTaskMemFree.restype = None
+    _ole32.CoTaskMemFree.argtypes = (ctypes.c_void_p,)
+    _ole32.CoCreateInstance.argtypes = (ctypes.POINTER(_GUID), ctypes.c_void_p, wintypes.DWORD,
+                                        ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p))
+    _shell32.SHGetKnownFolderPath.restype = ctypes.HRESULT
+    _shell32.SHGetKnownFolderPath.argtypes = (ctypes.POINTER(_GUID), wintypes.DWORD, wintypes.HANDLE,
+                                              ctypes.POINTER(ctypes.c_wchar_p))
+    _shell32.SHChangeNotify.restype = None
+    _shell32.SHChangeNotify.argtypes = (wintypes.LONG, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p)
+
+    def _method(interface, index, *argtypes, restype=ctypes.HRESULT):
+        """Bind entry `index` of a COM interface's vtable; HRESULT failures raise OSError."""
+        vtable = ctypes.cast(interface, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+        function = ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(vtable[index])
+        return lambda *args: function(interface, *args)
 
 
 def desktop_folder() -> Path:
@@ -93,13 +102,6 @@ def desktop_folder() -> Path:
         return Path(path.value)
     finally:
         _ole32.CoTaskMemFree(path)
-
-
-def _method(interface, index, *argtypes, restype=ctypes.HRESULT):
-    """Bind entry `index` of a COM interface's vtable; HRESULT failures raise OSError."""
-    vtable = ctypes.cast(interface, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
-    function = ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(vtable[index])
-    return lambda *args: function(interface, *args)
 
 
 @contextmanager

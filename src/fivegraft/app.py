@@ -69,10 +69,11 @@ def _remove_installed_data(*_) -> None:
 
 
 def main() -> int:
-    if sys.platform != "win32":
-        raise SystemExit("5graft runs only on Windows.")
+    frozen = getattr(sys, "frozen", False)
+    if sys.platform != "win32" and (sys.platform != "darwin" or frozen):
+        raise SystemExit("5graft runs on Windows and from source on macOS.")
     first_run = False
-    if getattr(sys, "frozen", False):
+    if frozen:
         import velopack
 
         def started_after_install(*_):

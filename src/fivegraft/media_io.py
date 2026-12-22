@@ -60,7 +60,7 @@ def ffmpeg_executable() -> str:
 
 
 def _flags() -> int:
-    return subprocess.CREATE_NO_WINDOW
+    return getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def _bounded_error(stream) -> str:

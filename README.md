@@ -4,13 +4,15 @@
 
 5graft (GitGetGot's Grid Grafter) is an offline Windows pixel-art editor for sprites and code-controlled animation. Portable `.5graft` projects store editable costumes, code blocks, reusable custom blocks, and sprite-owned sounds together, preserving exact 8-bit RGBA pixels.
 
+While intented for Windows, 5graft can be run from source on macOS.
+
 ## Download and run
 
-Open the [latest release](https://github.com/GitGetGot415/5graft/releases/latest), then download and run `5graft-win-Setup.exe`. It installs 5graft for your account without administrator access and adds it to the Start menu, then a short setup offers a desktop shortcut and other options; 5graft updates itself. To remove 5graft and its settings, choose **Projects > Uninstall 5graft…** or uninstall it from **Settings > Apps > Installed apps**. The installer includes Python and the app's dependencies. 5graft runs only on Windows.
+Open the [latest release](https://github.com/GitGetGot415/5graft/releases/latest), then download and run `5graft-win-Setup.exe`. It installs 5graft for your account without administrator access and adds it to the Start menu, then a short setup offers a desktop shortcut and other options; 5graft updates itself. To remove 5graft and its settings, choose **Projects > Uninstall 5graft…** or uninstall it from **Settings > Apps > Installed apps**. The installer includes Python and the app's dependencies.
 
 ## Run from source
 
-Requires Python 3.13 and Windows 10 (1809 or later) x64. Internet access is needed to install dependencies. Editing works offline; startup checks for published GitHub updates can be disabled in Settings.
+Requires Python 3.13 on Windows 10 (1809 or later) x64 or macOS. Internet access is needed to install dependencies. Editing works offline; startup checks for published GitHub updates can be disabled in Settings.
 
 From this folder in Windows PowerShell:
 
@@ -18,6 +20,14 @@ From this folder in Windows PowerShell:
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 .\.venv\Scripts\python.exe -m fivegraft
+```
+
+From this folder in macOS Terminal:
+
+```sh
+python3.13 -m venv .venv
+.venv/bin/python -m pip install -e .
+.venv/bin/python -m fivegraft
 ```
 
 In VS Code, select **Run 5graft from source** and press **F5** after setup. This uses the local `.venv` and requires the Python Debugger extension.
@@ -63,9 +73,3 @@ Public releases should be code-signed.
 To check a frozen build or measure its size, see the [frozen smoke check](docs/RELEASING.md#frozen-smoke-check).
 
 The public app version is stored in the root `version.txt` (starting at `1`). Pushing a changed `version.txt` to `main` builds, tests, and publishes a GitHub Release tagged `v1`, `v2`, etc. through GitHub Actions. Installed Windows copies download a newer stable release in the background and ask whether to install it now, when 5graft closes, or not at all; other copies show a notification with a download link. **Projects > Check for updates** checks manually. See [releasing updates](docs/RELEASING.md).
-
-## Files and license
-
-`.5graft` files are self-contained ZIP archives of a JSON manifest, lossless costume PNGs, and embedded audio. The initial public project format is `1`, independent of the app version. Private development schemas are not supported. Preferences and the remembered project folder are stored locally.
-
-5graft's source and supplied icon assets are licensed under the [GNU General Public License version 3.0](LICENSE) (GPL-3.0-only). Copyright (c) 2026 GitGetGot415. Packaged builds automatically include dependency license texts and a version inventory. Bundled dependencies, including FFmpeg and fonts, retain their respective licenses; see [third-party notices](docs/THIRD_PARTY_NOTICES.md).
