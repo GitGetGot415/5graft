@@ -4,7 +4,7 @@
 
 5graft (GitGetGot's Grid Grafter) is an offline Windows pixel-art editor for sprites and code-controlled animation. Portable `.5graft` projects store editable costumes, code blocks, reusable custom blocks, and sprite-owned sounds together, preserving exact 8-bit RGBA pixels.
 
-While intented for Windows, 5graft can be run from source on macOS.
+While intended for Windows, 5graft can be run from source on macOS.
 
 ## Download and run
 

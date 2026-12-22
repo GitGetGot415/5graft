@@ -1325,7 +1325,7 @@ class MainWindow(QMainWindow):
         answer = QMessageBox.question(
             self, "Uninstall 5graft",
             "Uninstall 5graft from this computer?\n\nThis removes 5graft, its shortcuts, its settings and "
-            "error logs, and the fonts you added. Your .5graft projects and other files are kept; projects "
+            "error logs, and the fonts you added. Your .5graft projects and other files are kept; any projects "
             f"saved inside 5graft's program folder are moved to Documents\\{RECOVERED_PROJECTS}.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
         if answer != QMessageBox.StandardButton.Yes:
