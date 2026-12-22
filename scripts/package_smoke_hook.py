@@ -35,6 +35,7 @@ from fivegraft.project_io import load_project, save_project
 from fivegraft.resources import resource_path
 from fivegraft import setup_wizard
 from fivegraft.setup_wizard import SetupWizard
+from fivegraft.uninstall_wizard import UninstallWizard
 from fivegraft.media_io import save_mp4
 
 # Use temporary preferences and projects; never write the user's settings.
@@ -73,7 +74,9 @@ class SmokeWindow(main_window.MainWindow):
             dialogs = [fivegraft_dialogs.SettingsDialog(self.settings, self),
                        ColorPicker((12, 34, 56, 128), [], self),
                        CustomBlockDialog(self.settings, parent=self),
-                       SetupWizard(self.settings)]
+                       SetupWizard(self.settings),
+                       # Read-only until Uninstall is clicked, which the smoke check never does.
+                       UninstallWizard(Path(tempfile.gettempdir()), self.settings, running=lambda exe: 0)]
             self.updates._completed(Release(Version(current.major, current.minor, current.patch + 1), RELEASES_URL))
             dialogs.append(self.updates._dialog)
             for dialog in dialogs:

@@ -101,7 +101,7 @@ class TestProjectUi:
         menu = self.window.projects_button.menu()
         assert ([action.text() for action in menu.actions() if not action.isSeparator()] == ([
             "New Project", "Open Project", "Save Project", "Save As", "Open GitHub",
-            "Open error logs", "Check for updates", "Browse local files", "Uninstall 5graft…",
+            "Open error logs", "Check for updates", "Browse local files", "Browse program files",
             f"5graft v{__version__}",
         ]))
         with tempfile.TemporaryDirectory() as folder:

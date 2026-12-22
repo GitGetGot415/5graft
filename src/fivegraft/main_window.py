@@ -45,10 +45,7 @@ from .text_ui import TextDialog
 from .nested_code_ui import CodeEditor
 from .playback_audio import AudioPlayback
 from .dialogs import CanvasResizeDialog, SettingsDialog
-from .install import (
-    RECOVERED_PROJECTS, DesktopIntegration, data_directory, install_root, projects_folder, start_uninstaller,
-    user_font_folder,
-)
+from .install import DesktopIntegration, data_directory, install_root, projects_folder, user_font_folder
 
 
 CONTROL_ICONS = {
@@ -184,7 +181,6 @@ class MainWindow(QMainWindow):
         self.timeline.sound_requested.connect(self._show_sound)
         self.timeline.hover_requested.connect(self._preview_hover_tick)
         self.install_root = install_root()
-        self._uninstall_on_close = False
         self._build_ui()
         from .update_ui import UpdateController
         self.updates = UpdateController(self)
@@ -255,12 +251,11 @@ class MainWindow(QMainWindow):
         projects_menu.addAction("Check for updates", lambda: self.updates.check(manual=True))
         projects_menu.addSeparator()
         projects_menu.addAction("Browse local files", self.browse_local_files).setToolTip(
-            "Open the folder holding your 5graft settings, error logs, and added fonts")
-        self.uninstall_action = projects_menu.addAction("Uninstall 5graft…", self.uninstall_app)
-        self.uninstall_action.setToolTip("Remove 5graft, its shortcuts, settings, logs, and added fonts; "
-                                         "projects are kept")
-        # Only copies installed by 5graft-win-Setup.exe have an uninstaller.
-        self.uninstall_action.setVisible(self.install_root is not None)
+            "Open the folder holding your 5graft projects, settings, error logs, and added fonts")
+        program_files = projects_menu.addAction("Browse program files", self.browse_program_files)
+        program_files.setToolTip("Open the folder where 5graft is installed, which holds Uninstall 5graft")
+        # Only copies installed by 5graft-win-Setup.exe have a program folder of their own.
+        program_files.setVisible(self.install_root is not None)
         projects_menu.addSeparator()
         projects_menu.addAction(f"5graft v{__version__}").setEnabled(False)
         self.projects_button.setMenu(projects_menu)
@@ -1329,21 +1324,10 @@ class MainWindow(QMainWindow):
             pass  # open_folder reports a folder that cannot be created.
         open_folder(self, data_directory(), "Local files")
 
-    def uninstall_app(self) -> None:
-        if self.install_root is None:
-            return
-        answer = QMessageBox.question(
-            self, "Uninstall 5graft",
-            "Uninstall 5graft from this computer?\n\nThis removes 5graft, its shortcuts, its settings and "
-            "error logs, and the fonts you added. Your .5graft projects and other files are kept; any projects "
-            f"saved inside 5graft's program folder are moved to Documents\\{RECOVERED_PROJECTS}.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
-        if answer != QMessageBox.StandardButton.Yes:
-            return
-        # Closing asks about unsaved changes first; closeEvent then starts the uninstaller.
-        self._uninstall_on_close = True
-        if not self.close():
-            self._uninstall_on_close = False
+    def browse_program_files(self) -> None:
+        if self.install_root is not None:
+            from .diagnostics import open_folder
+            open_folder(self, self.install_root, "Program files")
 
     def open_github(self) -> None:
         from PySide6.QtCore import QUrl
@@ -1959,18 +1943,10 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         if self._confirm_unsaved():
             event.accept()
-            if self._uninstall_on_close:
-                self.updates.discard_pending_install()
             self.updates.dispose()
             self.stop_playback()
             self.sounds_panel.dispose()
             self.audio.release()
-            if self._uninstall_on_close:
-                try:
-                    start_uninstaller(self.install_root)
-                except OSError as error:
-                    show_error(self, "5graft", "uninstalled",
-                               f"{error}\nUninstall it from Settings > Apps > Installed apps instead.")
         else:
             event.ignore()
 

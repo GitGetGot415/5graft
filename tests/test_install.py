@@ -149,3 +149,136 @@ def test_uninstaller_runs_the_installed_apps_command_outside_the_install_folder(
     assert popen.call_args.args[0] == [str(root / "Update.exe"), "--uninstall"]
     assert popen.call_args.kwargs["cwd"] == str(tmp_path)
     assert popen.call_args.kwargs["creationflags"] & subprocess.DETACHED_PROCESS
+
+
+def test_uninstall_shortcut_opens_the_wizard_from_the_install_folder(tmp_path):
+    root = tmp_path / "5graft"
+    root.mkdir()
+    install.create_uninstall_shortcut(root)
+    target, arguments = install.shortcut_details(root / "Uninstall 5graft.lnk")
+    assert target == root / "current" / "5graft.exe"
+    assert arguments == "--uninstall-wizard"
+    install.create_uninstall_shortcut(root)  # Each update recreates it in place.
+    assert [path.name for path in root.iterdir()] == ["Uninstall 5graft.lnk"]
+
+
+def test_uninstall_choices_round_trip_and_fall_back_to_the_defaults(tmp_path):
+    import time
+    from fivegraft.install import UninstallChoices, load_uninstall_choices, save_uninstall_choices
+
+    assert load_uninstall_choices(None) == UninstallChoices()
+    assert load_uninstall_choices(tmp_path) == UninstallChoices()  # Installed apps: no wizard ran.
+    chosen = UninstallChoices("recycle", keep_settings=True, keep_logs=False)
+    save_uninstall_choices(tmp_path, chosen)
+    assert load_uninstall_choices(tmp_path) == chosen
+    # A wizard whose uninstall never ran long ago does not decide a later uninstall.
+    assert load_uninstall_choices(tmp_path, now=time.time() + install.CHOICES_LIFETIME + 60) == UninstallChoices()
+    for text in ("{", '{"version": 1, "projects": "shred", "keep_settings": false, "keep_logs": false}',
+                 '{"version": 2, "projects": "keep", "keep_settings": true, "keep_logs": true}', "[]"):
+        (tmp_path / install.UNINSTALL_CHOICES).write_text(text, encoding="utf-8")
+        assert load_uninstall_choices(tmp_path) == UninstallChoices()
+    install.discard_uninstall_choices(tmp_path)
+    install.discard_uninstall_choices(tmp_path)  # Already gone.
+    assert not (tmp_path / install.UNINSTALL_CHOICES).exists()
+
+
+def make_projects(data):
+    projects = data / "projects"
+    (projects / "nested").mkdir(parents=True)
+    (projects / "One.5graft").write_bytes(b"one")
+    (projects / "nested" / "Two.5graft").write_bytes(b"two")
+    (projects / "export.mp4").write_bytes(b"video")
+    return projects
+
+
+def test_uninstall_cleanup_keeps_settings_logs_and_projects_when_chosen(tmp_path):
+    from fivegraft.install import UninstallChoices, save_uninstall_choices
+
+    root = tmp_path / "install"
+    root.mkdir()
+    data = tmp_path / "Roaming" / "5graft"
+    make_data_folder(data)
+    projects = make_projects(data)
+    save_uninstall_choices(root, UninstallChoices("keep", keep_settings=True, keep_logs=True))
+    remove_installed_data(None, data, root, tmp_path / "Documents")
+    assert sorted(path.name for path in data.iterdir()) == [
+        ".settings-interrupted.json", "fonts", "logs", "projects", "settings.json"]
+    assert len(install.project_files(projects)) == 2
+
+
+def test_uninstall_cleanup_moves_the_projects_folder_to_documents(tmp_path):
+    from fivegraft.install import UninstallChoices, save_uninstall_choices
+
+    root = tmp_path / "install"
+    root.mkdir()
+    data = tmp_path / "Roaming" / "5graft"
+    make_data_folder(data)
+    make_projects(data)
+    documents = tmp_path / "Documents"
+    (documents / install.MOVED_PROJECTS).mkdir(parents=True)  # From an earlier uninstall.
+    save_uninstall_choices(root, UninstallChoices("move"))
+    remove_installed_data(None, data, root, documents)
+    moved = documents / f"{install.MOVED_PROJECTS} (2)"
+    assert (moved / "One.5graft").read_bytes() == b"one"
+    assert (moved / "nested" / "Two.5graft").read_bytes() == b"two"
+    assert (moved / "export.mp4").exists()
+    assert not data.exists()
+
+
+def test_uninstall_cleanup_recycles_only_projects(tmp_path, monkeypatch):
+    from fivegraft.install import UninstallChoices, save_uninstall_choices
+
+    recycled = []
+
+    def fake_recycle(paths):
+        recycled.extend(path.name for path in paths)
+        for path in paths:
+            path.unlink()
+
+    monkeypatch.setattr(install, "recycle", fake_recycle)
+    root = tmp_path / "install"
+    root.mkdir()
+    data = tmp_path / "Roaming" / "5graft"
+    make_data_folder(data, "notes.txt")
+    projects = make_projects(data)
+    save_uninstall_choices(root, UninstallChoices("recycle"))
+    remove_installed_data(None, data, root, tmp_path / "Documents")
+    assert sorted(recycled) == ["One.5graft", "Two.5graft"]
+    # Other files stay, and so do the folders that still hold them.
+    assert sorted(path.name for path in projects.iterdir()) == ["export.mp4"]
+    assert sorted(path.name for path in data.iterdir()) == ["notes.txt", "projects"]
+
+
+def test_failed_recycling_keeps_the_projects(tmp_path, monkeypatch):
+    from fivegraft.install import UninstallChoices, save_uninstall_choices
+
+    def failing_recycle(paths):
+        raise OSError("Recycle Bin unavailable")
+
+    monkeypatch.setattr(install, "recycle", failing_recycle)
+    root = tmp_path / "install"
+    root.mkdir()
+    data = tmp_path / "Roaming" / "5graft"
+    make_data_folder(data)
+    projects = make_projects(data)
+    save_uninstall_choices(root, UninstallChoices("recycle"))
+    remove_installed_data(None, data, root, tmp_path / "Documents")
+    assert len(install.project_files(projects)) == 2
+    assert not (data / "settings.json").exists()  # Later steps still run.
+
+
+def test_running_copies_count_processes_of_the_same_program(tmp_path):
+    import os
+    from pathlib import Path
+    import subprocess
+
+    assert install.other_running_copies(tmp_path / "missing.exe") == 0
+    program = Path(os.environ["SystemRoot"]) / "System32" / "PING.EXE"
+    before = install.other_running_copies(program)
+    child = subprocess.Popen([str(program), "-n", "30", "127.0.0.1"], stdout=subprocess.DEVNULL,
+                             creationflags=subprocess.CREATE_NO_WINDOW)
+    try:
+        assert install.other_running_copies(program) == before + 1
+    finally:
+        child.kill()
+        child.wait()

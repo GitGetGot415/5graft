@@ -8,7 +8,7 @@ While intended for Windows, 5graft can be run from source on macOS.
 
 ## Download and run
 
-Open the [latest release](https://github.com/GitGetGot415/5graft/releases/latest), then download and run `5graft-win-Setup.exe`. It installs 5graft for your account without administrator access and adds it to the Start menu, then a short setup offers a desktop shortcut and other options; 5graft updates itself. To remove 5graft and its settings, choose **Projects > Uninstall 5graft…** or uninstall it from **Settings > Apps > Installed apps**. The installer includes Python and the app's dependencies.
+Open the [latest release](https://github.com/GitGetGot415/5graft/releases/latest), then download and run `5graft-win-Setup.exe`. It installs 5graft for your account without administrator access and adds it to the Start menu, then a short setup offers a desktop shortcut and other options; 5graft updates itself. To remove 5graft, open **Uninstall 5graft** in its program folder (**Projects > Browse program files**) to choose what is kept, or uninstall it from **Settings > Apps > Installed apps**. The installer includes Python and the app's dependencies.
 
 ## Run from source
 

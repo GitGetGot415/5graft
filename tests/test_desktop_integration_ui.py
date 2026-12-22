@@ -1,7 +1,7 @@
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import pytest
-from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QWizard
+from PySide6.QtWidgets import QApplication, QDialog, QWizard
 
 from fivegraft.appearance import color_from_hex, resolve_theme
 from fivegraft.dialogs import SettingsDialog
@@ -161,57 +161,142 @@ def test_browse_local_files_opens_the_data_folder_with_a_fonts_folder(app):
     assert str(folder) in warning.call_args.args[2]
 
 
-def installed_window(tmp_path):
+def test_program_files_are_offered_only_for_installed_copies_and_open_the_install_folder(app, tmp_path):
+    assert not menu_action(make_window(), "Browse program files").isVisible()
     with patch("fivegraft.main_window.install_root", return_value=tmp_path / "install"):
         window = make_window()
-    window.updates.installed = Mock()
-    window.updates._ready = object()
-    window.updates._install_on_close = True  # An update chosen with Later must not install.
-    return window
+    action = menu_action(window, "Browse program files")
+    assert action.isVisible()
+    assert "Uninstall" in action.toolTip()
+    with patch("PySide6.QtGui.QDesktopServices.openUrl", return_value=True) as open_url:
+        action.trigger()
+    assert open_url.call_args.args[0].toLocalFile() == (tmp_path / "install").as_posix()
 
 
-def test_uninstall_is_offered_only_for_installed_copies(app, tmp_path):
-    assert not menu_action(make_window(), "Uninstall 5graft…").isVisible()
-    assert menu_action(installed_window(tmp_path), "Uninstall 5graft…").isVisible()
+def test_the_projects_menu_no_longer_uninstalls(app):
+    texts = [action.text() for action in make_window().projects_button.menu().actions()]
+    assert not any("Uninstall" in text for text in texts)
 
 
-def test_uninstall_closes_5graft_then_starts_the_uninstaller(app, tmp_path):
-    window = installed_window(tmp_path)
-    window.show()
-    with patch("fivegraft.main_window.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes), \
-            patch.object(window, "_confirm_unsaved", return_value=True), \
-            patch("fivegraft.main_window.start_uninstaller") as start:
-        menu_action(window, "Uninstall 5graft…").trigger()
+def uninstall_wizard(tmp_path, running=lambda executable: 0, projects=("One.5graft", "nested/Two.5graft")):
+    from fivegraft.install import projects_folder
+    from fivegraft.uninstall_wizard import UninstallWizard
+
+    for name in projects:
+        path = projects_folder() / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"project")
+    root = tmp_path / "install"
+    root.mkdir(exist_ok=True)
+    wizard = UninstallWizard(root, AppSettings(), running=running)
+    wizard.show()
+    return wizard
+
+
+def click(wizard, button):
+    wizard.button(button).click()
+    flush()
+
+
+def test_uninstall_wizard_defaults_keep_projects_and_start_the_uninstaller(app, tmp_path):
+    from fivegraft.install import UninstallChoices, load_uninstall_choices
+
+    wizard = uninstall_wizard(tmp_path)
+    click(wizard, QWizard.WizardButton.NextButton)
+    page = wizard.choices_page
+    assert page.project_buttons["keep"].isChecked()
+    assert not page.keep_settings.isChecked() and not page.keep_logs.isChecked()
+    click(wizard, QWizard.WizardButton.NextButton)
+    assert wizard.currentPage() is wizard.summary_page
+    assert "2 projects" in wizard.summary_page.summary.text()
+    with patch("fivegraft.uninstall_wizard.start_uninstaller") as start:
+        click(wizard, QWizard.WizardButton.FinishButton)
     start.assert_called_once_with(tmp_path / "install")
-    assert not window.isVisible()
-    window.updates.installed.install_after_exit.assert_not_called()
+    assert wizard.result() == QDialog.DialogCode.Accepted
+    assert load_uninstall_choices(tmp_path / "install") == UninstallChoices()
 
 
-def test_uninstall_stops_when_declined_or_when_closing_is_cancelled(app, tmp_path):
-    window = installed_window(tmp_path)
-    window.show()
-    with patch("fivegraft.main_window.QMessageBox.question", return_value=QMessageBox.StandardButton.No), \
-            patch("fivegraft.main_window.start_uninstaller") as start:
-        menu_action(window, "Uninstall 5graft…").trigger()
-    with patch("fivegraft.main_window.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes), \
-            patch.object(window, "_confirm_unsaved", return_value=False), \
-            patch("fivegraft.main_window.start_uninstaller") as start_after_cancel:
-        menu_action(window, "Uninstall 5graft…").trigger()
-    start.assert_not_called()
-    start_after_cancel.assert_not_called()
-    assert window.isVisible() and not window._uninstall_on_close
-    window.updates._install_on_close = False
-    with patch.object(window, "_confirm_unsaved", return_value=True):
-        window.close()
+def test_uninstall_wizard_saves_the_chosen_options(app, tmp_path):
+    from fivegraft.install import UninstallChoices, load_uninstall_choices
+
+    wizard = uninstall_wizard(tmp_path)
+    click(wizard, QWizard.WizardButton.NextButton)
+    wizard.choices_page.project_buttons["move"].click()
+    wizard.choices_page.keep_settings.click()
+    wizard.choices_page.keep_logs.click()
+    click(wizard, QWizard.WizardButton.NextButton)
+    summary = wizard.summary_page.summary.text()
+    assert "5graft_projects" in summary and "Your settings and added fonts" in summary.split("Kept:")[1]
+    # Going back and changing a choice updates the summary.
+    click(wizard, QWizard.WizardButton.BackButton)
+    wizard.choices_page.keep_logs.click()
+    click(wizard, QWizard.WizardButton.NextButton)
+    assert "Error logs" in wizard.summary_page.summary.text().split("Kept:")[0]
+    with patch("fivegraft.uninstall_wizard.start_uninstaller"):
+        click(wizard, QWizard.WizardButton.FinishButton)
+    assert load_uninstall_choices(tmp_path / "install") == UninstallChoices("move", True, False)
 
 
-def test_uninstall_failure_points_to_installed_apps(app, tmp_path):
-    window = installed_window(tmp_path)
-    window.show()
-    with patch("fivegraft.main_window.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes), \
-            patch.object(window, "_confirm_unsaved", return_value=True), \
-            patch("fivegraft.main_window.start_uninstaller", side_effect=OSError("Update.exe is missing")), \
-            patch("fivegraft.main_window.show_error") as error:
-        menu_action(window, "Uninstall 5graft…").trigger()
+def test_uninstall_wizard_confirms_before_recycling_projects(app, tmp_path):
+    from PySide6.QtWidgets import QMessageBox
+
+    wizard = uninstall_wizard(tmp_path)
+    click(wizard, QWizard.WizardButton.NextButton)
+    wizard.choices_page.project_buttons["recycle"].click()
+    with patch("fivegraft.uninstall_wizard.QMessageBox.question",
+               return_value=QMessageBox.StandardButton.No) as question:
+        click(wizard, QWizard.WizardButton.NextButton)
+    assert "2 projects" in question.call_args.args[2]
+    assert wizard.currentPage() is wizard.choices_page
+    with patch("fivegraft.uninstall_wizard.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes):
+        click(wizard, QWizard.WizardButton.NextButton)
+    assert wizard.currentPage() is wizard.summary_page
+    assert "Recycle Bin" in wizard.summary_page.summary.text()
+    wizard.reject()
+
+
+def test_uninstall_wizard_without_projects_offers_only_keeping_them(app, tmp_path):
+    wizard = uninstall_wizard(tmp_path, projects=())
+    buttons = wizard.choices_page.project_buttons
+    assert buttons["keep"].isEnabled()
+    assert not buttons["move"].isEnabled() and not buttons["recycle"].isEnabled()
+    wizard.reject()
+
+
+def test_uninstall_wizard_waits_until_5graft_is_closed(app, tmp_path):
+    open_copies = [1]
+    wizard = uninstall_wizard(tmp_path, running=lambda executable: open_copies[0])
+    click(wizard, QWizard.WizardButton.NextButton)
+    assert wizard.currentPage() is wizard.welcome and wizard.welcome.running.isVisible()
+    open_copies[0] = 0
+    click(wizard, QWizard.WizardButton.NextButton)
+    click(wizard, QWizard.WizardButton.NextButton)
+    open_copies[0] = 2  # Opened again before Uninstall.
+    with patch("fivegraft.uninstall_wizard.start_uninstaller") as start:
+        click(wizard, QWizard.WizardButton.FinishButton)
+        start.assert_not_called()
+        assert wizard.isVisible() and wizard.summary_page.running.isVisible()
+        open_copies[0] = 0
+        click(wizard, QWizard.WizardButton.FinishButton)
+    start.assert_called_once()
+
+
+def test_uninstall_wizard_failure_discards_choices_and_points_to_installed_apps(app, tmp_path):
+    wizard = uninstall_wizard(tmp_path)
+    click(wizard, QWizard.WizardButton.NextButton)
+    click(wizard, QWizard.WizardButton.NextButton)
+    with patch("fivegraft.uninstall_wizard.start_uninstaller", side_effect=OSError("Update.exe is missing")), \
+            patch("fivegraft.uninstall_wizard.show_error") as error:
+        click(wizard, QWizard.WizardButton.FinishButton)
     assert "Update.exe is missing" in error.call_args.args[3]
     assert "Installed apps" in error.call_args.args[3]
+    assert not (tmp_path / "install" / "uninstall-choices.json").exists()
+    assert wizard.result() == QDialog.DialogCode.Rejected
+
+
+def test_uninstall_wizard_needs_an_installed_copy(app):
+    from fivegraft.uninstall_wizard import run_uninstall_wizard
+
+    with patch("fivegraft.uninstall_wizard.show_error") as error:
+        assert run_uninstall_wizard(None, AppSettings()) == 1
+    error.assert_called_once()

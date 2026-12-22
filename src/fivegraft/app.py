@@ -81,6 +81,17 @@ def _remove_installed_data(*_) -> None:
         pass
 
 
+def _create_uninstall_shortcut(*_) -> None:
+    # Velopack's after-install and after-update hooks: no UI, and a failure must not stop them.
+    try:
+        from .install import create_uninstall_shortcut, install_root
+        root = install_root()
+        if root is not None:
+            create_uninstall_shortcut(root)
+    except Exception:
+        pass
+
+
 def main() -> int:
     frozen = getattr(sys, "frozen", False)
     if sys.platform != "win32" and (sys.platform != "darwin" or frozen):
@@ -100,11 +111,15 @@ def main() -> int:
         # the user chooses Yes or Later.
         (velopack.App().set_auto_apply_on_startup(False)
          .on_first_run(started_after_install)
+         .on_after_install_fast_callback(_create_uninstall_shortcut)
+         .on_after_update_fast_callback(_create_uninstall_shortcut)
          .on_before_uninstall_fast_callback(_remove_installed_data)
          .run())
     from .diagnostics import install_diagnostics
     install_diagnostics()
-    requested_project = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+    from .install import UNINSTALL_WIZARD_ARGUMENT
+    uninstall_wizard = sys.argv[1:2] == [UNINSTALL_WIZARD_ARGUMENT]
+    requested_project = Path(sys.argv[1]) if len(sys.argv) > 1 and not uninstall_wizard else None
     app = QApplication(sys.argv)
     app.setApplicationName("5graft")
     app.setApplicationVersion(__version__)
@@ -112,6 +127,11 @@ def main() -> int:
     from .settings import load_settings
     settings = load_settings()
     apply_app_font(app, settings.font)
+    if uninstall_wizard:
+        # The "Uninstall 5graft" shortcut in the install folder: the wizard runs instead of the editor.
+        from .install import install_root
+        from .uninstall_wizard import run_uninstall_wizard
+        return run_uninstall_wizard(install_root(), settings)
     if first_run:
         from .install import DesktopIntegration
         from .setup_wizard import run_setup_wizard

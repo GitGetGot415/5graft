@@ -2,13 +2,17 @@
 
 Velopack's Setup.exe installs 5graft for the current user into %LocalAppData%\\5graft
 (the install root, holding Update.exe and current\\5graft.exe); uninstalling deletes that
-whole folder and the shortcuts pointing into it. Settings, logs, and added fonts live in a
-separate data folder. Before Velopack deletes the install folder, the uninstall hook removes
-those, the desktop shortcut, and the .5graft file association, and moves any .5graft projects
-saved inside the install folder to Documents. Other files the user saved are never deleted.
+whole folder and the shortcuts pointing into it. Settings, logs, added fonts, and projects
+live in a separate data folder. The install root also holds an "Uninstall 5graft" shortcut,
+which opens the uninstall wizard; the wizard saves the user's choices beside it and starts
+Velopack's uninstaller. Before Velopack deletes the install folder, the uninstall hook
+removes the desktop shortcut and the .5graft file association, moves any .5graft projects
+saved inside the install folder to Documents, and handles projects, settings, and logs as
+chosen, or by the defaults when uninstalling from Installed apps. Other files the user saved
+are never deleted.
 
-Qt-free: the uninstall hook runs before any Qt object exists and must finish within
-Velopack's 30-second hook limit without showing UI.
+Qt-free: the install, update, and uninstall hooks run before any Qt object exists and must
+finish within Velopack's hook limits without showing UI.
 """
 
 from __future__ import annotations
@@ -16,11 +20,14 @@ from __future__ import annotations
 from contextlib import contextmanager
 import ctypes
 from ctypes import wintypes
+from dataclasses import asdict, dataclass
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 import uuid
 
 from .files import atomic_path
@@ -99,6 +106,26 @@ if sys.platform == "win32":
     _shell32.SHChangeNotify.restype = None
     _shell32.SHChangeNotify.argtypes = (wintypes.LONG, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p)
 
+    class _SHFILEOPSTRUCTW(ctypes.Structure):
+        _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", wintypes.LPCWSTR),
+                    ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_ushort),
+                    ("fAnyOperationsAborted", wintypes.BOOL), ("hNameMappings", ctypes.c_void_p),
+                    ("lpszProgressTitle", wintypes.LPCWSTR)]
+
+    _shell32.SHFileOperationW.restype = ctypes.c_int
+    _shell32.SHFileOperationW.argtypes = (ctypes.POINTER(_SHFILEOPSTRUCTW),)
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _kernel32.K32EnumProcesses.restype = wintypes.BOOL
+    _kernel32.K32EnumProcesses.argtypes = (ctypes.POINTER(wintypes.DWORD), wintypes.DWORD,
+                                           ctypes.POINTER(wintypes.DWORD))
+    _kernel32.OpenProcess.restype = wintypes.HANDLE
+    _kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    _kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    _kernel32.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                     ctypes.POINTER(wintypes.DWORD))
+    _kernel32.CloseHandle.restype = wintypes.BOOL
+    _kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+
     def _method(interface, index, *argtypes, restype=ctypes.HRESULT):
         """Bind entry `index` of a COM interface's vtable; HRESULT failures raise OSError."""
         vtable = ctypes.cast(interface, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
@@ -147,23 +174,31 @@ def _shell_link():
             _ole32.CoUninitialize()
 
 
-def create_shortcut(path: Path, target: Path, description: str) -> None:
+def create_shortcut(path: Path, target: Path, description: str, arguments: str = "") -> None:
     with _shell_link() as (link, persist), atomic_path(path, ".lnk") as temporary:
         _method(link, 20, wintypes.LPCWSTR)(str(target))  # SetPath
+        _method(link, 11, wintypes.LPCWSTR)(arguments)  # SetArguments
         _method(link, 9, wintypes.LPCWSTR)(str(target.parent))  # SetWorkingDirectory
         _method(link, 7, wintypes.LPCWSTR)(description)  # SetDescription
         _method(link, 17, wintypes.LPCWSTR, ctypes.c_int)(str(target), 0)  # SetIconLocation
         _method(persist, 6, wintypes.LPCWSTR, wintypes.BOOL)(temporary, True)  # Save
 
 
-def shortcut_target(path: Path) -> Path | None:
+def shortcut_details(path: Path) -> tuple[Path | None, str]:
+    """A shortcut's target and its arguments."""
     with _shell_link() as (link, persist):
         _method(persist, 5, wintypes.LPCWSTR, wintypes.DWORD)(str(path), 0)  # Load, STGM_READ
         buffer = ctypes.create_unicode_buffer(32768)
         # GetPath with SLGP_RAWPATH; the find-data argument is optional.
         _method(link, 3, wintypes.LPWSTR, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)(
             buffer, len(buffer), None, 0x4)
-        return Path(buffer.value) if buffer.value else None
+        target = Path(buffer.value) if buffer.value else None
+        _method(link, 10, wintypes.LPWSTR, ctypes.c_int)(buffer, len(buffer))  # GetArguments
+        return target, buffer.value
+
+
+def shortcut_target(path: Path) -> Path | None:
+    return shortcut_details(path)[0]
 
 
 def _read_default(key_path: str) -> str | None:
@@ -290,6 +325,19 @@ class DesktopIntegration:
                 pass
 
 
+UNINSTALL_SHORTCUT = "Uninstall 5graft.lnk"
+UNINSTALL_WIZARD_ARGUMENT = "--uninstall-wizard"
+
+
+def create_uninstall_shortcut(root: Path) -> None:
+    """The "Uninstall 5graft" shortcut beside 5graft.exe in the install folder, which opens the wizard.
+
+    Velopack's install and update hooks recreate it; uninstalling deletes it with the folder.
+    """
+    create_shortcut(root / UNINSTALL_SHORTCUT, root / "current" / "5graft.exe",
+                    "Choose how to uninstall 5graft", UNINSTALL_WIZARD_ARGUMENT)
+
+
 def start_uninstaller(root: Path) -> None:
     """Start the command Installed apps runs, detached so it outlives 5graft.
 
@@ -299,21 +347,137 @@ def start_uninstaller(root: Path) -> None:
                      creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
 
 
+def other_running_copies(executable: Path) -> int:
+    """How many other processes run this executable; Velopack's uninstaller would close them unsaved."""
+    if sys.platform != "win32":
+        return 0
+    ids = (wintypes.DWORD * 4096)()
+    needed = wintypes.DWORD()
+    if not _kernel32.K32EnumProcesses(ids, ctypes.sizeof(ids), ctypes.byref(needed)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    count = 0
+    buffer = ctypes.create_unicode_buffer(32768)
+    for process_id in ids[:needed.value // ctypes.sizeof(wintypes.DWORD)]:
+        if process_id in (0, os.getpid()):
+            continue
+        handle = _kernel32.OpenProcess(0x1000, False, process_id)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            continue  # Exited, or another user's process.
+        try:
+            size = wintypes.DWORD(len(buffer))
+            if (_kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size))
+                    and _same_path(buffer.value, executable)):
+                count += 1
+        finally:
+            _kernel32.CloseHandle(handle)
+    return count
+
+
+def recycle(paths: list[Path]) -> None:
+    """Move files to the Recycle Bin without showing any UI."""
+    if not paths:
+        return
+    operation = _SHFILEOPSTRUCTW()
+    operation.wFunc = 3  # FO_DELETE
+    operation.pFrom = "".join(f"{Path(path).resolve()}\0" for path in paths) + "\0"
+    # FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI
+    operation.fFlags = 0x40 | 0x10 | 0x4 | 0x400
+    result = _shell32.SHFileOperationW(ctypes.byref(operation))
+    if result or operation.fAnyOperationsAborted:
+        raise OSError(f"Moving to the Recycle Bin failed (code {result})")
+
+
 # What 5graft itself keeps in the data folder; anything else the user put there stays.
-USER_DATA = ("settings.json", "logs", "fonts")
+SETTINGS_DATA = ("settings.json", "fonts")
+LOG_DATA = ("logs",)
+USER_DATA = SETTINGS_DATA + LOG_DATA
 RECOVERED_PROJECTS = "5graft_recovered_projects"
+MOVED_PROJECTS = "5graft_projects"
+UNINSTALL_CHOICES = "uninstall-choices.json"
+PROJECT_CHOICES = ("keep", "move", "recycle")
+# Choices older than this came from a wizard whose uninstall never ran; Installed apps uses the defaults.
+CHOICES_LIFETIME = 60 * 60
 
 
-def remove_user_data(data: Path) -> None:
-    """Delete 5graft's own settings, logs, and added fonts, then the folder if nothing else is left."""
-    for name in USER_DATA:
+@dataclass(frozen=True)
+class UninstallChoices:
+    """What the uninstall wizard was told to do; the defaults are what Installed apps does."""
+
+    projects: str = "keep"  # One of PROJECT_CHOICES.
+    keep_settings: bool = False  # settings.json and added fonts.
+    keep_logs: bool = False
+
+
+def save_uninstall_choices(root: Path, choices: UninstallChoices) -> None:
+    with atomic_path(root / UNINSTALL_CHOICES) as temporary:
+        Path(temporary).write_text(json.dumps({"version": 1, **asdict(choices)}), encoding="utf-8")
+
+
+def discard_uninstall_choices(root: Path) -> None:
+    (root / UNINSTALL_CHOICES).unlink(missing_ok=True)
+
+
+def load_uninstall_choices(root: Path | None, now: float | None = None) -> UninstallChoices:
+    """The wizard's recent choices, or the defaults if there are none or they cannot be read."""
+    if root is None:
+        return UninstallChoices()
+    path = root / UNINSTALL_CHOICES
+    try:
+        if (now if now is not None else time.time()) - path.stat().st_mtime > CHOICES_LIFETIME:
+            return UninstallChoices()
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return UninstallChoices()
+    if not (isinstance(data, dict) and data.get("version") == 1 and data.get("projects") in PROJECT_CHOICES
+            and isinstance(data.get("keep_settings"), bool) and isinstance(data.get("keep_logs"), bool)):
+        return UninstallChoices()
+    return UninstallChoices(data["projects"], data["keep_settings"], data["keep_logs"])
+
+
+def project_files(folder: Path) -> list[Path]:
+    """The .5graft projects in a folder and its subfolders."""
+    try:
+        return sorted(path for path in folder.rglob("*")
+                      if path.suffix.lower() == PROJECT_EXTENSION and path.is_file())
+    except OSError:
+        return []
+
+
+def _remove_empty_folders(folder: Path) -> None:
+    for path in sorted((path for path in folder.rglob("*") if path.is_dir()), reverse=True):
+        try:
+            path.rmdir()
+        except OSError:
+            pass
+    try:
+        folder.rmdir()
+    except OSError:
+        pass
+
+
+def handle_projects(choice: str, folder: Path, documents: Path) -> None:
+    """Keep, move, or recycle the projects folder's projects; other files there are never deleted."""
+    if choice == "move" and folder.is_dir():
+        # The whole folder moves, so nothing the user kept beside a project is left behind.
+        documents.mkdir(parents=True, exist_ok=True)
+        shutil.move(folder, _unused_path(documents / MOVED_PROJECTS))
+    elif choice == "recycle":
+        recycle(project_files(folder))
+        _remove_empty_folders(folder)
+
+
+def remove_user_data(data: Path, *, settings: bool = True, logs: bool = True) -> None:
+    """Delete 5graft's own settings and added fonts, and its logs, then the folder if nothing else is left."""
+    names = (SETTINGS_DATA if settings else ()) + (LOG_DATA if logs else ())
+    for name in names:
         path = data / name
         if path.is_dir():
             shutil.rmtree(path, ignore_errors=True)
         else:
             path.unlink(missing_ok=True)
-    for leftover in data.glob(".settings-*.json"):  # An interrupted atomic save.
-        leftover.unlink(missing_ok=True)
+    if settings:
+        for leftover in data.glob(".settings-*.json"):  # An interrupted atomic save.
+            leftover.unlink(missing_ok=True)
     try:
         data.rmdir()
     except OSError:
@@ -347,18 +511,27 @@ def rescue_projects(root: Path, destination: Path) -> list[Path]:
 
 def remove_installed_data(integration: DesktopIntegration | None = None, data: Path | None = None,
                           root: Path | None = None, documents: Path | None = None) -> None:
-    """Velopack's before-uninstall hook: undo what 5graft created, keeping the user's own files.
+    """Velopack's before-uninstall hook: undo what 5graft created, as the uninstall wizard was told.
 
-    Each step runs even if an earlier one fails, because the hook cannot report errors.
+    Each step runs even if an earlier one fails, because the hook cannot report errors; a step
+    that fails leaves the user's files where they were.
     """
     steps = []
     integration = integration or DesktopIntegration.for_this_copy()
     if integration is not None:
         steps.append(integration.remove_all)
     root = root or install_root()
+    data = data or data_directory()
+    choices = load_uninstall_choices(root)
+
+    def documents_path() -> Path:
+        return documents or documents_folder()
+
     if root is not None:
-        steps.append(lambda: rescue_projects(root, (documents or documents_folder()) / RECOVERED_PROJECTS))
-    steps.append(lambda: remove_user_data(data or data_directory()))
+        steps.append(lambda: rescue_projects(root, documents_path() / RECOVERED_PROJECTS))
+    if choices.projects != "keep":
+        steps.append(lambda: handle_projects(choices.projects, data / "projects", documents_path()))
+    steps.append(lambda: remove_user_data(data, settings=not choices.keep_settings, logs=not choices.keep_logs))
     for step in steps:
         try:
             step()
