@@ -112,7 +112,6 @@ class AppSettings:
     rotation_snap_enabled: bool = True
     rotation_snap_range: float = DEFAULT_ROTATION_SNAP_RANGE
     rotation_handle_placement: str = "bottom"
-    project_folder: str = field(default_factory=lambda: str(Path.home()))
     onion_enabled: bool = True
     section_expanded: dict[str, bool] = field(default_factory=lambda: dict(DEFAULT_SECTION_EXPANDED))
     recent_colors: list[str] = field(default_factory=list)
@@ -156,9 +155,6 @@ class AppSettings:
         placement = data.get("rotation_handle_placement")
         if placement in ("closest", "top", "bottom", "left", "right"):
             settings.rotation_handle_placement = placement
-        project_folder = data.get("project_folder")
-        if isinstance(project_folder, str) and project_folder:
-            settings.project_folder = project_folder
         if isinstance(data.get("onion_enabled"), bool):
             settings.onion_enabled = data["onion_enabled"]
         section_expanded = data.get("section_expanded")

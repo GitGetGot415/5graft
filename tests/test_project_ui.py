@@ -155,3 +155,32 @@ class TestProjectUi:
             reopened = load_project(path)
         assert reopened.active_track.sprite.costume_count == 2
         assert reopened.active_document.pixel(1, 1) == (1, 2, 3, 4)
+
+
+def test_open_and_new_project_saves_start_in_the_projects_folder(app, tmp_path):
+    from qt_helpers import make_window
+    from fivegraft.install import projects_folder
+
+    window = make_window()  # conftest points %AppData% at the test's temporary folder.
+    with patch("fivegraft.main_window.QFileDialog.getOpenFileName", return_value=("", "")) as open_dialog:
+        window.open_project_dialog()
+    assert open_dialog.call_args.args[2] == str(projects_folder())
+    assert projects_folder().is_dir()
+
+    with patch("fivegraft.main_window.QFileDialog.getSaveFileName", return_value=("", "")) as save_dialog:
+        assert not window.save_project()
+    assert Path(save_dialog.call_args.args[2]) == projects_folder() / f"{window.project.name}.5graft"
+    assert projects_folder().is_dir()
+
+    elsewhere = tmp_path / "Elsewhere" / "Saved.5graft"
+    elsewhere.parent.mkdir()
+    with patch("fivegraft.main_window.QFileDialog.getSaveFileName", return_value=(str(elsewhere), "")):
+        assert window.save_project()
+    # Save As suggests the saved project's own folder; Open still starts in the projects folder.
+    with patch("fivegraft.main_window.QFileDialog.getSaveFileName", return_value=("", "")) as save_dialog:
+        assert not window.save_project_as()
+    assert Path(save_dialog.call_args.args[2]).parent == elsewhere.parent
+    with patch("fivegraft.main_window.QFileDialog.getOpenFileName", return_value=("", "")) as open_dialog:
+        window.open_project_dialog()
+    assert open_dialog.call_args.args[2] == str(projects_folder())
+    window.project.mark_saved()

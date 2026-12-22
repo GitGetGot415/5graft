@@ -76,6 +76,6 @@ The public app version is stored in the root `version.txt` (starting at `1`). Pu
 
 ## Files and license
 
-`.5graft` files are self-contained ZIP archives of a JSON manifest, lossless costume PNGs, and embedded audio. The initial public project format is `1`, independent of the app version. Private development schemas are not supported. Preferences and the remembered project folder are stored locally.
+`.5graft` files are self-contained ZIP archives of a JSON manifest, lossless costume PNGs, and embedded audio. The initial public project format is `1`, independent of the app version. Private development schemas are not supported. Preferences are stored locally; new projects are saved in `%AppData%\5graft\projects` by default.
 
 5graft's source and supplied icon assets are licensed under the [GNU General Public License version 3.0](LICENSE) (GPL-3.0-only). Copyright (c) 2026 GitGetGot415. Packaged builds automatically include dependency license texts and a version inventory. Bundled dependencies, including FFmpeg and fonts, retain their respective licenses; see [third-party notices](docs/THIRD_PARTY_NOTICES.md).

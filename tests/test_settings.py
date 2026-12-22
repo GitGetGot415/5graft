@@ -13,7 +13,7 @@ class TestSettings:
             settings = AppSettings(appearance="Dark", font="Roboto-Regular.ttf", custom_primary="#112233", custom_secondary="#DD8899", grid_enabled=False,
                                    canvas_checker_dark=True, stage_checker_dark=False,
                                    rotation_snap_enabled=False, rotation_snap_range=10.5,
-                                   project_folder=str(Path(folder)), onion_enabled=False,
+                                   onion_enabled=False,
                                    recent_colors=["#ABCDEF80"])
             save_settings(settings, path)
             loaded = load_settings(path)
@@ -26,7 +26,6 @@ class TestSettings:
             assert not loaded.stage_checker_dark
             assert not loaded.rotation_snap_enabled
             assert loaded.rotation_snap_range == 10.5
-            assert loaded.project_folder == str(Path(folder))
             assert not loaded.onion_enabled
             assert loaded.recent_colors == ["#ABCDEF80"]
             assert loaded.shortcuts == default_shortcuts()

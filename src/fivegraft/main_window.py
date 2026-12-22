@@ -46,7 +46,8 @@ from .nested_code_ui import CodeEditor
 from .playback_audio import AudioPlayback
 from .dialogs import CanvasResizeDialog, SettingsDialog
 from .install import (
-    RECOVERED_PROJECTS, DesktopIntegration, data_directory, install_root, start_uninstaller, user_font_folder,
+    RECOVERED_PROJECTS, DesktopIntegration, data_directory, install_root, projects_folder, start_uninstaller,
+    user_font_folder,
 )
 
 
@@ -59,6 +60,15 @@ CONTROL_ICONS = {
 
 
 ZOOM_BUTTON_SIZE = 30
+
+
+def _existing_folder(folder: Path) -> Path:
+    """Create a default dialog folder if possible; a file dialog falls back by itself otherwise."""
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    return folder
 
 
 class SectionHeaderButton(QToolButton):
@@ -148,7 +158,7 @@ class MainWindow(QMainWindow):
         self.document = self.project.active_document
         self.theme = resolve_theme(self.settings, system_dark=system_is_dark())
         self.active_color: RGBA = color_from_hex(self.theme.accent).getRgb()
-        self.last_folder = str(self.project_path.parent if self.project_path else Path(self.settings.project_folder))
+        self.last_folder = str(self.project_path.parent if self.project_path else projects_folder())
         self._shortcuts: list[QShortcut] = []
         self.sections: dict[str, CollapsibleSection] = {}
         self._sprite_undo: list[tuple] = []
@@ -1239,7 +1249,7 @@ class MainWindow(QMainWindow):
         if not self._confirm_unsaved():
             return
         path, _ = QFileDialog.getOpenFileName(
-            self, ACTION_LABELS["open"], self.settings.project_folder, "5graft projects (*.5graft)")
+            self, ACTION_LABELS["open"], str(_existing_folder(projects_folder())), "5graft projects (*.5graft)")
         if not path:
             return
         self.stop_playback()
@@ -1254,7 +1264,9 @@ class MainWindow(QMainWindow):
 
 
     def _choose_project_save_path(self) -> Path | None:
-        suggested = Path(self.settings.project_folder) / f"{self.project.name}.5graft"
+        # A new project goes in the projects folder; Save As keeps a copy beside the original.
+        folder = self.project_path.parent if self.project_path is not None else _existing_folder(projects_folder())
+        suggested = folder / f"{self.project.name}.5graft"
         path, _ = QFileDialog.getSaveFileName(
             self, ACTION_LABELS["save"], str(suggested), "5graft projects (*.5graft)")
         if not path:
@@ -1300,9 +1312,7 @@ class MainWindow(QMainWindow):
             show_error(self, "Project", "saved", error)
             return False
         self.project_path = destination
-        self.settings.project_folder = str(destination.parent)
         self.last_folder = str(destination.parent)
-        self._save_settings_quietly()
         self._sprite_checkpoint = self._sprite_state()
         self._refresh()
         return True
@@ -1943,8 +1953,6 @@ class MainWindow(QMainWindow):
         self._sprite_checkpoint = self._sprite_state()
         if path is not None:
             self.last_folder = str(path.parent)
-            self.settings.project_folder = str(path.parent)
-            self._save_settings_quietly()
         self._adopt_workspace_document()
 
 

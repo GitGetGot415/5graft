@@ -40,6 +40,11 @@ def data_directory() -> Path:
     return Path(base) / APP_NAME
 
 
+def projects_folder() -> Path:
+    """Where new projects are saved by default. Uninstalling keeps it."""
+    return data_directory() / "projects"
+
+
 def user_font_folder() -> Path:
     """Fonts the user adds; outside the install folder, so updates keep them."""
     return data_directory() / "fonts"
@@ -296,7 +301,7 @@ def start_uninstaller(root: Path) -> None:
 
 # What 5graft itself keeps in the data folder; anything else the user put there stays.
 USER_DATA = ("settings.json", "logs", "fonts")
-RECOVERED_PROJECTS = "5graft recovered projects"
+RECOVERED_PROJECTS = "5graft_recovered_projects"
 
 
 def remove_user_data(data: Path) -> None:
