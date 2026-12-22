@@ -52,6 +52,8 @@ a = Analysis(
     excludes=["PIL.AvifImagePlugin", "PIL._avif"],
     noarchive=False,
 )
+# pip records install origins here, including absolute paths for editable installs.
+a.datas = [entry for entry in a.datas if not Path(entry[0]).match("*.dist-info/direct_url.json")]
 if sys.platform == "win32":
     # 5graft paints with QtWidgets and never creates OpenGL or QML contexts. These
     # files arrive only through the touch virtual-keyboard and PDF image plugins

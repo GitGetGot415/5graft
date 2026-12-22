@@ -47,6 +47,7 @@ class SmokeWindow(main_window.MainWindow):
     def check_package(self):
         try:
             assert getattr(sys, "frozen", False)
+            assert not list(resource_path(".").glob("*.dist-info/direct_url.json")), "Bundle contains pip install origins"
             assert {"W95F.otf", "Roboto-Regular.ttf"} <= {name for _, name in available_fonts()}
             assert not self.windowIcon().isNull()
             assert resource_path("docs/THIRD_PARTY_NOTICES.md").is_file()
