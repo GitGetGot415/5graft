@@ -109,7 +109,7 @@ def collect_licenses(project_root, ffmpeg_exe):
             notices.append(f"Qt-for-Python-{manifest['qt_version']}-NOTICES.txt")
         if name == "velopack":
             # The wheel has only an SBOM; this checked-in text matches its release tag.
-            # It also covers the installer and Update.exe that vpk adds around the app.
+            # It also covers the Update.exe that vpk adds beside the app in the download.
             notices.append("Velopack-LICENSE.txt")
         if not notices:
             raise RuntimeError(f"No license files found for {name} {package.version}; do not distribute this build.")

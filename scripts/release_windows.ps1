@@ -1,13 +1,13 @@
 <#
 .SYNOPSIS
-Prepare a Windows x64 installer and update packages without publishing them.
+Prepare the Windows x64 download and update packages without publishing them.
 .DESCRIPTION
 Creates the Python 3.13 virtual environment if needed, installs development
 dependencies and the pinned vpk tool, builds the app, and packs it with
-Velopack into dist\releases: the installer, a portable ZIP, and the full and
-delta update packages with their feed. Run from any directory. Earlier
-versions in dist\releases are kept so delta updates can be generated against
-them. Full output is saved under build\release-runs. Tests and frozen smoke
+Velopack into dist\releases: the self-updating 5graft-win.zip download and the
+full and delta update packages with their feed. There is no installer. Run
+from any directory. Earlier versions in dist\releases are kept so delta
+updates can be generated against them. Full output is saved under build\release-runs. Tests and frozen smoke
 checks are run separately.
 .PARAMETER SkipInstall
 Use the existing virtual environment and restored dotnet tools without installing.
@@ -35,9 +35,11 @@ $logPath = Join-Path $runFolder 'release.log'
 $releaseLog = [System.IO.StreamWriter]::new($logPath, $false, [System.Text.UTF8Encoding]::new($false))
 $releaseLog.AutoFlush = $true
 
-# Velopack names every file after this ID and installs to %LocalAppData%\<ID>,
-# which must differ from the 5graft settings folder. Never change it after release.
-$packId = 'GitGetGot.5graft'
+# Velopack names the update packages after this ID, and copies only update from
+# releases with the same ID. Never change it after a public release.
+$packId = '5graft'
+# vpk always names the portable ZIP <ID>-win-Portable.zip; it is renamed to this.
+$downloadName = '5graft-win.zip'
 
 function Write-ReleaseMessage {
     param([string]$Message)
@@ -131,14 +133,26 @@ if sys.version_info[:2] != (3, 13) or sysconfig.get_platform() != 'win-amd64':
         $stagedReleases = Join-Path $distributionRoot ('.5graft-releases-' + [Guid]::NewGuid().ToString('N'))
         $packOutput = $stagedReleases
     }
-    Invoke-ReleaseStep -Step 'Packing the installer and update packages...' -File 'dotnet' -Arguments @(
+    Invoke-ReleaseStep -Step 'Packing the download and update packages...' -File 'dotnet' -Arguments @(
         'tool', 'run', 'vpk', 'pack',
         '--packId', $packId, '--packVersion', $packVersion, '--runtime', 'win-x64',
         '--packDir', $appFolder, '--mainExe', '5graft.exe',
         '--packTitle', '5graft', '--packAuthors', 'GitGetGot415',
         '--icon', (Join-Path $projectRoot 'build\5graft-icon.ico'),
-        '--outputDir', $packOutput)
-    foreach ($required in @("$packId-win-Setup.exe", "$packId-win-Portable.zip", "$packId-$packVersion-full.nupkg", 'releases.win.json')) {
+        '--outputDir', $packOutput, '--noInst')
+    # Rename the download and record the new name in vpk's asset list, which
+    # decides what vpk upload sends. The previous version's ZIP is not needed.
+    $download = Join-Path $packOutput $downloadName
+    if (Test-Path -LiteralPath $download) { Remove-Item -LiteralPath $download }
+    Rename-Item -LiteralPath (Join-Path $packOutput "$packId-win-Portable.zip") -NewName $downloadName
+    $assetList = Join-Path $packOutput 'assets.win.json'
+    # Windows PowerShell returns a JSON array as one object; the pipeline unrolls it.
+    $assets = @((Get-Content -LiteralPath $assetList -Raw | ConvertFrom-Json) | ForEach-Object { $_ })
+    $portable = @($assets | Where-Object { $_.Type -eq 'Portable' })
+    if ($portable.Count -ne 1) { throw 'Velopack''s asset list does not name exactly one portable download.' }
+    $portable[0].RelativeFileName = $downloadName
+    [System.IO.File]::WriteAllText($assetList, (ConvertTo-Json -InputObject $assets -Compress))
+    foreach ($required in @($downloadName, "$packId-$packVersion-full.nupkg", 'releases.win.json')) {
         if (-not (Test-Path -LiteralPath (Join-Path $packOutput $required))) { throw "Velopack did not produce $required." }
     }
     if ($ReplaceRelease) {
@@ -147,7 +161,7 @@ if sys.version_info[:2] != (3, 13) or sysconfig.get_platform() != 'win-amd64':
         $stagedReleases = $null
     }
     Write-ReleaseMessage "Ready to upload from: $releasesFolder"
-    Write-ReleaseMessage "Try $packId-win-Setup.exe before publishing. Signing and dependency source/notices remain release tasks."
+    Write-ReleaseMessage "Extract and try $downloadName before publishing. Signing and dependency source/notices remain release tasks."
 } catch {
     $releaseExitCode = 1
     Write-ReleaseMessage "FAILED: $($_.Exception.Message)"

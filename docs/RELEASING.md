@@ -10,10 +10,10 @@ Increment `version.txt` and push it to `main`. The [Release workflow](../.github
 
 1. Checks that the version is a whole number greater than the latest published release. A version that is already published does nothing; a draft left by a failed run is deleted and rebuilt.
 2. On a Windows runner, runs the tests and the [frozen smoke check](#frozen-smoke-check), downloads the previous release's update feed so Velopack can make a delta update, and builds and packs with `scripts\release_windows.ps1`.
-3. Uploads the installer, portable ZIP, update packages, and feed to a draft release tagged `vN`, built from the pushed commit.
+3. Uploads `5graft-win.zip`, the update packages, and the feed to a draft release tagged `vN`, built from the pushed commit.
 4. Publishes the draft as the latest stable release with generated release notes. GitHub creates the tag and attaches the matching source archive.
 
-Nothing is published unless every build succeeds, so installed copies never see a partial release. Follow a run under the repository's **Actions** tab; a failed Windows build keeps its `release.log` as a run artifact. To publish the current `version.txt` without a new push, such as the first release or a retry, run the workflow manually from **Actions > Release > Run workflow**. Do not change the project format for a bug fix or feature that leaves saved project data unchanged. Complete the signing and dependency-notice work below before relying on releases publicly.
+Nothing is published unless every build succeeds, so existing copies never see a partial release. Follow a run under the repository's **Actions** tab; a failed Windows build keeps its `release.log` as a run artifact. To publish the current `version.txt` without a new push, such as the first release or a retry, run the workflow manually from **Actions > Release > Run workflow**. Do not change the project format for a bug fix or feature that leaves saved project data unchanged. Complete the signing and dependency-notice work below before relying on releases publicly.
 
 ## Building locally
 
@@ -27,11 +27,10 @@ This creates `.venv` if needed using the Python 3.13 launcher, installs `.[dev]`
 
 `dist\releases` holds what a GitHub release needs:
 
-- `GitGetGot.5graft-win-Setup.exe`: the installer. It installs per user to `%LocalAppData%\GitGetGot.5graft` without administrator rights, adds Start menu and desktop shortcuts, and registers an uninstaller. Settings stay in their own folder and survive uninstalling.
-- `GitGetGot.5graft-win-Portable.zip`: the same app without installing.
-- `GitGetGot.5graft-<N>.0.0-full.nupkg`, any `-delta.nupkg`, `releases.win.json`, `assets.win.json`, and `RELEASES`: the update packages and feed that installed copies download.
+- `5graft-win.zip`: the only download. Users extract it to a writable folder and run `5graft.exe`; the folder also holds Velopack's `Update.exe`, which installs updates in place. There is no installer, Start menu entry, or uninstaller, and settings stay in their own folder.
+- `5graft-<N>.0.0-full.nupkg`, any `5graft-<N>.0.0-delta.nupkg`, `releases.win.json`, and `RELEASES`: the update packages and feed that existing copies download. `assets.win.json` is vpk's list of files to upload and is not uploaded itself.
 
-Velopack requires semantic versions, so `version.txt`'s `N` is packed as `N.0.0`. The package ID `GitGetGot.5graft` names the files and the install folder; never change it after a public release, or installed copies stop receiving updates. Keep earlier versions in `dist\releases`: the next pack makes a delta update from the newest one there and refuses a version that is not newer. Try the installer, for example `GitGetGot.5graft-win-Setup.exe --silent --installto <folder>`, followed by `<folder>\Update.exe uninstall --silent`, before uploading.
+Velopack requires semantic versions, so `version.txt`'s `N` is packed as `N.0.0`. The package ID `5graft` names the update packages; never change it after a public release, or existing copies stop receiving updates. vpk names the portable download `5graft-win-Portable.zip`; the script renames it to `5graft-win.zip` and updates `assets.win.json` so `vpk upload` sends the new name. Keep earlier versions in `dist\releases`: the next pack makes a delta update from the newest one there and refuses a version that is not newer. Extract and try `5graft-win.zip` before uploading.
 
 Use `-SkipInstall` for an existing environment with development dependencies and dotnet tools already restored; otherwise installation needs internet access. Use `-ReplaceRelease` to rebuild a version that is already packed; the new packages replace all of `dist\releases` only after all checks and packaging succeed, so earlier versions and deltas are dropped. Signing and corresponding-source/dependency notices still need to be completed for public distribution.
 
@@ -47,9 +46,9 @@ This creates `.venv` with Python 3.13 if needed, installs `.[dev]`, builds the a
 
 The workflow does not build macOS yet. Until it does, attach macOS ZIPs to the published release by hand, with explicit platform names such as `5graft-v2-macos-arm64.zip` and `5graft-v2-macos-x64.zip`. Keep older releases available.
 
-Installed Windows copies use Velopack's GitHub source: it reads `releases.win.json` from the newest published stable release, downloads the delta (or full) package in the background, and verifies it against the feed's checksums. The user chooses **Yes** (restart and install), **Later** (install when 5graft closes), or **No**; a declined download is kept and offered again at the next startup check. The update installs only after 5graft exits; `Update.exe` replaces the files and the old version keeps working if that fails. Other copies (macOS, source runs, and the bare `dist\5graft` folder) query GitHub's latest stable release endpoint and link to the release page, so release tags must still be `vN`. A commit, tag alone, draft, or prerelease does not advertise an update. The public repository and published release must be accessible without authentication; never bundle a GitHub token.
+Windows copies from `5graft-win.zip` use Velopack's GitHub source: it reads `releases.win.json` from the newest published stable release, downloads the delta (or full) package in the background, and verifies it against the feed's checksums. The user chooses **Yes** (restart and install), **Later** (install when 5graft closes), or **No**; a declined download is kept and offered again at the next startup check. The update installs only after 5graft exits; `Update.exe` replaces the files and the old version keeps working if that fails. Other copies (macOS, source runs, and the bare `dist\5graft` folder) query GitHub's latest stable release endpoint and link to the release page, so release tags must still be `vN`. A commit, tag alone, draft, or prerelease does not advertise an update. The public repository and published release must be accessible without authentication; never bundle a GitHub token.
 
-To test updates before publishing, install the previous version from its `Setup.exe` into a temporary folder, pack the new version into a copy of that feed, and start the installed copy with `FIVEGRAFT_UPDATE_SOURCE` set to the feed folder; it checks there instead of GitHub. Remove the test install with its `Update.exe uninstall --silent`.
+To test updates before publishing, extract the previous version's `5graft-win.zip` into a temporary folder, pack the new version into a copy of that feed, and start the extracted `5graft.exe` with `FIVEGRAFT_UPDATE_SOURCE` set to the feed folder; it checks there instead of GitHub. Delete the folder afterwards.
 
 ## Frozen smoke check
 

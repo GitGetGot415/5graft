@@ -273,7 +273,7 @@ NEXT = version_number(__version__) + 1
 
 
 def asset(version=f"{NEXT}.0.0"):
-    return velopack.VelopackAsset("GitGetGot.5graft", version, "Full", f"GitGetGot.5graft-{version}-full.nupkg",
+    return velopack.VelopackAsset("5graft", version, "Full", f"5graft-{version}-full.nupkg",
                                   "", "", 1, "", "")
 
 
