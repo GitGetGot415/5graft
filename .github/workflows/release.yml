@@ -96,7 +96,7 @@ jobs:
       - name: Upload to the draft release
         run: >-
           dotnet tool run vpk upload github --repoUrl $env:REPO_URL --token $env:GH_TOKEN
-          --outputDir dist\releases --tag "v$env:VERSION" --releaseName "5graft $env:VERSION"
+          --outputDir dist\releases --tag "v$env:VERSION" --releaseName "5graft v$env:VERSION"
           --targetCommitish $env:GITHUB_SHA --merge
       - name: Keep the release log
         if: failure()
