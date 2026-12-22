@@ -22,7 +22,7 @@ Other copies, such as the macOS download or a build run from source, offer **Vie
 
 ## Error logs
 
-For unexpected failures, use **Projects > Open error logs**. On Windows the files are in `%LOCALAPPDATA%\5graft\logs`; on macOS they are in `~/Library/Application Support/5graft/logs`. `app.log` records Python exception tracebacks and Qt warnings/errors, with rotated backups. `crash.log` records native fault traces when Python's fault handler can capture them. Logs stay local and work in packaged builds without a console. When launching from VS Code, console errors also appear in the integrated terminal. Logging starts with the next launch of this version; it cannot recover earlier crash output.
+For unexpected failures, use **Projects > Open error logs**; **Projects > Open GitHub** opens 5graft's GitHub page, where you can report problems. On Windows the files are in `%LOCALAPPDATA%\5graft\logs`; on macOS they are in `~/Library/Application Support/5graft/logs`. `app.log` records Python exception tracebacks and Qt warnings/errors, with rotated backups. `crash.log` records native fault traces when Python's fault handler can capture them. Logs stay local and work in packaged builds without a console. When launching from VS Code, console errors also appear in the integrated terminal. Logging starts with the next launch of this version; it cannot recover earlier crash output.
 
 ## Editor panels
 

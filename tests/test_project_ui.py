@@ -100,13 +100,26 @@ class TestProjectUi:
     def test_projects_menu_keeps_project_commands_available(self):
         menu = self.window.projects_button.menu()
         assert ([action.text() for action in menu.actions() if not action.isSeparator()] == ([
-            "New Project", "Open Project", "Save Project", "Save As", "Open error logs",
-            "Check for updates", f"5graft v{__version__}",
+            "New Project", "Open Project", "Save Project", "Save As", "Open GitHub",
+            "Open error logs", "Check for updates", f"5graft v{__version__}",
         ]))
         with tempfile.TemporaryDirectory() as folder:
             self.window.project_path = Path(folder) / "menu-save.5graft"
             menu.actions()[2].trigger()
             assert self.window.project_path.exists()
+
+    def test_open_github_opens_the_repository_or_shows_its_address(self):
+        action = next(action for action in self.window.projects_button.menu().actions() if action.text() == "Open GitHub")
+        with patch("PySide6.QtGui.QDesktopServices.openUrl", return_value=True) as open_url, \
+                patch("fivegraft.main_window.show_error") as error:
+            action.trigger()
+        assert open_url.call_args.args[0].toString() == "https://github.com/GitGetGot415/5graft"
+        error.assert_not_called()
+        with patch("PySide6.QtGui.QDesktopServices.openUrl", return_value=False), \
+                patch("fivegraft.main_window.show_error") as error:
+            action.trigger()
+        assert error.call_args.args[1:3] == ("GitHub page", "opened")
+        assert "https://github.com/GitGetGot415/5graft" in error.call_args.args[3]
 
     def test_new_project_opens_blank_editor_without_creating_file(self):
         self.window.project_path = Path("previous.5graft")

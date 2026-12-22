@@ -234,6 +234,7 @@ class MainWindow(QMainWindow):
         self.project_save_action = projects_menu.addAction(ACTION_LABELS["save"], self.save_project)
         projects_menu.addAction("Save As", self.save_project_as)
         projects_menu.addSeparator()
+        projects_menu.addAction("Open GitHub", self.open_github)
         projects_menu.addAction("Open error logs", self.open_error_logs)
         projects_menu.addAction("Check for updates", lambda: self.updates.check(manual=True))
         projects_menu.addSeparator()
@@ -1295,6 +1296,14 @@ class MainWindow(QMainWindow):
     def open_error_logs(self) -> None:
         from .diagnostics import open_error_logs
         open_error_logs(self)
+
+    def open_github(self) -> None:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        from .updates import REPOSITORY_URL
+
+        if not QDesktopServices.openUrl(QUrl(REPOSITORY_URL)):
+            show_error(self, "GitHub page", "opened", f"Open this address in your browser:\n{REPOSITORY_URL}")
 
     def open_settings(self) -> None:
         dialog = SettingsDialog(self.settings, self)
