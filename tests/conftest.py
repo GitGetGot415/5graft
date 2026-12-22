@@ -19,6 +19,8 @@ def app():
 def _isolate_settings(monkeypatch, tmp_path):
     """Never read or write the developer's real preferences, whatever a test patches."""
     monkeypatch.setattr("fivegraft.settings.settings_path", lambda: tmp_path / "settings.json")
+    # Logs, added fonts, and Browse local files follow %AppData%; keep them in the test's folder too.
+    monkeypatch.setenv("APPDATA", str(tmp_path / "AppData"))
 
 
 @pytest.fixture(autouse=True)

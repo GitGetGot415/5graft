@@ -6,16 +6,15 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout
                                QPlainTextEdit, QSpinBox, QStyle, QStyleOptionViewItem,
                                QStyledItemDelegate, QVBoxLayout)
 
-from .app import _font_family, available_fonts
+from .app import _font_family, available_fonts, font_files
 from .appearance import contrast_text
 from .model import MAX_SIZE, PixelBlock, RGBA
-from .resources import resource_path
 
 
 def text_font_family(font_name: str = "W95F.otf") -> str:
     for _, filename in available_fonts():
         if filename == font_name:
-            path = resource_path("fonts") / filename
+            path = font_files()[filename]
             loaded_family = _font_family(str(path), path.stat().st_mtime_ns)
             if loaded_family:
                 return loaded_family

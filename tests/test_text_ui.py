@@ -140,3 +140,19 @@ def test_text_placement_cancel_commit_and_undo(app):
         assert bytes(window.document.pixels) != before
     finally:
         close_window(window)
+
+
+def test_fonts_added_to_the_user_font_folder_are_available_and_bundled_names_win(app):
+    import shutil
+    from fivegraft.app import font_files
+    from fivegraft.install import user_font_folder
+    from fivegraft.resources import resource_path
+
+    folder = user_font_folder()  # conftest points %AppData% at the test's temporary folder.
+    folder.mkdir(parents=True)
+    shutil.copyfile(resource_path("fonts") / "Roboto-Regular.ttf", folder / "Added.ttf")
+    (folder / "W95F.otf").write_bytes(b"not the bundled font")
+    assert ("Roboto", "Added.ttf") in available_fonts()
+    assert text_font_family("Added.ttf") == "Roboto"
+    assert font_files()["W95F.otf"] == resource_path("fonts") / "W95F.otf"
+    assert render_text("Hi", 12, (0, 0, 0, 255), "Added.ttf").width > 0

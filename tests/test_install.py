@@ -83,22 +83,60 @@ def test_other_shortcuts_and_associations_are_left_alone(tmp_path, classes_key):
     assert install._read_default(rf"{classes_key}\.5graft") == "Other.Project"
 
 
-def test_uninstall_cleanup_removes_integration_settings_and_logs(tmp_path, classes_key):
+def make_data_folder(data, *user_files):
+    (data / "logs").mkdir(parents=True)
+    (data / "fonts").mkdir()
+    (data / "settings.json").write_text("{}", encoding="utf-8")
+    (data / ".settings-interrupted.json").write_text("{", encoding="utf-8")
+    (data / "logs" / "app.log").write_text("started", encoding="utf-8")
+    (data / "fonts" / "Added.ttf").write_bytes(b"font")
+    for name in user_files:
+        (data / name).write_text("mine", encoding="utf-8")
+
+
+def test_uninstall_cleanup_removes_integration_settings_logs_and_fonts(tmp_path, classes_key):
     desktop = tmp_path / "Desktop"
     desktop.mkdir()
     integration = DesktopIntegration(tmp_path / "5graft.exe", desktop, classes_key=classes_key)
     integration.set_shortcut(True)
     integration.set_file_association(True)
     data = tmp_path / "Roaming" / "5graft"
-    (data / "logs").mkdir(parents=True)
-    (data / "settings.json").write_text("{}", encoding="utf-8")
-    (data / "logs" / "app.log").write_text("started", encoding="utf-8")
+    make_data_folder(data)
 
-    remove_installed_data(integration, data)
+    remove_installed_data(integration, data, root=None)
     assert not data.exists()
     assert list(desktop.iterdir()) == []
     assert not integration.has_file_association()
-    remove_installed_data(integration, data)  # Running again finds nothing left and does not fail.
+    remove_installed_data(integration, data, root=None)  # Running again finds nothing left and does not fail.
+
+
+def test_uninstall_cleanup_keeps_files_the_user_saved_in_the_data_folder(tmp_path):
+    data = tmp_path / "Roaming" / "5graft"
+    make_data_folder(data, "Saved here.5graft", "notes.txt")
+    install.remove_user_data(data)
+    assert sorted(path.name for path in data.iterdir()) == ["Saved here.5graft", "notes.txt"]
+
+
+def test_projects_in_the_install_folder_are_moved_to_documents(tmp_path):
+    root = tmp_path / "install"
+    (root / "current" / "nested").mkdir(parents=True)
+    (root / "current" / "Lost.5graft").write_bytes(b"first")
+    (root / "current" / "nested" / "Lost.5graft").write_bytes(b"second")
+    (root / "Other.5GRAFT").write_bytes(b"third")
+    (root / "current" / "5graft.exe").write_bytes(b"app")
+    documents = tmp_path / "Documents"
+    (documents / install.RECOVERED_PROJECTS).mkdir(parents=True)
+    (documents / install.RECOVERED_PROJECTS / "Lost.5graft").write_bytes(b"from an earlier uninstall")
+
+    # No integration: a source run has none, so the real registry is never touched here.
+    remove_installed_data(None, tmp_path / "data", root, documents)
+    recovered = documents / install.RECOVERED_PROJECTS
+    assert sorted(path.name for path in recovered.iterdir()) == [
+        "Lost (2).5graft", "Lost (3).5graft", "Lost.5graft", "Other.5GRAFT"]
+    assert {path.read_bytes() for path in recovered.iterdir()} == {
+        b"first", b"second", b"third", b"from an earlier uninstall"}
+    assert (root / "current" / "5graft.exe").exists()  # Velopack deletes the app itself.
+    assert not list(root.rglob("*.5graft"))
 
 
 def test_uninstaller_runs_the_installed_apps_command_outside_the_install_folder(tmp_path):

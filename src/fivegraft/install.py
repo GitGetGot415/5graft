@@ -2,9 +2,10 @@
 
 Velopack's Setup.exe installs 5graft for the current user into %LocalAppData%\\5graft
 (the install root, holding Update.exe and current\\5graft.exe); uninstalling deletes that
-whole folder and the shortcuts pointing into it. Settings and logs live in a separate data
-folder, which the uninstall hook deletes along with the desktop shortcut and the .5graft
-file association that 5graft created, so nothing is left behind.
+whole folder and the shortcuts pointing into it. Settings, logs, and added fonts live in a
+separate data folder. Before Velopack deletes the install folder, the uninstall hook removes
+those, the desktop shortcut, and the .5graft file association, and moves any .5graft projects
+saved inside the install folder to Documents. Other files the user saved are never deleted.
 
 Qt-free: the uninstall hook runs before any Qt object exists and must finish within
 Velopack's 30-second hook limit without showing UI.
@@ -39,6 +40,11 @@ def data_directory() -> Path:
     return Path(base) / APP_NAME
 
 
+def user_font_folder() -> Path:
+    """Fonts the user adds; outside the install folder, so updates keep them."""
+    return data_directory() / "fonts"
+
+
 def install_root(executable: str | Path | None = None) -> Path | None:
     """The Velopack install folder of an installed Windows copy, otherwise None."""
     if executable is None:
@@ -69,6 +75,7 @@ if sys.platform == "win32":
                              (ctypes.c_ubyte * 8).from_buffer_copy(value.bytes[8:]))
 
     _FOLDERID_DESKTOP = _GUID("B4BFCC3A-DB2C-424C-B029-7FE99A87C641")
+    _FOLDERID_DOCUMENTS = _GUID("FDD39AD0-238F-46AF-ADB4-6C85480369C7")
     _CLSID_SHELL_LINK = _GUID("00021401-0000-0000-C000-000000000046")
     _IID_SHELL_LINK_W = _GUID("000214F9-0000-0000-C000-000000000046")
     _IID_PERSIST_FILE = _GUID("0000010B-0000-0000-C000-000000000046")
@@ -94,14 +101,25 @@ if sys.platform == "win32":
         return lambda *args: function(interface, *args)
 
 
-def desktop_folder() -> Path:
-    """The user's Desktop, following redirection such as OneDrive backup."""
+def _known_folder(folder_id) -> Path:
+    """A shell folder, following redirection such as OneDrive backup."""
     path = ctypes.c_wchar_p()
-    _shell32.SHGetKnownFolderPath(ctypes.byref(_FOLDERID_DESKTOP), 0, None, ctypes.byref(path))
+    _shell32.SHGetKnownFolderPath(ctypes.byref(folder_id), 0, None, ctypes.byref(path))
     try:
         return Path(path.value)
     finally:
         _ole32.CoTaskMemFree(path)
+
+
+def desktop_folder() -> Path:
+    return _known_folder(_FOLDERID_DESKTOP)
+
+
+def documents_folder() -> Path:
+    try:
+        return _known_folder(_FOLDERID_DOCUMENTS)
+    except OSError:
+        return Path.home() / "Documents"
 
 
 @contextmanager
@@ -276,9 +294,68 @@ def start_uninstaller(root: Path) -> None:
                      creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
 
 
-def remove_installed_data(integration: DesktopIntegration | None = None, data: Path | None = None) -> None:
-    """Velopack's before-uninstall hook: remove everything 5graft created outside its install folder."""
+# What 5graft itself keeps in the data folder; anything else the user put there stays.
+USER_DATA = ("settings.json", "logs", "fonts")
+RECOVERED_PROJECTS = "5graft recovered projects"
+
+
+def remove_user_data(data: Path) -> None:
+    """Delete 5graft's own settings, logs, and added fonts, then the folder if nothing else is left."""
+    for name in USER_DATA:
+        path = data / name
+        if path.is_dir():
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            path.unlink(missing_ok=True)
+    for leftover in data.glob(".settings-*.json"):  # An interrupted atomic save.
+        leftover.unlink(missing_ok=True)
+    try:
+        data.rmdir()
+    except OSError:
+        pass  # Missing, or still holds the user's own files.
+
+
+def _unused_path(path: Path) -> Path:
+    number = 2
+    candidate = path
+    while candidate.exists():
+        candidate = path.with_name(f"{path.stem} ({number}){path.suffix}")
+        number += 1
+    return candidate
+
+
+def rescue_projects(root: Path, destination: Path) -> list[Path]:
+    """Move .5graft projects out of the install folder, which Velopack deletes whole."""
+    moved = []
+    for project in sorted(root.rglob("*")):
+        if project.suffix.lower() != PROJECT_EXTENSION or not project.is_file():
+            continue
+        try:
+            destination.mkdir(parents=True, exist_ok=True)
+            target = _unused_path(destination / project.name)
+            shutil.move(project, target)
+        except OSError:
+            continue
+        moved.append(target)
+    return moved
+
+
+def remove_installed_data(integration: DesktopIntegration | None = None, data: Path | None = None,
+                          root: Path | None = None, documents: Path | None = None) -> None:
+    """Velopack's before-uninstall hook: undo what 5graft created, keeping the user's own files.
+
+    Each step runs even if an earlier one fails, because the hook cannot report errors.
+    """
+    steps = []
     integration = integration or DesktopIntegration.for_this_copy()
     if integration is not None:
-        integration.remove_all()
-    shutil.rmtree(data or data_directory(), ignore_errors=True)
+        steps.append(integration.remove_all)
+    root = root or install_root()
+    if root is not None:
+        steps.append(lambda: rescue_projects(root, (documents or documents_folder()) / RECOVERED_PROJECTS))
+    steps.append(lambda: remove_user_data(data or data_directory()))
+    for step in steps:
+        try:
+            step()
+        except OSError:
+            pass

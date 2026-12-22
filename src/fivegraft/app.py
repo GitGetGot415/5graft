@@ -9,6 +9,7 @@ from pathlib import Path
 from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QApplication
 
+from .install import user_font_folder
 from .messages import show_error
 from .resources import resource_path
 from . import __version__
@@ -28,18 +29,30 @@ def _font_family(path: str, modified: int) -> str | None:
     return families[0] if families else None
 
 
-def available_fonts() -> list[tuple[str, str]]:
-    """Return display names and filenames for valid fonts in the fonts folder."""
-    folder = resource_path("fonts")
-    if not folder.is_dir():
-        return []
-    choices = []
-    for path in folder.iterdir():
-        if not path.is_file() or path.suffix.lower() not in FONT_EXTENSIONS:
+def font_files() -> dict[str, Path]:
+    """Font files by name: bundled fonts, then fonts the user added, which survive updates.
+
+    Settings store only the file name, so a bundled font wins over an added one with the same name.
+    """
+    files: dict[str, Path] = {}
+    for folder in (resource_path("fonts"), user_font_folder()):
+        try:
+            paths = sorted(folder.iterdir()) if folder.is_dir() else []
+        except OSError:
             continue
+        for path in paths:
+            if path.is_file() and path.suffix.lower() in FONT_EXTENSIONS:
+                files.setdefault(path.name, path)
+    return files
+
+
+def available_fonts() -> list[tuple[str, str]]:
+    """Return display names and filenames for valid bundled and added fonts."""
+    choices = []
+    for name, path in font_files().items():
         family = _font_family(str(path), path.stat().st_mtime_ns)
         if family:
-            choices.append(("W95F" if path.name == "W95F.otf" else family, path.name))
+            choices.append(("W95F" if name == "W95F.otf" else family, name))
     choices.sort(key=lambda choice: (choice[1] != "W95F.otf", choice[0].casefold(), choice[1].casefold()))
     return choices
 
@@ -50,7 +63,7 @@ def apply_app_font(app: QApplication, filename: str = "W95F.otf") -> None:
     chosen = filename if filename in names else "W95F.otf"
     if chosen not in names:
         return
-    path = resource_path("fonts") / chosen
+    path = font_files()[chosen]
     family = _font_family(str(path), path.stat().st_mtime_ns)
     if family:
         interface_font = QFont(family, 10)

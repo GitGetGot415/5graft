@@ -146,16 +146,16 @@ def menu_action(window, text):
     return next(action for action in window.projects_button.menu().actions() if action.text() == text)
 
 
-def test_browse_local_files_opens_the_data_folder(app, tmp_path):
+def test_browse_local_files_opens_the_data_folder_with_a_fonts_folder(app):
+    from fivegraft.install import data_directory
+
     window = make_window()
-    folder = tmp_path / "5graft"
-    with patch("fivegraft.main_window.data_directory", return_value=folder), \
-            patch("PySide6.QtGui.QDesktopServices.openUrl", return_value=True) as open_url:
+    folder = data_directory()  # conftest points %AppData% at the test's temporary folder.
+    with patch("PySide6.QtGui.QDesktopServices.openUrl", return_value=True) as open_url:
         menu_action(window, "Browse local files").trigger()
-    assert folder.is_dir()
+    assert (folder / "fonts").is_dir()
     assert open_url.call_args.args[0].toLocalFile() == folder.as_posix()
-    with patch("fivegraft.main_window.data_directory", return_value=folder), \
-            patch("PySide6.QtGui.QDesktopServices.openUrl", return_value=False), \
+    with patch("PySide6.QtGui.QDesktopServices.openUrl", return_value=False), \
             patch("fivegraft.messages.QMessageBox.warning") as warning:
         menu_action(window, "Browse local files").trigger()
     assert str(folder) in warning.call_args.args[2]

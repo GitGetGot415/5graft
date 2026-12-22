@@ -45,7 +45,9 @@ from .text_ui import TextDialog
 from .nested_code_ui import CodeEditor
 from .playback_audio import AudioPlayback
 from .dialogs import CanvasResizeDialog, SettingsDialog
-from .install import DesktopIntegration, data_directory, install_root, start_uninstaller
+from .install import (
+    RECOVERED_PROJECTS, DesktopIntegration, data_directory, install_root, start_uninstaller, user_font_folder,
+)
 
 
 CONTROL_ICONS = {
@@ -243,9 +245,10 @@ class MainWindow(QMainWindow):
         projects_menu.addAction("Check for updates", lambda: self.updates.check(manual=True))
         projects_menu.addSeparator()
         projects_menu.addAction("Browse local files", self.browse_local_files).setToolTip(
-            "Open the folder holding your 5graft settings and error logs")
+            "Open the folder holding your 5graft settings, error logs, and added fonts")
         self.uninstall_action = projects_menu.addAction("Uninstall 5graft…", self.uninstall_app)
-        self.uninstall_action.setToolTip("Remove 5graft, its shortcuts, settings, and logs; projects are kept")
+        self.uninstall_action.setToolTip("Remove 5graft, its shortcuts, settings, logs, and added fonts; "
+                                         "projects are kept")
         # Only copies installed by 5graft-win-Setup.exe have an uninstaller.
         self.uninstall_action.setVisible(self.install_root is not None)
         projects_menu.addSeparator()
@@ -1310,6 +1313,10 @@ class MainWindow(QMainWindow):
 
     def browse_local_files(self) -> None:
         from .diagnostics import open_folder
+        try:
+            user_font_folder().mkdir(parents=True, exist_ok=True)  # Show where added fonts go.
+        except OSError:
+            pass  # open_folder reports a folder that cannot be created.
         open_folder(self, data_directory(), "Local files")
 
     def uninstall_app(self) -> None:
@@ -1317,8 +1324,9 @@ class MainWindow(QMainWindow):
             return
         answer = QMessageBox.question(
             self, "Uninstall 5graft",
-            "Uninstall 5graft from this computer?\n\nThis removes 5graft, its shortcuts, and its settings "
-            "and error logs. Your .5graft project files are kept.",
+            "Uninstall 5graft from this computer?\n\nThis removes 5graft, its shortcuts, its settings and "
+            "error logs, and the fonts you added. Your .5graft projects and other files are kept; projects "
+            f"saved inside 5graft's program folder are moved to Documents\\{RECOVERED_PROJECTS}.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
         if answer != QMessageBox.StandardButton.Yes:
             return
