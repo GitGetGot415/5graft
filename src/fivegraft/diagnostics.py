@@ -20,18 +20,22 @@ def log_directory():
     return data_directory() / "logs"
 
 
-def open_error_logs(parent) -> None:
+def open_folder(parent, folder: Path, subject: str) -> None:
+    """Show a folder in the system file manager, creating it first if needed."""
     from PySide6.QtCore import QUrl
     from PySide6.QtGui import QDesktopServices
     from .messages import show_error
 
-    folder = log_directory()
     try:
         folder.mkdir(parents=True, exist_ok=True)
         if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))):
-            raise OSError(f"Open this folder to view error logs:\n{folder}")
+            raise OSError(f"Open this folder in your file manager:\n{folder}")
     except OSError as error:
-        show_error(parent, "Error logs", "opened", error)
+        show_error(parent, subject, "opened", error)
+
+
+def open_error_logs(parent) -> None:
+    open_folder(parent, log_directory(), "Error logs")
 
 
 def install_diagnostics(directory=None):

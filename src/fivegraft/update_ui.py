@@ -156,6 +156,10 @@ class UpdateController(QObject):
     def _install_later(self):
         self._install_on_close = True
 
+    def discard_pending_install(self):
+        """Never install a downloaded update after exit, for example because 5graft is being uninstalled."""
+        self._install_on_close = False
+
     def _decline(self):
         # The download is kept, so the next startup check asks again without downloading.
         self._install_on_close = False

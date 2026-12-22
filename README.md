@@ -6,7 +6,7 @@
 
 ## Download and run
 
-Open the [latest release](https://github.com/GitGetGot415/5graft/releases/latest). On Windows, download and run `5graft-win-Setup.exe`. It installs 5graft for your account without administrator access and adds it to the Start menu, then a short setup offers a desktop shortcut and other options; 5graft updates itself. To remove 5graft and its settings, uninstall it from **Settings > Apps > Installed apps**. The installer includes Python and the app's dependencies. A macOS download isn't available yet; on a Mac, [run 5graft from source](#run-from-source).
+Open the [latest release](https://github.com/GitGetGot415/5graft/releases/latest). On Windows, download and run `5graft-win-Setup.exe`. It installs 5graft for your account without administrator access and adds it to the Start menu, then a short setup offers a desktop shortcut and other options; 5graft updates itself. To remove 5graft and its settings, choose **Projects > Uninstall 5graft…** or uninstall it from **Settings > Apps > Installed apps**. The installer includes Python and the app's dependencies. A macOS download isn't available yet; on a Mac, [run 5graft from source](#run-from-source).
 
 ## Run from source
 

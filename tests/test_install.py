@@ -112,3 +112,16 @@ def test_uninstall_cleanup_removes_integration_settings_and_logs(tmp_path, class
     assert list(desktop.iterdir()) == []
     assert not integration.has_file_association()
     remove_installed_data(integration, data)  # Running again finds nothing left and does not fail.
+
+
+@windows_only
+def test_uninstaller_runs_the_installed_apps_command_outside_the_install_folder(tmp_path):
+    import subprocess
+    from unittest.mock import patch
+
+    root = tmp_path / "5graft"
+    with patch("subprocess.Popen") as popen:
+        install.start_uninstaller(root)
+    assert popen.call_args.args[0] == [str(root / "Update.exe"), "--uninstall"]
+    assert popen.call_args.kwargs["cwd"] == str(tmp_path)
+    assert popen.call_args.kwargs["creationflags"] & subprocess.DETACHED_PROCESS

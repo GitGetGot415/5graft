@@ -7,9 +7,9 @@ APNG imports likewise become costumes with editable playback code; APNG has no a
 
 ## Installing on Windows
 
-`5graft-win-Setup.exe` installs 5graft for your Windows account in `%LocalAppData%\5graft` and adds it to the Start menu; administrator access isn't needed. The first time 5graft starts, a short setup offers a desktop shortcut, opening `.5graft` files with 5graft, and your appearance, font, and update preferences. **Cancel** keeps the defaults and creates no shortcut. Change any of these later in **Settings**. Settings and error logs are kept in `%AppData%\5graft`.
+`5graft-win-Setup.exe` installs 5graft for your Windows account in `%LocalAppData%\5graft` and adds it to the Start menu; administrator access isn't needed. The first time 5graft starts, a short setup offers a desktop shortcut, opening `.5graft` files with 5graft, and your appearance, font, and update preferences. **Cancel** keeps the defaults and creates no shortcut. Change any of these later in **Settings**. Settings and error logs are kept in `%AppData%\5graft`; **Projects > Browse local files** opens that folder.
 
-To remove 5graft, uninstall it from **Settings > Apps > Installed apps**. This removes the app, its shortcuts, the `.5graft` file association, and its settings and logs. Your `.5graft` project files are not touched.
+To remove 5graft, choose **Projects > Uninstall 5graft…** or uninstall it from **Settings > Apps > Installed apps**. 5graft asks about unsaved changes and closes first. Uninstalling removes the app, its shortcuts, the `.5graft` file association, and its settings and logs. Your `.5graft` project files are not touched.
 
 ## Projects and startup
 

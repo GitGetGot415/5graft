@@ -262,6 +262,17 @@ class DesktopIntegration:
                 pass
 
 
+def start_uninstaller(root: Path) -> None:
+    """Start the command Installed apps runs, detached so it outlives 5graft.
+
+    It runs outside the install folder so that folder can be deleted.
+    """
+    import subprocess
+
+    subprocess.Popen([str(root / "Update.exe"), "--uninstall"], cwd=str(root.parent), close_fds=True,
+                     creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+
+
 def remove_installed_data(integration: DesktopIntegration | None = None, data: Path | None = None) -> None:
     """Velopack's before-uninstall hook: remove everything 5graft created outside its install folder."""
     integration = integration or DesktopIntegration.for_this_copy()

@@ -1,14 +1,14 @@
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
-from PySide6.QtWidgets import QApplication, QDialog, QWizard
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QWizard
 
 from fivegraft.appearance import color_from_hex, resolve_theme
 from fivegraft.dialogs import SettingsDialog
 from fivegraft import settings as settings_module
 from fivegraft.settings import AppSettings, load_settings
 from fivegraft.setup_wizard import SetupWizard, run_setup_wizard
-from qt_helpers import flush
+from qt_helpers import flush, make_window
 
 
 @pytest.fixture(autouse=True)
@@ -140,3 +140,78 @@ def test_settings_change_only_the_integration_the_user_toggled(app):
 def test_settings_hide_integration_for_copies_that_are_not_installed(app):
     dialog = SettingsDialog(AppSettings())
     assert dialog.desktop_shortcut is None and dialog.file_association is None
+
+
+def menu_action(window, text):
+    return next(action for action in window.projects_button.menu().actions() if action.text() == text)
+
+
+def test_browse_local_files_opens_the_data_folder(app, tmp_path):
+    window = make_window()
+    folder = tmp_path / "5graft"
+    with patch("fivegraft.main_window.data_directory", return_value=folder), \
+            patch("PySide6.QtGui.QDesktopServices.openUrl", return_value=True) as open_url:
+        menu_action(window, "Browse local files").trigger()
+    assert folder.is_dir()
+    assert open_url.call_args.args[0].toLocalFile() == folder.as_posix()
+    with patch("fivegraft.main_window.data_directory", return_value=folder), \
+            patch("PySide6.QtGui.QDesktopServices.openUrl", return_value=False), \
+            patch("fivegraft.messages.QMessageBox.warning") as warning:
+        menu_action(window, "Browse local files").trigger()
+    assert str(folder) in warning.call_args.args[2]
+
+
+def installed_window(tmp_path):
+    with patch("fivegraft.main_window.install_root", return_value=tmp_path / "install"):
+        window = make_window()
+    window.updates.installed = Mock()
+    window.updates._ready = object()
+    window.updates._install_on_close = True  # An update chosen with Later must not install.
+    return window
+
+
+def test_uninstall_is_offered_only_for_installed_copies(app, tmp_path):
+    assert not menu_action(make_window(), "Uninstall 5graft…").isVisible()
+    assert menu_action(installed_window(tmp_path), "Uninstall 5graft…").isVisible()
+
+
+def test_uninstall_closes_5graft_then_starts_the_uninstaller(app, tmp_path):
+    window = installed_window(tmp_path)
+    window.show()
+    with patch("fivegraft.main_window.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes), \
+            patch.object(window, "_confirm_unsaved", return_value=True), \
+            patch("fivegraft.main_window.start_uninstaller") as start:
+        menu_action(window, "Uninstall 5graft…").trigger()
+    start.assert_called_once_with(tmp_path / "install")
+    assert not window.isVisible()
+    window.updates.installed.install_after_exit.assert_not_called()
+
+
+def test_uninstall_stops_when_declined_or_when_closing_is_cancelled(app, tmp_path):
+    window = installed_window(tmp_path)
+    window.show()
+    with patch("fivegraft.main_window.QMessageBox.question", return_value=QMessageBox.StandardButton.No), \
+            patch("fivegraft.main_window.start_uninstaller") as start:
+        menu_action(window, "Uninstall 5graft…").trigger()
+    with patch("fivegraft.main_window.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes), \
+            patch.object(window, "_confirm_unsaved", return_value=False), \
+            patch("fivegraft.main_window.start_uninstaller") as start_after_cancel:
+        menu_action(window, "Uninstall 5graft…").trigger()
+    start.assert_not_called()
+    start_after_cancel.assert_not_called()
+    assert window.isVisible() and not window._uninstall_on_close
+    window.updates._install_on_close = False
+    with patch.object(window, "_confirm_unsaved", return_value=True):
+        window.close()
+
+
+def test_uninstall_failure_points_to_installed_apps(app, tmp_path):
+    window = installed_window(tmp_path)
+    window.show()
+    with patch("fivegraft.main_window.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes), \
+            patch.object(window, "_confirm_unsaved", return_value=True), \
+            patch("fivegraft.main_window.start_uninstaller", side_effect=OSError("Update.exe is missing")), \
+            patch("fivegraft.main_window.show_error") as error:
+        menu_action(window, "Uninstall 5graft…").trigger()
+    assert "Update.exe is missing" in error.call_args.args[3]
+    assert "Installed apps" in error.call_args.args[3]

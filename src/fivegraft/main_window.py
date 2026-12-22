@@ -45,7 +45,7 @@ from .text_ui import TextDialog
 from .nested_code_ui import CodeEditor
 from .playback_audio import AudioPlayback
 from .dialogs import CanvasResizeDialog, SettingsDialog
-from .install import DesktopIntegration
+from .install import DesktopIntegration, data_directory, install_root, start_uninstaller
 
 
 CONTROL_ICONS = {
@@ -171,6 +171,8 @@ class MainWindow(QMainWindow):
         self.timeline.track_step_requested.connect(self._step_track)
         self.timeline.sound_requested.connect(self._show_sound)
         self.timeline.hover_requested.connect(self._preview_hover_tick)
+        self.install_root = install_root()
+        self._uninstall_on_close = False
         self._build_ui()
         from .update_ui import UpdateController
         self.updates = UpdateController(self)
@@ -239,6 +241,13 @@ class MainWindow(QMainWindow):
         projects_menu.addAction("Open GitHub", self.open_github)
         projects_menu.addAction("Open error logs", self.open_error_logs)
         projects_menu.addAction("Check for updates", lambda: self.updates.check(manual=True))
+        projects_menu.addSeparator()
+        projects_menu.addAction("Browse local files", self.browse_local_files).setToolTip(
+            "Open the folder holding your 5graft settings and error logs")
+        self.uninstall_action = projects_menu.addAction("Uninstall 5graft…", self.uninstall_app)
+        self.uninstall_action.setToolTip("Remove 5graft, its shortcuts, settings, and logs; projects are kept")
+        # Only copies installed by 5graft-win-Setup.exe have an uninstaller.
+        self.uninstall_action.setVisible(self.install_root is not None)
         projects_menu.addSeparator()
         projects_menu.addAction(f"5graft v{__version__}").setEnabled(False)
         self.projects_button.setMenu(projects_menu)
@@ -1299,6 +1308,25 @@ class MainWindow(QMainWindow):
         from .diagnostics import open_error_logs
         open_error_logs(self)
 
+    def browse_local_files(self) -> None:
+        from .diagnostics import open_folder
+        open_folder(self, data_directory(), "Local files")
+
+    def uninstall_app(self) -> None:
+        if self.install_root is None:
+            return
+        answer = QMessageBox.question(
+            self, "Uninstall 5graft",
+            "Uninstall 5graft from this computer?\n\nThis removes 5graft, its shortcuts, and its settings "
+            "and error logs. Your .5graft project files are kept.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        # Closing asks about unsaved changes first; closeEvent then starts the uninstaller.
+        self._uninstall_on_close = True
+        if not self.close():
+            self._uninstall_on_close = False
+
     def open_github(self) -> None:
         from PySide6.QtCore import QUrl
         from PySide6.QtGui import QDesktopServices
@@ -1915,10 +1943,18 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         if self._confirm_unsaved():
             event.accept()
+            if self._uninstall_on_close:
+                self.updates.discard_pending_install()
             self.updates.dispose()
             self.stop_playback()
             self.sounds_panel.dispose()
             self.audio.release()
+            if self._uninstall_on_close:
+                try:
+                    start_uninstaller(self.install_root)
+                except OSError as error:
+                    show_error(self, "5graft", "uninstalled",
+                               f"{error}\nUninstall it from Settings > Apps > Installed apps instead.")
         else:
             event.ignore()
 
