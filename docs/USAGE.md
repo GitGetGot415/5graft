@@ -5,6 +5,12 @@
 MP4 imports become costumes with editable playback code, just like rows created in 5graft. Tracks and saved projects do not retain source-format metadata. Imported video audio becomes a sound asset with editable playback code.
 APNG imports likewise become costumes with editable playback code; APNG has no audio.
 
+## Installing on Windows
+
+`5graft-win-Setup.exe` installs 5graft for your Windows account in `%LocalAppData%\5graft` and adds it to the Start menu; administrator access isn't needed. The first time 5graft starts, a short setup offers a desktop shortcut, opening `.5graft` files with 5graft, and your appearance, font, and update preferences. **Cancel** keeps the defaults and creates no shortcut. Change any of these later in **Settings**. Settings and error logs are kept in `%AppData%\5graft`.
+
+To remove 5graft, uninstall it from **Settings > Apps > Installed apps**. This removes the app, its shortcuts, the `.5graft` file association, and its settings and logs. Your `.5graft` project files are not touched.
+
 ## Projects and startup
 
 5graft opens directly in a blank, unsaved project on the Code tab. A new project contains one visual row with one transparent costume, a 512 x 512 stage, and a five-second timeline. Opening a `.5graft` file with the Windows app starts 5graft with that project open. Use **Projects > New Project** to start over, **Open Project** to choose an existing `.5graft` file, or **Save Project** to choose a filename for the current project. **Save As** saves another copy. The title shows the project name and a leading `*` while content has unsaved edits. Opening another project or closing prompts to save, discard, or cancel when necessary. Resize the stage from its controls in the editor; dimensions can be 1 to 8192 pixels in either direction.
@@ -15,7 +21,7 @@ A `.5graft` file is self-contained: it stores ordered sprites with their sound a
 
 5graft checks GitHub for a newer published stable release shortly after startup. Editing remains available during the check; unavailable internet, an unpublished repository, or a failed startup check does not interrupt you. Disable **Check for updates at startup** in Settings to opt out. **Projects > Check for updates** checks manually even when automatic checks are disabled; the Projects menu also shows your installed version.
 
-On Windows, the `5graft-win.zip` download updates itself: a newer release downloads in the background; the status bar shows its progress. When it is ready, 5graft asks whether to update: **Yes** restarts 5graft and installs it, **Later** installs it the next time you close 5graft, and **No** keeps your current version. Closing the message also counts as **No**. After **No**, 5graft asks again the next time it starts, unless **Check for updates at startup** is off; **Projects > Check for updates** offers the downloaded update at any time. 5graft asks about unsaved changes before closing, and your projects and settings are kept.
+On Windows, the installed app updates itself: a newer release downloads in the background; the status bar shows its progress. When it is ready, 5graft asks whether to update: **Yes** restarts 5graft and installs it, **Later** installs it the next time you close 5graft, and **No** keeps your current version. Closing the message also counts as **No**. After **No**, 5graft asks again the next time it starts, unless **Check for updates at startup** is off; **Projects > Check for updates** offers the downloaded update at any time. 5graft asks about unsaved changes before closing, and your projects and settings are kept.
 
 Other copies, such as the macOS download or a build run from source, offer **View update**, which opens the release page in your browser, and **Later**. Download the package for your operating system and architecture, save your work, close 5graft, and replace the application with the new package; on macOS, replace the app bundle. Keep your `.5graft` files separately. 5graft only downloads public release files from GitHub and never uploads projects.
 

@@ -1,6 +1,6 @@
 """Published GitHub release checks and, for Velopack copies, automatic updates.
 
-Copies from the Windows download (5graft-win.zip, packed by Velopack) download
+Windows copies installed by 5graft-win-Setup.exe (packed by Velopack) download
 updates in the background and install them after 5graft exits. Other copies (source runs, plain builds,
 and the macOS ZIP) only check GitHub and link to the release page.
 """
@@ -154,7 +154,7 @@ def display_version(version: str) -> str:
 
 
 def installed_update_manager():
-    """Velopack's manager for a copy from the Velopack download, or None for any other copy."""
+    """Velopack's manager for an installed Windows copy, or None for any other copy."""
     if not getattr(sys, "frozen", False):
         return None
     try:

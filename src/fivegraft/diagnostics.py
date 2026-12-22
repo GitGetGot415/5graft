@@ -8,14 +8,16 @@ import sys
 import threading
 from . import __version__
 
-from PySide6.QtCore import QStandardPaths, QtMsgType, qInstallMessageHandler
+from PySide6.QtCore import QtMsgType, qInstallMessageHandler
+
+from .install import data_directory
 
 _installed = False
 _fault_stream = None  # faulthandler requires an open descriptor for the process lifetime.
 
 
 def log_directory():
-    return Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.GenericDataLocation)) / "5graft" / "logs"
+    return data_directory() / "logs"
 
 
 def open_error_logs(parent) -> None:

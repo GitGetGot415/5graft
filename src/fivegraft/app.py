@@ -59,15 +59,33 @@ def apply_app_font(app: QApplication, filename: str = "W95F.otf") -> None:
         app.setFont(interface_font, "QMenu")
 
 
+def _remove_installed_data(*_) -> None:
+    # Velopack's before-uninstall hook: no UI, and a failure must not stop the uninstall.
+    try:
+        from .install import remove_installed_data
+        remove_installed_data()
+    except Exception:
+        pass
+
+
 def main() -> int:
+    first_run = False
     if getattr(sys, "frozen", False):
         import velopack
 
-        # Must run first: Velopack's Update.exe launches the app with --veloapp-*
-        # arguments around an update, which this handles and then exits within
-        # Velopack's hook time limits. Outside an installed copy it returns at once.
-        # A downloaded update installs only when the user chooses Yes or Later.
-        velopack.App().set_auto_apply_on_startup(False).run()
+        def started_after_install(*_):
+            nonlocal first_run
+            first_run = True
+
+        # Must run first: Velopack's Setup.exe and Update.exe launch the app with
+        # --veloapp-* arguments around an install, update, or uninstall, which this
+        # handles and then exits within Velopack's hook time limits. Outside an
+        # installed copy it returns at once. A downloaded update installs only when
+        # the user chooses Yes or Later.
+        (velopack.App().set_auto_apply_on_startup(False)
+         .on_first_run(started_after_install)
+         .on_before_uninstall_fast_callback(_remove_installed_data)
+         .run())
     from .diagnostics import install_diagnostics
     install_diagnostics()
     requested_project = Path(sys.argv[1]) if len(sys.argv) > 1 else None
@@ -78,6 +96,12 @@ def main() -> int:
     from .settings import load_settings
     settings = load_settings()
     apply_app_font(app, settings.font)
+    if first_run:
+        from .install import DesktopIntegration
+        from .setup_wizard import run_setup_wizard
+
+        settings = run_setup_wizard(settings, DesktopIntegration.for_this_copy())
+        apply_app_font(app, settings.font)
     from .main_window import MainWindow
     project = None
     project_path = None

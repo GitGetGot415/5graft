@@ -23,6 +23,7 @@ from .appearance import (
 )
 from .color_picker import ColorPicker, color_to_hex, parse_hex
 from .block_registry import CATEGORIES
+from .install import DesktopIntegration
 from .model import MAX_SIZE, PixelDocument
 from .settings import (
     ACTION_LABELS, BLOCK_TRAY_MODES, MAX_ROTATION_SNAP_RANGE, AppSettings, save_settings,
@@ -333,11 +334,13 @@ class CustomAppearanceDialog(QDialog):
 
 
 class SettingsDialog(QDialog):
-    def __init__(self, settings: AppSettings, parent: QWidget | None = None):
+    def __init__(self, settings: AppSettings, parent: QWidget | None = None, *,
+                 integration: DesktopIntegration | None = None):
         super().__init__(parent)
         self.setWindowTitle("Settings")
         self.setMinimumWidth(410)
         self.draft = deepcopy(settings)
+        self.integration = integration
         layout = QVBoxLayout(self)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -385,6 +388,20 @@ class SettingsDialog(QDialog):
         self.check_updates_on_startup.setAccessibleName("Check for updates at startup")
         self.check_updates_on_startup.setToolTip("Only release information is requested; projects are never uploaded.")
         form.addRow("Updates", self.check_updates_on_startup)
+
+        # Installed Windows copies only. These reflect the system, not saved preferences.
+        self.desktop_shortcut = self.file_association = None
+        if integration is not None:
+            self.desktop_shortcut = QCheckBox("Desktop shortcut")
+            self.desktop_shortcut.setAccessibleName("Desktop shortcut")
+            self.desktop_shortcut.setChecked(integration.has_shortcut())
+            form.addRow("Windows", self.desktop_shortcut)
+            self.file_association = QCheckBox("Open .5graft projects with 5graft")
+            self.file_association.setAccessibleName("Open .5graft projects with 5graft")
+            self.file_association.setToolTip("Double-click a project file to open it in 5graft.")
+            self.file_association.setChecked(integration.has_file_association())
+            form.addRow("", self.file_association)
+            self._integration_state = (self.desktop_shortcut.isChecked(), self.file_association.isChecked())
 
         self.grid = QCheckBox(f"Show pixel grid from {GRID_ZOOM_THRESHOLD * 100}% zoom")
         self.grid.setChecked(self.draft.grid_enabled)
@@ -504,4 +521,21 @@ class SettingsDialog(QDialog):
         except OSError as error:
             show_error(self, "Settings", "saved", error)
             return
+        if self.integration is not None:
+            self._apply_integration()
         self.accept()
+
+    def _apply_integration(self) -> None:
+        for checkbox, previous, change, subject, on, off in (
+            (self.desktop_shortcut, self._integration_state[0], self.integration.set_shortcut,
+             "Desktop shortcut", "created", "removed"),
+            (self.file_association, self._integration_state[1], self.integration.set_file_association,
+             "Opening .5graft files with 5graft", "set up", "turned off"),
+        ):
+            enabled = checkbox.isChecked()
+            if enabled == previous:
+                continue
+            try:
+                change(enabled)
+            except OSError as error:
+                show_error(self, subject, on if enabled else off, error)

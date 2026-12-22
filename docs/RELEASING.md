@@ -10,10 +10,10 @@ Increment `version.txt` and push it to `main`. The [Release workflow](../.github
 
 1. Checks that the version is a whole number greater than the latest published release. A version that is already published does nothing; a draft left by a failed run is deleted and rebuilt.
 2. On a Windows runner, runs the tests and the [frozen smoke check](#frozen-smoke-check), downloads the previous release's update feed so Velopack can make a delta update, and builds and packs with `scripts\release_windows.ps1`.
-3. Uploads `5graft-win.zip`, the update packages, and the feed to a draft release tagged `vN`, built from the pushed commit.
-4. Labels the assets so `5graft-win.zip` reads as the download and the rest as updater files, then publishes the draft as the latest stable release. The notes start with the download section from `.github/release-notes.md` (edit its wording there; `{version}` and `{repository}` are filled in), followed by GitHub's generated changes. GitHub creates the tag and attaches the matching source archive.
+3. Uploads the `5graft-win-Setup.exe` installer, the update packages, and the feed to a draft release tagged `vN`, built from the pushed commit.
+4. Labels the assets so `5graft-win-Setup.exe` reads as the download and the rest as updater files, then publishes the draft as the latest stable release. The notes start with the download section from `.github/release-notes.md` (edit its wording there; `{version}` and `{repository}` are filled in), followed by GitHub's generated changes. GitHub creates the tag and attaches the matching source archive.
 
-Labels change only what the release page shows; downloads keep their file names, which Velopack's updater matches. A new kind of asset publishes with a warning until it gets a label in the workflow. `https://github.com/GitGetGot415/5graft/releases/latest/download/5graft-win.zip` always downloads the newest release's ZIP.
+Labels change only what the release page shows; downloads keep their file names, which Velopack's updater matches. A new kind of asset publishes with a warning until it gets a label in the workflow. `https://github.com/GitGetGot415/5graft/releases/latest/download/5graft-win-Setup.exe` always downloads the newest release's installer.
 
 Nothing is published unless every build succeeds, so existing copies never see a partial release. Follow a run under the repository's **Actions** tab; a failed Windows build keeps its `release.log` as a run artifact. To publish the current `version.txt` without a new push, such as the first release or a retry, run the workflow manually from **Actions > Release > Run workflow**. Do not change the project format for a bug fix or feature that leaves saved project data unchanged. Complete the signing and dependency-notice work below before relying on releases publicly.
 
@@ -29,10 +29,10 @@ This creates `.venv` if needed using the Python 3.13 launcher, installs `.[dev]`
 
 `dist\releases` holds what a GitHub release needs:
 
-- `5graft-win.zip`: the only download. Users extract it to a writable folder and run `5graft.exe`; the folder also holds Velopack's `Update.exe`, which installs updates in place. There is no installer, Start menu entry, or uninstaller, and settings stay in their own folder.
+- `5graft-win-Setup.exe`: the only download; there is no portable ZIP (`--noPortable`). It installs 5graft for the current user, without administrator access, into `%LocalAppData%\5graft`: Velopack's `Update.exe`, which installs updates, and the app in `current\`. It registers an uninstaller under **Settings > Apps > Installed apps**, adds only a Start menu shortcut (`--shortcuts StartMenuRoot`), and starts 5graft, whose first-run setup (`setup_wizard.py`) offers a desktop shortcut and the `.5graft` file association. Uninstalling deletes the install folder and the shortcuts pointing into it; 5graft's before-uninstall hook also removes the file association and the settings and logs in `%AppData%\5graft` (`install.py`).
 - `5graft-<N>.0.0-full.nupkg`, any `5graft-<N>.0.0-delta.nupkg`, `releases.win.json`, and `RELEASES`: the update packages and feed that existing copies download. `assets.win.json` is vpk's list of files to upload and is not uploaded itself.
 
-Velopack requires semantic versions, so `version.txt`'s `N` is packed as `N.0.0`. The package ID `5graft` names the update packages; never change it after a public release, or existing copies stop receiving updates. vpk names the portable download `5graft-win-Portable.zip`; the script renames it to `5graft-win.zip` and updates `assets.win.json` so `vpk upload` sends the new name. Keep earlier versions in `dist\releases`: the next pack makes a delta update from the newest one there and refuses a version that is not newer. Extract and try `5graft-win.zip` before uploading.
+Velopack requires semantic versions, so `version.txt`'s `N` is packed as `N.0.0`. The package ID `5graft` names the update packages; never change it after a public release, or existing copies stop receiving updates. vpk names the installer `5graft-win-Setup.exe` after the package ID and the default `win` channel; the release labels and notes rely on that name. Keep earlier versions in `dist\releases`: the next pack makes a delta update from the newest one there and refuses a version that is not newer. Install and try `5graft-win-Setup.exe` before uploading, then uninstall it.
 
 Use `-SkipInstall` for an existing environment with development dependencies and dotnet tools already restored; otherwise installation needs internet access. Use `-ReplaceRelease` to rebuild a version that is already packed; the new packages replace all of `dist\releases` only after all checks and packaging succeed, so earlier versions and deltas are dropped. Signing and corresponding-source/dependency notices still need to be completed for public distribution.
 
@@ -48,9 +48,9 @@ This creates `.venv` with Python 3.13 if needed, installs `.[dev]`, builds the a
 
 The workflow does not build macOS yet. Until it does, attach macOS ZIPs to the published release by hand, with explicit platform names such as `5graft-v2-macos-arm64.zip` and `5graft-v2-macos-x64.zip`. Keep older releases available.
 
-Windows copies from `5graft-win.zip` use Velopack's GitHub source: it reads `releases.win.json` from the newest published stable release, downloads the delta (or full) package in the background, and verifies it against the feed's checksums. The user chooses **Yes** (restart and install), **Later** (install when 5graft closes), or **No**; a declined download is kept and offered again at the next startup check. The update installs only after 5graft exits; `Update.exe` replaces the files and the old version keeps working if that fails. Other copies (macOS, source runs, and the bare `dist\5graft` folder) query GitHub's latest stable release endpoint and link to the release page, so release tags must still be `vN`. A commit, tag alone, draft, or prerelease does not advertise an update. The public repository and published release must be accessible without authentication; never bundle a GitHub token.
+Installed Windows copies use Velopack's GitHub source: it reads `releases.win.json` from the newest published stable release, downloads the delta (or full) package in the background, and verifies it against the feed's checksums. The user chooses **Yes** (restart and install), **Later** (install when 5graft closes), or **No**; a declined download is kept and offered again at the next startup check. The update installs only after 5graft exits; `Update.exe` replaces the files and the old version keeps working if that fails. Other copies (macOS, source runs, and the bare `dist\5graft` folder) query GitHub's latest stable release endpoint and link to the release page, so release tags must still be `vN`. A commit, tag alone, draft, or prerelease does not advertise an update. The public repository and published release must be accessible without authentication; never bundle a GitHub token.
 
-To test updates before publishing, extract the previous version's `5graft-win.zip` into a temporary folder, pack the new version into a copy of that feed, and start the extracted `5graft.exe` with `FIVEGRAFT_UPDATE_SOURCE` set to the feed folder; it checks there instead of GitHub. Delete the folder afterwards.
+To test updates before publishing, install the previous version's `5graft-win-Setup.exe` into a temporary folder with `--installto <folder>`, pack the new version into a copy of that feed, and start the installed `current\5graft.exe` with `FIVEGRAFT_UPDATE_SOURCE` set to the feed folder; it checks there instead of GitHub. Uninstall it from **Installed apps** afterwards.
 
 ## Frozen smoke check
 
@@ -71,7 +71,7 @@ On macOS:
 QT_QPA_PLATFORM=offscreen dist/5graft-smoke.app/Contents/MacOS/5graft-smoke
 ```
 
-`scripts/audit_bundle.py` reports a distribution's total size, component totals, and largest files without changing it, for example `python scripts/audit_bundle.py dist/5graft` (or `dist/5graft.app`). On Windows, the spec leaves out Qt's QML, Quick, PDF, virtual keyboard, and software OpenGL files, which 5graft does not use; the build stops if a kept file still links one. Signing, installers, and physical microphone capture are separate release checks.
+`scripts/audit_bundle.py` reports a distribution's total size, component totals, and largest files without changing it, for example `python scripts/audit_bundle.py dist/5graft` (or `dist/5graft.app`). On Windows, the spec leaves out Qt's QML, Quick, PDF, virtual keyboard, and software OpenGL files, which 5graft does not use; the build stops if a kept file still links one. Signing, installing and uninstalling, and physical microphone capture are separate release checks.
 
 ## Before making the repository public
 
@@ -79,7 +79,7 @@ Review tracked files and Git history for credentials, personal paths, recordings
 
 Review GitHub-hosted issues, pull requests, Actions logs, and artifacts separately; a local source review does not inspect them. [GitHub's repository visibility guide](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility) describes what becomes public when visibility changes.
 
-Before publishing binary downloads, complete the dependency notices and corresponding-source work below. Passing tests and generating a ZIP verifies the build; it does not complete distribution requirements. Check the extracted ZIP for the full required license texts, and give the release notes clear links to the matching 5graft source and required dependency source.
+Before publishing binary downloads, complete the dependency notices and corresponding-source work below. Passing tests and generating the installer verifies the build; it does not complete distribution requirements. Check the installed app for the full required license texts, and give the release notes clear links to the matching 5graft source and required dependency source.
 
 ## License and source distribution
 

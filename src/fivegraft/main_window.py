@@ -45,6 +45,7 @@ from .text_ui import TextDialog
 from .nested_code_ui import CodeEditor
 from .playback_audio import AudioPlayback
 from .dialogs import CanvasResizeDialog, SettingsDialog
+from .install import DesktopIntegration
 
 
 CONTROL_ICONS = {
@@ -173,6 +174,7 @@ class MainWindow(QMainWindow):
         self._build_ui()
         from .update_ui import UpdateController
         self.updates = UpdateController(self)
+        self.desktop_integration = DesktopIntegration.for_this_copy()
         self._bind_shortcuts()
         self._apply_appearance()
         QGuiApplication.styleHints().colorSchemeChanged.connect(self._system_appearance_changed)
@@ -1306,7 +1308,7 @@ class MainWindow(QMainWindow):
             show_error(self, "GitHub page", "opened", f"Open this address in your browser:\n{REPOSITORY_URL}")
 
     def open_settings(self) -> None:
-        dialog = SettingsDialog(self.settings, self)
+        dialog = SettingsDialog(self.settings, self, integration=self.desktop_integration)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             font_changed = (self.settings.font != dialog.draft.font or
                             self.settings.block_icons != dialog.draft.block_icons)

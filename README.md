@@ -6,7 +6,7 @@
 
 ## Download and run
 
-Open the [latest release](https://github.com/GitGetGot415/5graft/releases/latest). On Windows, download `5graft-win.zip`, extract the whole folder somewhere you can write to (such as Documents, not Program Files), and run `5graft.exe`; it updates itself. There is no installer: to remove 5graft, delete the folder. The download includes Python and the app's dependencies. A macOS download isn't available yet; on a Mac, [run 5graft from source](#run-from-source).
+Open the [latest release](https://github.com/GitGetGot415/5graft/releases/latest). On Windows, download and run `5graft-win-Setup.exe`. It installs 5graft for your account without administrator access and adds it to the Start menu, then a short setup offers a desktop shortcut and other options; 5graft updates itself. To remove 5graft and its settings, uninstall it from **Settings > Apps > Installed apps**. The installer includes Python and the app's dependencies. A macOS download isn't available yet; on a Mac, [run 5graft from source](#run-from-source).
 
 ## Run from source
 
@@ -64,7 +64,7 @@ After installing `.[dev]`, build on Windows with:
 
 Launch `dist\5graft\5graft.exe`.
 
-For a Windows release, install the [.NET SDK](https://dotnet.microsoft.com/download) (for Velopack's `vpk` tool) and run `powershell -ExecutionPolicy Bypass -File scripts\release_windows.ps1`, or double-click `scripts\release_windows.cmd` to keep the window open afterward. It installs dependencies, builds the app, and packs the `5graft-win.zip` download and update packages into `dist\releases` without running tests or frozen smoke checks. Each run saves a log under `build\release-runs`; see [releasing updates](docs/RELEASING.md) for options and troubleshooting.
+For a Windows release, install the [.NET SDK](https://dotnet.microsoft.com/download) (for Velopack's `vpk` tool) and run `powershell -ExecutionPolicy Bypass -File scripts\release_windows.ps1`, or double-click `scripts\release_windows.cmd` to keep the window open afterward. It installs dependencies, builds the app, and packs the `5graft-win-Setup.exe` installer and update packages into `dist\releases` without running tests or frozen smoke checks. Each run saves a log under `build\release-runs`; see [releasing updates](docs/RELEASING.md) for options and troubleshooting.
 
 On macOS, install Xcode Command Line Tools and run:
 
@@ -78,7 +78,7 @@ For a macOS release ZIP, run `sh scripts/release_macos.sh`. It installs dependen
 
 To check a frozen build or measure its size, see the [frozen smoke check](docs/RELEASING.md#frozen-smoke-check).
 
-The public app version is stored in the root `version.txt` (starting at `1`). Pushing a changed `version.txt` to `main` builds, tests, and publishes a GitHub Release tagged `v1`, `v2`, etc. through GitHub Actions. Windows copies from `5graft-win.zip` download a newer stable release in the background and ask whether to install it now, when 5graft closes, or not at all; other copies show a notification with a download link. **Projects > Check for updates** checks manually. See [releasing updates](docs/RELEASING.md).
+The public app version is stored in the root `version.txt` (starting at `1`). Pushing a changed `version.txt` to `main` builds, tests, and publishes a GitHub Release tagged `v1`, `v2`, etc. through GitHub Actions. Installed Windows copies download a newer stable release in the background and ask whether to install it now, when 5graft closes, or not at all; other copies show a notification with a download link. **Projects > Check for updates** checks manually. See [releasing updates](docs/RELEASING.md).
 
 ## Files and license
 

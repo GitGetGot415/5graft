@@ -9,11 +9,11 @@ from pathlib import Path
 import re
 import sys
 
-from PySide6.QtCore import QStandardPaths
 from PySide6.QtGui import QKeySequence
 
 from .appearance import LIGHT_COLORS, appearance_options
 from .files import atomic_path
+from .install import data_directory
 from .tools import TOOL_INFO
 from .block_registry import CATEGORIES
 
@@ -184,8 +184,7 @@ class AppSettings:
 
 
 def settings_path() -> Path:
-    folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation)
-    return Path(folder) / "settings.json"
+    return data_directory() / "settings.json"
 
 
 def load_settings(path: Path | None = None) -> AppSettings:

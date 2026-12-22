@@ -1,6 +1,6 @@
 """Update notifications, independent of project editing.
 
-Copies from the Windows download fetch updates in the background, then ask when to
+Installed Windows copies fetch updates in the background, then ask when to
 install: Yes (restart now), Later (when 5graft closes), or No (ask again at the
 next startup check). Other copies link to the GitHub release page instead.
 """

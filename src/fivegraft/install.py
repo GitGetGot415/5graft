@@ -1,0 +1,270 @@
+"""Where 5graft keeps user data, and Windows desktop integration for installed copies.
+
+Velopack's Setup.exe installs 5graft for the current user into %LocalAppData%\\5graft
+(the install root, holding Update.exe and current\\5graft.exe); uninstalling deletes that
+whole folder and the shortcuts pointing into it. Settings and logs live in a separate data
+folder, which the uninstall hook deletes along with the desktop shortcut and the .5graft
+file association that 5graft created, so nothing is left behind.
+
+Qt-free: the uninstall hook runs before any Qt object exists and must finish within
+Velopack's 30-second hook limit without showing UI.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import shutil
+import sys
+
+APP_NAME = "5graft"
+SHORTCUT_NAME = "5graft.lnk"
+PROJECT_EXTENSION = ".5graft"
+PROJECT_PROG_ID = "5graft.Project"
+CLASSES_KEY = r"Software\Classes"
+
+
+def data_directory() -> Path:
+    """The folder holding settings and logs, outside the install folder."""
+    if sys.platform == "win32":
+        base = os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming"
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+    return Path(base) / APP_NAME
+
+
+def install_root(executable: str | Path | None = None) -> Path | None:
+    """The Velopack install folder of an installed Windows copy, otherwise None."""
+    if executable is None:
+        if sys.platform != "win32" or not getattr(sys, "frozen", False):
+            return None
+        executable = sys.executable
+    executable = Path(executable)
+    root = executable.parent.parent
+    if executable.parent.name.casefold() == "current" and (root / "Update.exe").is_file():
+        return root
+    return None
+
+
+def _same_path(first: str | Path, second: str | Path) -> bool:
+    return os.path.normcase(os.path.abspath(first)) == os.path.normcase(os.path.abspath(second))
+
+
+if sys.platform == "win32":
+    import ctypes
+    from ctypes import wintypes
+    from contextlib import contextmanager
+    import uuid
+    import winreg
+
+    from .files import atomic_path
+
+    class _GUID(ctypes.Structure):
+        _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD),
+                    ("Data4", ctypes.c_ubyte * 8)]
+
+        def __init__(self, text: str):
+            value = uuid.UUID(text)
+            super().__init__(value.time_low, value.time_mid, value.time_hi_version,
+                             (ctypes.c_ubyte * 8).from_buffer_copy(value.bytes[8:]))
+
+    _FOLDERID_DESKTOP = _GUID("B4BFCC3A-DB2C-424C-B029-7FE99A87C641")
+    _CLSID_SHELL_LINK = _GUID("00021401-0000-0000-C000-000000000046")
+    _IID_SHELL_LINK_W = _GUID("000214F9-0000-0000-C000-000000000046")
+    _IID_PERSIST_FILE = _GUID("0000010B-0000-0000-C000-000000000046")
+    _ole32 = ctypes.OleDLL("ole32")
+    _shell32 = ctypes.WinDLL("shell32")
+    _ole32.CoInitializeEx.restype = ctypes.c_long  # S_FALSE and RPC_E_CHANGED_MODE are not failures here.
+    _ole32.CoInitializeEx.argtypes = (ctypes.c_void_p, wintypes.DWORD)
+    _ole32.CoUninitialize.restype = None
+    _ole32.CoTaskMemFree.restype = None
+    _ole32.CoTaskMemFree.argtypes = (ctypes.c_void_p,)
+    _ole32.CoCreateInstance.argtypes = (ctypes.POINTER(_GUID), ctypes.c_void_p, wintypes.DWORD,
+                                        ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p))
+    _shell32.SHGetKnownFolderPath.restype = ctypes.HRESULT
+    _shell32.SHGetKnownFolderPath.argtypes = (ctypes.POINTER(_GUID), wintypes.DWORD, wintypes.HANDLE,
+                                              ctypes.POINTER(ctypes.c_wchar_p))
+    _shell32.SHChangeNotify.restype = None
+    _shell32.SHChangeNotify.argtypes = (wintypes.LONG, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p)
+
+    def desktop_folder() -> Path:
+        """The user's Desktop, following redirection such as OneDrive backup."""
+        path = ctypes.c_wchar_p()
+        _shell32.SHGetKnownFolderPath(ctypes.byref(_FOLDERID_DESKTOP), 0, None, ctypes.byref(path))
+        try:
+            return Path(path.value)
+        finally:
+            _ole32.CoTaskMemFree(path)
+
+    def _method(interface, index, *argtypes, restype=ctypes.HRESULT):
+        """Bind entry `index` of a COM interface's vtable; HRESULT failures raise OSError."""
+        vtable = ctypes.cast(interface, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+        function = ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(vtable[index])
+        return lambda *args: function(interface, *args)
+
+    @contextmanager
+    def _shell_link():
+        """An IShellLinkW and its IPersistFile, released afterwards."""
+        initialized = _ole32.CoInitializeEx(None, 0x2) in (0, 1)  # COINIT_APARTMENTTHREADED
+        link = ctypes.c_void_p()
+        persist = ctypes.c_void_p()
+        try:
+            _ole32.CoCreateInstance(ctypes.byref(_CLSID_SHELL_LINK), None, 0x1,  # CLSCTX_INPROC_SERVER
+                                    ctypes.byref(_IID_SHELL_LINK_W), ctypes.byref(link))
+            _method(link, 0, ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p))(
+                ctypes.byref(_IID_PERSIST_FILE), ctypes.byref(persist))
+            yield link, persist
+        finally:
+            for interface in (persist, link):
+                if interface:
+                    _method(interface, 2, restype=wintypes.ULONG)()
+            if initialized:
+                _ole32.CoUninitialize()
+
+    def create_shortcut(path: Path, target: Path, description: str) -> None:
+        with _shell_link() as (link, persist), atomic_path(path, ".lnk") as temporary:
+            _method(link, 20, wintypes.LPCWSTR)(str(target))  # SetPath
+            _method(link, 9, wintypes.LPCWSTR)(str(target.parent))  # SetWorkingDirectory
+            _method(link, 7, wintypes.LPCWSTR)(description)  # SetDescription
+            _method(link, 17, wintypes.LPCWSTR, ctypes.c_int)(str(target), 0)  # SetIconLocation
+            _method(persist, 6, wintypes.LPCWSTR, wintypes.BOOL)(temporary, True)  # Save
+
+    def shortcut_target(path: Path) -> Path | None:
+        with _shell_link() as (link, persist):
+            _method(persist, 5, wintypes.LPCWSTR, wintypes.DWORD)(str(path), 0)  # Load, STGM_READ
+            buffer = ctypes.create_unicode_buffer(32768)
+            # GetPath with SLGP_RAWPATH; the find-data argument is optional.
+            _method(link, 3, wintypes.LPWSTR, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)(
+                buffer, len(buffer), None, 0x4)
+            return Path(buffer.value) if buffer.value else None
+
+    def _read_default(key_path: str) -> str | None:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+                value, kind = winreg.QueryValueEx(key, "")
+        except OSError:
+            return None
+        return value if kind in (winreg.REG_SZ, winreg.REG_EXPAND_SZ) else None
+
+    def _write_default(key_path: str, value: str) -> None:
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, key_path) as key:
+            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, value)
+
+    def _delete_tree(key_path: str) -> None:
+        try:
+            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_ALL_ACCESS)
+        except FileNotFoundError:
+            return
+        with key:
+            while True:
+                try:
+                    child = winreg.EnumKey(key, 0)
+                except OSError:
+                    break
+                _delete_tree(rf"{key_path}\{child}")
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_path)
+
+    def _delete_if_empty(key_path: str) -> None:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+                subkeys, values, _ = winreg.QueryInfoKey(key)
+            if subkeys == 0 and values == 0:
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_path)
+        except FileNotFoundError:
+            pass
+
+
+class DesktopIntegration:
+    """The desktop shortcut and .5graft file association of an installed Windows copy.
+
+    State is read from the system rather than stored in settings, so it stays accurate
+    when the user deletes the shortcut or changes the association elsewhere.
+    """
+
+    def __init__(self, executable: Path, desktop: Path, *, classes_key: str = CLASSES_KEY):
+        self.executable = Path(executable)
+        self.desktop = Path(desktop)
+        self.classes_key = classes_key
+
+    @classmethod
+    def for_this_copy(cls) -> "DesktopIntegration | None":
+        if install_root() is None:
+            return None
+        try:
+            desktop = desktop_folder()
+        except OSError:
+            desktop = Path.home() / "Desktop"
+        return cls(Path(sys.executable), desktop)
+
+    @property
+    def shortcut_path(self) -> Path:
+        return self.desktop / SHORTCUT_NAME
+
+    def has_shortcut(self) -> bool:
+        try:
+            target = shortcut_target(self.shortcut_path) if self.shortcut_path.is_file() else None
+        except OSError:
+            return False
+        return target is not None and _same_path(target, self.executable)
+
+    def set_shortcut(self, enabled: bool) -> None:
+        if enabled:
+            if not self.has_shortcut():
+                create_shortcut(self.shortcut_path, self.executable, "Pixel art and code-controlled animation")
+        elif self.has_shortcut():
+            # Only a shortcut to this copy is removed; one the user made elsewhere is left alone.
+            self.shortcut_path.unlink()
+
+    @property
+    def _open_command(self) -> str:
+        return f'"{self.executable}" "%1"'
+
+    def has_file_association(self) -> bool:
+        classes = self.classes_key
+        return (_read_default(rf"{classes}\{PROJECT_EXTENSION}") == PROJECT_PROG_ID and
+                _read_default(rf"{classes}\{PROJECT_PROG_ID}\shell\open\command") == self._open_command)
+
+    def set_file_association(self, enabled: bool) -> None:
+        classes = self.classes_key
+        if enabled:
+            _write_default(rf"{classes}\{PROJECT_PROG_ID}", "5graft project")
+            _write_default(rf"{classes}\{PROJECT_PROG_ID}\DefaultIcon", f'"{self.executable}",0')
+            _write_default(rf"{classes}\{PROJECT_PROG_ID}\shell\open\command", self._open_command)
+            _write_default(rf"{classes}\{PROJECT_EXTENSION}", PROJECT_PROG_ID)
+            with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER,
+                                    rf"{classes}\{PROJECT_EXTENSION}\OpenWithProgids") as key:
+                winreg.SetValueEx(key, PROJECT_PROG_ID, 0, winreg.REG_NONE, b"")
+        else:
+            _delete_tree(rf"{classes}\{PROJECT_PROG_ID}")
+            extension = rf"{classes}\{PROJECT_EXTENSION}"
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, extension, 0, winreg.KEY_ALL_ACCESS) as key:
+                    if _read_default(extension) == PROJECT_PROG_ID:
+                        winreg.DeleteValue(key, "")
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, rf"{extension}\OpenWithProgids",
+                                    0, winreg.KEY_ALL_ACCESS) as key:
+                    winreg.DeleteValue(key, PROJECT_PROG_ID)
+            except FileNotFoundError:
+                pass
+            _delete_if_empty(rf"{extension}\OpenWithProgids")
+            _delete_if_empty(extension)
+        if classes == CLASSES_KEY:
+            _shell32.SHChangeNotify(0x08000000, 0, None, None)  # SHCNE_ASSOCCHANGED: refresh Explorer icons.
+
+    def remove_all(self) -> None:
+        """Remove what 5graft created, continuing past any step that fails."""
+        for step in (lambda: self.set_shortcut(False), lambda: self.set_file_association(False)):
+            try:
+                step()
+            except OSError:
+                pass
+
+
+def remove_installed_data(integration: DesktopIntegration | None = None, data: Path | None = None) -> None:
+    """Velopack's before-uninstall hook: remove everything 5graft created outside its install folder."""
+    integration = integration or DesktopIntegration.for_this_copy()
+    if integration is not None:
+        integration.remove_all()
+    shutil.rmtree(data or data_directory(), ignore_errors=True)

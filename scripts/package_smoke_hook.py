@@ -1,6 +1,7 @@
 """Only smoke.spec installs this hook; exercise frozen imports, resources, UI and media."""
 
 import io
+import os
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -31,12 +32,14 @@ from fivegraft.png_io import load_png, save_png
 from fivegraft.project import Project
 from fivegraft.project_io import load_project, save_project
 from fivegraft.resources import resource_path
+from fivegraft import setup_wizard
+from fivegraft.setup_wizard import SetupWizard
 from fivegraft.media_io import save_mp4
 
 # Use temporary preferences and projects; never write the user's settings.
 settings.load_settings = lambda: settings.AppSettings(check_updates_on_startup=False)
 settings.save_settings = lambda *args, **kwargs: None
-main_window.save_settings = fivegraft_dialogs.save_settings = settings.save_settings
+main_window.save_settings = fivegraft_dialogs.save_settings = setup_wizard.save_settings = settings.save_settings
 
 
 class SmokeWindow(main_window.MainWindow):
@@ -68,7 +71,8 @@ class SmokeWindow(main_window.MainWindow):
 
             dialogs = [fivegraft_dialogs.SettingsDialog(self.settings, self),
                        ColorPicker((12, 34, 56, 128), [], self),
-                       CustomBlockDialog(self.settings, parent=self)]
+                       CustomBlockDialog(self.settings, parent=self),
+                       SetupWizard(self.settings)]
             self.updates._completed(Release(version_number(__version__) + 1, RELEASES_URL))
             dialogs.append(self.updates._dialog)
             for dialog in dialogs:
@@ -86,6 +90,12 @@ class SmokeWindow(main_window.MainWindow):
 
             self._smoke_folder = tempfile.TemporaryDirectory(prefix="5graft-package-smoke-")
             folder = Path(self._smoke_folder.name)
+            if sys.platform == "win32":
+                from fivegraft.install import create_shortcut, shortcut_target
+                create_shortcut(folder / "5graft.lnk", Path(sys.executable), "Smoke check")
+                target = shortcut_target(folder / "5graft.lnk")
+                assert os.path.normcase(str(target)) == os.path.normcase(sys.executable), target
+                print("PASS Windows shortcut creation", flush=True)
             project = Project.create(width=2, height=2, sprite_width=2, sprite_height=2)
             project.set_duration_ticks(12)
             sprite = project.active_track.sprite
